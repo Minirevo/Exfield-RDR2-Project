@@ -54,18 +54,20 @@ local function workshop(src,v,d,repair)
  L.check(C.EnabledModels[model],'Model not enabled')
  local route;for _,s in ipairs(benchStocks(src,p)) do if s.id==d.route then route=s.id end end
  L.check(route,'Select accessible component storage')
- local items=needs(repair and C.Repair or C.Assembly)
- local key=L.uuid();local ok,preview=L.I:LogisticsConsume('lg:'..key..':parts',route,items,true)
- L.check(ok,preview)
+ local requirements=C.Assembly
  local wagon,typ,owner
  if repair then
   local w=L.wagon(d.wagon)
   L.check(w and L.right(src,w,'trade') and w.state=='world' and L.stationary(w) and L.dist(L.point(w),p)<=C.LoadDistance and not L.wagonBusy(w.id),'Bring your wagon to the construction bench')
-  L.check(tonumber(w.condition_value)<100,'Wagon already in full condition')
-  wagon=w.id;typ=w.owner_type;owner=w.owner_id
+  requirements=R.repairQuote(w.condition_value)
+  L.check(requirements,'Wagon is at full condition or cannot be serviced')
+  wagon=w.id;typ=w.owner_type;owner=w.owner_id;model=w.model
  else
   typ,owner=selectOwner(src,d.company);wagon=L.uuid()
  end
+ local items=needs(requirements)
+ local key=L.uuid();local ok,preview=L.I:LogisticsConsume('lg:'..key..':parts',route,items,true)
+ L.check(ok,preview)
  local data={ownerType=typ,ownerId=owner,model=model,name=C.Wagons[model].name,quality=preview.quality,route=route,needs=items,revision=preview.revision,condition=100}
  L.U('INSERT INTO fl_jobs(id,kind,actor,wagon_id,state,payload,created_at) VALUES(?,?,?,?,?,?,?)',{key,repair and 'repair' or 'assemble',L.cid(src),wagon,repair and 'repair' or 'assemble',json.encode(data),L.now()})
 end
@@ -87,7 +89,11 @@ local function inventoryView(src,v)
   return {mode='locked',wagon=w,manage=L.right(src,w,'trade')}
  elseif v.mode=='bench' then
   local p=L.P:LogisticsBench(src,v.sid,v.fid);L.check(p,'Approach construction bench')
-  return {mode='bench',wagons=L.ownerWagons(src),companies=L.B:LogisticsCompanies(L.cid(src)),assembly=C.Assembly,repair=C.Repair,stocks=benchStocks(src,p)}
+  local wagons=L.ownerWagons(src)
+  for _,w in ipairs(wagons) do
+   if w.state=='world' then w.repairQuote=R.repairQuote(w.condition_value) end
+  end
+  return {mode='bench',wagons=wagons,companies=L.B:LogisticsCompanies(L.cid(src)),assembly=C.Assembly,stocks=benchStocks(src,p)}
  else
   local stock=L.B:LogisticsStock(src,true);local origins={}
   for _,s in ipairs(stock) do

@@ -49,3 +49,12 @@ function R.networkModel(serverModel,expected,clientModel,isHorse)
  if serverModel==0 then return isHorse==true,isHorse==true end
  return (serverModel&0xffffffff)==(expected&0xffffffff),false
 end
+
+-- Routine servicing consumes fewer components than a major overhaul.
+function R.repairQuote(condition)
+ condition=tonumber(condition)
+ if not condition or condition~=condition or condition<=0 or condition>=100 then return nil end
+ if condition>=80 then return {logistics_fittings=1} end
+ if condition>=40 then return {logistics_fittings=1,logistics_wheel=1} end
+ return {logistics_fittings=2,logistics_wheel=2,logistics_axle=1}
+end

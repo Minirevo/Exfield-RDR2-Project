@@ -141,8 +141,11 @@ function bench(){
  heading(content,'Assemble supply wagon');const owner=companies(content),source=label(content,'Component source',select(rows(data.stocks)));
  for(const [k,n] of Object.entries(data.assembly||{}))content.append(el('p',n+' × '+k.replaceAll('logistics_','').replaceAll('_',' ')));
  content.append(btn('Assemble wagon',()=>request('assemble',{model:'supplywagon',company:owner.value,route:source.value}),!source.value));
- heading(content,'Repair wagon');const w=label(content,'Wagon',select(rows(data.wagons).filter(x=>x.state==='world').map(x=>({id:x.id,name:x.name+' · '+x.condition_value+'% · '+x.id.slice(0,8)}))));
- for(const [k,n] of Object.entries(data.repair||{}))content.append(el('p',n+' × '+k.replaceAll('logistics_','').replaceAll('_',' ')));
+ heading(content,'Repair wagon');const wagons=rows(data.wagons).filter(x=>x.state==='world'&&x.repairQuote);
+ const w=label(content,'Wagon',select(wagons.map(x=>({id:x.id,name:x.name+' · '+x.condition_value+'% · '+x.id.slice(0,8)}))));
+ const quote=el('div');content.append(quote);
+ const update=()=>{quote.replaceChildren();const selected=wagons.find(x=>x.id===w.value);if(!selected){quote.append(el('p','No deployed damaged wagon available.'));return}for(const [k,n] of Object.entries(selected.repairQuote))quote.append(el('p',n+' × '+k.replaceAll('logistics_','').replaceAll('_',' ')))};
+ w.onchange=update;update();
  content.append(btn('Repair to full condition',()=>request('repair',{wagon:w.value,model:'supplywagon',route:source.value}),!w.value||!source.value));
 }
 function render(){

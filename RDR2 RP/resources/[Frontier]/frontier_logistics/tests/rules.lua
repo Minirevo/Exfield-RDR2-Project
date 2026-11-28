@@ -18,3 +18,9 @@ assert(R.assemblyQuality({{quality=50,quantity=1},{quality=80,quantity=2}})==70)
 assert(C.Models.crate==C.Models.recoveryCrate and not C.Models.timber)
 for _,v in pairs(C.Wagons) do assert(v.horses>=1 and v.horses<=4 and v.grams>0 and v.slots>0) end
 print('Logistics rules passed')
+
+assert(R.repairQuote(100)==nil and R.repairQuote(0)==nil)
+assert(R.repairQuote(80).logistics_fittings==1 and not R.repairQuote(80).logistics_wheel)
+assert(R.repairQuote(79).logistics_wheel==1)
+assert(R.repairQuote(40).logistics_fittings==1)
+assert(R.repairQuote(39).logistics_axle==1 and R.repairQuote(39).logistics_wheel==2)
