@@ -218,7 +218,10 @@ CreateThread(function()
  while true do
   Wait(300)
   local ped=PlayerPedId();local kind=equippedTool and equippedTool.kind;local name=kind and carryModels[kind]
-  if not name or work or IsPedDeadOrDying(ped,true) or IsPedOnMount(ped) or IsPedSwimming(ped) or IsPedInAnyVehicle(ped,false) then removeHeld()
+  if work then
+   -- Work owns its own prop and carry posture until clear().
+   if heldProp then removeHeld() end
+  elseif not name or IsPedDeadOrDying(ped,true) or IsPedOnMount(ped) or IsPedSwimming(ped) or IsPedInAnyVehicle(ped,false) then removeHeld()
   elseif not heldProp or not DoesEntityExist(heldProp) or heldPed~=ped or heldKind~=kind then
    removeHeld();local h=GetHashKey(name);if IsModelValid(h) then
     RequestModel(h);local deadline=GetGameTimer()+1000
