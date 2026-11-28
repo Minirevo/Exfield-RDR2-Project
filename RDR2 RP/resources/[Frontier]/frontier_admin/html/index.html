@@ -3,6 +3,7 @@
 <header><div><div class="eyebrow">ECONOMY V2 / PHASE 02</div><h1>Economic overview</h1><p>Regional simulation and recorded financial activity.</p></div><div class="actions"><button id="refresh">Refresh</button><button id="close" aria-label="Close">×</button></div></header>
 <div class="notice"><strong>Funding phase</strong><span>Protected wallets are funded; commerce remains disabled. Stock and reference prices are simulated.</span></div>
 <div id="issue" role="status" hidden></div>
+<div class="panel clock-panel"><div class="sectionhead"><h3>Simulation clock</h3><span id="clockState">Normal time</span></div><div class="clock-controls"><div class="clock-buttons"><button data-speed="1">1× Normal</button><button data-speed="10">10×</button><button data-speed="60">60×</button></div><span id="clockElapsed">—</span><span id="clockNext">—</span></div><p id="clockHelp" class="footnote">Accelerated testing requires server configuration.</p><p id="clockMessage" class="footnote" role="status"></p></div>
 <section><div class="sectionhead"><h2>Financial ledger</h2><span id="ledgerTime"></span></div><div id="metrics" class="metrics"></div><div class="panel"><div class="sectionhead"><h3>Ledger activity · UTC day</h3><span>Credits, debits and transfers</span></div><div id="ledgerChart"></div><div id="accounts" class="tablewrap"></div></div></section>
 <section><div class="sectionhead"><h2>Controlled market funding</h2><span id="fundingTime"></span></div>
 <div id="fundingMetrics" class="metrics"></div>

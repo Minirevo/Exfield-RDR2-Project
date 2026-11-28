@@ -1,6 +1,6 @@
 local C,R=MarketConfig,MarketFundingRules
 local E=exports.frontier_economy
-local snapshot,issue,nextRun,nextRead
+local snapshot,issue,nextRun,nextRead,lastCycle,lastReadMode
 local function Q(q,a)return MySQL.query.await(q,a or {}) end
 local function S(q,a)return MySQL.single.await(q,a or {}) end
 local function U(q,a)return MySQL.update.await(q,a or {}) end
@@ -9,8 +9,8 @@ local function account(typ,id)
  assert(ok and type(row)=='table','Wallet provisioning failed: '..id..' / '..tostring(row))
  return row
 end
-local function plan(typ,id,hour,amount,cap,wallet)
- local key=R.key(typ,id,hour)
+local function plan(typ,id,hour,amount,cap,wallet,override)
+ local key=override or R.key(typ,id,hour)
  -- Immutable intent; a skipped (full) wallet also consumes this hour's grant.
  local saved=U([[INSERT IGNORE INTO frontier_market_funding
   (request_key,owner_type,owner_id,account_id,hour_epoch,amount_minor,cap_minor,state,created_at,completed_at)
@@ -30,22 +30,22 @@ local function recover()
  local pending=S("SELECT COUNT(*) AS n FROM frontier_market_funding WHERE state='pending'")
  assert(pending and tonumber(pending.n)==0,'More funding intents await recovery')
 end
-local function cycle()
+local function cycle(test)
  -- Resolve every outstanding intent before calculating further grants.
  recover()
- local hour=tonumber(MySQL.scalar.await('SELECT FLOOR(UNIX_TIMESTAMP()/3600)'))
+ local hour=test and test.hour or tonumber(MySQL.scalar.await('SELECT FLOOR(UNIX_TIMESTAMP()/3600)'))
  assert(hour,'Funding clock unavailable')
  if not C.funding.enabled then return end
  -- Provision wallets even if starting balances are zero. Only the configured
  -- current hour is considered; no loops over elapsed hours.
- for id,region in pairs(C.regions) do
-  local key=R.key('market_population',id,hour)
+ if not test or hour>=1 then for id,region in pairs(C.regions) do
+  local key=test and MarketClock.testKey(id,test.token,hour) or R.key('market_population',id,hour)
   if not S('SELECT request_key FROM frontier_market_funding WHERE request_key=?',{key}) then
    local w=account('market_population',id)
    local hourly,cap=R.budget(region.population,C.funding)
-   plan('market_population',id,hour,R.grant(w.balance,hourly,cap),cap,w)
+   plan('market_population',id,hour,R.grant(w.balance,hourly,cap),cap,w,key)
   end
- end
+ end end
  for id,m in pairs(C.merchants) do
   local key=R.key('market_merchant',id,0)
   if not S('SELECT request_key FROM frontier_market_funding WHERE request_key=?',{key}) then
@@ -70,7 +70,7 @@ local function read()
   WHERE a.owner_type IN ('market_population','market_merchant') AND o.completed=1
   GROUP BY a.owner_type,a.owner_id]])
  local pending=S("SELECT COUNT(*) AS n FROM frontier_market_funding WHERE state='pending'")
- local recent=Q([[SELECT owner_type,owner_id,amount_minor,state,receipt,
+ local recent=Q([[SELECT owner_type,owner_id,amount_minor,state,receipt,request_key,
   TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',created_at) AS created
   FROM frontier_market_funding WHERE state<>'skipped' ORDER BY created_at DESC,request_key LIMIT 30]])
  assert(accounts and totals and pending and recent,'Funding overview unavailable')
@@ -98,19 +98,21 @@ local function read()
  return out
 end
 MarketFunding={}
-function MarketFunding.step()
+function MarketFunding.step(test)
  local now=os.time()
- if not nextRun or now>=nextRun then
-  nextRun=now+60
-  local ok,e=pcall(cycle)
-  if ok then issue=nil else
+ local mode=test and test.token or 'normal'
+ local cycleKey=test and (mode..':'..test.hour) or mode
+ if not nextRun or now>=nextRun or (lastCycle~=cycleKey and not issue) then
+  nextRun=now+(test and 5 or 60);lastCycle=cycleKey
+  local ok,e=pcall(cycle,test)
+  if ok then issue=nil;nextRun=now+60 else
    local msg=tostring(e)
    if issue~=msg then print('[frontier_market/funding] '..msg) end
    issue=msg
   end
  end
- if not nextRead or now>=nextRead then
-  nextRead=now+60
+ if not nextRead or now>=nextRead or lastReadMode~=mode then
+  lastReadMode=mode;nextRead=now+(test and 5 or 60)
   local ok,data=pcall(read)
   if ok then snapshot=data else
    if not issue then print('[frontier_market/funding] '..tostring(data));issue=tostring(data) end

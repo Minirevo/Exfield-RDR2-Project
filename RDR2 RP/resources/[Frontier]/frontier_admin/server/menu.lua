@@ -16,3 +16,24 @@ RegisterNetEvent(E..'request',function(id)
  TriggerClientEvent(E..'data',src,id,data or {mode='observation',ready=false,marketIssue='Frontier Market is unavailable',ledgerIssue='Frontier Market is unavailable'})
 end)
 AddEventHandler('playerDropped',function()last[source]=nil end)
+
+-- Global server-side clock control, separate from data requests.
+local lastSpeed={}
+RegisterNetEvent(E..'speed',function(rate)
+ local src=source
+ if not IsPlayerAceAllowed(src,FrontierAdminConfig.MenuAce) then return end
+ if rate~=1 and rate~=10 and rate~=60 then return end
+ local now=GetGameTimer()
+ if lastSpeed[src] and now-lastSpeed[src]<1500 then return end
+ lastSpeed[src]=now
+ if GetResourceState('frontier_market')~='started' then
+  TriggerClientEvent(E..'speedResult',src,false,'Market unavailable');return
+ end
+ local called,ok,msg=pcall(function()return exports.frontier_market:SetTestSpeed(rate) end)
+ if not IsPlayerAceAllowed(src,FrontierAdminConfig.MenuAce) then return end
+ if called and ok then
+  print(('[frontier_admin] %s set market speed to %sx'):format(GetPlayerName(src) or tostring(src),rate))
+ end
+ TriggerClientEvent(E..'speedResult',src,called and ok==true,called and (msg or ('Market speed: '..rate..'x')) or 'Clock request failed')
+end)
+AddEventHandler('playerDropped',function()lastSpeed[source]=nil end)

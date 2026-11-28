@@ -35,3 +35,5 @@ Player-facing messages are German. The resource does not depend on VORP or Front
 Add `add_ace group.admin frontier.admin.menu allow` to server.cfg. /frontieradmin opens the read-only Economy overview. Start frontier_market before frontier_admin for market and ledger data; existing teleport/coords remain independent. Refresh while open, Escape closes. No balance/stock controls or other menu modules yet. Every data request checks ACE server-side. Revocation closes the menu at the next refresh. No admin database migration; see frontier_market/README.md.
 
 Phase 2 adds the controlled funding overview, real protected NPC and population balances, hourly budgets, caps, ledger receipts, and non-funding inflow/outflow. Commerce and shadow stock remain observational. No new admin permissions. See frontier_market/README.md for both Phase 2 migrations.
+
+Accelerated market testing uses the existing menu ACE and private-server convar `set frontier_market_testmode 1`. Test controls are disabled unless enabled. 1x ends the global accelerated session; test funding remains in protected wallets. See Market README.

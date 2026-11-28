@@ -36,3 +36,14 @@ end)
 RegisterNUICallback('close',function(_,cb)if open then close() end;cb({ok=true})end)
 RegisterNUICallback('refresh',function(_,cb)if open then request() end;cb({ok=open})end)
 AddEventHandler('onResourceStop',function(name)if name==GetCurrentResourceName() and open then close() end end)
+
+RegisterNUICallback('marketSpeed',function(d,cb)
+ local rate=type(d)=='table' and d.rate
+ if not open or (rate~=1 and rate~=10 and rate~=60) then cb({ok=false});return end
+ TriggerServerEvent(E..'speed',rate);cb({ok=true})
+end)
+RegisterNetEvent(E..'speedResult',function(ok,message)
+ if source~=65535 or not open then return end
+ SendNUIMessage({type='speedResult',ok=ok==true,message=tostring(message)})
+ SetTimeout(1200,function()if open then request() end end)
+end)

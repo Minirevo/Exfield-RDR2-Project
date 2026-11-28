@@ -22,6 +22,7 @@ jobs:
           for f in *.lua tests/*.lua; do luac5.4 -p "$f"; done
           lua5.4 tests/rules.lua
           lua5.4 tests/funding.lua
+          lua5.4 tests/clock.lua
           cd ../frontier_admin
           for f in *.lua client/*.lua server/*.lua; do luac5.4 -p "$f"; done
           node --check html/app.js

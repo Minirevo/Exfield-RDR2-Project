@@ -1,6 +1,9 @@
 local C,R=MarketConfig,MarketRules
 local ready=false
 local current,overview,lastError,lastLedgerError
+local testClock,testSnapshot,testTick,changing,generation=nil,nil,0,false,0
+local function enabled()return GetConvarInt('frontier_market_testmode',0)==1 end
+local function endTest()generation=generation+1;testClock=nil;testSnapshot=nil;testTick=0 end
 local function Q(q,a)return MySQL.query.await(q,a or {}) end
 local function S(q,a)return MySQL.single.await(q,a or {}) end
 local function U(q,a)return MySQL.update.await(q,a or {}) end
@@ -81,6 +84,77 @@ local function tick()
  U('DELETE FROM frontier_market_snapshots WHERE epoch<?',{math.max(0,epoch-C.historyLimit+1)})
  lastError=nil
 end
+local function clockView()
+ local s=testClock
+ if not s then return {enabled=enabled(),rate=1,elapsed=0} end
+ local elapsed=s.elapsed
+ return {enabled=enabled(),rate=s.rate,elapsed=math.floor(elapsed),ticks=testTick,
+  nextTick=math.ceil(math.max(0,C.tickSeconds-(elapsed%C.tickSeconds))/s.rate),
+  nextFunding=math.ceil(math.max(0,3600-(elapsed%3600))/s.rate)}
+end
+local function testStep(s)
+ MarketClock.update(s,os.time())
+ local due=math.floor(s.elapsed/C.tickSeconds)
+ if due<=testTick then return end
+ local observed=signals()
+ if testClock~=s then return end
+ local base=testSnapshot or current
+ local projected=R.project(C,base,observed,(base and base.epoch or 0)+1)
+ projected.created=os.time();projected.test=true
+ testSnapshot=projected;testTick=testTick+1
+end
+exports('SetTestSpeed',function(rate)
+ if GetInvokingResource()~='frontier_admin' then return false,'forbidden' end
+ if not MarketClock.allowed(rate) then return false,'Invalid speed' end
+ if rate==1 then endTest();return true end
+ if not enabled() then return false,'Test mode is disabled in server.cfg' end
+ if not ready or not current then return false,'Market is not ready' end
+ if changing then return false,'Clock change already in progress' end
+ if testClock then MarketClock.change(testClock,os.time(),rate);return true end
+ changing=true;local ticket=generation
+ local ok,token=pcall(function()return MySQL.scalar.await("SELECT LOWER(REPLACE(UUID(),'-',''))") end)
+ changing=false
+ if not ok or type(token)~='string' or #token~=32 or not token:match('^[a-f0-9]+
+  local nextLedger,nextNormal,lastLedgerMode=0,0,nil
+  while true do
+   if testClock and not enabled() then endTest() end
+   local now=os.time()
+   local s=testClock
+   if s then
+    local ok,e=pcall(testStep,s)
+    if not ok then report(e) else lastError=nil end
+   elseif now>=nextNormal then
+    nextNormal=now+math.max(1,math.floor(C.pollMs/1000))
+    local ok,e=pcall(function()if not ready then init() end;tick() end)
+    if not ok then report(e) end
+   end
+   if ready then
+    local active=testClock
+    MarketFunding.step(active and {token=active.token,hour=math.floor(active.elapsed/3600)} or nil)
+   end
+   local mode=testClock and testClock.token or 'normal'
+   if os.time()>=nextLedger or lastLedgerMode~=mode then
+    lastLedgerMode=mode;nextLedger=os.time()+(testClock and 5 or 60)
+    local good,data=pcall(ledger)
+    if good then overview=data;lastLedgerError=nil
+    else if not lastLedgerError then print('[frontier_market] Ledger read failed: '..tostring(data)) end;lastLedgerError='Ledger unavailable; see server console' end
+   end
+   Wait(1000)
+  end
+ end)
+end)
+exports('GetAdminOverview',function()
+ if GetInvokingResource()~='frontier_admin' then return false,'forbidden' end
+ return true,{mode='funding',ready=ready,market=testSnapshot or current,ledger=overview,funding=MarketFunding.overview(),clock=clockView(),
+  marketIssue=lastError and 'Market simulation delayed; see server console' or (not current and 'Waiting for first snapshot' or nil),
+  ledgerIssue=lastLedgerError or (not overview and 'Waiting for ledger snapshot' or nil),tickSeconds=C.tickSeconds,serverTime=os.time()}
+end)
+) then return false,'Cannot start test clock' end
+ if not enabled() or ticket~=generation then return false,'Test mode cancelled' end
+ testClock=MarketClock.new(os.time(),token,rate);testSnapshot=current;testTick=0
+ print('[frontier_market] Accelerated TEST session started at '..rate..'x; funding remains capped')
+ return true
+end)
 MySQL.ready(function()
  CreateThread(function()
   local nextLedger=0

@@ -14,7 +14,7 @@ const number=n=>Number.isFinite(Number(n))&&n!==null&&n!==undefined?Number(n).to
 const time=n=>n?new Date(n*1000).toLocaleString():'Unavailable';
 const entries=o=>Object.entries(o||{}).sort((a,b)=>String(a[1].name||a[0]).localeCompare(String(b[1].name||b[0])));
 function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}
-function post(name){return fetch('https://'+GetParentResourceName()+'/'+name,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{})}
+function post(name,payload={}){return fetch('https://'+GetParentResourceName()+'/'+name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(()=>{})}
 function empty(parent,msg){parent.replaceChildren(el('div','empty',msg))}
 function row(parent,values){const tr=el('tr');values.forEach(v=>tr.append(el('td','',v)));parent.append(tr)}
 function metric(label,value,hint){const m=el('div','metric');m.append(el('div','label',label),el('div','value',value),el('div','hint',hint));return m}
@@ -52,7 +52,7 @@ function funding(){
  for(const [,r] of entries(v?.regions))row(pop,[r.name,money(r.balance),money(r.hourly),money(r.cap),money(r.today),money(r.outflow)]);
  for(const r of Array.isArray(v?.recent)?v.recent:[]){
   const profile=(r.owner_type==='market_population'?v.regions:v.merchants)?.[r.owner_id];
-  row(journal,[profile?.name||r.owner_id,money(r.amount_minor),r.state,r.receipt||'—',time(Number(r.created))])
+  row(journal,[profile?.name||r.owner_id,money(r.amount_minor),r.state+(String(r.request_key||'').startsWith('market:test:')?' · TEST':''),r.receipt||'—',time(Number(r.created))])
  }
  for(const [parent,n,msg] of [[pop,6,'Population funding unavailable.'],[journal,5,v?'No funding entries yet.':'Funding journal unavailable.']]){
   if(!parent.children.length){const tr=el('tr'),td=el('td','empty',msg);td.colSpan=n;tr.append(td);parent.append(tr)}
@@ -77,19 +77,36 @@ function markets(){
  for(const [id,v] of entries(m?.merchants)){const names=ids=>(ids||[]).map(id=>m.products[id]?.name||id).join(', ');const f=data.funding?.data?.merchants?.[id];row(mt,[v.name,m.regions[v.region]?.name||v.region,v.kind,(v.inputs?.length?names(v.inputs)+' → ':'')+names(v.products),money(f?.balance),money(f?.funding),money(f?.inflow),money(f?.outflow)])}
  if(!m){const tr=el('tr'),td=el('td','empty','Registry unavailable.');td.colSpan=8;tr.append(td);mt.append(tr)}
 }
+let speedPending=false,speedTimeout=null,refreshCycles=0;
+function clock(){
+ const c=data.clock||{},rate=c.rate||1,active=rate>1;
+ $('clockState').textContent=active?'TEST MODE · '+rate+'×':'Normal time · 1×';
+ $('clockElapsed').textContent=active?'Simulated: '+Math.floor((c.elapsed||0)/3600)+'h '+Math.floor(((c.elapsed||0)%3600)/60)+'m · '+number(c.ticks)+' ticks':'Normal market tick: 15 min';
+ $('clockNext').textContent=active?'Next tick: ~'+number(c.nextTick)+'s · funding: ~'+number(c.nextFunding)+'s':'Funding: hourly UTC';
+ $('clockHelp').textContent=active?'Test projections are temporary. Actual test credits remain in capped, protected wallets when normal time resumes.':c.enabled?'Test speeds are available. Accelerated funding uses real protected wallet credits; reserve caps still apply.':'Disabled. Set frontier_market_testmode 1 in server.cfg on a private test server.';
+ for(const b of document.querySelectorAll('[data-speed]')){
+  const r=Number(b.dataset.speed);b.classList.toggle('selected',r===rate);b.disabled=speedPending||(r!==1&&!c.enabled)||r===rate;
+ }
+}
 function render(){
  const issue=[data.marketIssue,data.ledgerIssue,data.funding?.issue].filter(Boolean).join(' · ');$('issue').hidden=!issue;$('issue').textContent=issue;
- ledger();funding();markets();
+ ledger();funding();markets();clock();
 }
 window.addEventListener('message',e=>{
  if(e.data?.type==='overview'){
   try{data=e.data.data||{};render();setVisible(true)}
   catch(err){console.error('[frontier_admin] Render failed:',err);setVisible(false);data=null;post('close')}
  }
- if(e.data?.type==='close'){setVisible(false);data=null}
+ if(e.data?.type==='close'){setVisible(false);data=null;speedPending=false;clearTimeout(speedTimeout);$('clockMessage').textContent=''}
+ if(e.data?.type==='speedResult'&&visible){speedPending=false;clearTimeout(speedTimeout);$('clockMessage').textContent=e.data.message;if(data)clock()}
  if(e.data?.type==='issue'&&visible){$('issue').hidden=false;$('issue').textContent=e.data.message}
 });
 $('region').addEventListener('change',e=>{selected=e.target.value;if(data)markets()});
 $('close').onclick=()=>post('close');$('refresh').onclick=()=>post('refresh');
 document.addEventListener('keydown',e=>{if(visible&&e.key==='Escape'){e.preventDefault();post('close')}});
-setInterval(()=>{if(visible)post('refresh')},30000);
+for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>{
+ if(!visible||!data||speedPending)return;
+ const rate=Number(b.dataset.speed);speedPending=true;$('clockMessage').textContent='Applying server clock…';clock();
+ post('marketSpeed',{rate});speedTimeout=setTimeout(()=>{speedPending=false;if(visible&&data){$('clockMessage').textContent='No clock response. Refresh and retry.';clock()}},8000)
+};
+setInterval(()=>{if(visible&&(data?.clock?.rate>1||++refreshCycles>=6)){refreshCycles=0;post('refresh')}},5000);
