@@ -13,7 +13,6 @@ local syncEquipped -- defined below, also receives periodic authoritative state
 local carryModels={axe='p_axe02x',pickaxe='p_pickaxe01x',shovel='p_shovel01x'}
 local carryPed,lookupCursor,lookupAt,lookupOrigin=nil,1,0,nil
 local lookupCache={}
-local staticCursor,staticOrigin,staticAt,staticCache=1,nil,0,{}
 local function notice(s)TriggerEvent('chat:addMessage',{args={'Gathering',s}})end
 local function ui(d)SendNUIMessage(d)end
 local function usable()
@@ -28,38 +27,10 @@ local function restore(id)
  hidden[id]=nil
 end
 local function hide(row)
- if hidden[row.id] then return end
+ if R.renewable(row.action) or hidden[row.id] then return end
  local e={x=row.x,y=row.y,z=row.z,model=tonumber(row.model),action=row.action}
  hidden[row.id]=e
- if row.action=='logging' or row.action=='herbalism' then
-  pcall(Citizen.InvokeNative,0x069848B3FB3C4426,e.x,e.y,e.z,1.2,e.model,true)
-  if row.action=='logging' then
-   local ok,m=pcall(Citizen.InvokeNative,0xFA50F79257745E74,e.x,e.y,e.z,1.1,1,64,0,Citizen.ResultAsInteger())
-   if ok and m and m~=0 then e.mod=m end
-   CreateThread(function()
-    for _,name in ipairs(C.stumpModels) do
-     local h=GetHashKey(name)
-     if IsModelValid(h) then
-      RequestModel(h);local t=GetGameTimer()+1200
-      while not HasModelLoaded(h) and GetGameTimer()<t do Wait(20) end
-      if hidden[row.id]~=e then SetModelAsNoLongerNeeded(h);return end
-      if HasModelLoaded(h) then
-       local ok,z=GetGroundZFor_3dCoord(e.x,e.y,e.z+5,false)
-       local ground=((ok==true or ok==1) and type(z)=='number' and math.abs(z-e.z)<6) and z or e.z
-       local obj=CreateObject(h,e.x,e.y,ground,false,false,false,false,false)
-       if obj and obj~=0 and DoesEntityExist(obj) then
-        local good,lo=pcall(GetModelDimensions,h)
-        if good and lo and type(lo.z)=='number' then SetEntityCoordsNoOffset(obj,e.x,e.y,ground-lo.z,false,false,false) end
-        SetEntityCollision(obj,false,false);FreezeEntityPosition(obj,true);e.stump=obj
-        SetModelAsNoLongerNeeded(h);return
-       end
-      end
-      SetModelAsNoLongerNeeded(h)
-     end
-    end
-   end)
-  end
- end
+ if row.action=='herbalism' then pcall(Citizen.InvokeNative,0x069848B3FB3C4426,e.x,e.y,e.z,1.2,e.model,true) end
 end
 RegisterNetEvent(E..'depleted',function(row)
  if source~=65535 then return end
@@ -81,10 +52,7 @@ local function permitted(a)
  return not tool or (equippedTool and equippedTool.kind==tool)
 end
 local function depletedNode(a,h,v)
- local key=R.nodeKey(a,v.x,v.y,v.z,h)
- if hidden[key] then return true end
- if a=='logging' then return R.sameTree(hidden[R.key(a,v.x,v.y,v.z)],{model=h,x=v.x,y=v.y,z=v.z}) end
- return false
+ return not R.renewable(a) and hidden[R.nodeKey(a,v.x,v.y,v.z,h)]~=nil
 end
 local function scan(mode,debugScan)
  local ped=PlayerPedId();local p=GetEntityCoords(ped)
@@ -105,7 +73,7 @@ local function scan(mode,debugScan)
   elseif not debugScan and not permitted(a) then reason='wrong tool'
   elseif not R.inReach(a,p,v) then reason='out of reach (origin)'
   elseif a=='logging' and not contact and not R.treeOriginNearby(p,v) then reason='large origin offset; need trunk contact'
-  elseif a=='logging' and R.protected(v.x,v.y) then reason='protected town'
+  elseif a=='logging' and (R.protected(v.x,v.y) or R.protected(p.x,p.y)) then reason='protected town'
   elseif depletedNode(a,h,v) then reason='depleted' end
   if debugScan and d<18 then nearby[#nearby+1]={hash=h,kind=a or 'unknown',distance=d,reason=reason or 'eligible',x=v.x,y=v.y,z=v.z} end
   if reason then return end
@@ -141,86 +109,62 @@ local function scan(mode,debugScan)
   end
   for obj,untilAt in pairs(lookupCache) do if untilAt<now or not DoesEntityExist(obj) then lookupCache[obj]=nil else consider(obj) end end
  end
- -- Probe the trunk at several heights and headings; keep the canonical
- -- entity origin for persistent node IDs, not the varying collision point.
+ -- Material fallback for mature static trees: two near-vertical wood contacts.
  if logging and type(StartShapeTestRay)=='function' and type(GetShapeTestResult)=='function' then
-  local rays,staticHits={},{}
-  for _,probe in ipairs({{1.1,0,273},{.55,0,273},{1.65,0,273},{1.1,-.28,273},{1.1,.28,273},{1.1,0,256},{1.1,0,16}}) do
+  local rays,contacts={},{}
+  for _,probe in ipairs({{.55,0},{1.1,0},{1.65,0},{1.1,-.28},{1.1,.28}}) do
    local angle=probe[2];local c,s=math.cos(angle),math.sin(angle)
    local dx,dy=forward.x*c-forward.y*s,forward.x*s+forward.y*c
    local from=vector3(p.x,p.y,p.z+probe[1])
    local to=vector3(from.x+dx*C.treeContactReach,from.y+dy*C.treeContactReach,from.z)
-   local ok,ray=pcall(StartShapeTestRay,from.x,from.y,from.z,to.x,to.y,to.z,probe[3],ped,7)
-   if ok and ray and ray~=0 then rays[#rays+1]={handle=ray,from=from,angle=angle,height=probe[1],flags=probe[3]} end
+   local ok,ray=pcall(StartShapeTestRay,from.x,from.y,from.z,to.x,to.y,to.z,273,ped,7)
+   if ok and ray and ray~=0 then rays[#rays+1]={handle=ray,from=from,angle=angle,height=probe[1]} end
   end
-  for frame=1,8 do
+  for frame=1,12 do
    if #rays==0 then break end
    Wait(0)
    for i=#rays,1,-1 do
     local ray=rays[i]
-    local good,status,hit,point,_,obj=pcall(GetShapeTestResult,ray.handle)
+    local good,status,hit,point,normal,material,obj=pcall(function()
+     return Citizen.InvokeNative(0x4301E10C,ray.handle,Citizen.PointerValueInt(),Citizen.PointerValueVector(),Citizen.PointerValueVector(),Citizen.PointerValueInt(),Citizen.PointerValueInt(),Citizen.ReturnResultAnyway())
+    end)
+    if not good then
+     good,status,hit,point,normal,obj=pcall(GetShapeTestResult,ray.handle);material=nil
+    end
     if not good or status==0 or status==2 then
      table.remove(rays,i)
-     if good and status==2 and (hit==true or hit==1) then
+     if good and status==2 and (hit==true or hit==1) and point then
       local model=0
       if obj and obj~=0 then
        local readable,h=pcall(GetEntityModel,obj)
-       if readable and h then model=h&0xffffffff end
+       if readable and type(h)=='number' then model=h&0xffffffff end
       end
-      local dist=point and #(point-ray.from) or C.treeContactReach
-      if debugScan then print(('[frontier_gathering] trunk ray flags=%d height=%.2f angle=%.2f hit=%.2fm entity=%s model=%s kind=%s point=%s'):format(ray.flags,ray.height,ray.angle,dist,tostring(obj),model,models[model] or 'unlisted/no entity',tostring(point))) end
-      if model~=0 and models[model]=='logging' and dist<=C.treeContactReach+.05 then
-       seen[obj]=nil;consider(obj,dist+math.abs(ray.angle))
-      elseif model==0 and point and dist<=C.treeContactReach+.05 and ray.flags~=16 then
-       staticHits[#staticHits+1]={entity=obj,point=point,score=dist+math.abs(ray.angle),flags=ray.flags}
+      local d=#(point-ray.from)
+      if debugScan then print(('[frontier_gathering] trunk ray height=%.2f angle=%.2f hit=%.2fm entity=%s model=%s material=%s point=%s'):format(ray.height,ray.angle,d,tostring(obj),model,tostring(material),tostring(point))) end
+      if model~=0 and models[model]=='logging' and d<=C.treeContactReach+.05 then
+       seen[obj]=nil;consider(obj,d+math.abs(ray.angle))
+      elseif model==0 and ray.angle==0 and normal and math.abs(normal.z)<=.45 and R.staticTreeMaterial(material) and d<=C.treeContactReach+.05 then
+       contacts[#contacts+1]={point=point,material=material&0xffffffff,entity=obj or 0,height=ray.height,d=d}
       end
      end
     end
    end
   end
-  if debugScan and #rays>0 then print(('[frontier_gathering] %d trunk rays still pending'):format(#rays)) end
-  -- Some world collisions return a handle but no model. Search the static
-  -- building pool by known tree hash, plus a contact-centred object lookup.
-  -- Never turn unidentified collision geometry into a harvestable node.
-  if #staticHits>0 and (distance>=0 or debugScan) then
-   table.sort(staticHits,function(a,b)
-    if (a.flags==256)~=(b.flags==256) then return a.flags==256 end
-    return a.score<b.score
-   end)
-   local hit=staticHits[1];local q=hit.point;local now=GetGameTimer()
-   if not staticOrigin or #(q-staticOrigin)>2 then staticOrigin=q;staticCursor=1;staticAt=0;staticCache={} end
-   local function match(obj,h,method)
-    if not obj or obj==0 or obj==heldProp or obj==prop then return false end
-    local ok,m,v=pcall(function()return GetEntityModel(obj)&0xffffffff,GetEntityCoords(obj) end)
-    if not ok or not v or not m or not R.inReach('logging',p,v) then return false end
-    local exact=false
-    for _,r in ipairs(staticHits) do if r.entity and r.entity~=0 and obj==r.entity then exact=true;break end end
-    if m~=h and not (m==0 and exact) then return false end
-    local dx,dy=v.x-q.x,v.y-q.y
-    if not exact and (dx*dx+dy*dy>2.5^2 or math.abs(v.z-q.z)>C.treeHeight) then return false end
-    if debugScan then print(('[frontier_gathering] static tree match via %s hash=%s entity=%s exact=%s origin=%s'):format(method,h,obj,tostring(exact),tostring(v))) end
-    seen[obj]=nil;consider(obj,hit.score+(exact and 0 or .5),exact and h or nil)
-    return true
-   end
-   for obj,e in pairs(staticCache) do
-    if e.untilAt<now or not match(obj,e.hash,e.method) then staticCache[obj]=nil end
-   end
-   if debugScan or now>=staticAt then
-    staticAt=now+500
-    local count=debugScan and #C.trees or math.min(24,#C.trees)
-    for i=1,count do
-     local name=C.trees[staticCursor];staticCursor=staticCursor%#C.trees+1
-     local h=GetHashKey(name)&0xffffffff
-     local ok,obj=pcall(Citizen.InvokeNative,0x66B2B83B94B22458,h,Citizen.ResultAsInteger())
-     if ok and match(obj,h,'building pool') then staticCache[obj]={hash=h,method='building pool',untilAt=now+6000} end
-     if type(GetClosestObjectOfType)=='function' then
-      local found,ent=pcall(GetClosestObjectOfType,q.x,q.y,p.z,4.0,h,false,true,true)
-      if found and match(ent,h,'contact lookup') then staticCache[ent]={hash=h,method='contact lookup',untilAt=now+6000} end
+  if (not mode or mode=='logging') and (debugScan or permitted('logging')) then
+   for i=1,#contacts do
+    for j=i+1,#contacts do
+     local x,y=contacts[i],contacts[j]
+     if R.trunkPair(x,y) then
+      local q=math.abs(x.height-1.1)<math.abs(y.height-1.1) and x.point or y.point
+      local n={action='logging',model=0,material=x.material,x=q.x,y=q.y,z=q.z}
+      local score=math.min(x.d,y.d)-19
+      if score<distance and R.inReach('logging',p,n) and not R.protected(p.x,p.y) and not R.protected(n.x,n.y) then
+       best=n;distance=score
+       if debugScan then print(('[frontier_gathering] mature tree material match %s at %s'):format(n.material,tostring(q))) end
+      end
      end
-     if not debugScan and distance<0 then break end
     end
    end
-   if debugScan and distance>=0 then print('[frontier_gathering] static collision unresolved: no verified tree model at contact') end
   end
  end
  -- A manual mining search additionally tries the known models directly.
@@ -382,91 +326,6 @@ RegisterCommand('gatherdebug',function()
  print(('[frontier_gathering] equipped=%s usable=%s waiting=%s actual interaction=%s'):format(equippedTool and equippedTool.kind or 'none',tostring(usable()),tostring(GetGameTimer()<waiting),actual and actual.action or 'none'))
  TriggerServerEvent(E..'debug');notice('Gathering diagnostics printed in F8 and server console.')
 end,false)
--- Diagnostic only: no reward, database write, network event, or server-side node.
--- Use the actual map collision point, even if no script entity can identify it.
-local treeProbeMod,treeProbeBusy=nil,false
-local treeProbeHides={}
-local function clearTreeProbe()
- for _,e in ipairs(treeProbeHides) do pcall(Citizen.InvokeNative,0x3F38A98576F6213A,e.x,e.y,e.z,e.radius,e.hash,true) end
- treeProbeHides={}
- if treeProbeMod then
-  pcall(Citizen.InvokeNative,0x9CF1836C03FB67A2,Citizen.PointerValueIntInitialized(treeProbeMod),0)
-  treeProbeMod=nil
- end
-end
-local function probeRay(ped,from,to,flags)
- local ok,ray=pcall(StartShapeTestRay,from.x,from.y,from.z,to.x,to.y,to.z,flags,ped,7)
- if not ok or not ray or ray==0 then return end
- for i=1,30 do
-  Wait(0)
-  local good,status,hit,point,normal,material,entity=pcall(function()
-   return Citizen.InvokeNative(0x4301E10C,ray,Citizen.PointerValueInt(),Citizen.PointerValueVector(),Citizen.PointerValueVector(),Citizen.PointerValueInt(),Citizen.PointerValueInt(),Citizen.ReturnResultAnyway())
-  end)
-  if not good then return nil,'material native failed: '..tostring(status) end
-  if status==0 then return end
-  if status==2 then
-   if hit==true or hit==1 then return {point=point,normal=normal,material=material,entity=entity} end
-   return
-  end
- end
-end
-RegisterCommand('gathertreeprobe',function(_,args)
- if not C.nativeDebug or treeProbeBusy or work or not usable() then return end
- if treeProbeMod or #treeProbeHides>0 then clearTreeProbe();return notice('Temporary vegetation test restored') end
- treeProbeBusy=true
- local ok,err=pcall(function()
-  local ped=PlayerPedId();local p=GetEntityCoords(ped);local f=GetEntityForwardVector(ped)
-  local contact
-  for _,flags in ipairs({1,16,256,273}) do
-   local from=vector3(p.x,p.y,p.z+1.1);local to=from+f*3.5
-   local hit,why=probeRay(ped,from,to,flags)
-   if hit and hit.point then
-    local entity=hit.entity or 0;local model,rawModel,coords=0,0,'unavailable'
-    if entity~=0 then
-     local good,h=pcall(GetEntityModel,entity);if good and type(h)=='number' then model=h&0xffffffff end
-     local raw,v=pcall(Citizen.InvokeNative,0xDA76A9F39210D365,entity,Citizen.ResultAsInteger())
-     if raw and type(v)=='number' then rawModel=v&0xffffffff end
-     local read,pos=pcall(GetEntityCoords,entity);if read then coords=tostring(pos) end
-    end
-    print(('[frontier_gathering] treeprobe flags=%d point=%s normal=%s material=%s entity=%s model=%s rawModel=%s origin=%s'):format(flags,tostring(hit.point),tostring(hit.normal),tostring(hit.material),tostring(entity),model,rawModel,coords))
-    if flags==273 or (not contact and flags==1) then contact=hit.point end
-   else print(('[frontier_gathering] treeprobe flags=%d no hit (%s)'):format(flags,tostring(why or 'none'))) end
-  end
-  if not contact then return notice('Tree probe found no nearby world collision. Face the trunk.') end
-  if args[1]~='cull' and args[1]~='hide' then return notice('Tree probe printed in F8. Use /gathertreeprobe cull or /gathertreeprobe hide for temporary tests.') end
-  local radius=math.max(.5,math.min(6.0,tonumber(args[2]) or 4.0))
-  -- Centre at the actual trunk impact height; the old ground query could land
-  -- below the placement origin on uneven terrain.
-  local x,y,z=contact.x+f.x*.55,contact.y+f.y*.55,contact.z
-  if R.protected(x,y) then return notice('Vegetation test not allowed in protected towns') end
-  if args[1]=='hide' then
-   local hashes={}
-   for _,name in ipairs(C.trees) do
-    if name:find('pine',1,true) or name:find('cedar',1,true) or name:find('fir',1,true) or name:find('spruce',1,true) then
-     local h=GetHashKey(name)&0xffffffff
-     if not hashes[h] then
-      hashes[h]=true
-      local good=pcall(Citizen.InvokeNative,0x069848B3FB3C4426,x,y,z,radius,h,true)
-      if good then treeProbeHides[#treeProbeHides+1]={x=x,y=y,z=z,radius=radius,hash=h} end
-     end
-    end
-   end
-   local active=treeProbeHides
-   print(('[frontier_gathering] treeprobe hide %d conifer model hashes center=%.3f %.3f %.3f radius=%.2f'):format(#active,x,y,z,radius))
-   notice('Temporary local conifer model-hide test active for 15 seconds; no reward.')
-   SetTimeout(15000,function()if treeProbeHides==active then clearTreeProbe();notice('Temporary vegetation test restored') end end)
-   return
-  end
-  local handle=Citizen.InvokeNative(0xFA50F79257745E74,x,y,z,radius,1,64,0,Citizen.ResultAsInteger())
-  if not handle or handle==0 then return notice('Tree-only vegetation cull returned no handle') end
-  treeProbeMod=handle
-  print(('[frontier_gathering] treeprobe cull handle=%s center=%.3f %.3f %.3f radius=%.2f'):format(handle,x,y,z,radius))
-  notice('Local tree-only cull active for 15 seconds. Check whether the mature tree disappears; no wood awarded.')
-  SetTimeout(15000,function()if treeProbeMod==handle then clearTreeProbe();notice('Temporary vegetation test restored') end end)
- end)
- treeProbeBusy=false
- if not ok then print('[frontier_gathering] treeprobe failed: '..tostring(err));clearTreeProbe() end
-end,false)
 RegisterCommand('gatherwater',function(_,args)
  local mode=args[1];if mode~='prospecting' and mode~='clay' and mode~='sand' then return notice('Use /gatherwater prospecting, clay or sand') end
  waterMode=mode;candidate=nil;notice('River activity: '..C.actions[mode].name)
@@ -518,7 +377,7 @@ CreateThread(function()
 end)
 AddEventHandler('onResourceStop',function(name)
  if name~=GetCurrentResourceName() then return end
- clearTreeProbe();clear();removeHeld();for id in pairs(hidden) do restore(id) end
+ clear();removeHeld();for id in pairs(hidden) do restore(id) end
 end)
 
 RegisterCommand('smith',function(_,args)

@@ -9,8 +9,8 @@ GatherConfig={
  tools={axe={name='Axe',grams=1800,price=1200},pickaxe={name='Pickaxe',grams=2500,price=1500},shovel={name='Shovel',grams=1700,price=1000},pan={name='Gold pan',grams=500,price=700},knife={name='Hunting knife',grams=350,price=900},rod={name='Fishing rod',grams=600,price=1000},sickle={name='Sickle',grams=650,price=850}},
  materials={crude={label='Crude iron',uses=60,yield=.85,price=.65},iron={label='Iron',uses=120,yield=1,price=1},steel={label='Steel',uses=220,yield=1.2,price=2},hardened={label='Hardened steel',uses=350,yield=1.4,price=3.5}},
  actions={
- logging={name='Chop tree',tool='axe',charges=1,regen=3600,base=4,scenario='WORLD_HUMAN_TREE_CHOP_NEW',prop='p_axe02x'},
- mining={name='Mine rock',tool='pickaxe',charges=3,regen=1800,base=3,scenario='WORLD_HUMAN_PICKAXE_WALL',prop='p_pickaxe01x'},
+ logging={name='Chop tree',tool='axe',renewable=true,base=4,scenario='WORLD_HUMAN_TREE_CHOP_NEW',prop='p_axe02x'},
+ mining={name='Mine rock',tool='pickaxe',renewable=true,base=3,scenario='WORLD_HUMAN_PICKAXE_WALL',prop='p_pickaxe01x'},
  prospecting={name='Pan for gold',tool='pan',charges=2,regen=900,base=1,scenario='WORLD_HUMAN_CROUCH_INSPECT',prop='p_goldpan01x'},
  clay={name='Dig clay',tool='shovel',charges=3,regen=1200,base=4,scenario='WORLD_HUMAN_CROUCH_INSPECT',prop='p_shovel01x'},
  sand={name='Dig sand',tool='shovel',charges=3,regen=1200,base=4,scenario='WORLD_HUMAN_CROUCH_INSPECT',prop='p_shovel01x'},
@@ -31,7 +31,7 @@ GatherConfig={
 }
 
 GatherConfig.workProfiles={
- logging={labels={'First cut','Second cut','Fell tree'},sweep=3000,width=.15},
+ logging={labels={'First cut','Second cut','Collect wood'},sweep=3000,width=.15},
  mining={labels={'Break surface','Extract material','Collect ore'},sweep=2800,width=.14},
  prospecting={labels={'Wash sediment','Separate material'},sweep=3200,width=.16},
  clay={labels={'Loosen soil','Collect clay'},sweep=2900,width=.18},
@@ -41,7 +41,9 @@ GatherConfig.workProfiles={
 GatherConfig.workLead=700
 GatherConfig.stagePause=750
 GatherConfig.focusDistance=3.5
-GatherConfig.stumpModels={'p_tree_stump_cedar_02a','p_tree_stump_cedar_01','p_stumpwoodsplit01x'}
+-- Observed on the mature pine near Valentine; not a universal wood-material list.
+GatherConfig.staticTreeMaterials={[2519482235]=true}
+GatherConfig.allowStaticTreeMaterial=true
 
 -- Large-tree origins may be buried or several metres inside the trunk.
 GatherConfig.treeReach=8.0 -- shared hard cap for offset origins

@@ -1,10 +1,20 @@
 GatherRules={}
 local R,C=GatherRules,GatherConfig
+function R.renewable(action)return C.actions[action] and C.actions[action].renewable==true end
+function R.staticTreeMaterial(m)
+ return C.allowStaticTreeMaterial and not C.strictSurvey and type(m)=='number' and math.tointeger(m)~=nil and C.staticTreeMaterials[m&0xffffffff]==true
+end
+function R.trunkPair(a,b)
+ if a.material~=b.material or a.entity~=b.entity or math.abs(a.height-b.height)<.4 then return false end
+ local dx,dy=a.point.x-b.point.x,a.point.y-b.point.y
+ return dx*dx+dy*dy<=.4^2
+end
 function R.clamp(x,lo,hi)return math.max(lo,math.min(hi,x)) end
 -- Rock origins can be underground or inside a large outcrop.
 function R.inReach(action,a,b)
  local dx,dy,dz=a.x-b.x,a.y-b.y,a.z-b.z
  if action=='mining' then return dx*dx+dy*dy<=C.rockReach^2 and math.abs(dz)<=C.rockHeight end
+ if action=='logging' and b.material then return dx*dx+dy*dy<=C.treeContactReach^2 and math.abs(dz)<=2.5 end
  if action=='logging' then return dx*dx+dy*dy<=C.treeReach^2 and math.abs(dz)<=C.treeHeight end
  return dx*dx+dy*dy+dz*dz<=C.reach^2
 end

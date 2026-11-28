@@ -54,13 +54,14 @@ local function nodeFrom(src,d)
  local a=d.action;local model=type(d.model)=='number' and math.tointeger(d.model) or 0
  model=model and model&0xffffffff or 0
  if a=='logging' or a=='mining' or a=='herbalism' then
-  if modelKinds[model]~=a then return nil,'Unsupported natural model' end
-  if R.protected(d.x,d.y) and a=='logging' then return nil,'Protected town trees' end
+  if modelKinds[model]~=a and not (a=='logging' and model==0 and R.staticTreeMaterial(d.material)) then return nil,'Unsupported natural model' end
+  if a=='logging' and (R.protected(d.x,d.y) or R.protected(pos.x,pos.y)) then return nil,'Protected town trees' end
  else
   model=0
   if not R.region(pos.x,pos.y) then return nil,'Find an eligible river reach' end
  end
- local n={id=R.nodeKey(a,d.x,d.y,d.z,model),action=a,model=model,x=d.x,y=d.y,z=d.z,item=herbItems[model]}
+ local n={id=R.nodeKey(a,d.x,d.y,d.z,model),action=a,model=model,x=d.x,y=d.y,z=d.z,item=herbItems[model],material=a=='logging' and model==0 and (d.material&0xffffffff) or nil}
+ if not R.inReach(a,pos,n) then return nil,'Move closer to the resource' end
  if C.strictSurvey then
   local row=MySQL.single.await('SELECT * FROM frontier_gather_survey WHERE id=?',{n.id})
   if not row and a=='logging' then row=MySQL.single.await('SELECT * FROM frontier_gather_survey WHERE id=?',{R.key(a,d.x,d.y,d.z)}) end
@@ -70,6 +71,7 @@ local function nodeFrom(src,d)
  return n
 end
 local function remaining(n)
+ if R.renewable(n.action) then return 1 end
  local row=MySQL.single.await('SELECT remaining,next_at FROM frontier_gather_nodes WHERE id=?',{n.id})
  if not row and n.action=='logging' then
   local old=MySQL.single.await('SELECT * FROM frontier_gather_nodes WHERE id=?',{R.key(n.action,n.x,n.y,n.z)})
@@ -117,7 +119,7 @@ end
 local function makeClaim(src,id,skill,d,node,left)
  local key=uuid()
  local statements={}
- if node then
+ if node and not R.renewable(node.action) then
   statements[#statements+1]={query=[[INSERT INTO frontier_gather_nodes(id,action,model,x,y,z,remaining,next_at) VALUES(?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE action=VALUES(action),model=VALUES(model),x=VALUES(x),y=VALUES(y),z=VALUES(z),remaining=VALUES(remaining),next_at=VALUES(next_at)]],
    values={node.id,node.action,node.model,node.x,node.y,node.z,left,left==0 and os.time()+C.actions[node.action].regen or 0}}
  end
@@ -135,7 +137,7 @@ local function startWork(src,w,action,label)
  for i=1,#labels do w.targets[i]=math.random(30,70)/100 end
  w.started=GetGameTimer()+C.workLead;w.expires=w.started+duration+7000
  local n=w.node
- TriggerClientEvent(E..'work',src,{token=w.token,action=action,label=label,ms=duration,roundMs=roundMs,sweepMs=sweep,width=width,targets=w.targets,stages=labels,lead=C.workLead,qte=#labels>0,point=not w.smith and n.model~=0 and {x=n.x,y=n.y,z=n.z} or nil})
+ TriggerClientEvent(E..'work',src,{token=w.token,action=action,label=label,ms=duration,roundMs=roundMs,sweepMs=sweep,width=width,targets=w.targets,stages=labels,lead=C.workLead,qte=#labels>0,point=not w.smith and (n.model~=0 or n.material) and {x=n.x,y=n.y,z=n.z,material=n.material} or nil})
 end
 RegisterNetEvent(E..'begin',function(d)
  local src=source;run(src,function()
@@ -204,7 +206,7 @@ RegisterNetEvent(E..'finish',function(token)
   local paid,why=spendWork(src,n.action,w.token);if not paid then return reject(src,why) end
   local row=makeClaim(src,w.actor,n.action,d,n,left-1)
   if not row then return reject(src,'Could not reserve resource') end
-  if left==1 then TriggerClientEvent(E..'depleted',-1,{id=n.id,action=n.action,model=n.model,x=n.x,y=n.y,z=n.z,next_at=os.time()+C.actions[n.action].regen}) end
+  if left==1 and not R.renewable(n.action) then TriggerClientEvent(E..'depleted',-1,{id=n.id,action=n.action,model=n.model,x=n.x,y=n.y,z=n.z,next_at=os.time()+C.actions[n.action].regen}) end
   release(src);TriggerClientEvent(E..'end',src);recover(src,row)
  end)
 end)
@@ -214,7 +216,7 @@ RegisterNetEvent(E..'world',function()
  local src=source;if not ready then return end
  local now=GetGameTimer();if worldLast[src] and now-worldLast[src]<3000 then return end;worldLast[src]=now
  local p=position(src);if not p then return end
- local rows=MySQL.query.await('SELECT id,action,model,x,y,z,next_at FROM frontier_gather_nodes WHERE remaining=0 AND next_at>? AND x BETWEEN ? AND ? AND y BETWEEN ? AND ? LIMIT 500',{os.time(),p.x-C.stream,p.x+C.stream,p.y-C.stream,p.y+C.stream})
+ local rows=MySQL.query.await("SELECT id,action,model,x,y,z,next_at FROM frontier_gather_nodes WHERE action NOT IN ('logging','mining') AND remaining=0 AND next_at>? AND x BETWEEN ? AND ? AND y BETWEEN ? AND ? LIMIT 500",{os.time(),p.x-C.stream,p.x+C.stream,p.y-C.stream,p.y+C.stream})
  local ok,active=inv:GetEquippedGatheringTool(src)
  if ok then TriggerClientEvent(E..'world',src,rows or {},active or false)
  else TriggerClientEvent(E..'world',src,rows or {}) end

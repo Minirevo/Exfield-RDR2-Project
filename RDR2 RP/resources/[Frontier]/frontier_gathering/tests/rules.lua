@@ -42,3 +42,15 @@ assert(R.nodeKey('logging',10,10,10,123)~=R.nodeKey('logging',11,10,10,123))
 assert(R.nodeKey('logging',10,10,10,123)~=R.nodeKey('logging',10,10,10,124))
 assert(R.sameTree({x=10,y=10,z=10,model='123'},{x=10.2,y=10,z=10,model=123}))
 assert(not R.sameTree({x=10,y=10,z=10,model=123},{x=11,y=10,z=10,model=123}))
+
+assert(R.renewable('logging') and R.renewable('mining'))
+assert(not R.renewable('herbalism') and not R.renewable('prospecting'))
+assert(R.staticTreeMaterial(-1775485061) and R.staticTreeMaterial(2519482235))
+assert(not R.staticTreeMaterial(0) and not R.staticTreeMaterial('2519482235'))
+assert(R.inReach('logging',p,{x=2,y=0,z=1,material=2519482235}))
+assert(not R.inReach('logging',p,{x=4,y=0,z=1,material=2519482235}))
+local a={material=2519482235,entity=4,height=.55,point={x=1,y=0,z=.55}}
+local b={material=2519482235,entity=4,height=1.1,point={x=1.1,y=0,z=1.1}}
+assert(R.trunkPair(a,b));b.point.x=2;assert(not R.trunkPair(a,b))
+GatherConfig.strictSurvey=true;assert(not R.staticTreeMaterial(-1775485061));GatherConfig.strictSurvey=false
+print('Repeatable resources and mature tree material passed')
