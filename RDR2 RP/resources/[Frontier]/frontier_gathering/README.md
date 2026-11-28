@@ -59,3 +59,6 @@ Trees and rocks remain visible and can be harvested repeatedly without depletion
 
 ## Native hunting knife bridge
 Equip a working Frontier hunting knife from the satchel or toolbelt. Gathering temporarily supplies the native `WEAPON_MELEE_KNIFE` without creating a second inventory item or forcing it into the player's hand. Use the normal RDR2 skinning interaction. The server still verifies the selected Frontier knife instance and applies wear, rewards and XP through the existing claim transaction. Holstering, switching tools, leaving the character session, death or stopping gathering/inventory removes only a native knife granted by this resource; an already-present native knife is not removed. Test native skinning and cleanup in RedM. No SQL changes. Fishing is unchanged.
+
+## Native skinning pelt cleanup
+After the server successfully completes a hunting reward, it acknowledges the matching animal network ID. The client waits briefly for the native carried pelt, verifies it is a pelt and not an animal, and removes only that captured entity if it is still carried by the same player. No cleanup on rejected rewards; no change to inventory items, fishing, tool wear or XP. No SQL migration. Verify in RedM that the native skinning animation finishes and the pelt disappears from the hands, while the carcass remains.

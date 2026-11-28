@@ -300,7 +300,9 @@ local function nativeClaim(src,net,skill,toolKind,lookup,dead,reportedModel,repo
  entityClaims[net]={ent=ent}
  local row=makeClaim(src,id,skill,d)
  if not row then entityClaims[net]=nil;return false end
- recover(src,row);return true
+ local rewarded=recover(src,row)
+ if skill=='hunting' and rewarded then TriggerClientEvent(E..'skinRewarded',src,net) end
+ return true
 end
 RegisterNetEvent(E..'skin',function(net,model,dead)
  local src=source;if not C.nativeHunting then return end

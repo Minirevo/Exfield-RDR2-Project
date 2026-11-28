@@ -393,6 +393,48 @@ CreateThread(function()
  end
 end)
 CreateThread(function()while true do TriggerServerEvent(E..'world');Wait(5000) end end)
+-- Native skinning leaves a physical pelt in the player's hands. Only
+-- consume that visual entity after the matching Frontier reward is secured.
+local skinPending
+local function carriedPelt(ped)
+ local ok,obj=pcall(Citizen.InvokeNative,0xD806CD2A4F2C2996,ped,Citizen.ResultAsInteger())
+ if not ok or type(obj)~='number' or obj==0 or not DoesEntityExist(obj) then return end
+ local valid,pelt=pcall(GetIsCarriablePelt,obj)
+ local checked,animal=pcall(GetIsAnimal,obj)
+ if valid and (pelt==true or pelt==1) and checked and (animal==false or animal==0) then return obj end
+end
+local function trackSkin(net,animal)
+ local ped=PlayerPedId()
+ if skinPending and skinPending.net==net and GetGameTimer()<skinPending.expires then return false end
+ local s={net=net,ped=ped,animal=animal,expires=GetGameTimer()+8000}
+ skinPending=s
+ -- The loot event can arrive before the skinning animation attaches its pelt.
+ CreateThread(function()
+  while skinPending==s and GetGameTimer()<s.expires and PlayerPedId()==ped and DoesEntityExist(ped) do
+   local held=carriedPelt(ped)
+   if not s.pelt and held and held~=s.animal then s.pelt=held end
+   if s.confirmed and s.pelt then
+    if not DoesEntityExist(s.pelt) or held~=s.pelt then break end
+    if not NetworkGetEntityIsNetworked(s.pelt) or NetworkHasControlOfEntity(s.pelt) then
+     SetEntityAsMissionEntity(s.pelt,true,true)
+     DeleteEntity(s.pelt)
+     if DoesEntityExist(s.pelt) and carriedPelt(ped)==s.pelt then
+      pcall(Citizen.InvokeNative,0x5E94EA09E7207C16,s.pelt)
+     end
+     if not DoesEntityExist(s.pelt) or carriedPelt(ped)~=s.pelt then break end
+    else NetworkRequestControlOfEntity(s.pelt) end
+   end
+   Wait(100)
+  end
+  if skinPending==s then skinPending=nil end
+ end)
+ return true
+end
+RegisterNetEvent(E..'skinRewarded',function(net)
+ if source~=65535 then return end
+ local s=skinPending
+ if s and s.net==net and GetGameTimer()<s.expires then s.confirmed=true end
+end)
 CreateThread(function()
  if not C.nativeHunting then return end
  while true do
@@ -406,7 +448,8 @@ CreateThread(function()
       local model=GetEntityModel(ped)&0xffffffff
       local dead=IsEntityDead(ped) or IsPedDeadOrDying(ped,true)
       if NetworkGetEntityIsNetworked(ped) then
-       TriggerServerEvent(E..'skin',NetworkGetNetworkIdFromEntity(ped),model,dead==true or dead==1)
+       local net=NetworkGetNetworkIdFromEntity(ped)
+       if trackSkin(net,ped) then TriggerServerEvent(E..'skin',net,model,dead==true or dead==1) end
       else
        notice('This animal is not networked; its reward cannot be verified.')
       end
