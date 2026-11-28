@@ -30,4 +30,6 @@ The client logs both the received target and resulting position in F8, so a fail
 
 Player-facing messages are German. The resource does not depend on VORP or Frontier Core.
 
-ghaxg
+
+## Admin menu (first module)
+Add `add_ace group.admin frontier.admin.menu allow` to server.cfg. /frontieradmin opens the read-only Economy overview. Start frontier_market before frontier_admin for market and ledger data; existing teleport/coords remain independent. Refresh while open, Escape closes. No balance/stock controls or other menu modules yet. Every data request checks ACE server-side. Revocation closes the menu at the next refresh. No admin database migration; see frontier_market/README.md.

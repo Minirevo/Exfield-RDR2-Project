@@ -4,6 +4,8 @@ FrontierAdminConfig = {
     TeleportCommand = 'frontier_tp',
     CoordinatesCommand = 'coords',
     TeleportAce = 'frontier.admin.teleport',
+    MenuCommand = 'frontieradmin',
+    MenuAce = 'frontier.admin.menu',
 
     CoordinateLimits = {
         x = 10000.0,

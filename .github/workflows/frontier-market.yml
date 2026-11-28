@@ -1,0 +1,26 @@
+name: Frontier Market
+on:
+  push:
+    paths:
+      - 'RDR2 RP/resources/[[]Frontier]/frontier_market/**'
+      - 'RDR2 RP/resources/[[]Frontier]/frontier_admin/**'
+      - '.github/workflows/frontier-market.yml'
+  pull_request:
+    paths:
+      - 'RDR2 RP/resources/[[]Frontier]/frontier_market/**'
+      - 'RDR2 RP/resources/[[]Frontier]/frontier_admin/**'
+      - '.github/workflows/frontier-market.yml'
+jobs:
+  observation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - name: Parse Lua and test simulation
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]/frontier_market'
+          for f in *.lua tests/*.lua; do luac5.4 -p "$f"; done
+          lua5.4 tests/rules.lua
+          cd ../frontier_admin
+          for f in *.lua client/*.lua server/*.lua; do luac5.4 -p "$f"; done
+          node --check html/app.js
