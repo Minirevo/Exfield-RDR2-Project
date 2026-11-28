@@ -1,5 +1,7 @@
 MarketConfig={
  tickSeconds=900,pollMs=15000,targetTicks=8,historyLimit=672,
+ -- Phase 2: protected real USD wallets; no commerce yet.
+ funding={enabled=true,hourlyPer100=200,capHours=4,seed={retail=1500,production=2500,wholesale=2000}},
  initialStock=.8,priceFloor=.6,priceCeiling=2.5,priceStep=.08,priceSmoothing=.35,
  regions={
   valentine={name='Valentine',population=300,focus='Livestock and agriculture',supply={meat=1.25,farm_wheat=1.15,farm_milk=1.15}},
@@ -29,7 +31,7 @@ MarketConfig={
   gather_pelt={name='Animal pelt',base=20,demand=.2,supply=.85},
   prod_leather={name='Tanned leather',base=55,demand=.2,supply=.8}
  },
- -- Inactive registry, not real inventory or bank accounts.
+ -- Registry profiles have protected wallets in Phase 2; real commerce remains disabled.
  merchants={
   valentine_store={region='valentine',name='Valentine General Store',kind='retail',products={'bread','water'}},
   valentine_baker={region='valentine',name='Valentine Bakery',kind='production',inputs={'flour'},products={'bread'}},

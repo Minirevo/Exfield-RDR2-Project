@@ -27,7 +27,7 @@ local function init()
  end
  assert(MySQL.transaction.await(statements),'Merchant registry initialization failed')
  current=loadSnapshot();ready=true
- print('[frontier_market] Ready - OBSERVATION ONLY; no economic mutations')
+ print('[frontier_market] Ready - Phase 2 funding; market prices and goods remain observational')
 end
 local function signals()
  local requests=Q([[SELECT market_id,item_id,SUM(quantity-settled_quantity) AS amount
@@ -87,6 +87,7 @@ MySQL.ready(function()
   while true do
    local ok,e=pcall(function()if not ready then init() end;tick() end)
    if not ok then report(e) end
+   if ready then MarketFunding.step() end
    if os.time()>=nextLedger then
     nextLedger=os.time()+60
     local good,data=pcall(ledger)
@@ -99,7 +100,7 @@ MySQL.ready(function()
 end)
 exports('GetAdminOverview',function()
  if GetInvokingResource()~='frontier_admin' then return false,'forbidden' end
- return true,{mode='observation',ready=ready,market=current,ledger=overview,
+ return true,{mode='funding',ready=ready,market=current,ledger=overview,funding=MarketFunding.overview(),
   marketIssue=lastError and 'Market simulation delayed; see server console' or (not current and 'Waiting for first snapshot' or nil),
   ledgerIssue=lastLedgerError or (not overview and 'Waiting for ledger snapshot' or nil),tickSeconds=C.tickSeconds,serverTime=os.time()}
 end)

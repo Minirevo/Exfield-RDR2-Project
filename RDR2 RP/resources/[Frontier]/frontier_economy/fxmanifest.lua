@@ -32,6 +32,7 @@ server_scripts {
     'server/accounts.lua',
     'server/transactions.lua',
     'server/trade_holds.lua',
+    'server/market_funding.lua',
     'server/commands.lua',
     'server/banking.lua',
 }

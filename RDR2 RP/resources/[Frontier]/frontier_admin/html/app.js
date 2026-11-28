@@ -38,6 +38,26 @@ function ledger(){
  const a=$('accounts');a.replaceChildren();
  if(Array.isArray(l?.accounts)&&l.accounts.length){const table=el('table'),thead=el('thead'),tr=el('tr');['Account owner','Type','Accounts','Balance'].forEach(x=>tr.append(el('th','',x)));thead.append(tr);table.append(thead);const tb=el('tbody');for(const x of l.accounts)row(tb,[x.owner,x.kind,number(x.count),money(x.balance)]);table.append(tb);a.append(table)}
 }
+function funding(){
+ const v=data.funding?.data,issue=data.funding?.issue;
+ $('fundingTime').textContent=v?'Last read: '+time(v.asOf)+(issue?' · stale':v.enabled?' · grants enabled':' · new grants paused'):'Not available';
+ $('fundingMetrics').replaceChildren(
+  metric('Population reserves',money(v?.populationBalance),'Protected regional wallets'),
+  metric('NPC capital balances',money(v?.merchantBalance),'Protected business wallets'),
+  metric('Market funding today',money(v?.issuedToday),'Actual ledger credits · UTC'),
+  metric('Lifetime market funding',money(v?.issued),'Actual funding since Phase 2'),
+  metric('Hourly budget ceiling',money(v?.hourly),'Across configured regions'),
+  metric('Population reserve cap',money(v?.cap),'Pending intents: '+number(v?.pending)));
+ const pop=$('populationFunding'),journal=$('fundingJournal');pop.replaceChildren();journal.replaceChildren();
+ for(const [,r] of entries(v?.regions))row(pop,[r.name,money(r.balance),money(r.hourly),money(r.cap),money(r.today),money(r.outflow)]);
+ for(const r of Array.isArray(v?.recent)?v.recent:[]){
+  const profile=(r.owner_type==='market_population'?v.regions:v.merchants)?.[r.owner_id];
+  row(journal,[profile?.name||r.owner_id,money(r.amount_minor),r.state,r.receipt||'—',time(Number(r.created))])
+ }
+ for(const [parent,n,msg] of [[pop,6,'Population funding unavailable.'],[journal,5,v?'No funding entries yet.':'Funding journal unavailable.']]){
+  if(!parent.children.length){const tr=el('tr'),td=el('td','empty',msg);td.colSpan=n;tr.append(td);parent.append(tr)}
+ }
+}
 function markets(){
  const m=data.market,regions=entries(m?.regions);
  $('marketTime').textContent=m?'Snapshot: '+time(m.created)+(data.marketIssue?' · stale':''):'Not available';
@@ -54,12 +74,12 @@ function markets(){
  if(r){for(const [id,p] of entries(m.products)){const x=r.items[id];if(x)row(tb,[p.name,number(x.shadowStock)+' / '+number(x.target),number(x.demand),number(x.offers),number(x.requests),money(x.price)])}}
  else{const tr=el('tr'),td=el('td','empty','No regional data available.');td.colSpan=6;tr.append(td);tb.append(tr)}
  const mt=$('merchants');mt.replaceChildren();
- for(const [,v] of entries(m?.merchants)){const names=ids=>(ids||[]).map(id=>m.products[id]?.name||id).join(', ');row(mt,[v.name,m.regions[v.region]?.name||v.region,v.kind,(v.inputs?.length?names(v.inputs)+' → ':'')+names(v.products)])}
- if(!m){const tr=el('tr'),td=el('td','empty','Registry unavailable.');td.colSpan=4;tr.append(td);mt.append(tr)}
+ for(const [id,v] of entries(m?.merchants)){const names=ids=>(ids||[]).map(id=>m.products[id]?.name||id).join(', ');const f=data.funding?.data?.merchants?.[id];row(mt,[v.name,m.regions[v.region]?.name||v.region,v.kind,(v.inputs?.length?names(v.inputs)+' → ':'')+names(v.products),money(f?.balance),money(f?.funding),money(f?.inflow),money(f?.outflow)])}
+ if(!m){const tr=el('tr'),td=el('td','empty','Registry unavailable.');td.colSpan=8;tr.append(td);mt.append(tr)}
 }
 function render(){
- const issue=[data.marketIssue,data.ledgerIssue].filter(Boolean).join(' · ');$('issue').hidden=!issue;$('issue').textContent=issue;
- ledger();markets();
+ const issue=[data.marketIssue,data.ledgerIssue,data.funding?.issue].filter(Boolean).join(' · ');$('issue').hidden=!issue;$('issue').textContent=issue;
+ ledger();funding();markets();
 }
 window.addEventListener('message',e=>{
  if(e.data?.type==='overview'){

@@ -50,6 +50,18 @@ function Economy.Apply(actor, kind, debitId, creditId, amount, options)
         WHERE id IN (?, ?)
     ]], { debitId, creditId })
     if not medOk then return false, medRows end
+    local marketAccount
+    for _, row in ipairs(medRows or {}) do
+        if row.owner_type == 'market_population' or row.owner_type == 'market_merchant' then
+            marketAccount = row
+            if actor ~= 'market:funding' or kind ~= 'credit' or debitId ~= 0
+                or tonumber(row.id) ~= creditId or not key:match('^market:') then
+                return false, 'forbidden'
+            end
+        end
+    end
+    if actor == 'market:funding' and not marketAccount then return false, 'forbidden' end
+
     local medDebit, medCredit, payer
     for _, row in ipairs(medRows or {}) do
         if tonumber(row.id) == debitId then payer = row end

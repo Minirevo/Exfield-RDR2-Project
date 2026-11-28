@@ -4,6 +4,6 @@ rdr3_warning 'I acknowledge that this is a prerelease build of RedM, and I am aw
 lua54 'yes'
 name 'frontier_market'
 description 'Economy V2 observation-only regional simulation'
-version '0.1.0'
-server_scripts {'@oxmysql/lib/MySQL.lua','config.lua','rules.lua','server.lua'}
+version '0.2.0'
+server_scripts {'@oxmysql/lib/MySQL.lua','config.lua','rules.lua','funding_rules.lua','funding.lua','server.lua'}
 dependencies {'oxmysql','frontier_economy','frontier_trade'}
