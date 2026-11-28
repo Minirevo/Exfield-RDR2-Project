@@ -13,6 +13,7 @@ local syncEquipped -- defined below, also receives periodic authoritative state
 local carryModels={axe='p_axe02x',pickaxe='p_pickaxe01x',shovel='p_shovel01x'}
 local carryPed,lookupCursor,lookupAt,lookupOrigin=nil,1,0,nil
 local lookupCache={}
+local staticCursor,staticOrigin,staticAt,staticCache=1,nil,0,{}
 local function notice(s)TriggerEvent('chat:addMessage',{args={'Gathering',s}})end
 local function ui(d)SendNUIMessage(d)end
 local function usable()
@@ -90,10 +91,13 @@ local function scan(mode,debugScan)
  local best,distance=nil,math.huge
  local forward=GetEntityForwardVector(ped)
  local seen,nearby={},{}
- local function consider(entity,contact)
-  if not entity or entity==0 or seen[entity] then return end;seen[entity]=true
+ local function consider(entity,contact,confirmedHash)
+  if not entity or entity==0 or entity==heldProp or entity==prop or seen[entity] then return end;seen[entity]=true
   local ok,h,v=pcall(function()return GetEntityModel(entity)&0xffffffff,GetEntityCoords(entity) end)
-  if not ok or not h or h==0 or not v then return end
+  if not ok or not h or not v then return end
+  -- Only use a supplied hash when the model-specific native returned the exact ray entity.
+  if h==0 and confirmedHash then h=confirmedHash end
+  if h==0 then return end
   local a=models[h];local d=#(p-v)
   local reason
   if not a then reason='unlisted model'
@@ -140,14 +144,14 @@ local function scan(mode,debugScan)
  -- Probe the trunk at several heights and headings; keep the canonical
  -- entity origin for persistent node IDs, not the varying collision point.
  if logging and type(StartShapeTestRay)=='function' and type(GetShapeTestResult)=='function' then
-  local rays={}
-  for _,probe in ipairs({{1.1,0},{.55,0},{1.65,0},{1.1,-.28},{1.1,.28}}) do
+  local rays,staticHits={},{}
+  for _,probe in ipairs({{1.1,0,273},{.55,0,273},{1.65,0,273},{1.1,-.28,273},{1.1,.28,273},{1.1,0,256},{1.1,0,16}}) do
    local angle=probe[2];local c,s=math.cos(angle),math.sin(angle)
    local dx,dy=forward.x*c-forward.y*s,forward.x*s+forward.y*c
    local from=vector3(p.x,p.y,p.z+probe[1])
    local to=vector3(from.x+dx*C.treeContactReach,from.y+dy*C.treeContactReach,from.z)
-   local ok,ray=pcall(StartShapeTestRay,from.x,from.y,from.z,to.x,to.y,to.z,273,ped,7)
-   if ok and ray and ray~=0 then rays[#rays+1]={handle=ray,from=from,angle=angle,height=probe[1]} end
+   local ok,ray=pcall(StartShapeTestRay,from.x,from.y,from.z,to.x,to.y,to.z,probe[3],ped,7)
+   if ok and ray and ray~=0 then rays[#rays+1]={handle=ray,from=from,angle=angle,height=probe[1],flags=probe[3]} end
   end
   for frame=1,8 do
    if #rays==0 then break end
@@ -164,15 +168,60 @@ local function scan(mode,debugScan)
        if readable and h then model=h&0xffffffff end
       end
       local dist=point and #(point-ray.from) or C.treeContactReach
-      if debugScan then print(('[frontier_gathering] trunk ray height=%.2f angle=%.2f hit=%.2fm entity=%s model=%s kind=%s'):format(ray.height,ray.angle,dist,tostring(obj),model,models[model] or 'unlisted/no entity')) end
+      if debugScan then print(('[frontier_gathering] trunk ray flags=%d height=%.2f angle=%.2f hit=%.2fm entity=%s model=%s kind=%s point=%s'):format(ray.flags,ray.height,ray.angle,dist,tostring(obj),model,models[model] or 'unlisted/no entity',tostring(point))) end
       if model~=0 and models[model]=='logging' and dist<=C.treeContactReach+.05 then
        seen[obj]=nil;consider(obj,dist+math.abs(ray.angle))
+      elseif model==0 and point and dist<=C.treeContactReach+.05 and ray.flags~=16 then
+       staticHits[#staticHits+1]={entity=obj,point=point,score=dist+math.abs(ray.angle),flags=ray.flags}
       end
      end
     end
    end
   end
   if debugScan and #rays>0 then print(('[frontier_gathering] %d trunk rays still pending'):format(#rays)) end
+  -- Some world collisions return a handle but no model. Search the static
+  -- building pool by known tree hash, plus a contact-centred object lookup.
+  -- Never turn unidentified collision geometry into a harvestable node.
+  if #staticHits>0 and (distance>=0 or debugScan) then
+   table.sort(staticHits,function(a,b)
+    if (a.flags==256)~=(b.flags==256) then return a.flags==256 end
+    return a.score<b.score
+   end)
+   local hit=staticHits[1];local q=hit.point;local now=GetGameTimer()
+   if not staticOrigin or #(q-staticOrigin)>2 then staticOrigin=q;staticCursor=1;staticAt=0;staticCache={} end
+   local function match(obj,h,method)
+    if not obj or obj==0 or obj==heldProp or obj==prop then return false end
+    local ok,m,v=pcall(function()return GetEntityModel(obj)&0xffffffff,GetEntityCoords(obj) end)
+    if not ok or not v or not m or not R.inReach('logging',p,v) then return false end
+    local exact=false
+    for _,r in ipairs(staticHits) do if r.entity and r.entity~=0 and obj==r.entity then exact=true;break end end
+    if m~=h and not (m==0 and exact) then return false end
+    local dx,dy=v.x-q.x,v.y-q.y
+    if not exact and (dx*dx+dy*dy>2.5^2 or math.abs(v.z-q.z)>C.treeHeight) then return false end
+    if debugScan then print(('[frontier_gathering] static tree match via %s hash=%s entity=%s exact=%s origin=%s'):format(method,h,obj,tostring(exact),tostring(v))) end
+    seen[obj]=nil;consider(obj,hit.score+(exact and 0 or .5),exact and h or nil)
+    return true
+   end
+   for obj,e in pairs(staticCache) do
+    if e.untilAt<now or not match(obj,e.hash,e.method) then staticCache[obj]=nil end
+   end
+   if debugScan or now>=staticAt then
+    staticAt=now+500
+    local count=debugScan and #C.trees or math.min(24,#C.trees)
+    for i=1,count do
+     local name=C.trees[staticCursor];staticCursor=staticCursor%#C.trees+1
+     local h=GetHashKey(name)&0xffffffff
+     local ok,obj=pcall(Citizen.InvokeNative,0x66B2B83B94B22458,h,Citizen.ResultAsInteger())
+     if ok and match(obj,h,'building pool') then staticCache[obj]={hash=h,method='building pool',untilAt=now+6000} end
+     if type(GetClosestObjectOfType)=='function' then
+      local found,ent=pcall(GetClosestObjectOfType,q.x,q.y,p.z,4.0,h,false,true,true)
+      if found and match(ent,h,'contact lookup') then staticCache[ent]={hash=h,method='contact lookup',untilAt=now+6000} end
+     end
+     if not debugScan and distance<0 then break end
+    end
+   end
+   if debugScan and distance>=0 then print('[frontier_gathering] static collision unresolved: no verified tree model at contact') end
+  end
  end
  -- A manual mining search additionally tries the known models directly.
  if mode=='mining' and not best and type(GetClosestObjectOfType)=='function' then
@@ -249,7 +298,7 @@ CreateThread(function()
     while not HasModelLoaded(h) and GetGameTimer()<deadline do Wait(20) end
     if HasModelLoaded(h) and equippedTool and equippedTool.kind==kind and not work then
      local p=GetEntityCoords(ped);local obj=CreateObject(h,p.x,p.y,p.z,false,false,false,false,false)
-     if obj and obj~=0 then AttachEntityToEntity(obj,ped,GetPedBoneIndex(ped,7966),0.0,0.0,0.0,0.0,0.0,0.0,false,false,false,false,2,true,false,false);heldProp,heldPed,heldKind=obj,ped,kind;carryPose(ped,obj) end
+     if obj and obj~=0 then SetEntityCollision(obj,false,false);AttachEntityToEntity(obj,ped,GetPedBoneIndex(ped,7966),0.0,0.0,0.0,0.0,0.0,0.0,false,false,false,false,2,true,false,false);heldProp,heldPed,heldKind=obj,ped,kind;carryPose(ped,obj) end
     end
     SetModelAsNoLongerNeeded(h)
    end
