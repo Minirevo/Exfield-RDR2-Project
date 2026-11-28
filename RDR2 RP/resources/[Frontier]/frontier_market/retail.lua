@@ -145,8 +145,9 @@ local function read()
   out.shops[site]=v
  end
  out.orders=Q([[SELECT merchant,payer_type,amount,`lines`,state,receipt,cycle_key FROM frontier_market_retail ORDER BY created_at DESC LIMIT 30]])
- out.requests=Q([[SELECT p.merchant,p.item_id,r.id,r.state,r.quantity,r.settled_quantity,r.price_minor,COALESCE(r.quote_minor,r.price_minor) AS quote_minor,r.budget_minor
- FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id ORDER BY r.expires_at DESC LIMIT 30]])
+ out.requests=Q([[SELECT p.merchant,p.item_id,r.id,r.state,r.quantity,r.settled_quantity,r.price_minor,COALESCE(r.quote_minor,r.price_minor) AS quote_minor,r.budget_minor,r.active_contract,c.seller_id,d.state AS delivery_state,r.last_error
+ FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
+ LEFT JOIN frontier_trade_contracts c ON c.id=r.active_contract LEFT JOIN frontier_trade_deliveries d ON d.id=c.active_delivery ORDER BY r.expires_at DESC LIMIT 30]])
  need(out.orders and out.requests,'Retail overview unavailable');return out
 end
 MarketRetail={}

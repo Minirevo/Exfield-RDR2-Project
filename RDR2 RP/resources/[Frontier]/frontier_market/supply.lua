@@ -78,13 +78,17 @@ local function read()
  for id,p in pairs(C.supply.producers) do
   local counts=stock(id);out.producers[id]={name=C.merchants[id].name,recipe=p.recipe,output=p.output,stock=counts}
  end
- out.deliveries=need(Q([[SELECT s.*,d.state,d.claimed_at,r.buyer_id FROM frontier_market_supply s
+ out.deliveries=need(Q([[SELECT s.*,d.state,d.claimed_at,r.buyer_id, c.state AS contract_state, TIMESTAMPDIFF(SECOND,s.created_at,UTC_TIMESTAMP()) AS age_seconds FROM frontier_market_supply s
  JOIN frontier_trade_deliveries d ON d.id=s.delivery_id JOIN frontier_trade_requests r ON r.id=s.request_id
+ JOIN frontier_trade_contracts c ON c.id=s.contract_id
  ORDER BY s.created_at DESC,s.delivery_id LIMIT 40]]),'Supply overview unavailable')
  out.orders=need(Q([[SELECT r.id,r.buyer_id,r.item_id,r.quantity-r.settled_quantity AS remaining,r.state,
- COALESCE(a.ticks,0) AS ticks,r.active_contract FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
- LEFT JOIN frontier_market_supply_age a ON a.request_id=r.id WHERE r.state IN ('funding','open','refund')
+ COALESCE(a.ticks,0) AS ticks,r.active_contract,c.seller_id,d.state AS delivery_state,d.id AS delivery_id,r.last_error FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
+ LEFT JOIN frontier_market_supply_age a ON a.request_id=r.id
+ LEFT JOIN frontier_trade_contracts c ON c.id=r.active_contract LEFT JOIN frontier_trade_deliveries d ON d.id=c.active_delivery WHERE r.state IN ('funding','open','refund')
  ORDER BY r.expires_at LIMIT 50]]),'Order overview unavailable')
+ local ok,diag=T:MarketDeliveryDiagnostics();if ok then out.worker=diag end
+ local got,claims=T:MarketClaimDiagnostics();if got then out.claimErrors=claims end
  out.manufacture=need(Q([[SELECT merchant,recipe,inputs_json,item_id,quantity,batches,state FROM frontier_market_manufacture ORDER BY created_at DESC,id LIMIT 30]]),'Manufacture overview unavailable')
  return out
 end

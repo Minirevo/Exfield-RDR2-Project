@@ -2,11 +2,13 @@ local core = exports.frontier_core
 local economy = exports.frontier_economy
 local inventory = exports.frontier_inventory
 local pending = {}
+local marketErrors,marketWorker={}, {lastRun=0,issue=nil}
 
 local function db(method, sql, args)
     local ok, result = pcall(MySQL[method].await, sql, args)
     if not ok then
-        FrontierLib.Log('ERROR', GetCurrentResourceName(), 'Trade delivery database call failed', { method = method })
+        FrontierLib.Log('ERROR', GetCurrentResourceName(), 'Trade delivery database call failed', { method = method, error = tostring(result):sub(1,500) })
+        marketWorker.issue=tostring(result):sub(1,300)
         return nil
     end
     return result
@@ -134,25 +136,40 @@ command('handelsabholung', function(source, character, args)
 end)
 
 local reject = { insufficient_stock = true, not_found = true, weight = true, slots = true, invalid_item = true }
+local function diagnostic(row,stage,reason)
+    if not row.market_supply then return end
+    local message=tostring(reason or 'unknown_error'):sub(1,200)
+    local old=marketErrors[row.id]
+    if not old or old.stage~=stage or old.reason~=message then
+        print(('[frontier_trade/market] %s %s: %s'):format(row.id,stage,message))
+    end
+    marketErrors[row.id]={stage=stage,reason=message,at=os.time()}
+end
 local function step(row)
     if row.state == 'stock' then
         local ok, reason
         if row.market_supply then ok,reason=inventory:ReserveMarketSupply(row.id)
         else ok,reason=inventory:ReserveTradeDelivery(row.id, row.seller_id, row.item_id, tonumber(row.quantity)) end
         if ok then
-            db('update', "UPDATE frontier_trade_deliveries SET state='payment' WHERE id=? AND state='stock'", { row.id })
-            return
+            local changed=db('update', "UPDATE frontier_trade_deliveries SET state='payment',retry_at=UTC_TIMESTAMP() WHERE id=? AND state='stock'", { row.id })
+            if changed==1 then marketErrors[row.id]=nil;return true end
+            return false,'stock confirmation','state update failed'
         end
-        if reject[reason] then procedure('reject', row.id); return end
-    else
-        local ok = economy:PayTradeDelivery(row.request_id, row.id, row.seller_id, tonumber(row.seller_bank),
-            tonumber(row.quantity) * tonumber(row.price_minor))
-        if ok then procedure('complete', row.id); return end
+        if reject[reason] then
+            if procedure('reject', row.id) then
+                diagnostic(row,'rejected',reason)
+                return true
+            end
+            return false,'stock rejection',reason
+        end
+        return false,'stock reservation',reason
     end
-    db('update', [[
-        UPDATE frontier_trade_deliveries SET retry_at=DATE_ADD(UTC_TIMESTAMP(), INTERVAL 30 SECOND)
-        WHERE id=? AND state=?
-    ]], { row.id, row.state })
+    local ok,reason=economy:PayTradeDelivery(row.request_id, row.id, row.seller_id, tonumber(row.seller_bank),
+        tonumber(row.quantity) * tonumber(row.price_minor))
+    if not ok then return false,'payment',reason end
+    if not procedure('complete', row.id) then return false,'contract completion','procedure failed or unavailable' end
+    marketErrors[row.id]=nil
+    return true
 end
 
 local function run()
@@ -161,25 +178,42 @@ local function run()
           AND active_delivery IS NULL ORDER BY due_at,id LIMIT 20
     ]])
     if expired then for _, row in ipairs(expired) do procedure('expire', row.id) end end
+    -- Detect NPC routing by its persisted dispatch row, not by a name heuristic.
     local rows = db('query', [[
         SELECT d.id,d.state,d.quantity,c.seller_id,c.seller_bank,r.id AS request_id,r.item_id,c.unit_minor AS price_minor,s.delivery_id AS market_supply
         FROM frontier_trade_deliveries d JOIN frontier_trade_contracts c ON c.id=d.contract_id
         JOIN frontier_trade_requests r ON r.id=c.request_id
         LEFT JOIN frontier_market_supply s ON s.delivery_id=d.id
         WHERE d.state IN ('stock','payment') AND d.retry_at<=UTC_TIMESTAMP()
-        ORDER BY d.retry_at,d.id LIMIT 20
+        ORDER BY d.retry_at,d.id LIMIT 40
     ]])
-    if rows then
-        for _, row in ipairs(rows) do
-            local ok = pcall(step, row)
-            if not ok then FrontierLib.Log('WARN', GetCurrentResourceName(), 'Delivery will be retried', { id = row.id }) end
+    if not rows then return end
+    marketWorker.lastRun=os.time();marketWorker.issue=nil
+    for _, row in ipairs(rows) do
+        local ran,ok,stage,reason=pcall(step,row)
+        if not ran or not ok then
+            if not ran then reason=ok;stage='worker exception' end
+            diagnostic(row,stage,reason)
+            if not row.market_supply then FrontierLib.Log('WARN',GetCurrentResourceName(),'Delivery will be retried',{id=row.id,stage=stage,issue=tostring(reason)}) end
+            db('update', [[UPDATE frontier_trade_deliveries SET retry_at=DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? SECOND)
+             WHERE id=? AND state=?]], {row.market_supply and 5 or 30,row.id,row.state})
         end
     end
+    for id,e in pairs(marketErrors) do if os.time()-e.at>3600 then marketErrors[id]=nil end end
 end
+
+exports('MarketDeliveryDiagnostics',function()
+    if GetInvokingResource()~='frontier_market' then return false,'forbidden' end
+    return true,{lastRun=marketWorker.lastRun,issue=marketWorker.issue,deliveries=marketErrors}
+end)
 
 MySQL.ready(function()
     while true do
-        run()
+        local ok,reason=pcall(run)
+        if not ok then
+            marketWorker.issue=tostring(reason):sub(1,300)
+            print('[frontier_trade/deliveries] Worker error: '..marketWorker.issue)
+        end
         Wait(TradeConfig.WorkerIntervalMs)
     end
 end)

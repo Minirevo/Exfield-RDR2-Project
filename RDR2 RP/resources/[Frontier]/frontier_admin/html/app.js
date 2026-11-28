@@ -58,6 +58,16 @@ function funding(){
   if(!parent.children.length){const tr=el('tr'),td=el('td','empty',msg);td.colSpan=n;tr.append(td);parent.append(tr)}
  }
 }
+function procurementStatus(o){
+ if(o.state==='open'&&o.active_contract){
+  if(o.delivery_state==='stock')return 'Assigned · reserving stock';
+  if(o.delivery_state==='payment')return 'Assigned · payment pending';
+  return 'Assigned · awaiting delivery';
+ }
+ if(o.state==='refund')return 'Refund pending';
+ if(o.state==='closed')return 'Closed';
+ return o.state+(o.last_error?' · '+o.last_error:'');
+}
 function retail(){
  const v=data.retail?.data;
  $('retailTime').textContent=v?'Last read: '+time(v.asOf)+(data.retail?.issue?' · stale':''):'Unavailable';
@@ -69,7 +79,7 @@ function retail(){
   let lines=[];try{lines=typeof o.lines==='string'?JSON.parse(o.lines):o.lines||[]}catch{}
   row(orders,[names[o.merchant]||o.merchant,o.payer_type+(String(o.cycle_key||'').startsWith('t:')?' · TEST':''),lines.map(l=>l.quantity+' × '+l.id).join(', '),money(o.amount),o.state,o.receipt||'—'])
  }
- for(const o of Array.isArray(v?.requests)?v.requests:[])row(req,[names[o.merchant]||o.merchant,o.item_id,number(o.settled_quantity)+' / '+number(o.quantity),money(o.quote_minor??o.price_minor)+' / '+money(o.price_minor),o.state,o.id]);
+ for(const o of Array.isArray(v?.requests)?v.requests:[])row(req,[names[o.merchant]||o.merchant,o.item_id,number(o.settled_quantity)+' / '+number(o.quantity),money(o.quote_minor??o.price_minor)+' / '+money(o.price_minor),procurementStatus(o),o.id]);
  for(const [p,msg] of [[stock,'Real stock unavailable.'],[orders,v?'No retail purchases yet.':'Retail unavailable.'],[req,v?'No procurement requests yet.':'Procurement unavailable.']]){
   if(!p.children.length){const tr=el('tr'),td=el('td','empty',msg);td.colSpan=6;tr.append(td);p.append(tr)}
  }
@@ -85,14 +95,19 @@ function supply(){
  for(const [,m] of entries(v?.producers))row(p,[m.name,m.recipe,goods(m.output),counts(m.stock)]);
  for(const r of Array.isArray(v?.orders)?v.orders:[]){
   const min=Number(r.ticks||0)*15,age=Math.floor(min/60)+'h '+(min%60)+'m';
-  row(o,[name(r.buyer_id),goods(r.item_id),number(r.remaining),age,r.active_contract?'Assigned':r.state,r.id])
+  row(o,[name(r.buyer_id),goods(r.item_id),number(r.remaining),age,procurementStatus(r),r.id])
  }
- for(const r of Array.isArray(v?.deliveries)?v.deliveries:[])row(d,[name(r.supplier),name(r.buyer_id),r.source_kind,goods(r.item_id)+' × '+number(r.quantity),money(Number(r.quantity)*Number(r.unit_minor)),r.claimed_at?'Received':r.state,r.delivery_id]);
+ for(const r of Array.isArray(v?.deliveries)?v.deliveries:[]){
+  const e=v?.claimErrors?.[r.delivery_id]||v?.worker?.deliveries?.[r.delivery_id];
+  const state=r.claimed_at?'Received':r.state==='complete'?'Paid · awaiting collection':r.state==='stock'?'Reserving stock':r.state==='payment'?'Payment / settlement':r.state;
+  row(d,[name(r.supplier),name(r.buyer_id),r.source_kind,goods(r.item_id)+' × '+number(r.quantity),money(Number(r.quantity)*Number(r.unit_minor)),state,e?e.stage+': '+e.reason:'—',r.delivery_id])
+ }
+ $('deliveryWorker').textContent=v?.worker?(v.worker.issue?'Worker error: '+v.worker.issue:'Delivery worker last poll: '+time(v.worker.lastRun)):'Delivery worker diagnostics unavailable';
  for(const r of Array.isArray(v?.manufacture)?v.manufacture:[]){
   let input={};try{input=typeof r.inputs_json==='string'?JSON.parse(r.inputs_json):r.inputs_json||{}}catch{}
   row(j,[name(r.merchant),r.recipe,counts(input),goods(r.item_id)+' × '+number(r.quantity),number(r.batches),r.state])
  }
- for(const [parent,n,msg] of [[p,4,'Manufacturers unavailable.'],[o,6,'No outstanding procurement.'],[d,7,'No NPC deliveries yet.'],[j,6,'No production batches yet.']]){
+ for(const [parent,n,msg] of [[p,4,'Manufacturers unavailable.'],[o,6,'No outstanding procurement.'],[d,8,'No NPC deliveries yet.'],[j,6,'No production batches yet.']]){
   if(!parent.children.length){const tr=el('tr'),td=el('td','empty',v?msg:'Supply data unavailable.');td.colSpan=n;tr.append(td);parent.append(tr)}
  }
 }

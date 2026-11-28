@@ -1,5 +1,10 @@
 local Q,S,U=MySQL.query.await,MySQL.single.await,MySQL.update.await
 local function caller()return GetInvokingResource()=='frontier_market' end
+local claimErrors={}
+exports('MarketClaimDiagnostics',function()
+ if not caller() then return false,'forbidden' end
+ return true,claimErrors
+end)
 exports('ClaimMarketDeliveries',function(merchant)
  if not caller() then return false,'forbidden' end
  local rows=Q([[SELECT d.id,d.quantity,r.item_id FROM frontier_trade_deliveries d
@@ -8,10 +13,17 @@ exports('ClaimMarketDeliveries',function(merchant)
  WHERE r.buyer_id=? AND d.state='complete' AND d.claimed_at IS NULL ORDER BY d.id LIMIT 20]],{merchant})
  if not rows then return false,'database_error' end
  for _,r in ipairs(rows) do
-  local ok,e=exports.frontier_inventory:ClaimTradeDelivery(r.id,merchant,r.item_id,tonumber(r.quantity))
-  if not ok then return false,e end
-  U('UPDATE frontier_trade_deliveries SET claimed_at=UTC_TIMESTAMP() WHERE id=? AND claimed_at IS NULL',{r.id})
+  local ran,ok,e=pcall(function()return exports.frontier_inventory:ClaimTradeDelivery(r.id,merchant,r.item_id,tonumber(r.quantity)) end)
+  if ran and ok then
+   local changed=U('UPDATE frontier_trade_deliveries SET claimed_at=UTC_TIMESTAMP() WHERE id=? AND claimed_at IS NULL',{r.id})
+   if changed~=nil then claimErrors[r.id]=nil else claimErrors[r.id]={stage='claim confirmation',reason='database_error',at=os.time()} end
+  else
+   local msg=tostring(ran and e or ok):sub(1,200)
+   if not claimErrors[r.id] or claimErrors[r.id].reason~=msg then print('[frontier_trade/market] Claim '..r.id..': '..msg) end
+   claimErrors[r.id]={stage='stock collection',reason=msg,at=os.time()}
+  end
  end
+ for id,e in pairs(claimErrors) do if os.time()-e.at>3600 then claimErrors[id]=nil end end
  return true
 end)
 
