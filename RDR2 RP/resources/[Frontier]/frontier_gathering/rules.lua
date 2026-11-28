@@ -5,6 +5,7 @@ function R.clamp(x,lo,hi)return math.max(lo,math.min(hi,x)) end
 function R.inReach(action,a,b)
  local dx,dy,dz=a.x-b.x,a.y-b.y,a.z-b.z
  if action=='mining' then return dx*dx+dy*dy<=C.rockReach^2 and math.abs(dz)<=C.rockHeight end
+ if action=='logging' then return dx*dx+dy*dy<=C.treeReach^2 and math.abs(dz)<=C.treeHeight end
  return dx*dx+dy*dy+dz*dz<=C.reach^2
 end
 function R.quality(material,q,maker)
@@ -84,8 +85,20 @@ end
 function R.focusScore(p,v,forward,action)
  local dx,dy=v.x-p.x,v.y-p.y
  local d=math.sqrt(dx*dx+dy*dy)
- if (action=='logging' or action=='herbalism') and d>C.focusDistance then return nil end
+ if action=='herbalism' and d>C.focusDistance then return nil end
  local dot=d>.05 and (dx*forward.x+dy*forward.y)/d or 1
- if dot<.10 and d>1.4 then return nil end
+ if action~='logging' and dot<.10 and d>1.4 then return nil end
  return d+(1-dot)*2
+end
+
+-- Separate adjacent trees that previously shared a three-metre depletion cell.
+-- Keep R.key for legacy rows and every other resource.
+function R.nodeKey(action,x,y,z,model)
+ if action~='logging' then return R.key(action,x,y,z) end
+ local function cell(v)return math.floor(v*2+.5) end
+ return table.concat({'tree',model,cell(x),cell(y),cell(z)},':')
+end
+function R.sameTree(a,b)
+ if not a or not b or tonumber(a.model)~=tonumber(b.model) then return false end
+ return (a.x-b.x)^2+(a.y-b.y)^2+(a.z-b.z)^2<=.75^2
 end

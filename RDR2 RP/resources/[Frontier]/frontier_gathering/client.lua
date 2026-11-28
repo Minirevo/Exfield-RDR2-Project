@@ -10,7 +10,9 @@ local candidate,work,prop,waterMode,waiting=nil,nil,nil,'prospecting',0
 local hidden={}
 local equippedTool,heldProp,heldPed,heldKind=nil,nil,nil,nil
 local syncEquipped -- defined below, also receives periodic authoritative state
-local carryModels={axe='p_hatchet01x',pickaxe='p_pickaxe01x',shovel='p_shovel01x',pan='p_goldpan01x'}
+local carryModels={axe='p_axe02x',pickaxe='p_pickaxe01x',shovel='p_shovel01x'}
+local carryPed,lookupCursor,lookupAt,lookupOrigin=nil,1,0,nil
+local lookupCache={}
 local function notice(s)TriggerEvent('chat:addMessage',{args={'Gathering',s}})end
 local function ui(d)SendNUIMessage(d)end
 local function usable()
@@ -77,6 +79,12 @@ local function permitted(a)
  local tool=C.actions[a].tool
  return not tool or (equippedTool and equippedTool.kind==tool)
 end
+local function depletedNode(a,h,v)
+ local key=R.nodeKey(a,v.x,v.y,v.z,h)
+ if hidden[key] then return true end
+ if a=='logging' then return R.sameTree(hidden[R.key(a,v.x,v.y,v.z)],{model=h,x=v.x,y=v.y,z=v.z}) end
+ return false
+end
 local function scan(mode,debugScan)
  local ped=PlayerPedId();local p=GetEntityCoords(ped)
  local best,distance=nil,math.huge
@@ -87,20 +95,64 @@ local function scan(mode,debugScan)
   local ok,h,v=pcall(function()return GetEntityModel(entity)&0xffffffff,GetEntityCoords(entity) end)
   if not ok or not h or h==0 or not v then return end
   local a=models[h];local d=#(p-v)
-  if debugScan and d<15 then nearby[#nearby+1]={hash=h,kind=a or 'unknown',distance=d} end
-  if not a or (mode and mode~=a) or (not debugScan and not permitted(a)) or not R.inReach(a,p,v) then return end
+  local reason
+  if not a then reason='unlisted model'
+  elseif mode and mode~=a then reason='other activity'
+  elseif not debugScan and not permitted(a) then reason='wrong tool'
+  elseif not R.inReach(a,p,v) then reason='out of reach'
+  elseif a=='logging' and R.protected(v.x,v.y) then reason='protected town'
+  elseif depletedNode(a,h,v) then reason='depleted' end
+  if debugScan and d<18 then nearby[#nearby+1]={hash=h,kind=a or 'unknown',distance=d,reason=reason or 'eligible',x=v.x,y=v.y,z=v.z} end
+  if reason then return end
   local score=debugScan and d or R.focusScore(p,v,forward,a)
-  if not score or score>=distance or (a=='logging' and R.protected(v.x,v.y)) or hidden[R.key(a,v.x,v.y,v.z)] then return end
+  if not score or score>=distance then return end
   best={action=a,model=h,x=v.x,y=v.y,z=v.z};distance=score
  end
  local itemset=CreateItemset(true)
  if IsItemsetValid(itemset) then
-  local ok,size=pcall(Citizen.InvokeNative,0x59B57C4B06531E1E,p,math.max(C.reach,C.rockReach+3),itemset,3,Citizen.ResultAsInteger())
+  local ok,size=pcall(Citizen.InvokeNative,0x59B57C4B06531E1E,p,math.max(C.treeScanRadius,C.rockReach+3),itemset,3,Citizen.ResultAsInteger())
   if ok then for i=0,(size or 0)-1 do consider(GetIndexedItemInItemset(i,itemset)) end end
   DestroyItemset(itemset)
  end
  -- Some static props are visible through the object pool but not the itemset.
  for _,obj in ipairs(GetGamePool('CObject')) do consider(obj) end
+ -- Static vegetation is not consistently exposed by the itemset/object pool.
+ -- Use a rolling native model lookup, bounded per scan, with short-lived results.
+ if (mode=='logging' or equippedTool and equippedTool.kind=='axe' or debugScan) and type(GetClosestObjectOfType)=='function' then
+  local now=GetGameTimer()
+  if not lookupOrigin or #(p-lookupOrigin)>4 then lookupOrigin=p;lookupCache={};lookupCursor=1;lookupAt=0 end
+  if debugScan or now>=lookupAt then
+   lookupAt=now+500
+   local count=debugScan and #C.trees or C.treeLookupBatch
+   for i=1,count do
+    local name=C.trees[lookupCursor];lookupCursor=lookupCursor%#C.trees+1
+    local ok,obj=pcall(GetClosestObjectOfType,p.x,p.y,p.z,C.treeScanRadius,GetHashKey(name),false,false,false)
+    if ok and obj and obj~=0 then lookupCache[obj]=now+6000 end
+   end
+  end
+  for obj,untilAt in pairs(lookupCache) do if untilAt<now or not DoesEntityExist(obj) then lookupCache[obj]=nil else consider(obj) end end
+ end
+ -- A short forward ray can select the exact visible tree, even in dense groves.
+ -- Static world geometry without a readable entity remains deliberately ineligible.
+ if (mode=='logging' or equippedTool and equippedTool.kind=='axe' or debugScan) and type(StartShapeTestRay)=='function' and type(GetShapeTestResult)=='function' then
+  local from=vector3(p.x,p.y,p.z+1.1);local to=from+forward*C.treeReach
+  local ok,ray=pcall(StartShapeTestRay,from.x,from.y,from.z,to.x,to.y,to.z,273,ped,7)
+  if ok and ray and ray~=0 then
+   for i=1,3 do
+    Wait(0)
+    local good,status,hit,_,_,obj=pcall(GetShapeTestResult,ray)
+    if not good or status==0 then break end
+    if status==2 then
+     if (hit==true or hit==1) and obj and obj~=0 then
+      seen[obj]=nil;local before=distance;distance=math.huge
+      local prev=best;best=nil;consider(obj)
+      if not best or best.action~='logging' then best=prev;distance=before else distance=-1 end
+     end
+     break
+    end
+   end
+  end
+ end
  -- A manual mining search additionally tries the known models directly.
  if mode=='mining' and not best and type(GetClosestObjectOfType)=='function' then
   for _,name in ipairs(C.rocks) do
@@ -111,7 +163,7 @@ local function scan(mode,debugScan)
  if debugScan then
   table.sort(nearby,function(x,y)return x.distance<y.distance end)
   print(('[frontier_gathering] client position %.2f %.2f %.2f; nearby objects=%d'):format(p.x,p.y,p.z,#nearby))
-  for i=1,math.min(12,#nearby) do local n=nearby[i];print(('[frontier_gathering] model=%s kind=%s distance=%.1f'):format(n.hash,n.kind,n.distance)) end
+  for i=1,math.min(12,#nearby) do local n=nearby[i];print(('[frontier_gathering] model=%s kind=%s distance=%.1f | %s | %.2f %.2f %.2f'):format(n.hash,n.kind,n.distance,n.reason,n.x,n.y,n.z)) end
   print('[frontier_gathering] nearest compatible model (ignoring equipment): '..(best and best.action or 'none'))
  end
  if best then return best end
@@ -120,14 +172,35 @@ local function scan(mode,debugScan)
   return {action=river,model=0,x=p.x,y=p.y,z=p.z}
  end
 end
+local resetCarry
 local function clear()
+ if resetCarry then resetCarry() end
  if work then ClearPedTasksImmediately(PlayerPedId()) end
  if prop and DoesEntityExist(prop) then DetachEntity(prop,true,true);DeleteEntity(prop) end
  work,prop=nil,nil;waiting=0;ui({type='end'})
 end
 RegisterNetEvent(E..'notice',function(s)if source==65535 then waiting=0;notice(s) end end)
 RegisterNetEvent(E..'end',function()if source==65535 then clear() end end)
+resetCarry=function()
+ if not carryPed then return end
+ local ped=carryPed;carryPed=nil
+ if DoesEntityExist(ped) then
+  pcall(Citizen.InvokeNative,0x58F7DB5BD8FA2288,ped)
+  pcall(ClearPedDesiredLocoForModel,ped)
+  pcall(ClearPedDesiredLocoMotionType,ped)
+ end
+end
+local function carryPose(ped,obj)
+ if carryPed~=ped then resetCarry() end
+ pcall(Citizen.InvokeNative,0x923583741DC87BCE,ped,'arthur_healthy')
+ pcall(Citizen.InvokeNative,0x89F5E7ADECCCB49C,ped,'carry_pitchfork')
+ pcall(Citizen.InvokeNative,0x2208438012482A1A,ped,true,true)
+ pcall(ForceEntityAiAndAnimationUpdate,obj,true)
+ pcall(Citizen.InvokeNative,0x3A50753042B6891B,ped,'PITCH_FORKS')
+ carryPed=ped
+end
 local function removeHeld()
+ resetCarry()
  if heldProp and DoesEntityExist(heldProp) then DetachEntity(heldProp,true,true);DeleteEntity(heldProp) end
  heldProp,heldPed,heldKind=nil,nil,nil
 end
@@ -152,7 +225,7 @@ CreateThread(function()
     while not HasModelLoaded(h) and GetGameTimer()<deadline do Wait(20) end
     if HasModelLoaded(h) and equippedTool and equippedTool.kind==kind and not work then
      local p=GetEntityCoords(ped);local obj=CreateObject(h,p.x,p.y,p.z,false,false,false,false,false)
-     if obj and obj~=0 then AttachEntityToEntity(obj,ped,GetPedBoneIndex(ped,7966),0.0,0.0,0.0,0.0,0.0,0.0,false,false,false,false,2,true,false,false);heldProp,heldPed,heldKind=obj,ped,kind end
+     if obj and obj~=0 then AttachEntityToEntity(obj,ped,GetPedBoneIndex(ped,7966),0.0,0.0,0.0,0.0,0.0,0.0,false,false,false,false,2,true,false,false);heldProp,heldPed,heldKind=obj,ped,kind;carryPose(ped,obj) end
     end
     SetModelAsNoLongerNeeded(h)
    end
@@ -167,7 +240,7 @@ local function startAnim(d)
   if dx*dx+dy*dy>.04 then SetEntityHeading(ped,GetHeadingFromVector_2d(dx,dy));Wait(100) end
   if work~=d then return end
  end
- if a.prop then
+ if a.prop and (d.action=='logging' or d.action=='mining') then
   local h=GetHashKey(a.prop)
   if IsModelValid(h) then
    RequestModel(h);local deadline=GetGameTimer()+600
@@ -175,7 +248,7 @@ local function startAnim(d)
    if work~=d then SetModelAsNoLongerNeeded(h);return end
    if HasModelLoaded(h) then
     local p=GetEntityCoords(ped);prop=CreateObject(h,p.x,p.y,p.z,false,false,false,false,false)
-    if prop and prop~=0 then AttachEntityToEntity(prop,ped,GetPedBoneIndex(ped,7966),0.0,0.0,0.0,0.0,0.0,0.0,false,false,false,false,2,true,false,false) end
+    if prop and prop~=0 then AttachEntityToEntity(prop,ped,GetPedBoneIndex(ped,7966),0.0,0.0,0.0,0.0,0.0,0.0,false,false,false,false,2,true,false,false);carryPose(ped,prop) end
    end
    SetModelAsNoLongerNeeded(h)
   end
@@ -184,7 +257,7 @@ local function startAnim(d)
  if dict then
   RequestAnimDict(dict);local deadline=GetGameTimer()+700
   while not HasAnimDictLoaded(dict) and GetGameTimer()<deadline do Wait(10) end
-  if work==d and HasAnimDictLoaded(dict) then TaskPlayAnim(ped,dict,'pre_swing_trans_after_swing',4.0,2.0,d.ms,1,0,false,0,false,'',true);return end
+  if work==d and HasAnimDictLoaded(dict) then d.swingDict=dict;return end
  end
  if work==d then pcall(TaskStartScenarioInPlace,ped,GetHashKey(a.scenario),d.ms,true,false,false,false) end
 end
@@ -205,7 +278,7 @@ RegisterNetEvent(E..'work',function(d)
    if d.qte and elapsed>=0 then
     local round=math.floor(elapsed/d.roundMs)+1;local relative=elapsed-(round-1)*d.roundMs
     if round<=#d.targets and relative<=d.sweepMs and not d.hits[round] and IsDisabledControlJustPressed(0,0xD9D0E1C0) then
-     d.hits[round]=true;TriggerServerEvent(E..'strike',d.token,round,elapsed);ui({type='strike',round=round,position=relative/d.sweepMs})
+     d.hits[round]=true;if d.swingDict then TaskPlayAnim(PlayerPedId(),d.swingDict,'pre_swing_trans_after_swing',4.0,2.0,1600,0,0,false,0,false,'',true) end;TriggerServerEvent(E..'strike',d.token,round,elapsed);ui({type='strike',round=round,position=relative/d.sweepMs})
     end
    end
    if elapsed>=d.ms+200 then TriggerServerEvent(E..'finish',d.token);clear();return end
@@ -222,7 +295,7 @@ local function begin(mode,chosen)
  if GetGameTimer()<waiting then return notice('Waiting for gathering server response') end
  if mode and not permitted(mode) then return notice('Equip the required '..C.actions[mode].tool..' first') end
  local n=chosen or scan(mode)
- if n and (not permitted(n.action) or not R.inReach(n.action,GetEntityCoords(PlayerPedId()),n) or hidden[R.key(n.action,n.x,n.y,n.z)]) then n=nil end
+ if n and (not permitted(n.action) or not R.inReach(n.action,GetEntityCoords(PlayerPedId()),n) or depletedNode(n.action,n.model,n)) then n=nil end
  if not n then return notice('No compatible '..(mode or 'natural')..' resource nearby. /gatherdebug for diagnostics.') end
  waiting=GetGameTimer()+10000;local request=waiting;TriggerServerEvent(E..'begin',n)
  SetTimeout(10000,function()if waiting==request and not work then waiting=0;notice('No gathering server response. Check frontier_gathering startup and server console.') end end)

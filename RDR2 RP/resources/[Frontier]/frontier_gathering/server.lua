@@ -60,16 +60,21 @@ local function nodeFrom(src,d)
   model=0
   if not R.region(pos.x,pos.y) then return nil,'Find an eligible river reach' end
  end
- local n={id=R.key(a,d.x,d.y,d.z),action=a,model=model,x=d.x,y=d.y,z=d.z,item=herbItems[model]}
+ local n={id=R.nodeKey(a,d.x,d.y,d.z,model),action=a,model=model,x=d.x,y=d.y,z=d.z,item=herbItems[model]}
  if C.strictSurvey then
   local row=MySQL.single.await('SELECT * FROM frontier_gather_survey WHERE id=?',{n.id})
+  if not row and a=='logging' then row=MySQL.single.await('SELECT * FROM frontier_gather_survey WHERE id=?',{R.key(a,d.x,d.y,d.z)}) end
   if not row or tonumber(row.model)~=model or dist(row,n)>2.25 then return nil,'This resource has not been surveyed' end
-  n.x,n.y,n.z=row.x,row.y,row.z
+  n.x,n.y,n.z=row.x,row.y,row.z;n.id=R.nodeKey(a,n.x,n.y,n.z,model)
  end
  return n
 end
 local function remaining(n)
  local row=MySQL.single.await('SELECT remaining,next_at FROM frontier_gather_nodes WHERE id=?',{n.id})
+ if not row and n.action=='logging' then
+  local old=MySQL.single.await('SELECT * FROM frontier_gather_nodes WHERE id=?',{R.key(n.action,n.x,n.y,n.z)})
+  if R.sameTree(old,n) then row=old end
+ end
  local max=C.actions[n.action].charges
  if not row or tonumber(row.next_at)>0 and tonumber(row.next_at)<=os.time() then return max end
  return tonumber(row.remaining)
@@ -221,7 +226,7 @@ RegisterNetEvent(E..'survey',function(d)
   local pos=position(src);if not pos or not R.inReach(d.action,pos,d) then return end
   local m=math.tointeger(d.model or 0);if not m then return end;m=m&0xffffffff
   if modelKinds[m]~=d.action and not (m==0 and R.region(d.x,d.y) and (d.action=='prospecting' or d.action=='clay' or d.action=='sand')) then return end
-  local k=R.key(d.action,d.x,d.y,d.z)
+  local k=R.nodeKey(d.action,d.x,d.y,d.z,m)
   MySQL.update.await('INSERT INTO frontier_gather_survey(id,action,model,x,y,z) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE model=VALUES(model),x=VALUES(x),y=VALUES(y),z=VALUES(z)',{k,d.action,m,d.x,d.y,d.z})
   notice(src,'Surveyed '..k)
  end)

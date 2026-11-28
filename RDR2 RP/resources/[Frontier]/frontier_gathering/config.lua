@@ -9,7 +9,7 @@ GatherConfig={
  tools={axe={name='Axe',grams=1800,price=1200},pickaxe={name='Pickaxe',grams=2500,price=1500},shovel={name='Shovel',grams=1700,price=1000},pan={name='Gold pan',grams=500,price=700},knife={name='Hunting knife',grams=350,price=900},rod={name='Fishing rod',grams=600,price=1000},sickle={name='Sickle',grams=650,price=850}},
  materials={crude={label='Crude iron',uses=60,yield=.85,price=.65},iron={label='Iron',uses=120,yield=1,price=1},steel={label='Steel',uses=220,yield=1.2,price=2},hardened={label='Hardened steel',uses=350,yield=1.4,price=3.5}},
  actions={
- logging={name='Chop tree',tool='axe',charges=1,regen=3600,base=4,scenario='WORLD_HUMAN_TREE_CHOP_NEW',prop='p_hatchet01x'},
+ logging={name='Chop tree',tool='axe',charges=1,regen=3600,base=4,scenario='WORLD_HUMAN_TREE_CHOP_NEW',prop='p_axe02x'},
  mining={name='Mine rock',tool='pickaxe',charges=3,regen=1800,base=3,scenario='WORLD_HUMAN_PICKAXE_WALL',prop='p_pickaxe01x'},
  prospecting={name='Pan for gold',tool='pan',charges=2,regen=900,base=1,scenario='WORLD_HUMAN_CROUCH_INSPECT',prop='p_goldpan01x'},
  clay={name='Dig clay',tool='shovel',charges=3,regen=1200,base=4,scenario='WORLD_HUMAN_CROUCH_INSPECT',prop='p_shovel01x'},
@@ -42,3 +42,11 @@ GatherConfig.workLead=700
 GatherConfig.stagePause=750
 GatherConfig.focusDistance=3.5
 GatherConfig.stumpModels={'p_tree_stump_cedar_02a','p_tree_stump_cedar_01','p_stumpwoodsplit01x'}
+
+-- Large-tree origins may be buried or several metres inside the trunk.
+GatherConfig.treeReach=6.0
+GatherConfig.treeHeight=7.0
+GatherConfig.treeScanRadius=12.0
+GatherConfig.treeLookupBatch=24
+-- Additional standing-tree variants from the bundled lumberjack catalogue.
+for _,model in ipairs({'p_tree_pine_burnt_01','p_tree_pine_burnt_01a','p_tree_pine_burnt_02','p_tree_pine_burnt_02a','p_tree_engoak_dead','p_tree_maple_03_dead','p_tree_pine_dead_01','p_tree_pine_dead_02','p_tree_rusolive_dead','p_tree_rusolive_dead001','p_tree_w_r_cedar_dead','p_tree_w_r_cedar_dead_01','p_tree_w_r_cedar_dead_02','p_tree_mesquite_01_dead','p_tree_maple_dead_s_01','p_tree_apple_01','p_tree_pine_newburnt_01','p_tree_pine_newburnt_02','p_tree_pine_newburnt_03','p_tree_pine_newburnt_04','p_tree_baldcypress_01_dead','p_tree_baldcypress_03_dead','p_tree_baldcypress_04_dead'}) do GatherConfig.trees[#GatherConfig.trees+1]=model end
