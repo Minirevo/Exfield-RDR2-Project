@@ -100,9 +100,10 @@ function supply(){
  for(const r of Array.isArray(v?.deliveries)?v.deliveries:[]){
   const e=v?.claimErrors?.[r.delivery_id]||v?.worker?.deliveries?.[r.delivery_id];
   const state=r.claimed_at?'Received':r.state==='complete'?'Paid · awaiting collection':r.state==='stock'?'Reserving stock':r.state==='payment'?'Payment / settlement':r.state;
-  row(d,[name(r.supplier),name(r.buyer_id),r.source_kind,goods(r.item_id)+' × '+number(r.quantity),money(Number(r.quantity)*Number(r.unit_minor)),state,e?e.stage+': '+e.reason:'—',r.delivery_id])
+  const retry=(r.state==='stock'||r.state==='payment')&&Number(r.retry_seconds)>0?'Next retry in '+number(r.retry_seconds)+'s':'';
+  row(d,[name(r.supplier),name(r.buyer_id),r.source_kind,goods(r.item_id)+' × '+number(r.quantity),money(Number(r.quantity)*Number(r.unit_minor)),state,[e?e.stage+': '+e.reason:'',retry].filter(Boolean).join(' · ')||'—',r.delivery_id])
  }
- $('deliveryWorker').textContent=v?.worker?(v.worker.issue?'Worker error: '+v.worker.issue:'Delivery worker last poll: '+time(v.worker.lastRun)):'Delivery worker diagnostics unavailable';
+ $('deliveryWorker').textContent=v?.worker?(v.worker.issue?'Worker error: '+v.worker.issue:'Delivery worker last poll: '+time(v.worker.lastRun)+(Number.isFinite(v.databaseOffset)?' · DB offset '+number(v.databaseOffset/60)+' min':'')):'Delivery worker diagnostics unavailable';
  for(const r of Array.isArray(v?.manufacture)?v.manufacture:[]){
   let input={};try{input=typeof r.inputs_json==='string'?JSON.parse(r.inputs_json):r.inputs_json||{}}catch{}
   row(j,[name(r.merchant),r.recipe,counts(input),goods(r.item_id)+' × '+number(r.quantity),number(r.batches),r.state])
