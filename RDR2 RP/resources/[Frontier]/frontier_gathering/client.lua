@@ -34,14 +34,26 @@ local function hide(row)
    local ok,m=pcall(Citizen.InvokeNative,0xFA50F79257745E74,e.x,e.y,e.z,1.1,1,64,0,Citizen.ResultAsInteger())
    if ok and m and m~=0 then e.mod=m end
    CreateThread(function()
-    local h=GetHashKey('p_tree_stump_cedar_01');if not IsModelValid(h) then return end
-    RequestModel(h);local t=GetGameTimer()+2000
-    while not HasModelLoaded(h) and GetGameTimer()<t do Wait(20) end
-    if not HasModelLoaded(h) or hidden[row.id]~=e then SetModelAsNoLongerNeeded(h);return end
-    local ok,z=GetGroundZFor_3dCoord(e.x,e.y,e.z+3,false)
-    local obj=CreateObject(h,e.x,e.y,ok and z or e.z,false,false,false,false,false)
-    if obj and obj~=0 then FreezeEntityPosition(obj,true);e.stump=obj end
-    SetModelAsNoLongerNeeded(h)
+    for _,name in ipairs(C.stumpModels) do
+     local h=GetHashKey(name)
+     if IsModelValid(h) then
+      RequestModel(h);local t=GetGameTimer()+1200
+      while not HasModelLoaded(h) and GetGameTimer()<t do Wait(20) end
+      if hidden[row.id]~=e then SetModelAsNoLongerNeeded(h);return end
+      if HasModelLoaded(h) then
+       local ok,z=GetGroundZFor_3dCoord(e.x,e.y,e.z+5,false)
+       local ground=((ok==true or ok==1) and type(z)=='number' and math.abs(z-e.z)<6) and z or e.z
+       local obj=CreateObject(h,e.x,e.y,ground,false,false,false,false,false)
+       if obj and obj~=0 and DoesEntityExist(obj) then
+        local good,lo=pcall(GetModelDimensions,h)
+        if good and lo and type(lo.z)=='number' then SetEntityCoordsNoOffset(obj,e.x,e.y,ground-lo.z,false,false,false) end
+        SetEntityCollision(obj,false,false);FreezeEntityPosition(obj,true);e.stump=obj
+        SetModelAsNoLongerNeeded(h);return
+       end
+      end
+      SetModelAsNoLongerNeeded(h)
+     end
+    end
    end)
   end
  end
@@ -68,6 +80,7 @@ end
 local function scan(mode,debugScan)
  local ped=PlayerPedId();local p=GetEntityCoords(ped)
  local best,distance=nil,math.huge
+ local forward=GetEntityForwardVector(ped)
  local seen,nearby={},{}
  local function consider(entity)
   if not entity or entity==0 or seen[entity] then return end;seen[entity]=true
@@ -76,8 +89,9 @@ local function scan(mode,debugScan)
   local a=models[h];local d=#(p-v)
   if debugScan and d<15 then nearby[#nearby+1]={hash=h,kind=a or 'unknown',distance=d} end
   if not a or (mode and mode~=a) or (not debugScan and not permitted(a)) or not R.inReach(a,p,v) then return end
-  if d>=distance or (a=='logging' and R.protected(v.x,v.y)) or hidden[R.key(a,v.x,v.y,v.z)] then return end
-  best={action=a,model=h,x=v.x,y=v.y,z=v.z};distance=d
+  local score=debugScan and d or R.focusScore(p,v,forward,a)
+  if not score or score>=distance or (a=='logging' and R.protected(v.x,v.y)) or hidden[R.key(a,v.x,v.y,v.z)] then return end
+  best={action=a,model=h,x=v.x,y=v.y,z=v.z};distance=score
  end
  local itemset=CreateItemset(true)
  if IsItemsetValid(itemset) then
@@ -148,6 +162,11 @@ end)
 local function startAnim(d)
  removeHeld()
  local ped=PlayerPedId();local a=C.actions[d.action] or {scenario='WORLD_HUMAN_HAMMER'}
+ if d.point then
+  local p=GetEntityCoords(ped);local dx,dy=d.point.x-p.x,d.point.y-p.y
+  if dx*dx+dy*dy>.04 then SetEntityHeading(ped,GetHeadingFromVector_2d(dx,dy));Wait(100) end
+  if work~=d then return end
+ end
  if a.prop then
   local h=GetHashKey(a.prop)
   if IsModelValid(h) then
@@ -172,27 +191,38 @@ end
 RegisterNetEvent(E..'work',function(d)
  if source~=65535 then return end
  if not usable() or work then waiting=0;notice('Cannot start work: close menus, dismount and stand on land or in shallow water');TriggerServerEvent(E..'cancel');return end
- waiting=0;work=d;d.started=GetGameTimer();ui({type='work',label=d.label,ms=d.ms,target=d.target,width=d.width,qte=d.qte})
+ waiting=0;work=d;d.started=GetGameTimer()+(d.lead or C.workLead);d.hits={}
+ ui({type='work',label=d.label,ms=d.ms,roundMs=d.roundMs,sweepMs=d.sweepMs,targets=d.targets,stages=d.stages,width=d.width,qte=d.qte,elapsed=GetGameTimer()-d.started})
  CreateThread(function()startAnim(d)end)
  CreateThread(function()
+  local lastSync=-1000
   while work==d do
    local elapsed=GetGameTimer()-d.started
+   if elapsed-lastSync>=100 then lastSync=elapsed;ui({type='clock',elapsed=elapsed}) end
    if IsPedDeadOrDying(PlayerPedId(),true) or IsControlJustPressed(0,0x156F7119) then TriggerServerEvent(E..'cancel');clear();return end
+   if d.point and not R.inReach(d.action,GetEntityCoords(PlayerPedId()),d.point) then TriggerServerEvent(E..'cancel');clear();notice('Moved away from the resource');return end
    DisableControlAction(0,0xD9D0E1C0,true)
-   if d.qte and not d.hit and IsDisabledControlJustPressed(0,0xD9D0E1C0) then
-    d.hit=true;TriggerServerEvent(E..'strike',d.token);ui({type='strike'})
+   if d.qte and elapsed>=0 then
+    local round=math.floor(elapsed/d.roundMs)+1;local relative=elapsed-(round-1)*d.roundMs
+    if round<=#d.targets and relative<=d.sweepMs and not d.hits[round] and IsDisabledControlJustPressed(0,0xD9D0E1C0) then
+     d.hits[round]=true;TriggerServerEvent(E..'strike',d.token,round,elapsed);ui({type='strike',round=round,position=relative/d.sweepMs})
+    end
    end
-   if elapsed>=d.ms+150 then TriggerServerEvent(E..'finish',d.token);clear();return end
+   if elapsed>=d.ms+200 then TriggerServerEvent(E..'finish',d.token);clear();return end
    Wait(0)
   end
  end)
 end)
-local function begin(mode)
+RegisterNetEvent(E..'strikeResult',function(token,round,score)
+ if source==65535 and work and work.token==token then ui({type='result',round=round,score=score}) end
+end)
+local function begin(mode,chosen)
  if work then return notice('Already working') end
  if not usable() then return notice('Cannot gather in this state: close menus, dismount and stand on land or in shallow water') end
  if GetGameTimer()<waiting then return notice('Waiting for gathering server response') end
  if mode and not permitted(mode) then return notice('Equip the required '..C.actions[mode].tool..' first') end
- local n=scan(mode)
+ local n=chosen or scan(mode)
+ if n and (not permitted(n.action) or not R.inReach(n.action,GetEntityCoords(PlayerPedId()),n) or hidden[R.key(n.action,n.x,n.y,n.z)]) then n=nil end
  if not n then return notice('No compatible '..(mode or 'natural')..' resource nearby. /gatherdebug for diagnostics.') end
  waiting=GetGameTimer()+10000;local request=waiting;TriggerServerEvent(E..'begin',n)
  SetTimeout(10000,function()if waiting==request and not work then waiting=0;notice('No gathering server response. Check frontier_gathering startup and server console.') end end)
@@ -222,12 +252,12 @@ end,false)
 CreateThread(function()
  while true do
   Wait(600)
-  if not work and usable() then candidate=scan();ui({type='hint',label=candidate and C.actions[candidate.action].name or nil,river=candidate and candidate.model==0}) else candidate=nil;ui({type='hint'}) end
+  if not work and usable() and equippedTool and GetGameTimer()>=waiting then candidate=scan();ui({type='hint',label=candidate and C.actions[candidate.action].name or nil,river=candidate and candidate.model==0}) else candidate=nil;ui({type='hint'}) end
  end
 end)
 CreateThread(function()
  while true do
-  if candidate and not work and usable() and (IsControlJustPressed(0,C.interactControl) or IsDisabledControlJustPressed(0,C.interactControl)) then begin() end
+  if candidate and not work and usable() and (IsControlJustPressed(0,C.interactControl) or IsDisabledControlJustPressed(0,C.interactControl)) then begin(nil,candidate) end
   Wait(candidate and 0 or 150)
  end
 end)

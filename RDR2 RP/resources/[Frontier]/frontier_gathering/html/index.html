@@ -1,1 +1,32 @@
-<!doctype html><html><head><meta charset="utf-8"><style>*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:transparent;font:15px system-ui;color:#e8dcc3;pointer-events:none}aside{position:absolute;bottom:12vh;left:50%;transform:translateX(-50%);width:360px;background:#211e19ec;border:1px solid #c5a36b;border-radius:5px;padding:16px;text-align:center;box-shadow:0 8px 24px #0007}h2{font:normal 23px Georgia;margin:5px 0}small{color:#b3a58e}#bar{position:relative;background:#4b4134;height:22px;margin:12px 0}#target{position:absolute;background:#81945f;height:100%}#marker{position:absolute;width:3px;background:#fff3d6;height:100%}progress{width:100%;accent-color:#c5a36b}#hint{bottom:8vh;width:auto;padding:8px 16px}kbd{color:#c5a36b}</style></head><body><aside id="hint" hidden><kbd>E</kbd> <span id="hintText"></span><small id="river"></small></aside><aside id="work" hidden><small>FRONTIER · GATHERING</small><h2 id="title"></h2><div id="bar"><div id="target"></div><div id="marker"></div></div><p id="instruction"></p><progress id="time" max="1"></progress><small>Backspace to cancel</small></aside><script>'use strict';const $=id=>document.getElementById(id);let start=0,frame=0,hit=false;window.addEventListener('message',({data:d})=>{if(d.type==='hint'){$('hint').hidden=!d.label||!$('work').hidden;$('hintText').textContent=d.label||'';$('river').textContent=d.river?' · /gatherwater to change activity':''}else if(d.type==='work'){cancelAnimationFrame(frame);$('hint').hidden=true;$('work').hidden=false;$('title').textContent=d.label;$('bar').hidden=!d.qte;$('target').style.left=(d.target-d.width)*100+'%';$('target').style.width=d.width*200+'%';$('instruction').textContent=d.qte?'Press SPACE in the green zone':'Gathering';start=performance.now();hit=false;const tick=t=>{const e=t-start;$('time').value=Math.min(1,e/d.ms);if(!hit)$('marker').style.left=(e%1600)/16+'%';if(e<d.ms)frame=requestAnimationFrame(tick)};frame=requestAnimationFrame(tick)}else if(d.type==='strike'){hit=true;$('instruction').textContent='Strike recorded'}else if(d.type==='end'){cancelAnimationFrame(frame);$('work').hidden=true}})</script></body></html>
+<!doctype html><html><head><meta charset="utf-8"><style>*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:transparent;font:15px system-ui;color:#e8dcc3;pointer-events:none}aside{position:absolute;bottom:12vh;left:50%;transform:translateX(-50%);width:360px;background:#211e19ec;border:1px solid #c5a36b;border-radius:5px;padding:16px;text-align:center;box-shadow:0 8px 24px #0007}h2{font:normal 23px Georgia;margin:5px 0}small{color:#b3a58e}#bar{position:relative;background:#4b4134;height:22px;margin:12px 0}#target{position:absolute;background:#81945f;height:100%}#marker{position:absolute;width:3px;background:#fff3d6;height:100%}progress{width:100%;accent-color:#c5a36b}#hint{bottom:8vh;width:auto;padding:8px 16px}kbd{color:#c5a36b}#stage{color:#c5a36b;margin:8px 0}#stages{display:flex;justify-content:center;gap:6px}#stages span{width:22px;height:5px;background:#514335;border-radius:3px}#stages span[data-state=good]{background:#9eb977}#stages span[data-state=miss]{background:#be7869}#stages span[data-state=active]{background:#d4b178}#bar{overflow:hidden}#marker{transform:translateX(-50%)} </style></head><body><aside id="hint" hidden><kbd>E</kbd> <span id="hintText"></span><small id="river"></small></aside><aside id="work" hidden><small>FRONTIER · GATHERING</small><h2 id="title"></h2><p id="stage"></p><div id="stages"></div><div id="bar"><div id="target"></div><div id="marker"></div></div><p id="instruction"></p><progress id="time" max="1"></progress><small>Backspace to cancel</small></aside><script>
+'use strict';
+const $=id=>document.getElementById(id);let state=null,frame=0;
+function text(id,s){$(id).textContent=s}
+window.addEventListener('message',({data:d})=>{
+ if(d.type==='hint'){$('hint').hidden=!d.label||!$('work').hidden;text('hintText',d.label||'');text('river',d.river?' · /gatherwater to change activity':'');return}
+ if(d.type==='end'){state=null;cancelAnimationFrame(frame);$('work').hidden=true;return}
+ if(d.type==='clock'&&state){state.elapsed=Number(d.elapsed)||0;state.anchor=performance.now();return}
+ if(d.type==='strike'&&state){state.hits[d.round]=d.position;return}
+ if(d.type==='result'&&state){state.results[d.round]=d.score;return}
+ if(d.type!=='work')return;
+ cancelAnimationFrame(frame);$('hint').hidden=true;$('work').hidden=false;text('title',d.label);$('bar').hidden=!d.qte;
+ state={...d,elapsed:Number(d.elapsed)||0,anchor:performance.now(),hits:{},results:{},round:0};
+ $('stages').replaceChildren(...(d.stages||[]).map(()=>document.createElement('span')));
+ const tick=t=>{
+  const s=state;if(!s)return;
+  const clock=s.elapsed+Math.max(0,t-s.anchor),elapsed=Math.max(0,clock);
+  $('time').value=Math.min(1,elapsed/s.ms);
+  if(clock<0){text('instruction','Get ready…');$('marker').style.left='0%'}
+  else if(!s.qte){text('instruction','Harvesting…')}
+  else{
+   const round=Math.min(s.targets.length,Math.floor(elapsed/s.roundMs)+1),relative=elapsed-(round-1)*s.roundMs;
+   if(round!==s.round){s.round=round;const target=s.targets[round-1];$('target').style.left=(target-s.width)*100+'%';$('target').style.width=s.width*200+'%';text('stage',s.stages[round-1]+' · '+round+' / '+s.targets.length)}
+   const hit=s.hits[round],score=s.results[round];
+   $('marker').style.left=(hit===undefined?Math.min(1,relative/s.sweepMs):hit)*100+'%';
+   text('instruction',score!==undefined?(score>=.75?'Excellent':score>0?'Good strike':'Missed'):hit!==undefined?'Checking strike…':relative>s.sweepMs?'Next stage shortly…':'Press SPACE in the green zone');
+   [...$('stages').children].forEach((n,i)=>{const v=s.results[i+1];n.dataset.state=v!==undefined?(v>0?'good':'miss'):i+1<round?'miss':i+1===round?'active':''});
+  }
+  if(elapsed<s.ms)frame=requestAnimationFrame(tick);else text('instruction','Collecting…');
+ };text('stage',d.qte?'Prepare for work':'Harvest');frame=requestAnimationFrame(tick);
+});
+</script></body></html>

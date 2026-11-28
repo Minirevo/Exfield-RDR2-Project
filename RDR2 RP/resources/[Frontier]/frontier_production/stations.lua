@@ -6,7 +6,7 @@ C.sweepMs=2400
 C.targetWidth=.12
 -- Same material tiers and quality curve as gathering. Regression test compares both.
 local materials={crude={label='Crude iron',uses=60,yield=.85},iron={label='Iron',uses=120,yield=1},steel={label='Steel',uses=220,yield=1.2},hardened={label='Hardened steel',uses=350,yield=1.4}}
-local toolNames={axe='Axe',pickaxe='Pickaxe',shovel='Shovel',pan='Gold pan',knife='Hunting knife',rod='Fishing rod'}
+local toolNames={axe='Axe',pickaxe='Pickaxe',shovel='Shovel',pan='Gold pan',knife='Hunting knife',rod='Fishing rod',sickle='Sickle'}
 local function encodeTool(material,q,maker)
  local m=materials[material];local durability,yield=1,1
  if q<20 then durability,yield=.65,.8 elseif q<40 then durability,yield=.85,.9 elseif q<60 then durability,yield=1,1 elseif q<80 then durability,yield=1.25,1.15 elseif q<95 then durability,yield=1.5,1.3 else durability,yield=1.8,1.5 end
@@ -48,7 +48,7 @@ recipe('refine_gold_ore','smeltery','metallurgy','Smelt gold ore',{gather_gold_o
 recipe('steel','forge','blacksmithing','Refine steel',{iron_ingot=1,coal=2},'gather_steel',1,10,120)
 recipe('nails','anvil','blacksmithing','Forge nails',{iron_ingot=1},'prod_nails',8,6,60)
 recipe('horseshoe','anvil','blacksmithing','Forge horseshoe',{iron_ingot=1},'prod_horseshoe',1,8,90,true)
-for _,kind in ipairs({'axe','pickaxe','shovel','pan','knife','rod'}) do
+for _,kind in ipairs({'axe','pickaxe','shovel','pan','knife','rod','sickle'}) do
  for _,material in ipairs({'crude','iron','steel','hardened'}) do
   local metal=(material=='steel' or material=='hardened') and 'gather_steel' or 'iron_ingot'
   local cost=material=='hardened' and 3 or material=='crude' and 1 or 2
@@ -102,7 +102,7 @@ local toolTiers={crude=2,iron=3,steel=4,hardened=5}
 for id,r in pairs(C.recipes) do
  r.rounds=assert(r.material and toolTiers[r.material] or r.componentRounds or tiers[id],'Missing production tier: '..id)
  r.manual=r.rounds*C.roundMs/1000
- local kind=id:match('^tool_([^_]+)_');local labels={axe='Axes',pickaxe='Pickaxes',shovel='Shovels',pan='Gold pans',knife='Knives',rod='Fishing rods'}
+ local kind=id:match('^tool_([^_]+)_');local labels={axe='Axes',pickaxe='Pickaxes',shovel='Shovels',pan='Gold pans',knife='Knives',rod='Fishing rods',sickle='Sickles'}
  r.category=labels[kind] or (id:match('^logistics_') and 'Wagon components' or (r.quality and 'Crafted goods' or 'Materials & supplies'))
  r.difficulty=({'Basic','Easy','Intermediate','Advanced','Expert'})[r.rounds]
 end

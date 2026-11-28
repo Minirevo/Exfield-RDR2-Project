@@ -39,7 +39,7 @@ local function provisions(kind)
  item(kind,'lantern','Lantern','Tools',250,nil,'weapon_melee_lantern')
 end
 provisions('general');provisions('trading')
-for kind,t in pairs({axe={'Axe',1200},pickaxe={'Pickaxe',1500},shovel={'Shovel',1000},pan={'Gold pan',700},knife={'Hunting knife',900},rod={'Fishing rod',1000}}) do
+for kind,t in pairs({axe={'Axe',1200},pickaxe={'Pickaxe',1500},shovel={'Shovel',1000},pan={'Gold pan',700},knife={'Hunting knife',900},rod={'Fishing rod',1000},sickle={'Sickle',850}}) do
  for material,m in pairs({crude={'Crude iron',.65},iron={'Iron',1},steel={'Steel',2},hardened={'Hardened steel',3.5}}) do
   local id='gather_'..kind..'_'..material
   local name=m[1]..' '..t[1]

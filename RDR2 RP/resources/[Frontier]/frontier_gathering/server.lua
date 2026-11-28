@@ -124,6 +124,14 @@ local function sample(src,node,score,skill,tool)
  local item,count=R.reward(node.action,node,score,skill,tool and tool.metadata,math.random())
  return {kind=C.actions[node.action].tool,instance=tool and tool.instance,item=item,count=count,wear=tool and skill.wear or 0,xp=math.floor(10+10*score)}
 end
+local function startWork(src,w,action,label)
+ local duration,roundMs,sweep,width,labels=R.workTiming(action,w.skill.window)
+ w.duration=duration;w.roundMs=roundMs;w.sweepMs=sweep;w.width=width;w.targets={};w.hits={}
+ for i=1,#labels do w.targets[i]=math.random(30,70)/100 end
+ w.started=GetGameTimer()+C.workLead;w.expires=w.started+duration+7000
+ local n=w.node
+ TriggerClientEvent(E..'work',src,{token=w.token,action=action,label=label,ms=duration,roundMs=roundMs,sweepMs=sweep,width=width,targets=w.targets,stages=labels,lead=C.workLead,qte=#labels>0,point=not w.smith and n.model~=0 and {x=n.x,y=n.y,z=n.z} or nil})
+end
 RegisterNetEvent(E..'begin',function(d)
  local src=source;run(src,function()
   if sessions[src] or fishSessions[src] then return notice(src,'Already working') end
@@ -148,18 +156,16 @@ RegisterNetEvent(E..'begin',function(d)
   if cid(src)~=id or current.bucket~=w.bucket or not R.inReach(n.action,current,n) then return reject(src,'Character changed or moved away') end
   local fit,why=canWork(src,n.action);if not fit then return reject(src,why) end
   w.tool,w.skill=tool,skill
-  w.token=uuid();w.duration=n.action=='herbalism' and C.herbMs or C.workMs
-  w.target=math.random(27,73)/100;w.started=GetGameTimer();w.expires=w.started+w.duration+7000
-  TriggerClientEvent(E..'work',src,{token=w.token,action=n.action,label=a.name,ms=w.duration,target=w.target,width=.11*skill.window,qte=n.action~='herbalism'})
+  w.token=uuid();startWork(src,w,n.action,a.name)
  end)
 end)
-RegisterNetEvent(E..'strike',function(token)
- local src=source;local w=sessions[src];if not w or w.token~=token or w.hit or not w.started or cid(src)~=w.actor then return end
- local elapsed=GetGameTimer()-w.started
- if elapsed<0 or elapsed>w.duration+350 then return end
- -- Server timestamps; latency allowance is bounded, client never submits a score.
- local phase=(elapsed%1600)/1600;local distance=math.abs(phase-w.target)
- w.hit=R.clamp(1-distance/(.11*w.skill.window+.075),0,1)
+RegisterNetEvent(E..'strike',function(token,round,pressedAt)
+ local src=source;local w=sessions[src]
+ if not w or w.token~=token or not w.started or cid(src)~=w.actor or type(round)~='number' or round%1~=0 or round<1 or round>#w.targets or w.hits[round]~=nil then return end
+ local elapsed=R.captureTime(GetGameTimer()-w.started,pressedAt,GetPlayerPing(src))
+ local score=elapsed and R.strikeScore(elapsed,round,w.roundMs,w.sweepMs,w.targets[round],w.width) or 0
+ w.hits[round]=score or 0
+ TriggerClientEvent(E..'strikeResult',src,token,round,w.hits[round])
 end)
 RegisterNetEvent(E..'finish',function(token)
  local src=source;run(src,function()
@@ -172,7 +178,7 @@ RegisterNetEvent(E..'finish',function(token)
   if w.smith then
    local workshop=GetResourceState('frontier_property')=='started' and exports.frontier_property:GatheringWorkshop(src)
    if not workshop or workshop.id~=w.workshop.id then return reject(src,'Remain at the workshop') end
-   local d=w.smith;local score=w.hit or 0
+   local d=w.smith;local score=R.workScore(w)
    if not d.instance then d.metadata=R.encodeQuality(d.material,math.floor(w.skill.level*.4+score*40+workshop.equipment*.2+.5),workshop.name) end
    local fits,err=inv:GatheringSmith(src,w.actor,d,'preview:'..src,true)
    if not fits then return reject(src,'Smithing failed: '..tostring(err)) end
@@ -184,7 +190,7 @@ RegisterNetEvent(E..'finish',function(token)
   if w.tool then local ok,t=inv:GetGatheringTool(src,C.actions[n.action].tool,false,true);if not ok or t.instance~=w.tool.instance then return reject(src,'Keep the original tool equipped until work finishes') end end
   local left=remaining(n)
   if left<=0 then return reject(src,'Resource already depleted') end
-  local score=n.action=='herbalism' and .65 or w.hit or 0
+  local score=R.workScore(w)
   local d=sample(src,n,score,w.skill,w.tool)
   local fits,issue=commitHarvest(src,w.actor,d,'preview:'..src,true)
   if not fits then return reject(src,'Cannot complete: '..tostring(issue)) end
@@ -368,7 +374,7 @@ RegisterNetEvent(E..'smithBegin',function(kind,material,repair)
   local token=uuid();local now=GetGameTimer()
   local w={actor=id,node=node,bucket=pos.bucket,smith=d,workshop=workshop,token=token,skill=skill,duration=C.workMs,target=math.random(27,73)/100,started=now,expires=now+C.workMs+7000}
   sessions[src]=w;locks[node.id]=src
-  TriggerClientEvent(E..'work',src,{token=token,action='smith',label=repair and 'Repair tool' or 'Forge tool',ms=w.duration,target=w.target,width=.11*skill.window,qte=true})
+  startWork(src,w,'smith',repair and 'Repair tool' or 'Forge tool')
  end)
 end)
 

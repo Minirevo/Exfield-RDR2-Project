@@ -54,3 +54,38 @@ function R.encodeQuality(material,q,maker)
  local m=R.quality(material,q,maker)
  return ('{"condition":100,"material":%s,"materialId":%s,"quality":%d,"maxUses":%d,"uses":%d,"yield":%.4f,"manufacturer":%s}'):format(json.encode(m.material),json.encode(m.materialId),m.quality,m.maxUses,m.uses,m.yield,json.encode(m.manufacturer))
 end
+
+function R.workTiming(action,window)
+ local p=C.workProfiles[action]
+ if not p then return C.herbMs,0,0,0,{} end
+ local width=R.clamp(p.width*(tonumber(window) or 1),.08,.24)
+ local round=p.sweep+C.stagePause
+ return round*#p.labels,round,p.sweep,width,p.labels
+end
+function R.strikeScore(elapsed,round,roundMs,sweep,target,width)
+ local relative=elapsed-(round-1)*roundMs
+ if relative<0 or relative>sweep then return nil end
+ local distance=math.abs(relative/sweep-target)
+ if distance>width+1e-9 then return 0 end
+ return .25+.75*math.max(0,1-distance/width)
+end
+function R.captureTime(received,claimed,ping)
+ if type(claimed)~='number' or claimed%1~=0 or claimed<0 then return nil end
+ local budget=math.max(100,math.min(350,(tonumber(ping) or 0)+100))
+ if received-claimed < -25 or received-claimed>budget then return nil end
+ return claimed
+end
+function R.workScore(w)
+ if not w.targets or #w.targets==0 then return .65 end
+ local total=0
+ for i=1,#w.targets do total=total+(w.hits[i] or 0) end
+ return total/#w.targets
+end
+function R.focusScore(p,v,forward,action)
+ local dx,dy=v.x-p.x,v.y-p.y
+ local d=math.sqrt(dx*dx+dy*dy)
+ if (action=='logging' or action=='herbalism') and d>C.focusDistance then return nil end
+ local dot=d>.05 and (dx*forward.x+dy*forward.y)/d or 1
+ if dot<.10 and d>1.4 then return nil end
+ return d+(1-dot)*2
+end
