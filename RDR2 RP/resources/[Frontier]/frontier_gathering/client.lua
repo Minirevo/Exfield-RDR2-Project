@@ -10,6 +10,8 @@ local candidate,work,prop,waterMode,waiting=nil,nil,nil,'prospecting',0
 local hidden={}
 local equippedTool,heldProp,heldPed,heldKind=nil,nil,nil,nil
 local syncEquipped -- defined below, also receives periodic authoritative state
+local nativeKnife=GetHashKey('WEAPON_MELEE_KNIFE')
+local projectedKnifePed,knifeRetryAt=nil,0
 local carryModels={axe='p_axe02x',pickaxe='p_pickaxe01x',shovel='p_shovel01x'}
 local carryPed,lookupCursor,lookupAt,lookupOrigin=nil,1,0,nil
 local lookupCache={}
@@ -218,11 +220,48 @@ local function removeHeld()
  if heldProp and DoesEntityExist(heldProp) then DetachEntity(heldProp,true,true);DeleteEntity(heldProp) end
  heldProp,heldPed,heldKind=nil,nil,nil
 end
+-- The Frontier inventory instance owns durability and rewards. The native
+-- knife is just a temporary RDR2 skinning/animation projection, never an item.
+local function hasNativeKnife(ped)
+ local ok,has=pcall(HasPedGotWeapon,ped,nativeKnife,0,false)
+ if not ok then return nil end
+ return has==true or has==1
+end
+local function removeNativeKnife()
+ local ped=projectedKnifePed
+ if not ped then return end
+ if not DoesEntityExist(ped) then projectedKnifePed=nil;return end
+ local has=hasNativeKnife(ped)
+ if has==false then projectedKnifePed=nil;return end
+ -- Never remove a knife that was already present before Frontier equipped one.
+ pcall(function()
+  if GetPedCurrentHeldWeapon(ped)==nativeKnife then
+   SetCurrentPedWeapon(ped,GetHashKey('WEAPON_UNARMED'),false,0,false,false)
+  end
+  RemoveWeaponFromPed(ped,nativeKnife,true,0)
+ end)
+ if hasNativeKnife(ped)==false then projectedKnifePed=nil end
+end
+local function syncNativeKnife()
+ local ped=PlayerPedId()
+ local wanted=C.nativeHunting and equippedTool and equippedTool.kind=='knife'
+  and LocalPlayer.state.IsInSession and ped~=0 and DoesEntityExist(ped)
+  and not IsPedDeadOrDying(ped,true) and GetResourceState('frontier_inventory')=='started'
+ if projectedKnifePed and (not wanted or projectedKnifePed~=ped) then removeNativeKnife() end
+ if not wanted or (projectedKnifePed and projectedKnifePed~=ped) then return end
+ if hasNativeKnife(ped)~=false or GetGameTimer()<knifeRetryAt then return end
+ knifeRetryAt=GetGameTimer()+1000
+ -- Same native signature as Frontier's firearm adapter, without drawing the
+ -- weapon: the vanilla skinning interaction can draw the knife when needed.
+ local ok,err=pcall(GiveWeaponToPed,ped,nativeKnife,0,false,false,0,false,0.5,1.0,0,false,0.0,false)
+ if ok then projectedKnifePed=ped
+ elseif C.nativeDebug then print('[frontier_gathering] native knife projection failed: '..tostring(err)) end
+end
 syncEquipped=function(state)
  local nextTool=type(state)=='table' and state or nil
  if (equippedTool and equippedTool.instance)==(nextTool and nextTool.instance) then return end
  equippedTool=nextTool
- candidate=nil;ui({type='hint'});removeHeld()
+ candidate=nil;ui({type='hint'});removeHeld();syncNativeKnife()
 end
 RegisterNetEvent('frontier_inventory:equipped',function(state)
  if source~=65535 then return end
@@ -231,6 +270,8 @@ end)
 CreateThread(function()
  while true do
   Wait(300)
+  if not LocalPlayer.state.IsInSession then equippedTool=nil end
+  syncNativeKnife()
   local ped=PlayerPedId();local kind=equippedTool and equippedTool.kind;local name=kind and carryModels[kind]
   if work then
    -- Work owns its own prop and carry posture until clear().
@@ -376,8 +417,9 @@ CreateThread(function()
  end
 end)
 AddEventHandler('onResourceStop',function(name)
+ if name=='frontier_inventory' then equippedTool=nil;removeNativeKnife();return end
  if name~=GetCurrentResourceName() then return end
- clear();removeHeld();for id in pairs(hidden) do restore(id) end
+ equippedTool=nil;removeNativeKnife();clear();removeHeld();for id in pairs(hidden) do restore(id) end
 end)
 
 RegisterCommand('smith',function(_,args)
