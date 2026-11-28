@@ -382,6 +382,70 @@ RegisterCommand('gatherdebug',function()
  print(('[frontier_gathering] equipped=%s usable=%s waiting=%s actual interaction=%s'):format(equippedTool and equippedTool.kind or 'none',tostring(usable()),tostring(GetGameTimer()<waiting),actual and actual.action or 'none'))
  TriggerServerEvent(E..'debug');notice('Gathering diagnostics printed in F8 and server console.')
 end,false)
+-- Diagnostic only: no reward, database write, network event, or server-side node.
+-- Use the actual map collision point, even if no script entity can identify it.
+local treeProbeMod,treeProbeBusy=nil,false
+local function clearTreeProbe()
+ if treeProbeMod then
+  pcall(Citizen.InvokeNative,0x9CF1836C03FB67A2,Citizen.PointerValueIntInitialized(treeProbeMod),0)
+  treeProbeMod=nil
+ end
+end
+local function probeRay(ped,from,to,flags)
+ local ok,ray=pcall(StartShapeTestRay,from.x,from.y,from.z,to.x,to.y,to.z,flags,ped,7)
+ if not ok or not ray or ray==0 then return end
+ for i=1,30 do
+  Wait(0)
+  local good,status,hit,point,normal,material,entity=pcall(function()
+   return Citizen.InvokeNative(0x4301E10C,ray,Citizen.PointerValueInt(),Citizen.PointerValueVector(),Citizen.PointerValueVector(),Citizen.PointerValueInt(),Citizen.PointerValueInt(),Citizen.ReturnResultAnyway())
+  end)
+  if not good then return nil,'material native failed: '..tostring(status) end
+  if status==0 then return end
+  if status==2 then
+   if hit==true or hit==1 then return {point=point,normal=normal,material=material,entity=entity} end
+   return
+  end
+ end
+end
+RegisterCommand('gathertreeprobe',function(_,args)
+ if not C.nativeDebug or treeProbeBusy or work or not usable() then return end
+ if treeProbeMod then clearTreeProbe();return notice('Temporary vegetation test restored') end
+ treeProbeBusy=true
+ local ok,err=pcall(function()
+  local ped=PlayerPedId();local p=GetEntityCoords(ped);local f=GetEntityForwardVector(ped)
+  local contact
+  for _,flags in ipairs({1,16,256,273}) do
+   local from=vector3(p.x,p.y,p.z+1.1);local to=from+f*3.5
+   local hit,why=probeRay(ped,from,to,flags)
+   if hit and hit.point then
+    local entity=hit.entity or 0;local model,rawModel,coords=0,0,'unavailable'
+    if entity~=0 then
+     local good,h=pcall(GetEntityModel,entity);if good and type(h)=='number' then model=h&0xffffffff end
+     local raw,v=pcall(Citizen.InvokeNative,0xDA76A9F39210D365,entity,Citizen.ResultAsInteger())
+     if raw and type(v)=='number' then rawModel=v&0xffffffff end
+     local read,pos=pcall(GetEntityCoords,entity);if read then coords=tostring(pos) end
+    end
+    print(('[frontier_gathering] treeprobe flags=%d point=%s normal=%s material=%s entity=%s model=%s rawModel=%s origin=%s'):format(flags,tostring(hit.point),tostring(hit.normal),tostring(hit.material),tostring(entity),model,rawModel,coords))
+    if flags==273 or (not contact and flags==1) then contact=hit.point end
+   else print(('[frontier_gathering] treeprobe flags=%d no hit (%s)'):format(flags,tostring(why or 'none'))) end
+  end
+  if not contact then return notice('Tree probe found no nearby world collision. Face the trunk.') end
+  if args[1]~='cull' then return notice('Tree probe printed in F8. Use /gathertreeprobe cull to test temporary tree removal.') end
+  local radius=math.max(.5,math.min(2.5,tonumber(args[2]) or 1.5))
+  local x,y,z=contact.x+f.x*.55,contact.y+f.y*.55,p.z
+  local groundOK,ground=GetGroundZFor_3dCoord(x,y,p.z+2,false)
+  if (groundOK==true or groundOK==1) and type(ground)=='number' and math.abs(ground-p.z)<4 then z=ground end
+  if R.protected(x,y) then return notice('Vegetation test not allowed in protected towns') end
+  local handle=Citizen.InvokeNative(0xFA50F79257745E74,x,y,z,radius,1,64,0,Citizen.ResultAsInteger())
+  if not handle or handle==0 then return notice('Tree-only vegetation cull returned no handle') end
+  treeProbeMod=handle
+  print(('[frontier_gathering] treeprobe cull handle=%s center=%.3f %.3f %.3f radius=%.2f'):format(handle,x,y,z,radius))
+  notice('Local tree-only cull active for 15 seconds. Check whether the mature tree disappears; no wood awarded.')
+  SetTimeout(15000,function()if treeProbeMod==handle then clearTreeProbe();notice('Temporary vegetation test restored') end end)
+ end)
+ treeProbeBusy=false
+ if not ok then print('[frontier_gathering] treeprobe failed: '..tostring(err));clearTreeProbe() end
+end,false)
 RegisterCommand('gatherwater',function(_,args)
  local mode=args[1];if mode~='prospecting' and mode~='clay' and mode~='sand' then return notice('Use /gatherwater prospecting, clay or sand') end
  waterMode=mode;candidate=nil;notice('River activity: '..C.actions[mode].name)
@@ -433,7 +497,7 @@ CreateThread(function()
 end)
 AddEventHandler('onResourceStop',function(name)
  if name~=GetCurrentResourceName() then return end
- clear();removeHeld();for id in pairs(hidden) do restore(id) end
+ clearTreeProbe();clear();removeHeld();for id in pairs(hidden) do restore(id) end
 end)
 
 RegisterCommand('smith',function(_,args)
