@@ -7,7 +7,7 @@ function post(route,body={}){return fetch('https://'+GetParentResourceName()+'/'
 function unlock(){pending=false;clearTimeout(timer)}
 function request(route,body){if(pending)return;pending=true;renderBasket();if(mode==='farm')renderProducts();$('status').textContent='Processing…';timer=setTimeout(()=>{unlock();$('status').textContent='No reply. Refresh and check receipts before retrying.';renderBasket();if(mode==='farm')renderProducts()},12000);post(route,body).then(r=>{if(!r.ok){unlock();$('status').textContent='Shop closed.';renderBasket()}}).catch(()=>{unlock();$('status').textContent='Request failed.';renderBasket()})}
 function product(id){return data.catalog.find(d=>d.id===id)}
-function cap(d){return Math.min(data.maxQuantity,d.maxStack===1?1:data.maxQuantity,mode==='sell'?Number(d.owned):data.maxQuantity)}
+function cap(d){return Math.min(data.maxQuantity,d.maxStack===1?1:data.maxQuantity,mode==='sell'?Number(d.owned):(d.market?Number(d.stock||0):data.maxQuantity))}
 function adjust(id,n){const d=product(id);if(!d||pending)return;const v=Math.min(cap(d),Math.max(0,(cart.get(id)||0)+n));if(v)cart.set(id,v);else cart.delete(id);renderBasket();renderProducts()}
 function categories(){const c=$('category'),old=c.value;c.replaceChildren();for(const s of ['All categories',...new Set(data.catalog.filter(d=>d[mode]).map(d=>d.category))])el('option',s,c).value=s;c.value=[...c.options].some(o=>o.value===old)?old:'All categories'}
 function farmDelivery(root){
@@ -40,6 +40,7 @@ function renderProducts(){const root=$('products');root.replaceChildren();if(mod
  for(const d of visible){const a=el('article',undefined,root,'product'),img=el('div',undefined,a,'image');
  if(d.icon){const i=el('img',undefined,img);i.src='icons/'+d.icon+'.png';i.alt='';i.onerror=()=>{img.replaceChildren();el('span',d.category.toUpperCase(),img)}}else el('span',d.category.toUpperCase(),img);
  el('h3',d.name,a);el('div',d.spec?d.spec.slot+' · '+d.spec.capacity+' rounds · '+d.spec.ammo:d.description,a,'desc');el('div',(Number(d.grams)/1000).toFixed(2)+' kg · In satchel: '+d.owned,a,'meta');el('div',money(d[mode])+' / unit',a,'price');
+ if(d.market)el('p',d.marketUnavailable?'Market temporarily unavailable':(Number(d.stock||0)+' in stock'),a,'meta');
  button(a,cart.has(d.id)?'Add more ('+cart.get(d.id)+')':'Add to basket',()=>adjust(d.id,1),pending||(cart.get(d.id)||0)>=cap(d));
  }
  if(!visible.length)el('p',mode==='sell'?'No matching goods purchased at this counter.':'No matching goods.',root,'empty')

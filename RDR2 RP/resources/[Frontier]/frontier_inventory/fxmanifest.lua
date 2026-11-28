@@ -17,6 +17,7 @@ server_scripts {
     'server/service.lua',
     'server/ammo_recovery.lua',
     'server/interface.lua',
+    'server/market.lua',
 }
 client_script 'client/inventory.lua'
 ui_page 'html/index.html'

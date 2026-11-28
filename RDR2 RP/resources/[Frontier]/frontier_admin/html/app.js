@@ -58,6 +58,22 @@ function funding(){
   if(!parent.children.length){const tr=el('tr'),td=el('td','empty',msg);td.colSpan=n;tr.append(td);parent.append(tr)}
  }
 }
+function retail(){
+ const v=data.retail?.data;
+ $('retailTime').textContent=v?'Last read: '+time(v.asOf)+(data.retail?.issue?' · stale':''):'Unavailable';
+ const stock=$('realStock'),orders=$('retailOrders'),req=$('procurement');
+ stock.replaceChildren();orders.replaceChildren();req.replaceChildren();
+ const names={};
+ for(const [,shop] of entries(v?.shops)){names[shop.merchant]=shop.name;for(const [,item] of entries(shop.items))row(stock,[shop.name,item.name,number(item.stock)+' / '+number(item.target),number(item.minimum),money(item.price),money(item.wholesale)])}
+ for(const o of Array.isArray(v?.orders)?v.orders:[]){
+  let lines=[];try{lines=typeof o.lines==='string'?JSON.parse(o.lines):o.lines||[]}catch{}
+  row(orders,[names[o.merchant]||o.merchant,o.payer_type+(String(o.cycle_key||'').startsWith('t:')?' · TEST':''),lines.map(l=>l.quantity+' × '+l.id).join(', '),money(o.amount),o.state,o.receipt||'—'])
+ }
+ for(const o of Array.isArray(v?.requests)?v.requests:[])row(req,[names[o.merchant]||o.merchant,o.item_id,number(o.settled_quantity)+' / '+number(o.quantity),money(o.price_minor),o.state,o.id]);
+ for(const [p,msg] of [[stock,'Real stock unavailable.'],[orders,v?'No retail purchases yet.':'Retail unavailable.'],[req,v?'No procurement requests yet.':'Procurement unavailable.']]){
+  if(!p.children.length){const tr=el('tr'),td=el('td','empty',msg);td.colSpan=6;tr.append(td);p.append(tr)}
+ }
+}
 function markets(){
  const m=data.market,regions=entries(m?.regions);
  $('marketTime').textContent=m?'Snapshot: '+time(m.created)+(data.marketIssue?' · stale':''):'Not available';
@@ -83,14 +99,14 @@ function clock(){
  $('clockState').textContent=active?'TEST MODE · '+rate+'×':'Normal time · 1×';
  $('clockElapsed').textContent=active?'Simulated: '+Math.floor((c.elapsed||0)/3600)+'h '+Math.floor(((c.elapsed||0)%3600)/60)+'m · '+number(c.ticks)+' ticks':'Normal market tick: 15 min';
  $('clockNext').textContent=active?'Next tick: ~'+number(c.nextTick)+'s · funding: ~'+number(c.nextFunding)+'s':'Funding: hourly UTC';
- $('clockHelp').textContent=active?'Test projections are temporary. Actual test credits remain in capped, protected wallets when normal time resumes.':c.enabled?'Test speeds are available. Accelerated funding uses real protected wallet credits; reserve caps still apply.':'Disabled. Set frontier_market_testmode 1 in server.cfg on a private test server.';
+ $('clockHelp').textContent=active?'Test projections are temporary. Real pilot stock, purchases, contracts and wallet changes persist when normal time resumes.':c.enabled?'Test speeds are available. Real pilot transactions persist; use only on a disposable test server.':'Disabled. Set frontier_market_testmode 1 in server.cfg on a private test server.';
  for(const b of document.querySelectorAll('[data-speed]')){
   const r=Number(b.dataset.speed);b.classList.toggle('selected',r===rate);b.disabled=speedPending||(r!==1&&!c.enabled)||r===rate;
  }
 }
 function render(){
- const issue=[data.marketIssue,data.ledgerIssue,data.funding?.issue].filter(Boolean).join(' · ');$('issue').hidden=!issue;$('issue').textContent=issue;
- ledger();funding();markets();clock();
+ const issue=[data.marketIssue,data.ledgerIssue,data.funding?.issue,data.retail?.issue].filter(Boolean).join(' · ');$('issue').hidden=!issue;$('issue').textContent=issue;
+ ledger();funding();retail();markets();clock();
 }
 window.addEventListener('message',e=>{
  if(e.data?.type==='overview'){

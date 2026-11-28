@@ -79,3 +79,6 @@ end
 item('gunsmith','weapon_oil','Weapon care supplies','Maintenance',75,nil,nil)
 item('gunsmith','maintenance_parts','Workshop maintenance supplies','Maintenance',175,nil,nil)
 item('general','weapon_oil','Weapon care supplies','Maintenance',75,nil,nil)
+
+-- Phase 3 pilot: fail closed for these products even if Market is stopped.
+ShopConfig.marketPilot={valentine={bread=true,water=true},valentinebutcher={meat=true},blackwater={bread=true,water=true}}

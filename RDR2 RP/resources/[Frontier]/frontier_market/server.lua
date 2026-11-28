@@ -66,7 +66,7 @@ local function ledger()
   local amount=tonumber(b.balance) or 0
   result.total=result.total+amount
   if b.owner_type=='character' or b.owner_type=='business' then result.private=result.private+amount end
-  if b.owner_type=='trade_hold' then result.escrow=result.escrow+amount end
+  if b.owner_type=='trade_hold' or b.owner_type=='market_retail_hold' then result.escrow=result.escrow+amount end
   result.accounts[#result.accounts+1]={owner=b.owner_type,kind=b.account_type,count=tonumber(b.accounts),balance=amount}
  end
  for _,d in ipairs(days) do result.days[#result.days+1]={day=d.day,issued=tonumber(d.issued) or 0,removed=tonumber(d.removed) or 0,transferred=tonumber(d.transferred) or 0} end
@@ -138,6 +138,8 @@ MySQL.ready(function()
    if ready then
     local active=testClock
     MarketFunding.step(active and {token=active.token,hour=math.floor(active.elapsed/3600)} or nil)
+    local cycle=active and (testTick>0 and ('t:'..active.token..':'..testTick) or nil) or (not active and current and ('n:'..current.epoch) or nil)
+    MarketRetail.step(cycle)
    end
    local mode=testClock and testClock.token or 'normal'
    if os.time()>=nextLedger or lastLedgerMode~=mode then
@@ -152,7 +154,7 @@ MySQL.ready(function()
 end)
 exports('GetAdminOverview',function()
  if GetInvokingResource()~='frontier_admin' then return false,'forbidden' end
- return true,{mode='funding',ready=ready,market=testSnapshot or current,ledger=overview,funding=MarketFunding.overview(),clock=clockView(),
+ return true,{mode='commerce',ready=ready,market=testSnapshot or current,ledger=overview,funding=MarketFunding.overview(),clock=clockView(),retail=MarketRetail.overview(),
   marketIssue=lastError and 'Market simulation delayed; see server console' or (not current and 'Waiting for first snapshot' or nil),
   ledgerIssue=lastLedgerError or (not overview and 'Waiting for ledger snapshot' or nil),tickSeconds=C.tickSeconds,serverTime=os.time()}
 end)

@@ -1,0 +1,162 @@
+local C,R=MarketConfig,MarketRetailRules
+local I,E,T=exports.frontier_inventory,exports.frontier_economy,exports.frontier_trade
+local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
+local busy,ready=false,false
+local snapshot,issue,lastCycle,nextPoll,nextRead
+local function need(ok,msg)if not ok then error(tostring(msg),0) end;return ok end
+local function uuid()return need(V('SELECT LOWER(UUID())'),'UUID unavailable') end
+local function wallet(typ,id)
+ local r=S("SELECT id,balance_minor FROM frontier_economy_accounts WHERE owner_type=? AND owner_id=? AND account_type=? AND currency='USD'",{typ,id,typ=='character' and 'cash' or 'bank'})
+ if not r then return nil end
+ return {id=tonumber(r.id),balance=tonumber(r.balance_minor)}
+end
+local function stock(m)
+ local ok,data=I:MarketStock(m);need(ok,data);return data
+end
+local function seed()
+ for site,p in pairs(C.pilot) do
+  need(C.merchants[p.merchant],'Unknown pilot merchant')
+  for item,d in pairs(p.items) do
+   need(U('INSERT IGNORE INTO frontier_market_seeds(merchant,item_id,quantity) VALUES(?,?,?)',{p.merchant,item,d.seed})~=nil,'Seed journal unavailable')
+   local r=S('SELECT * FROM frontier_market_seeds WHERE merchant=? AND item_id=?',{p.merchant,item})
+   need(r,'Missing seed intent')
+   if r.state=='pending' then
+    local ok,e=I:MarketSeed(p.merchant,item,tonumber(r.quantity));need(ok,e)
+    need(U("UPDATE frontier_market_seeds SET state='done' WHERE merchant=? AND item_id=? AND state='pending'",{p.merchant,item})~=nil,'Seed completion unavailable')
+   end
+  end
+ end
+ ready=true
+end
+local function transition(id,old,new,why,receipt)
+ return U('UPDATE frontier_market_retail SET state=?,issue=?,receipt=COALESCE(NULLIF(?,''),receipt) WHERE id=? AND state=?',{new,why or '',receipt or '',id,old})
+end
+local definite={insufficient_stock=true,weight=true,slots=true,invalid_item=true,invalid_request=true,forbidden=true,quantity=true}
+local function advance(id)
+ for _=1,5 do
+  local o=S('SELECT * FROM frontier_market_retail WHERE id=?',{id})
+  if not o or o.state=='done' or o.state=='failed' then return o end
+  if o.state=='goods' then
+   local ok,e=I:MarketDeliverRetail(id)
+   if ok then transition(id,'goods','settle')
+   elseif definite[e] then transition(id,'goods','refund',e)
+   else return o end
+  else
+   local ok,e=E:MarketRetailPayment(id,o.state)
+   if ok then
+    local nextState=o.state=='pay' and 'goods' or (o.state=='settle' and 'done' or 'failed')
+    transition(id,o.state,nextState,o.issue,e.operationId)
+   elseif o.state=='pay' and (e=='insufficient_funds' or e=='invalid_amount') then transition(id,'pay','failed',e)
+   else return o end
+  end
+ end
+ return S('SELECT * FROM frontier_market_retail WHERE id=?',{id})
+end
+local function create(id,cycle,site,p,typ,owner,w,merchant,lines,amount)
+ local payload=json.encode(lines)
+ -- No nullable parameter holes: use NULLIF for optional cycle id.
+ need(U([[INSERT IGNORE INTO frontier_market_retail(id,cycle_key,site,merchant,payer_type,payer_id,payer_account,merchant_account,amount,`lines`)
+ VALUES(?,NULLIF(?,''),?,?,?,?,?,?,?,?)]],{id,cycle or '',site,p.merchant,typ,owner,w.id,merchant.id,amount,payload})~=nil,'Retail order write failed')
+ return advance(id)
+end
+local function processPlayer(id)
+ local prior=S('SELECT * FROM frontier_market_retail WHERE id=?',{id})
+ if prior then return advance(id) end
+ local o=S("SELECT * FROM frontier_shops_orders WHERE id=? AND state='market' AND mode='buy'",{id})
+ if not o then return nil end
+ local p=C.pilot[o.shop];if not p then return {state='failed',issue='Invalid pilot store'} end
+ local lines=json.decode(o.lines);local amount=R.total(p,lines)
+ if not amount or amount~=tonumber(o.total) then return {state='failed',issue='Invalid pilot basket'} end
+ local w=wallet('character',o.character_id);local m=wallet('market_merchant',p.merchant)
+ if not w or not m then return {state='pay',issue='Wallet unavailable'} end
+ if w.id~=tonumber(o.account) then return {state='failed',issue='Cash account mismatch'} end
+ return create(id,nil,o.shop,p,'character',o.character_id,w,m,lines,amount)
+end
+exports('ProcessPlayerRetail',function(id)
+ if GetInvokingResource()~='frontier_shops' or type(id)~='string' or #id~=36 or not id:match('^[a-f0-9-]+$') then return false,'forbidden' end
+ if not ready or busy then return false,'Market checkout pending' end
+ busy=true;local ok,r=pcall(processPlayer,id);busy=false
+ if not ok then print('[frontier_market/retail] '..tostring(r));return false,'Market checkout pending' end
+ if not r then return false,'Unknown checkout' end
+ return true,{state=r.state,receipt=r.receipt,issue=r.issue}
+end)
+exports('GetRetailCatalog',function(site)
+ if GetInvokingResource()~='frontier_shops' or not ready or not C.pilot[site] then return false,'Market stock unavailable' end
+ local p=C.pilot[site];local ok,counts=pcall(stock,p.merchant)
+ if not ok then return false,'Market stock unavailable' end
+ local out={};for item,d in pairs(p.items) do out[item]={stock=counts[item] or 0,price=d.retail} end
+ return true,out
+end)
+local function consume(cycle,site,p,item,d)
+ local key=cycle..':'..site..':'..item
+ local prior=S('SELECT id FROM frontier_market_retail WHERE cycle_key=?',{key})
+ if prior then advance(prior.id);return end
+ local region=C.merchants[p.merchant].region
+ local w=wallet('market_population',region);local m=wallet('market_merchant',p.merchant)
+ if not w or not m then return end
+ local counts=stock(p.merchant)
+ local demand=math.max(1,math.floor(C.products[item].demand*C.regions[region].population/100))
+ local n=R.consume(counts[item] or 0,demand,w.balance,d.retail)
+ if n>0 then create(uuid(),key,site,p,'market_population',region,w,m,{{id=item,quantity=n}},n*d.retail) end
+end
+local function procure(cycle,site,p,item,d)
+ local counts=stock(p.merchant);local n=counts[item] or 0
+ if n>d.minimum then return end
+ local m=wallet('market_merchant',p.merchant);if not m then return end
+ local key=cycle..':'..site..':'..item
+ if S('SELECT request_id FROM frontier_market_procurement WHERE cycle_key=?',{key}) then return end
+ local open=V([[SELECT COUNT(*) FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
+ WHERE p.merchant=? AND p.item_id=? AND (r.state IN ('funding','open','refund') OR EXISTS(
+ SELECT 1 FROM frontier_trade_contracts c JOIN frontier_trade_deliveries x ON x.contract_id=c.id WHERE c.request_id=r.id AND x.state='complete' AND x.claimed_at IS NULL))]],{p.merchant,item})
+ need(open~=nil,'Procurement status unavailable');if tonumber(open)>0 then return end
+ local reserved=tonumber(V("SELECT COALESCE(SUM(budget_minor),0) FROM frontier_trade_requests WHERE buyer_id=? AND state='funding'",{p.merchant}))
+ need(reserved~=nil,'Pending budget unavailable')
+ local qty=R.procure(n,d.target,m.balance,reserved,d.wholesale)
+ if qty<1 then return end
+ local id=uuid();local region=C.merchants[p.merchant].region
+ local ok=MySQL.transaction.await({
+  {query=[[INSERT INTO frontier_trade_requests(id,buyer_id,bank_id,market_id,item_id,quantity,price_minor,budget_minor,state,expires_at,retry_at,base_quote_minor,quote_minor)
+   VALUES(?,?,?,?,?,?,?,?,'funding',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR),UTC_TIMESTAMP(),?,?)]],values={id,p.merchant,m.id,region,item,qty,d.wholesale,qty*d.wholesale,d.wholesale,d.wholesale}},
+  {query='INSERT INTO frontier_market_procurement(request_id,merchant,item_id,cycle_key) VALUES(?,?,?,?)',values={id,p.merchant,item,key}}
+ })
+ need(ok,'Procurement transaction failed')
+end
+local function recover()
+ local rows=Q("SELECT id FROM frontier_market_retail WHERE state IN ('pay','goods','settle','refund') ORDER BY created_at LIMIT 50")
+ need(rows,'Retail recovery unavailable')
+ for _,o in ipairs(rows) do advance(o.id) end
+ for _,p in pairs(C.pilot) do local ok,e=T:ClaimMarketDeliveries(p.merchant);need(ok,e) end
+end
+local function simulate(cycle)
+ for site,p in pairs(C.pilot) do
+  for item,d in pairs(p.items) do consume(cycle,site,p,item,d);procure(cycle,site,p,item,d) end
+ end
+end
+local function read()
+ local out={asOf=os.time(),shops={},orders={},requests={}}
+ for site,p in pairs(C.pilot) do
+  local counts=stock(p.merchant);local v={name=C.merchants[p.merchant].name,region=C.merchants[p.merchant].region,merchant=p.merchant,items={}}
+  for item,d in pairs(p.items) do v.items[item]={name=C.products[item].name,stock=counts[item] or 0,target=d.target,minimum=d.minimum,price=d.retail,wholesale=d.wholesale} end
+  out.shops[site]=v
+ end
+ out.orders=Q([[SELECT merchant,payer_type,amount,`lines`,state,receipt,cycle_key FROM frontier_market_retail ORDER BY created_at DESC LIMIT 30]])
+ out.requests=Q([[SELECT p.merchant,p.item_id,r.id,r.state,r.quantity,r.settled_quantity,r.price_minor,r.budget_minor
+ FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id ORDER BY r.expires_at DESC LIMIT 30]])
+ need(out.orders and out.requests,'Retail overview unavailable');return out
+end
+MarketRetail={}
+function MarketRetail.step(cycle)
+ if busy then return end
+ local now=os.time()
+ if nextPoll and now<nextPoll and (not cycle or cycle==lastCycle) then return end
+ nextPoll=now+5;busy=true
+ local ok,e=pcall(function()
+  if not ready then seed() end
+  recover()
+  if cycle and cycle~=lastCycle then simulate(cycle);lastCycle=cycle end
+  if not nextRead or now>=nextRead or cycle~=lastCycle then snapshot=read();nextRead=now+5 end
+ end)
+ busy=false
+ if ok then issue=nil else local msg=tostring(e);if issue~=msg then print('[frontier_market/retail] '..msg) end;issue=msg end
+end
+function MarketRetail.overview()return {data=snapshot,issue=issue and 'Retail delayed; see server console' or (not snapshot and 'Waiting for real shop stock' or nil)} end

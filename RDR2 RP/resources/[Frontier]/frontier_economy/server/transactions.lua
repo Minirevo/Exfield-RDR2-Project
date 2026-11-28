@@ -52,12 +52,12 @@ function Economy.Apply(actor, kind, debitId, creditId, amount, options)
     if not medOk then return false, medRows end
     local marketAccount
     for _, row in ipairs(medRows or {}) do
-        if row.owner_type == 'market_population' or row.owner_type == 'market_merchant' then
+        if row.owner_type == 'market_population' or row.owner_type == 'market_merchant' or row.owner_type == 'market_retail_hold' then
             marketAccount = row
-            if actor ~= 'market:funding' or kind ~= 'credit' or debitId ~= 0
-                or tonumber(row.id) ~= creditId or not key:match('^market:') then
-                return false, 'forbidden'
-            end
+            local grant=actor=='market:funding' and row.owner_type~='market_retail_hold' and kind=='credit' and debitId==0 and tonumber(row.id)==creditId and key:match('^market:')
+            local commerce=actor=='market:commerce' and kind=='transfer' and key:match('^market:retail:')
+            local procurement=actor=='trade:escrow' and row.owner_type=='market_merchant' and kind=='transfer'
+            if not grant and not commerce and not procurement then return false,'forbidden' end
         end
     end
     if actor == 'market:funding' and not marketAccount then return false, 'forbidden' end
@@ -76,7 +76,7 @@ function Economy.Apply(actor, kind, debitId, creditId, amount, options)
             (kind == 'transfer' and payer and payer.owner_type == 'character' and payer.account_type == 'bank' and key:match('^med%-bill:'))) then return false, 'forbidden' end
     end
 
-    if actor ~= 'trade:escrow' then
+    if actor ~= 'trade:escrow' and actor ~= 'market:commerce' then
         -- Company accounts are not generic resource wallets. Business and the verified Trade escrow adapter are the only writers.
         if actor ~= 'resource:frontier_business' then
             local checked,company=Economy.Db('scalar',"SELECT COUNT(*) FROM frontier_economy_accounts WHERE id IN (?,?) AND owner_type='business'",{debitId,creditId})

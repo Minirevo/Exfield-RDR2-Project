@@ -1,4 +1,10 @@
 MarketConfig={
+ -- Pilot products only; all other catalog entries retain their legacy behavior.
+ pilot={
+  valentine={merchant='valentine_store',items={bread={seed=16,target=24,minimum=8,retail=30,wholesale=22},water={seed=20,target=28,minimum=10,retail=20,wholesale=14}}},
+  valentinebutcher={merchant='valentine_butcher',items={meat={seed=12,target=18,minimum=6,retail=35,wholesale=25}}},
+  blackwater={merchant='blackwater_store',items={bread={seed=16,target=24,minimum=8,retail=30,wholesale=22},water={seed=20,target=28,minimum=10,retail=20,wholesale=14}}}
+ },
  tickSeconds=900,pollMs=15000,targetTicks=8,historyLimit=672,
  -- Phase 2: protected real USD wallets; no commerce yet.
  funding={enabled=true,hourlyPer100=200,capHours=4,seed={retail=1500,production=2500,wholesale=2000}},

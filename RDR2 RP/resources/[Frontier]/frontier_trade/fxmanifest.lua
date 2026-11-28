@@ -10,3 +10,5 @@ server_scripts { '@oxmysql/lib/MySQL.lua', '@frontier_lib/shared/utils.lua',
 client_script 'client/market.lua'
 ui_page 'html/index.html'
 files { 'html/index.html', 'html/app.js', 'html/style.css' }
+
+server_script 'server/market.lua'

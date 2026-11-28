@@ -55,6 +55,20 @@ local function available(site)
    out[id]={id=id,name=d.name,description=def.description,grams=def.grams,maxStack=def.maxStack,category=d.category,buy=d.buy,sell=d.sell,icon=d.icon,spec=spec}
   end
  end
+ local managed=C.marketPilot and C.marketPilot[site]
+ if managed then
+  local ok,live=optional('frontier_market','GetRetailCatalog',function()return exports.frontier_market:GetRetailCatalog(site) end)
+  for id in pairs(managed) do
+   local d=out[id]
+   if d then
+    local v=ok and live[id]
+    d.market=true;d.stock=v and v.stock or 0;d.marketUnavailable=not v
+    d.buy=v and v.price or d.buy
+    -- Direct buyback for managed items uses procurement contracts instead.
+    d.sell=nil
+   end
+  end
+ end
  return out
 end
 local function view(src,v)
@@ -83,7 +97,13 @@ local function options(o,op) return {key='shops:'..o.id..':'..op,reason='Frontie
 local function definite(e) return ({slots=true,weight=true,capacity=true,quantity=true,insufficient_stock=true,invalid_item=true,invalid_request=true,forbidden=true,invalid_metadata=true})[e]==true end
 local function progress(o)
  local amount,account=tonumber(o.total),tonumber(o.account)
- if o.state=='debit' then
+ if o.state=='market' then
+  local ok,r=optional('frontier_market','ProcessPlayerRetail',function()return exports.frontier_market:ProcessPlayerRetail(o.id) end)
+  if not ok then return false,r end
+  if r.state=='done' or r.state=='failed' then
+   U("UPDATE frontier_shops_orders SET state=?,receipt=?,issue=? WHERE id=? AND state='market'",{r.state,r.receipt or '',r.issue or '',o.id})
+  else return false,'Market checkout pending' end
+ elseif o.state=='debit' then
   local ok,r=eco:DebitAccount(account,amount,options(o,'purchase'))
   if ok then U("UPDATE frontier_shops_orders SET state='grant',receipt=?,issue='' WHERE id=? AND state='debit'",{r.operationId,o.id})
   elseif r=='insufficient_funds' or definite(r) or r=='invalid_account' or r=='invalid_amount' then state(o.id,'debit','failed',r)
@@ -145,14 +165,23 @@ RegisterNetEvent(E..'checkout',function(ticket,mode,lines)
   if v.farmAvailable then need(not S('SELECT id FROM ff_orders WHERE id=?',{(ticket:gsub('-',''))}),'This ticket already has a farm delivery. Refresh.') end
   local previous=S('SELECT id FROM frontier_shops_orders WHERE id=? AND character_id=?',{ticket,v.character})
   if previous then advance(ticket);msg(src,'Existing transaction recovered. See receipts.');view(src,v);return end
-  local normalized,total=R.basket(available(v.site),mode,lines,C);need(normalized,total)
+  local catalog=available(v.site)
+  local normalized,total=R.basket(catalog,mode,lines,C);need(normalized,total)
+  local managed,legacy=false,false
+  for _,line in ipairs(normalized) do
+   local d=catalog[line.id]
+   if d.market then
+    managed=true;need(mode=='buy' and not d.marketUnavailable and line.quantity<=d.stock,'Not enough shop stock. Refresh or try later.')
+   else legacy=true end
+  end
+  need(not (managed and legacy),'Buy market-stock goods in a separate basket for this pilot.')
   local ok,a=eco:GetCharacterAccounts(src);need(ok and a.characterId==v.character,'Cash unavailable.')
   if mode=='buy' then need(a.cash.balance_minor>=total,'Not enough cash.') end
   local payload=json.encode(normalized)
   local checked,why=inv:ShopBasket(v.character,ticket,mode=='buy' and 'previewGrant' or 'previewTake',payload);need(checked,why=='weight' and 'Satchel too heavy.' or why=='slots' and 'Not enough satchel slots.' or why=='insufficient_stock' and 'Not enough goods in your satchel.' or tostring(why))
   need(valid(src,v),'Move closer to the shop.')
   U([[INSERT INTO frontier_shops_orders(id,character_id,shop,mode,state,account,total,`lines`,created)
-   VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id]],{ticket,v.character,v.site,mode,mode=='buy' and 'debit' or 'take',a.cash.id,total,payload,os.time()})
+   VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id]],{ticket,v.character,v.site,mode,managed and 'market' or (mode=='buy' and 'debit' or 'take'),a.cash.id,total,payload,os.time()})
   local o=advance(ticket)
   if o and o.state=='done' then msg(src,mode=='buy' and 'Purchase complete. Goods are in your satchel.' or 'Sale complete. You received cash.')
   elseif o and o.state=='failed' then msg(src,'Transaction failed or refunded: '..tostring(o.issue))
@@ -183,7 +212,7 @@ MySQL.ready(function()
    if not busy then
     busy=true
     local good,e=pcall(function()
-     for _,o in ipairs(Q("SELECT id FROM frontier_shops_orders WHERE state IN ('debit','grant','refund','take','credit') ORDER BY created LIMIT 30")) do advance(o.id) end
+     for _,o in ipairs(Q("SELECT id FROM frontier_shops_orders WHERE state IN ('debit','grant','refund','take','credit','market') ORDER BY created LIMIT 30")) do advance(o.id) end
     end)
     busy=false;if not good then print('[frontier_shops] Recovery: '..tostring(e)) end
    end

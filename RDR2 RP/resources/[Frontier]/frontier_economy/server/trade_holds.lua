@@ -2,6 +2,16 @@ local function validReference(value)
     return type(value) == 'string' and #value == 36 and value:match('^[a-f0-9-]+$') ~= nil
 end
 
+local function marketBuyer(reference,character,bankId,amount,refund)
+ local ok,row=Economy.Db('single',[[SELECT r.budget_minor,r.spent_minor,r.state FROM frontier_market_procurement p
+ JOIN frontier_trade_requests r ON r.id=p.request_id JOIN frontier_economy_accounts a ON a.id=r.bank_id
+ WHERE r.id=? AND p.merchant=? AND r.buyer_id=? AND a.id=? AND a.owner_type='market_merchant' AND a.owner_id=?]],{reference,character,character,bankId,character})
+ if not ok then return false,row end
+ if not row then return false,'forbidden' end
+ local expected=tonumber(row.budget_minor)-(refund and tonumber(row.spent_minor) or 0)
+ if expected~=amount or row.state~=(refund and 'refund' or 'funding') then return false,'forbidden' end
+ return true
+end
 local function holdAccount(reference)
     return Economy.Db('scalar', [[
         SELECT id FROM frontier_economy_accounts
@@ -56,7 +66,7 @@ tradeExport('FundTradeHold', function(reference, character, bankId, amount)
           AND account_type = 'bank' AND currency = 'USD'
     ]], { bankId, character })
     if not checked then return false, bank end
-    if tonumber(bank) ~= bankId then return false, 'forbidden' end
+    if tonumber(bank) ~= bankId then local valid,why=marketBuyer(reference,character,bankId,amount,false);if not valid then return false,why end end
 
     local created, issue = Economy.Db('query', 'CALL frontier_economy_provision_trade_hold(?)', { reference })
     if not created then return false, issue end
@@ -77,7 +87,7 @@ tradeExport('ReleaseTradeHold', function(reference, character, bankId, amount)
           AND owner_id = ? AND account_type = 'bank' AND currency = 'USD'
     ]], { bankId, character })
     if not ok then return false, bank end
-    if tonumber(bank) ~= bankId then return false, 'forbidden' end
+    if tonumber(bank) ~= bankId then local valid,why=marketBuyer(reference,character,bankId,amount,true);if not valid then return false,why end end
     -- Require the original funding entry from the same buyer and for the same amount.
     local verified, match = Economy.Db('scalar', [[
         SELECT l.account_id FROM frontier_economy_operations o
@@ -107,7 +117,10 @@ local function settle(reference, operation, character, bankId, amount, refund, c
     if cash and refund then return false,'forbidden' end
     local ok, bank = Economy.Db('scalar',accountQuery,{bankId,character})
     if not ok then return false, bank end
-    if tonumber(bank) ~= bankId then return false, 'forbidden' end
+    if tonumber(bank) ~= bankId then
+        if not refund or cash then return false,'forbidden' end
+        local valid,why=marketBuyer(reference,character,bankId,amount,true);if not valid then return false,why end
+    end
     if refund then
         local verified, original = Economy.Db('scalar', [[
             SELECT l.account_id FROM frontier_economy_operations o

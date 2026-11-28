@@ -544,6 +544,16 @@ local function tradeMove(owner, delivery, character, item, quantity, taking)
     if replay then return true,key end
     local boxId='trade_'..delivery;local stockId='p_'..character;local confiscate=false
     local wagonSource
+    if not taking and character:match('^[a-z]+_[a-z0-9_]+$') and not character:match('^f_') and not character:match('^npc_') then
+        local known,market=Inventory.Db('scalar',[[SELECT m.id FROM frontier_market_merchants m
+          JOIN frontier_market_procurement p ON p.merchant=m.id JOIN frontier_trade_contracts c ON c.request_id=p.request_id
+          JOIN frontier_trade_deliveries d ON d.contract_id=c.id WHERE m.id=? AND d.id=? AND d.state='complete']],{character,delivery})
+        if not known then return false,market end
+        if market~=character then return false,'forbidden' end
+        stockId='mkt_'..character
+        local made,why=Inventory.Ensure(stockId,'storage',200,100000000)
+        if not made then return false,why end
+    end
     if taking then
         local loaded,source=Inventory.Db('single','SELECT wagon_id,seller_id FROM ft_wagon_deliveries WHERE delivery_id=?',{delivery})
         if not loaded then return false,source end
