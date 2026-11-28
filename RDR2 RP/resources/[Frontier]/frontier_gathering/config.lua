@@ -44,9 +44,12 @@ GatherConfig.focusDistance=3.5
 GatherConfig.stumpModels={'p_tree_stump_cedar_02a','p_tree_stump_cedar_01','p_stumpwoodsplit01x'}
 
 -- Large-tree origins may be buried or several metres inside the trunk.
-GatherConfig.treeReach=6.0
-GatherConfig.treeHeight=7.0
-GatherConfig.treeScanRadius=12.0
-GatherConfig.treeLookupBatch=24
+GatherConfig.treeReach=8.0 -- shared hard cap for offset origins
+GatherConfig.treeHeight=10.0
+GatherConfig.treeOriginReach=6.0 -- normal origin-only detection
+GatherConfig.treeOriginHeight=7.0
+GatherConfig.treeContactReach=3.5 -- larger origin offsets require a nearby trunk ray on client
+GatherConfig.treeScanRadius=18.0
+GatherConfig.treeLookupBatch=48
 -- Additional standing-tree variants from the bundled lumberjack catalogue.
 for _,model in ipairs({'p_tree_pine_burnt_01','p_tree_pine_burnt_01a','p_tree_pine_burnt_02','p_tree_pine_burnt_02a','p_tree_engoak_dead','p_tree_maple_03_dead','p_tree_pine_dead_01','p_tree_pine_dead_02','p_tree_rusolive_dead','p_tree_rusolive_dead001','p_tree_w_r_cedar_dead','p_tree_w_r_cedar_dead_01','p_tree_w_r_cedar_dead_02','p_tree_mesquite_01_dead','p_tree_maple_dead_s_01','p_tree_apple_01','p_tree_pine_newburnt_01','p_tree_pine_newburnt_02','p_tree_pine_newburnt_03','p_tree_pine_newburnt_04','p_tree_baldcypress_01_dead','p_tree_baldcypress_03_dead','p_tree_baldcypress_04_dead'}) do GatherConfig.trees[#GatherConfig.trees+1]=model end

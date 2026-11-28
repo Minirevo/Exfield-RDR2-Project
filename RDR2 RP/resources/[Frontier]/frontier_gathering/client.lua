@@ -90,7 +90,7 @@ local function scan(mode,debugScan)
  local best,distance=nil,math.huge
  local forward=GetEntityForwardVector(ped)
  local seen,nearby={},{}
- local function consider(entity)
+ local function consider(entity,contact)
   if not entity or entity==0 or seen[entity] then return end;seen[entity]=true
   local ok,h,v=pcall(function()return GetEntityModel(entity)&0xffffffff,GetEntityCoords(entity) end)
   if not ok or not h or h==0 or not v then return end
@@ -99,28 +99,33 @@ local function scan(mode,debugScan)
   if not a then reason='unlisted model'
   elseif mode and mode~=a then reason='other activity'
   elseif not debugScan and not permitted(a) then reason='wrong tool'
-  elseif not R.inReach(a,p,v) then reason='out of reach'
+  elseif not R.inReach(a,p,v) then reason='out of reach (origin)'
+  elseif a=='logging' and not contact and not R.treeOriginNearby(p,v) then reason='large origin offset; need trunk contact'
   elseif a=='logging' and R.protected(v.x,v.y) then reason='protected town'
   elseif depletedNode(a,h,v) then reason='depleted' end
   if debugScan and d<18 then nearby[#nearby+1]={hash=h,kind=a or 'unknown',distance=d,reason=reason or 'eligible',x=v.x,y=v.y,z=v.z} end
   if reason then return end
-  local score=debugScan and d or R.focusScore(p,v,forward,a)
+  local score=contact and a=='logging' and (contact-20) or (debugScan and d or R.focusScore(p,v,forward,a))
   if not score or score>=distance then return end
   best={action=a,model=h,x=v.x,y=v.y,z=v.z};distance=score
  end
- local itemset=CreateItemset(true)
- if IsItemsetValid(itemset) then
-  local ok,size=pcall(Citizen.InvokeNative,0x59B57C4B06531E1E,p,math.max(C.treeScanRadius,C.rockReach+3),itemset,3,Citizen.ResultAsInteger())
+ local logging=mode=='logging' or (not mode and equippedTool and equippedTool.kind=='axe') or debugScan
+ local function query(center,radius)
+  local itemset=CreateItemset(true)
+  if not IsItemsetValid(itemset) then return end
+  local ok,size=pcall(Citizen.InvokeNative,0x59B57C4B06531E1E,center,radius,itemset,3,Citizen.ResultAsInteger())
   if ok then for i=0,(size or 0)-1 do consider(GetIndexedItemInItemset(i,itemset)) end end
   DestroyItemset(itemset)
  end
+ query(p,logging and C.treeScanRadius or C.rockReach+3)
+ if logging then query(vector3(p.x+forward.x*2,p.y+forward.y*2,p.z+1),C.treeScanRadius) end
  -- Some static props are visible through the object pool but not the itemset.
  for _,obj in ipairs(GetGamePool('CObject')) do consider(obj) end
  -- Static vegetation is not consistently exposed by the itemset/object pool.
  -- Use a rolling native model lookup, bounded per scan, with short-lived results.
- if (mode=='logging' or equippedTool and equippedTool.kind=='axe' or debugScan) and type(GetClosestObjectOfType)=='function' then
+ if logging and type(GetClosestObjectOfType)=='function' then
   local now=GetGameTimer()
-  if not lookupOrigin or #(p-lookupOrigin)>4 then lookupOrigin=p;lookupCache={};lookupCursor=1;lookupAt=0 end
+  if not lookupOrigin or #(p-lookupOrigin)>8 then lookupOrigin=p;lookupCache={};lookupCursor=1;lookupAt=0 end
   if debugScan or now>=lookupAt then
    lookupAt=now+500
    local count=debugScan and #C.trees or C.treeLookupBatch
@@ -132,26 +137,42 @@ local function scan(mode,debugScan)
   end
   for obj,untilAt in pairs(lookupCache) do if untilAt<now or not DoesEntityExist(obj) then lookupCache[obj]=nil else consider(obj) end end
  end
- -- A short forward ray can select the exact visible tree, even in dense groves.
- -- Static world geometry without a readable entity remains deliberately ineligible.
- if (mode=='logging' or equippedTool and equippedTool.kind=='axe' or debugScan) and type(StartShapeTestRay)=='function' and type(GetShapeTestResult)=='function' then
-  local from=vector3(p.x,p.y,p.z+1.1);local to=from+forward*C.treeReach
-  local ok,ray=pcall(StartShapeTestRay,from.x,from.y,from.z,to.x,to.y,to.z,273,ped,7)
-  if ok and ray and ray~=0 then
-   for i=1,3 do
-    Wait(0)
-    local good,status,hit,_,_,obj=pcall(GetShapeTestResult,ray)
-    if not good or status==0 then break end
-    if status==2 then
-     if (hit==true or hit==1) and obj and obj~=0 then
-      seen[obj]=nil;local before=distance;distance=math.huge
-      local prev=best;best=nil;consider(obj)
-      if not best or best.action~='logging' then best=prev;distance=before else distance=-1 end
+ -- Probe the trunk at several heights and headings; keep the canonical
+ -- entity origin for persistent node IDs, not the varying collision point.
+ if logging and type(StartShapeTestRay)=='function' and type(GetShapeTestResult)=='function' then
+  local rays={}
+  for _,probe in ipairs({{1.1,0},{.55,0},{1.65,0},{1.1,-.28},{1.1,.28}}) do
+   local angle=probe[2];local c,s=math.cos(angle),math.sin(angle)
+   local dx,dy=forward.x*c-forward.y*s,forward.x*s+forward.y*c
+   local from=vector3(p.x,p.y,p.z+probe[1])
+   local to=vector3(from.x+dx*C.treeContactReach,from.y+dy*C.treeContactReach,from.z)
+   local ok,ray=pcall(StartShapeTestRay,from.x,from.y,from.z,to.x,to.y,to.z,273,ped,7)
+   if ok and ray and ray~=0 then rays[#rays+1]={handle=ray,from=from,angle=angle,height=probe[1]} end
+  end
+  for frame=1,8 do
+   if #rays==0 then break end
+   Wait(0)
+   for i=#rays,1,-1 do
+    local ray=rays[i]
+    local good,status,hit,point,_,obj=pcall(GetShapeTestResult,ray.handle)
+    if not good or status==0 or status==2 then
+     table.remove(rays,i)
+     if good and status==2 and (hit==true or hit==1) then
+      local model=0
+      if obj and obj~=0 then
+       local readable,h=pcall(GetEntityModel,obj)
+       if readable and h then model=h&0xffffffff end
+      end
+      local dist=point and #(point-ray.from) or C.treeContactReach
+      if debugScan then print(('[frontier_gathering] trunk ray height=%.2f angle=%.2f hit=%.2fm entity=%s model=%s kind=%s'):format(ray.height,ray.angle,dist,tostring(obj),model,models[model] or 'unlisted/no entity')) end
+      if model~=0 and models[model]=='logging' and dist<=C.treeContactReach+.05 then
+       seen[obj]=nil;consider(obj,dist+math.abs(ray.angle))
+      end
      end
-     break
     end
    end
   end
+  if debugScan and #rays>0 then print(('[frontier_gathering] %d trunk rays still pending'):format(#rays)) end
  end
  -- A manual mining search additionally tries the known models directly.
  if mode=='mining' and not best and type(GetClosestObjectOfType)=='function' then

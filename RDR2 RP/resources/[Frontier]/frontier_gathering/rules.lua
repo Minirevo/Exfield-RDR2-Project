@@ -8,6 +8,10 @@ function R.inReach(action,a,b)
  if action=='logging' then return dx*dx+dy*dy<=C.treeReach^2 and math.abs(dz)<=C.treeHeight end
  return dx*dx+dy*dy+dz*dz<=C.reach^2
 end
+function R.treeOriginNearby(a,b)
+ local dx,dy,dz=a.x-b.x,a.y-b.y,a.z-b.z
+ return dx*dx+dy*dy<=C.treeOriginReach^2 and math.abs(dz)<=C.treeOriginHeight
+end
 function R.quality(material,q,maker)
  local m=C.materials[material];if not m then return end
  q=math.floor(R.clamp(q,0,100));local durability,yield=1,1
