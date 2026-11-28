@@ -385,7 +385,10 @@ end,false)
 -- Diagnostic only: no reward, database write, network event, or server-side node.
 -- Use the actual map collision point, even if no script entity can identify it.
 local treeProbeMod,treeProbeBusy=nil,false
+local treeProbeHides={}
 local function clearTreeProbe()
+ for _,e in ipairs(treeProbeHides) do pcall(Citizen.InvokeNative,0x3F38A98576F6213A,e.x,e.y,e.z,e.radius,e.hash,true) end
+ treeProbeHides={}
  if treeProbeMod then
   pcall(Citizen.InvokeNative,0x9CF1836C03FB67A2,Citizen.PointerValueIntInitialized(treeProbeMod),0)
   treeProbeMod=nil
@@ -409,7 +412,7 @@ local function probeRay(ped,from,to,flags)
 end
 RegisterCommand('gathertreeprobe',function(_,args)
  if not C.nativeDebug or treeProbeBusy or work or not usable() then return end
- if treeProbeMod then clearTreeProbe();return notice('Temporary vegetation test restored') end
+ if treeProbeMod or #treeProbeHides>0 then clearTreeProbe();return notice('Temporary vegetation test restored') end
  treeProbeBusy=true
  local ok,err=pcall(function()
   local ped=PlayerPedId();local p=GetEntityCoords(ped);local f=GetEntityForwardVector(ped)
@@ -430,12 +433,30 @@ RegisterCommand('gathertreeprobe',function(_,args)
    else print(('[frontier_gathering] treeprobe flags=%d no hit (%s)'):format(flags,tostring(why or 'none'))) end
   end
   if not contact then return notice('Tree probe found no nearby world collision. Face the trunk.') end
-  if args[1]~='cull' then return notice('Tree probe printed in F8. Use /gathertreeprobe cull to test temporary tree removal.') end
-  local radius=math.max(.5,math.min(2.5,tonumber(args[2]) or 1.5))
-  local x,y,z=contact.x+f.x*.55,contact.y+f.y*.55,p.z
-  local groundOK,ground=GetGroundZFor_3dCoord(x,y,p.z+2,false)
-  if (groundOK==true or groundOK==1) and type(ground)=='number' and math.abs(ground-p.z)<4 then z=ground end
+  if args[1]~='cull' and args[1]~='hide' then return notice('Tree probe printed in F8. Use /gathertreeprobe cull or /gathertreeprobe hide for temporary tests.') end
+  local radius=math.max(.5,math.min(6.0,tonumber(args[2]) or 4.0))
+  -- Centre at the actual trunk impact height; the old ground query could land
+  -- below the placement origin on uneven terrain.
+  local x,y,z=contact.x+f.x*.55,contact.y+f.y*.55,contact.z
   if R.protected(x,y) then return notice('Vegetation test not allowed in protected towns') end
+  if args[1]=='hide' then
+   local hashes={}
+   for _,name in ipairs(C.trees) do
+    if name:find('pine',1,true) or name:find('cedar',1,true) or name:find('fir',1,true) or name:find('spruce',1,true) then
+     local h=GetHashKey(name)&0xffffffff
+     if not hashes[h] then
+      hashes[h]=true
+      local good=pcall(Citizen.InvokeNative,0x069848B3FB3C4426,x,y,z,radius,h,true)
+      if good then treeProbeHides[#treeProbeHides+1]={x=x,y=y,z=z,radius=radius,hash=h} end
+     end
+    end
+   end
+   local active=treeProbeHides
+   print(('[frontier_gathering] treeprobe hide %d conifer model hashes center=%.3f %.3f %.3f radius=%.2f'):format(#active,x,y,z,radius))
+   notice('Temporary local conifer model-hide test active for 15 seconds; no reward.')
+   SetTimeout(15000,function()if treeProbeHides==active then clearTreeProbe();notice('Temporary vegetation test restored') end end)
+   return
+  end
   local handle=Citizen.InvokeNative(0xFA50F79257745E74,x,y,z,radius,1,64,0,Citizen.ResultAsInteger())
   if not handle or handle==0 then return notice('Tree-only vegetation cull returned no handle') end
   treeProbeMod=handle
