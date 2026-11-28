@@ -64,3 +64,82 @@ exports('MarketDeliverRetail',function(order)
  if player then return Inventory.Commit(key,actor,fp,stock,player) end
  return Inventory.Commit(key,actor,fp,stock)
 end)
+
+-- Production converts inputs and output in the same atomic inventory revision.
+exports('MarketManufacture',function(job)
+ if not caller() or not uuid(job) then return false,'forbidden' end
+ local ok,r=Inventory.Db('single',"SELECT * FROM frontier_market_manufacture WHERE id=? AND state IN ('pending','done')",{job})
+ if not ok then return false,r end
+ if not r then return false,'invalid_request' end
+ local key='market:manufacture:'..job
+ local actor='resource:frontier_market'
+ local fp=json.encode({r.merchant,r.inputs_json,r.item_id,tonumber(r.quantity)})
+ local checked,replay=Inventory.Replay(key,actor,fp)
+ if not checked then return false,replay end
+ if replay then return true,key end
+ local b;ok,b=box(r.merchant);if not ok then return false,b end
+ local valid,inputs=pcall(json.decode,r.inputs_json)
+ local count=tonumber(r.quantity)
+ local d=Inventory.items[r.item_id]
+ if not valid or type(inputs)~='table' or not d or not d.stackable or not d.store or not Inventory.Int(count,100) then return false,'invalid_request' end
+ local hasInput=false
+ for item,n in pairs(inputs) do
+  hasInput=true
+  if not id(item) or not Inventory.Int(n,100) or item==r.item_id then return false,'invalid_request' end
+  local left=n
+  for slot=1,b.slot_limit do
+   local s=b.slots[slot]
+   if s and s.item==item and not Inventory.IsDepartmentSupply(s) then
+    local chunk=math.min(left,s.quantity)
+    local taken,e=Inventory.Take(b,slot,chunk);if not taken then return false,e end
+    left=left-chunk;if left==0 then break end
+   end
+  end
+  if left>0 then return false,'insufficient_stock' end
+ end
+ if not hasInput then return false,'invalid_request' end
+ local placed,e=Inventory.Place(b,{item=r.item_id,quantity=count,metadata=d.metadata})
+ if not placed then return false,e end
+ return Inventory.Commit(key,actor,fp,b)
+end)
+-- NPC supply enters the same trade delivery box used by player contracts.
+-- Imported goods are created only against a real locked, funded request.
+exports('ReserveMarketSupply',function(delivery)
+ if GetInvokingResource()~='frontier_trade' or not uuid(delivery) then return false,'forbidden' end
+ local ok,r=Inventory.Db('single',[[SELECT s.* FROM frontier_market_supply s
+ JOIN frontier_trade_deliveries d ON d.id=s.delivery_id JOIN frontier_trade_contracts c ON c.id=d.contract_id
+ JOIN frontier_trade_requests q ON q.id=c.request_id
+ WHERE s.delivery_id=? AND d.state='stock' AND c.active_delivery=d.id AND q.active_contract=c.id
+ AND q.state='open' AND s.request_id=q.id AND s.contract_id=c.id AND s.supplier=c.seller_id AND s.item_id=q.item_id AND s.quantity=d.quantity]],{delivery})
+ if not ok then return false,r end
+ if not r then return false,'invalid_request' end
+ local key=delivery..':stock'
+ local actor='resource:frontier_trade'
+ local n=tonumber(r.quantity)
+ local fp=json.encode({delivery,r.supplier,r.item_id,n,true})
+ local checked,replay=Inventory.Replay(key,actor,fp)
+ if not checked then return false,replay end
+ if replay then return true,key end
+ local d=Inventory.items[r.item_id]
+ if not d or not d.stackable or not d.transfer or not d.store or not Inventory.Int(n,100) then return false,'invalid_item' end
+ local destId='trade_'..delivery
+ local made,e=Inventory.Ensure(destId,'storage',200,100000000);if not made then return false,e end
+ local dest;ok,dest=Inventory.Load(destId);if not ok then return false,dest end
+ if r.source_kind=='import' and r.supplier=='market_external' then
+  return Inventory.Change({key=key,actor=actor,fingerprint=fp},dest,true,r.item_id,n)
+ end
+ if r.source_kind~='local' then return false,'forbidden' end
+ local src;ok,src=box(r.supplier);if not ok then return false,src end
+ local left=n
+ for slot=1,src.slot_limit do
+  local s=src.slots[slot]
+  if s and s.item==r.item_id and not Inventory.IsDepartmentSupply(s) then
+   local chunk=math.min(left,s.quantity)
+   local taken,v=Inventory.Take(src,slot,chunk);if not taken then return false,v end
+   local placed,err=Inventory.Place(dest,v);if not placed then return false,err end
+   left=left-chunk;if left==0 then break end
+  end
+ end
+ if left>0 then return false,'insufficient_stock' end
+ return Inventory.Commit(key,actor,fp,src,dest)
+end)

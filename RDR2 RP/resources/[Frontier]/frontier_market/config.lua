@@ -5,6 +5,14 @@ MarketConfig={
   valentinebutcher={merchant='valentine_butcher',items={meat={seed=12,target=18,minimum=6,retail=35,wholesale=25}}},
   blackwater={merchant='blackwater_store',items={bread={seed=16,target=24,minimum=8,retail=30,wholesale=22},water={seed=20,target=28,minimum=10,retail=20,wholesale=14}}}
  },
+ -- All waiting periods are processed market ticks (15 simulated minutes).
+ supply={localTicks=8,rawImportTicks=16,finishedImportTicks=24,importPremium=1.20,maxDelivery=24,
+  producers={
+   rhodes_mill={recipe='mill_wheat',output='flour',target=24,maxBatches=3,inputs={farm_wheat={seed=12,target=36,minimum=12,wholesale=6}}},
+   valentine_baker={recipe='bake',output='bread',target=24,maxBatches=3,inputs={flour={seed=6,target=24,minimum=8,wholesale=12},water={seed=4,target=16,minimum=6,wholesale=8}}}
+  },
+  imports={farm_wheat=true,water=true,meat=true,flour=true,bread=true}
+ },
  tickSeconds=900,pollMs=15000,targetTicks=8,historyLimit=672,
  -- Phase 2: protected real USD wallets; no commerce yet.
  funding={enabled=true,hourlyPer100=200,capHours=4,seed={retail=1500,production=2500,wholesale=2000}},

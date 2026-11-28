@@ -1,0 +1,112 @@
+local C,R=MarketConfig,MarketSupplyRules
+local I,T=exports.frontier_inventory,exports.frontier_trade
+local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
+local lastCycle,nextRead,snapshot,issue
+local function need(ok,msg)if not ok then error(tostring(msg),0) end;return ok end
+local function uuid()return need(V('SELECT LOWER(UUID())'),'UUID unavailable') end
+local function stock(id)local ok,v=I:MarketStock(id);need(ok,v);return v end
+local function recipes()
+ local out={}
+ for id,p in pairs(C.supply.producers) do
+  local ok,r=exports.frontier_production:MarketRecipe(p.recipe)
+  need(ok and r.output==p.output and type(r.inputs)=='table','Recipe unavailable: '..p.recipe)
+  for item in pairs(r.inputs) do need(p.inputs[item],'Missing input procurement config: '..item) end
+  out[id]=r
+ end
+ return out
+end
+local function recovery()
+ local rows=need(Q("SELECT id FROM frontier_market_manufacture WHERE state='pending' ORDER BY created_at LIMIT 30"),'Manufacture journal unavailable')
+ for _,v in ipairs(rows) do
+  local ok,e=I:MarketManufacture(v.id);need(ok,e)
+  need(U("UPDATE frontier_market_manufacture SET state='done' WHERE id=? AND state='pending'",{v.id})~=nil,'Manufacture confirmation failed')
+ end
+ local ok,e=T:CloseMarketSupplyContracts();need(ok,e)
+end
+local function age(cycle)
+ -- Age only funded unassigned requests. Already accepted player orders are never taken over.
+ need(U([[INSERT INTO frontier_market_supply_age(request_id,last_cycle,ticks)
+ SELECT r.id,?,0 FROM frontier_trade_requests r JOIN frontier_market_procurement p ON p.request_id=r.id
+ WHERE r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP()
+ ON DUPLICATE KEY UPDATE ticks=IF(last_cycle<>VALUES(last_cycle),LEAST(ticks+1,1000000),ticks),last_cycle=VALUES(last_cycle)]],{cycle})~=nil,'Supply age update failed')
+end
+local function demand(item,merchant)
+ return tonumber(V([[SELECT COALESCE(SUM(r.quantity-r.settled_quantity),0)
+ FROM frontier_trade_requests r JOIN frontier_market_procurement p ON p.request_id=r.id
+ WHERE r.state='open' AND r.active_contract IS NULL AND r.item_id=? AND r.buyer_id<>? AND r.expires_at>UTC_TIMESTAMP()]],{item,merchant})) or 0
+end
+local function manufacture(cycle,id,p,r)
+ local counts=stock(id)
+ local wanted=math.min(p.target,demand(r.output,id))
+ if wanted<=0 then return end
+ -- Input contracts also use the normal Trade system, including player priority.
+ for item,d in pairs(p.inputs) do MarketRetail.procureInput(cycle,id,item,d) end
+ if S('SELECT id FROM frontier_market_manufacture WHERE merchant=? AND cycle_key=?',{id,cycle}) then return end
+ local batches=R.batches(counts,r,wanted-(counts[r.output] or 0),math.min(p.maxBatches,math.floor(C.tickSeconds/r.seconds)))
+ if batches<1 then return end
+ local inputs={}
+ for item,n in pairs(r.inputs) do inputs[item]=n*batches end
+ need(U([[INSERT INTO frontier_market_manufacture(id,merchant,cycle_key,recipe,inputs_json,item_id,quantity,batches)
+ VALUES(?,?,?,?,?,?,?,?)]],{uuid(),id,cycle,p.recipe,json.encode(inputs),r.output,r.quantity*batches,batches})~=nil,'Manufacture plan failed')
+end
+local function dispatch(rows,cycle)
+ for _,v in ipairs(rows) do
+  local remaining=tonumber(v.remaining);local ticks=tonumber(v.ticks)
+  local supplier,kind,quantity
+  if R.eligible(ticks,C.supply,'local',v.item_id,C.supply.producers) then
+   for id,p in pairs(C.supply.producers) do
+    if id~=v.buyer_id and p.output==v.item_id then
+     local available=stock(id)[v.item_id] or 0
+     -- Subtract stock already assigned to deliveries still waiting for reserve.
+     local reserved=tonumber(V([[SELECT COALESCE(SUM(s.quantity),0) FROM frontier_market_supply s
+      JOIN frontier_trade_deliveries d ON d.id=s.delivery_id WHERE s.supplier=? AND s.item_id=? AND d.state='stock']],{id,v.item_id})) or 0
+     if available>reserved then supplier=id;kind='local';quantity=math.min(remaining,available-reserved,C.supply.maxDelivery);break end
+    end
+   end
+  end
+  if not supplier and C.supply.imports[v.item_id] and R.eligible(ticks,C.supply,'import',v.item_id,C.supply.producers) then
+   supplier='market_external';kind='import';quantity=math.min(remaining,C.supply.maxDelivery)
+  end
+  if supplier and quantity>0 then
+   local wait=kind=='local' and C.supply.localTicks or R.importDelay(v.item_id,C.supply.producers,C.supply)
+   local ok,e=T:DispatchMarketSupply(v.id,supplier,kind,quantity,wait,cycle);need(ok,e)
+  end
+ end
+end
+local function read()
+ local out={asOf=os.time(),producers={},deliveries={},orders={}}
+ for id,p in pairs(C.supply.producers) do
+  local counts=stock(id);out.producers[id]={name=C.merchants[id].name,recipe=p.recipe,output=p.output,stock=counts}
+ end
+ out.deliveries=need(Q([[SELECT s.*,d.state,d.claimed_at,r.buyer_id FROM frontier_market_supply s
+ JOIN frontier_trade_deliveries d ON d.id=s.delivery_id JOIN frontier_trade_requests r ON r.id=s.request_id
+ ORDER BY s.created_at DESC,s.delivery_id LIMIT 40]]),'Supply overview unavailable')
+ out.orders=need(Q([[SELECT r.id,r.buyer_id,r.item_id,r.quantity-r.settled_quantity AS remaining,r.state,
+ COALESCE(a.ticks,0) AS ticks,r.active_contract FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
+ LEFT JOIN frontier_market_supply_age a ON a.request_id=r.id WHERE r.state IN ('funding','open','refund')
+ ORDER BY r.expires_at LIMIT 50]]),'Order overview unavailable')
+ out.manufacture=need(Q([[SELECT merchant,recipe,inputs_json,item_id,quantity,batches,state FROM frontier_market_manufacture ORDER BY created_at DESC,id LIMIT 30]]),'Manufacture overview unavailable')
+ return out
+end
+MarketSupply={}
+function MarketSupply.step(cycle)
+ local now=os.time()
+ if nextRead and now<nextRead and (not cycle or cycle==lastCycle) then return end
+ nextRead=now+5
+ local ok,e=pcall(function()
+  recovery()
+  if cycle and cycle~=lastCycle then
+   local rec=recipes();age(cycle)
+   for id,p in pairs(C.supply.producers) do manufacture(cycle,id,p,rec[id]) end
+   recovery()
+   local rows=need(Q([[SELECT r.id,r.buyer_id,r.item_id,r.quantity-r.settled_quantity AS remaining,a.ticks
+    FROM frontier_trade_requests r JOIN frontier_market_supply_age a ON a.request_id=r.id
+    WHERE r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP()
+    ORDER BY a.ticks DESC,r.expires_at,r.id LIMIT 30]]),'Eligible contracts unavailable')
+   dispatch(rows,cycle);lastCycle=cycle
+  end
+  snapshot=read()
+ end)
+ if ok then issue=nil else local msg=tostring(e);if msg~=issue then print('[frontier_market/supply] '..msg) end;issue=msg end
+end
+function MarketSupply.overview()return {data=snapshot,issue=issue and 'Supply delayed; see server console' or (not snapshot and 'Waiting for supply data' or nil)} end

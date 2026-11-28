@@ -140,6 +140,32 @@ local function settle(reference, operation, character, bankId, amount, refund, c
 end
 
 tradeExport('PayTradeDelivery', function(reference, operation, character, bankId, amount)
+    -- Market sellers only: bind to the actual funded request, locked delivery and
+    -- frozen price. Import payments leave the economy instead of minting cash.
+    if type(character)=='string' and character:match('^[a-z]+_[a-z0-9_]+$') and not character:match('^f_') and not character:match('^npc_') then
+        if not validReference(reference) or not validReference(operation) or not Economy.PositiveInteger(bankId,Economy.MaxId)
+            or not Economy.PositiveInteger(amount,Economy.MaxMinor) then return false,'invalid_request' end
+        local known,row=Economy.Db('single',[[SELECT s.source_kind,s.supplier,s.quantity,s.unit_minor,r.bank_id AS buyer_bank,c.seller_bank
+         FROM frontier_market_supply s JOIN frontier_trade_deliveries d ON d.id=s.delivery_id
+         JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id
+         JOIN frontier_market_procurement p ON p.request_id=r.id AND p.merchant=r.buyer_id
+         WHERE s.delivery_id=? AND s.request_id=? AND s.contract_id=c.id AND d.state='payment'
+         AND c.active_delivery=d.id AND r.active_contract=c.id AND r.state='open' AND s.supplier=c.seller_id
+         AND s.quantity=d.quantity AND s.unit_minor=c.unit_minor]],{operation,reference})
+        if not known then return false,row end
+        if not row or row.supplier~=character or tonumber(row.seller_bank)~=bankId
+            or tonumber(row.quantity)*tonumber(row.unit_minor)~=amount then return false,'forbidden' end
+        local loaded,hold=holdAccount(reference);if not loaded or not hold then return false,'database_error' end
+        if row.source_kind=='import' and character=='market_external' and bankId==tonumber(row.buyer_bank) then
+            return Economy.Apply('trade:escrow','debit',tonumber(hold),0,amount,{key=operation..':delivery',reason='Market external import cost',reference=reference})
+        end
+        if row.source_kind~='local' then return false,'forbidden' end
+        local ok,bank=Economy.Db('scalar',[[SELECT id FROM frontier_economy_accounts
+         WHERE id=? AND owner_type='market_merchant' AND owner_id=? AND account_type='bank' AND currency='USD']],{bankId,character})
+        if not ok then return false,bank end
+        if tonumber(bank)~=bankId then return false,'forbidden' end
+        return Economy.Apply('trade:escrow','transfer',tonumber(hold),bankId,amount,{key=operation..':delivery',reason='Market NPC production delivery',reference=reference})
+    end
     return settle(reference, operation, character, bankId, amount, false)
 end)
 -- Jobs alone can settle their reserved task pay to a character's pocket cash.

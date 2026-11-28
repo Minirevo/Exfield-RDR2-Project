@@ -14,7 +14,10 @@ local function stock(m)
  local ok,data=I:MarketStock(m);need(ok,data);return data
 end
 local function seed()
- for site,p in pairs(C.pilot) do
+ local sites={}
+ for site,p in pairs(C.pilot) do sites[site]=p end
+ for id,p in pairs(C.supply.producers) do sites[id]={merchant=id,items=p.inputs} end
+ for site,p in pairs(sites) do
   need(C.merchants[p.merchant],'Unknown pilot merchant')
   for item,d in pairs(p.items) do
    need(U('INSERT IGNORE INTO frontier_market_seeds(merchant,item_id,quantity) VALUES(?,?,?)',{p.merchant,item,d.seed})~=nil,'Seed journal unavailable')
@@ -111,12 +114,13 @@ local function procure(cycle,site,p,item,d)
  need(open~=nil,'Procurement status unavailable');if tonumber(open)>0 then return end
  local reserved=tonumber(V("SELECT COALESCE(SUM(budget_minor),0) FROM frontier_trade_requests WHERE buyer_id=? AND state='funding'",{p.merchant}))
  need(reserved~=nil,'Pending budget unavailable')
- local qty=R.procure(n,d.target,m.balance,reserved,d.wholesale)
+ local cap=math.ceil(d.wholesale*C.supply.importPremium)
+ local qty=R.procure(n,d.target,m.balance,reserved,cap)
  if qty<1 then return end
  local id=uuid();local region=C.merchants[p.merchant].region
  local ok=MySQL.transaction.await({
   {query=[[INSERT INTO frontier_trade_requests(id,buyer_id,bank_id,market_id,item_id,quantity,price_minor,budget_minor,state,expires_at,retry_at,base_quote_minor,quote_minor)
-   VALUES(?,?,?,?,?,?,?,?,'funding',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR),UTC_TIMESTAMP(),?,?)]],values={id,p.merchant,m.id,region,item,qty,d.wholesale,qty*d.wholesale,d.wholesale,d.wholesale}},
+   VALUES(?,?,?,?,?,?,?,?,'funding',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR),UTC_TIMESTAMP(),?,?)]],values={id,p.merchant,m.id,region,item,qty,cap,qty*cap,d.wholesale,d.wholesale}},
   {query='INSERT INTO frontier_market_procurement(request_id,merchant,item_id,cycle_key) VALUES(?,?,?,?)',values={id,p.merchant,item,key}}
  })
  need(ok,'Procurement transaction failed')
@@ -126,6 +130,7 @@ local function recover()
  need(rows,'Retail recovery unavailable')
  for _,o in ipairs(rows) do advance(o.id) end
  for _,p in pairs(C.pilot) do local ok,e=T:ClaimMarketDeliveries(p.merchant);need(ok,e) end
+ for id in pairs(C.supply.producers) do local ok,e=T:ClaimMarketDeliveries(id);need(ok,e) end
 end
 local function simulate(cycle)
  for site,p in pairs(C.pilot) do
@@ -140,11 +145,15 @@ local function read()
   out.shops[site]=v
  end
  out.orders=Q([[SELECT merchant,payer_type,amount,`lines`,state,receipt,cycle_key FROM frontier_market_retail ORDER BY created_at DESC LIMIT 30]])
- out.requests=Q([[SELECT p.merchant,p.item_id,r.id,r.state,r.quantity,r.settled_quantity,r.price_minor,r.budget_minor
+ out.requests=Q([[SELECT p.merchant,p.item_id,r.id,r.state,r.quantity,r.settled_quantity,r.price_minor,COALESCE(r.quote_minor,r.price_minor) AS quote_minor,r.budget_minor
  FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id ORDER BY r.expires_at DESC LIMIT 30]])
  need(out.orders and out.requests,'Retail overview unavailable');return out
 end
 MarketRetail={}
+function MarketRetail.isReady()return ready end
+function MarketRetail.procureInput(cycle,id,item,d)
+ return procure(cycle,id,{merchant=id},item,d)
+end
 function MarketRetail.step(cycle)
  if busy then return end
  local now=os.time()

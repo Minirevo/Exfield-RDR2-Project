@@ -136,7 +136,9 @@ end)
 local reject = { insufficient_stock = true, not_found = true, weight = true, slots = true, invalid_item = true }
 local function step(row)
     if row.state == 'stock' then
-        local ok, reason = inventory:ReserveTradeDelivery(row.id, row.seller_id, row.item_id, tonumber(row.quantity))
+        local ok, reason
+        if row.market_supply then ok,reason=inventory:ReserveMarketSupply(row.id)
+        else ok,reason=inventory:ReserveTradeDelivery(row.id, row.seller_id, row.item_id, tonumber(row.quantity)) end
         if ok then
             db('update', "UPDATE frontier_trade_deliveries SET state='payment' WHERE id=? AND state='stock'", { row.id })
             return
@@ -160,9 +162,10 @@ local function run()
     ]])
     if expired then for _, row in ipairs(expired) do procedure('expire', row.id) end end
     local rows = db('query', [[
-        SELECT d.id,d.state,d.quantity,c.seller_id,c.seller_bank,r.id AS request_id,r.item_id,c.unit_minor AS price_minor
+        SELECT d.id,d.state,d.quantity,c.seller_id,c.seller_bank,r.id AS request_id,r.item_id,c.unit_minor AS price_minor,s.delivery_id AS market_supply
         FROM frontier_trade_deliveries d JOIN frontier_trade_contracts c ON c.id=d.contract_id
         JOIN frontier_trade_requests r ON r.id=c.request_id
+        LEFT JOIN frontier_market_supply s ON s.delivery_id=d.id
         WHERE d.state IN ('stock','payment') AND d.retry_at<=UTC_TIMESTAMP()
         ORDER BY d.retry_at,d.id LIMIT 20
     ]])
