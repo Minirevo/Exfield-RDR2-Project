@@ -1,15 +1,7 @@
 name: Frontier Market
 on:
   push:
-    paths:
-      - 'RDR2 RP/resources/[[]Frontier]/frontier_market/**'
-      - 'RDR2 RP/resources/[[]Frontier]/frontier_admin/**'
-      - '.github/workflows/frontier-market.yml'
   pull_request:
-    paths:
-      - 'RDR2 RP/resources/[[]Frontier]/frontier_market/**'
-      - 'RDR2 RP/resources/[[]Frontier]/frontier_admin/**'
-      - '.github/workflows/frontier-market.yml'
 jobs:
   observation:
     runs-on: ubuntu-latest
@@ -26,3 +18,5 @@ jobs:
           cd ../frontier_admin
           for f in *.lua client/*.lua server/*.lua; do luac5.4 -p "$f"; done
           node --check html/app.js
+          cd ../frontier_economy
+          for f in *.lua server/*.lua; do luac5.4 -p "$f"; done

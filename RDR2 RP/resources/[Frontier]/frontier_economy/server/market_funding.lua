@@ -34,34 +34,7 @@ local function fund(key)
   local hour=tonumber(j.hour_epoch)
   if not hour or hour%1~=0 or hour<0 then return false,'invalid_intent' end
   if key~= ('market:population:'..j.owner_id..':'..math.floor(hour)) then
-   local token=key:match('^market:test:'..j.owner_id..':([a-f0-9]+):'..math.floor(hour)..'
- else
-  if key~='market:seed:'..j.owner_id or tonumber(j.hour_epoch)~=0 then return false,'invalid_intent' end
- end
- -- If the ledger already committed, replay the identical request even when
- -- the resulting balance is now at cap. No second mint on lost acknowledgement.
- local checked,receipt=Economy.Db('scalar',[[SELECT id FROM frontier_economy_operations
-  WHERE actor='market:funding' AND request_key=? AND completed=1]],{key})
- if not checked then return false,receipt end
- if not receipt then
-  if j.state~='pending' then return false,'missing_receipt' end
-  if tonumber(j.balance_minor)+amount>cap then return false,'funding_cap' end
- end
- return Economy.Apply('market:funding','credit',0,id,amount,{key=key,reason=key:match('^market:test:') and 'Market TEST population budget funding' or (j.owner_type=='market_population' and 'Market population budget funding' or 'Market NPC starter capital'),reference=j.owner_id})
-end
-exports('FundMarketIntent',function(key)
- if not caller() then return false,'forbidden' end
- if busy then return false,'busy' end
- busy=true
- local ran,ok,result=pcall(fund,key)
- busy=false
- if not ran then
-  FrontierLib.Log('ERROR',Economy.Resource,'Market funding failed',{issue=tostring(ok)})
-  return false,'database_error'
- end
- return ok,result
-end)
-)
+   local token=key:match('^market:test:'..j.owner_id..':([a-f0-9]+):'..math.floor(hour)..'$')
    if hour<1 or not token or #token~=32 then return false,'invalid_intent' end
    -- A persisted test intent can recover after test mode is disabled; its
    -- original amount and reserve cap still apply. New intents are gated in Market.
@@ -78,7 +51,7 @@ end)
   if j.state~='pending' then return false,'missing_receipt' end
   if tonumber(j.balance_minor)+amount>cap then return false,'funding_cap' end
  end
- return Economy.Apply('market:funding','credit',0,id,amount,{key=key,reason=j.owner_type=='market_population' and 'Market population budget funding' or 'Market NPC starter capital',reference=j.owner_id})
+ return Economy.Apply('market:funding','credit',0,id,amount,{key=key,reason=key:match('^market:test:') and 'Market TEST population budget funding' or (j.owner_type=='market_population' and 'Market population budget funding' or 'Market NPC starter capital'),reference=j.owner_id})
 end
 exports('FundMarketIntent',function(key)
  if not caller() then return false,'forbidden' end

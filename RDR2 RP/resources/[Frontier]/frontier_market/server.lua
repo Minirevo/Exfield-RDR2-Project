@@ -114,7 +114,14 @@ exports('SetTestSpeed',function(rate)
  changing=true;local ticket=generation
  local ok,token=pcall(function()return MySQL.scalar.await("SELECT LOWER(REPLACE(UUID(),'-',''))") end)
  changing=false
- if not ok or type(token)~='string' or #token~=32 or not token:match('^[a-f0-9]+
+ if not ok or type(token)~='string' or #token~=32 or not token:match('^[a-f0-9]+$') then return false,'Cannot start test clock' end
+ if not enabled() or ticket~=generation then return false,'Test mode cancelled' end
+ testClock=MarketClock.new(os.time(),token,rate);testSnapshot=current;testTick=0
+ print('[frontier_market] Accelerated TEST session started at '..rate..'x; funding remains capped')
+ return true
+end)
+MySQL.ready(function()
+ CreateThread(function()
   local nextLedger,nextNormal,lastLedgerMode=0,0,nil
   while true do
    if testClock and not enabled() then endTest() end
@@ -146,35 +153,6 @@ end)
 exports('GetAdminOverview',function()
  if GetInvokingResource()~='frontier_admin' then return false,'forbidden' end
  return true,{mode='funding',ready=ready,market=testSnapshot or current,ledger=overview,funding=MarketFunding.overview(),clock=clockView(),
-  marketIssue=lastError and 'Market simulation delayed; see server console' or (not current and 'Waiting for first snapshot' or nil),
-  ledgerIssue=lastLedgerError or (not overview and 'Waiting for ledger snapshot' or nil),tickSeconds=C.tickSeconds,serverTime=os.time()}
-end)
-) then return false,'Cannot start test clock' end
- if not enabled() or ticket~=generation then return false,'Test mode cancelled' end
- testClock=MarketClock.new(os.time(),token,rate);testSnapshot=current;testTick=0
- print('[frontier_market] Accelerated TEST session started at '..rate..'x; funding remains capped')
- return true
-end)
-MySQL.ready(function()
- CreateThread(function()
-  local nextLedger=0
-  while true do
-   local ok,e=pcall(function()if not ready then init() end;tick() end)
-   if not ok then report(e) end
-   if ready then MarketFunding.step() end
-   if os.time()>=nextLedger then
-    nextLedger=os.time()+60
-    local good,data=pcall(ledger)
-    if good then overview=data;lastLedgerError=nil
-    else if not lastLedgerError then print('[frontier_market] Ledger read failed: '..tostring(data)) end;lastLedgerError='Ledger unavailable; see server console' end
-   end
-   Wait(C.pollMs)
-  end
- end)
-end)
-exports('GetAdminOverview',function()
- if GetInvokingResource()~='frontier_admin' then return false,'forbidden' end
- return true,{mode='funding',ready=ready,market=current,ledger=overview,funding=MarketFunding.overview(),
   marketIssue=lastError and 'Market simulation delayed; see server console' or (not current and 'Waiting for first snapshot' or nil),
   ledgerIssue=lastLedgerError or (not overview and 'Waiting for ledger snapshot' or nil),tickSeconds=C.tickSeconds,serverTime=os.time()}
 end)
