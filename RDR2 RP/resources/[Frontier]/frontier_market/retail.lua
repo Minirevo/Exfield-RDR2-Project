@@ -29,7 +29,7 @@ local function seed()
  ready=true
 end
 local function transition(id,old,new,why,receipt)
- return U('UPDATE frontier_market_retail SET state=?,issue=?,receipt=COALESCE(NULLIF(?,''),receipt) WHERE id=? AND state=?',{new,why or '',receipt or '',id,old})
+ return U([[UPDATE frontier_market_retail SET state=?,issue=?,receipt=COALESCE(NULLIF(?,''),receipt) WHERE id=? AND state=?]],{new,why or '',receipt or '',id,old})
 end
 local definite={insufficient_stock=true,weight=true,slots=true,invalid_item=true,invalid_request=true,forbidden=true,quantity=true}
 local function advance(id)
