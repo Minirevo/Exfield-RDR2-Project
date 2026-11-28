@@ -73,3 +73,38 @@ function R.loaded(entry,definition)
  if not R.integer(n,0,definition.capacity) then return nil end
  return n,m
 end
+
+-- Fictional gameplay maintenance. Dirt is separate from permanent wear.
+function R.maintenanceValue(v,default)
+ v=tonumber(v);if not v or v~=v then return default or 0 end
+ return math.max(0,math.min(100,math.floor(v)))
+end
+function R.recordWear(m,n)
+ if not R.integer(n,1,100000) then return end
+ m.shotsFired=(tonumber(m.shotsFired) or 0)+n
+ local dirt=R.maintenanceValue(m.dirt);m.dirt=math.min(100,dirt+n)
+ local durability=math.max(65,math.min(180,tonumber(m.crafted and m.craftStats and m.craftStats.durability) or 100))
+ local wear=(tonumber(m.craftWear) or 0)+n*100/durability*(1+(dirt+m.dirt)/200)
+ local whole=math.floor(wear/20);m.craftWear=wear-whole*20
+ m.condition=math.max(0,R.maintenanceValue(m.condition,100)-whole)
+end
+function R.maintenanceQuote(m,kind)
+ if kind=='weapon' then
+  local c=R.maintenanceValue(m.condition,100)
+  if c<100 then return {maintenance_parts=math.ceil((100-c)/25)} end
+ elseif kind=='tool' then
+  if type(m.uses)~='number' or type(m.maxUses)~='number' or m.maxUses<=0 or m.uses>=m.maxUses or m.uses<0 then return nil end
+  if not ({crude=true,iron=true,steel=true,hardened=true})[m.materialId] then return nil end
+  return {[(m.materialId=='steel' or m.materialId=='hardened') and 'gather_steel' or 'iron_ingot']=1,wood=1}
+ end
+end
+function R.clean(m,now)
+ if R.maintenanceValue(m.dirt)==0 then return false end
+ m.dirt=0;m.lastCleaned=now;m.cleanCount=(tonumber(m.cleanCount) or 0)+1;return true
+end
+function R.service(m,kind,now)
+ if not R.maintenanceQuote(m,kind) then return false end
+ m.condition=100
+ if kind=='weapon' then m.dirt=0;m.craftWear=0;m.lastCleaned=now else m.uses=m.maxUses end
+ m.lastServiced=now;m.serviceCount=(tonumber(m.serviceCount) or 0)+1;return true
+end

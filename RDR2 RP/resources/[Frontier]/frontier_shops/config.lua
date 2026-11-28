@@ -75,3 +75,7 @@ end
 for id,a in pairs(FrontierWeaponRules.ammunition) do
  if id~='ammo_arrow' or C.enableExperimentalBows then item('gunsmith',id,a.name,'Ammunition',a.price,nil,a.icon) end
 end
+
+item('gunsmith','weapon_oil','Weapon care supplies','Maintenance',75,nil,nil)
+item('gunsmith','maintenance_parts','Workshop maintenance supplies','Maintenance',175,nil,nil)
+item('general','weapon_oil','Weapon care supplies','Maintenance',75,nil,nil)

@@ -120,7 +120,19 @@ function render(){
  for(const e of root.querySelectorAll('button:not(#st-close)'))e.disabled=waiting||!!retry;
  $('st-retry').disabled=waiting;$('st-close').disabled=false;
  for(const b of $('st-tabs').querySelectorAll('button'))b.classList.toggle('chosen',b.dataset.page===page);
- $('st-craft').hidden=page!=='craft';$('st-orders').hidden=page!=='orders';$('st-management').hidden=page!=='management';
+ $('st-maint-tab').hidden=!state.maintenance;if(page==='maintenance'&&!state.maintenance)page='craft';
+ $('st-craft').hidden=page!=='craft';$('st-orders').hidden=page!=='orders';$('st-management').hidden=page!=='management';$('st-maintenance').hidden=page!=='maintenance';
+ const service=$('st-service-items');service.replaceChildren();
+ for(const r of rows(state.serviceItems)){
+  const card=node('article',null,service);node('h3',r.name,card);
+  node('p','Serial '+r.instance+' · '+r.side+' · Condition '+r.condition+'%'+(r.kind==='weapon'?' · Dirt '+r.dirt+'%':'')+' · Services '+r.serviceCount,card);
+  const bar=node('progress',null,card);bar.max=100;bar.value=r.condition;
+  if(!r.cost){node('p','Full condition — no repair required.',card);continue}
+  const cost=Object.entries(r.cost);const enough=cost.every(([id,n])=>Number(state.bag?.[id]||0)>=n);
+  for(const [id,n] of cost){const line=node('p',label(id)+': '+(state.bag?.[id]||0)+' / '+n,card);line.className=Number(state.bag?.[id]||0)>=n?'available':'missing'}
+  const b=button(r.active?'Holster before servicing':'Restore to full condition',()=>request('service',{instance:r.instance}));b.disabled=b.disabled||r.active||!enough;card.append(b);
+ }
+ if(!service.children.length)node('p','No eligible items in your inventory, belt or equipment.',service);
  const jobs=$('st-jobs');jobs.replaceChildren();
  for(const j of rows(state.jobs)){
   const card=document.createElement('article'),title=document.createElement('strong'),sub=document.createElement('p');

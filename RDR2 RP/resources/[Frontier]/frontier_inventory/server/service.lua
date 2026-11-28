@@ -265,6 +265,28 @@ function Inventory.Act(ctx, action, data)
     if not ok then return false, player end
     if not revise(player, data.revision) then return false, 'conflict' end
 
+    if action=='weaponClean' then
+        if GetResourceState('frontier_medical')=='started' and not exports.frontier_medical:CanAct(ctx.source) then return false,'restricted' end
+        local box=player
+        if data.side=='equipment' then
+            local loaded,e=Inventory.Equipment(ctx.source,id);if not loaded then return false,e end
+            if not revise(e,data.equipmentRevision) then return false,'conflict' end
+            box=e
+        elseif data.side~='player' then return false,'invalid_request' end
+        local row=box.slots[data.slot]
+        if not row or row.instance~=data.instance then return false,'conflict' end
+        local W=FrontierWeaponRules;local def=W.models[row.item]
+        if not def or def.experimental then return false,'unusable' end
+        local active=Inventory.WeaponSessions[ctx.source];if active and active.instance==row.instance then return false,'weapon_drawn' end
+        local rounds,m=W.loaded(row,def);if rounds==nil or m.checkout then return false,'orphan_checkout' end
+        if not W.clean(m,os.time()) then return false,'already_clean' end
+        local supply
+        for slot=1,player.slot_limit do local e=player.slots[slot];if e and e.item=='weapon_oil' then supply=slot;break end end
+        if not supply then return false,'insufficient_stock' end
+        Inventory.Take(player,supply,1);row.metadata=json.encode(m)
+        if box==player then return commit(ctx,player) end
+        return commit(ctx,player,box)
+    end
     if action=='equipmentStore' or action=='equipmentRetrieve' or action=='equipmentMove' then
         local loaded,equipment=Inventory.Equipment(ctx.source,id)
         if not loaded then return false,equipment end

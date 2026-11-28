@@ -75,8 +75,10 @@ local function snapshot(src,st,p,owns,manage)
  local ok,skill=K:GetSkill(src,p.skill)
  local readyInput=owns and validStock(st,st.input_stock) or false
  local readyOutput=owns and validStock(st,st.output_stock) or false
+ local maintenance=false;local serviced={}
+ if ({gunsmith=true,forge=true,anvil=true,carpentry=true})[p.kind] then local ok,rows=I:MaintenanceList(src,p.kind);maintenance=ok==true;if ok then serviced=rows end end
  return {station={id=st.id,name=p.name,plot=p.plotName,kind=p.kind,ownerType=st.owner_type,ownerId=st.owner_id,employee=tonumber(st.employee)==1,input=st.input_stock,output=st.output_stock},
-  recipes=recipes(p.kind),bag=bag,inputCounts=input,stocks=stocks,companies=companies,manage=manage==true,owns=owns==true,canNpc=owns and readyInput and readyOutput and tonumber(st.employee)==1 and getBank(st,src)~=nil,
+  maintenance=maintenance,serviceItems=serviced,recipes=recipes(p.kind),bag=bag,inputCounts=input,stocks=stocks,companies=companies,manage=manage==true,owns=owns==true,canNpc=owns and readyInput and readyOutput and tonumber(st.employee)==1 and getBank(st,src)~=nil,
   inputReady=readyInput,outputReady=readyOutput,skill=ok and skill.level or 1,jobs=list,maxBatches=C.maxBatches,wage=ProductionConfig.WageMinor,wageInterval=ProductionConfig.WageIntervalSeconds}
 end
 local function reply(src,view,seq,ok,msg,state)
@@ -155,7 +157,10 @@ end
 local function action(src,st,p,owns,manage,name,d,key)
  local who=cid(src)
  if name=='refresh' then return 'Updated' end
- if name=='setup' then
+ if name=='service' then
+  check(({gunsmith=true,forge=true,anvil=true,carpentry=true})[p.kind] and count(st.id)==0 and not characterBusy(who),'Use an idle suitable workshop')
+  local ok,why=I:MaintenanceService(src,p.kind,d.instance,'maint:'..key);check(ok,why);return 'Item serviced; identity and craftsmanship preserved'
+ elseif name=='setup' then
   check(p.isOwner and manage and count(st.id)==0,'Plot owner and idle station required')
   local company=d.company or '';check(type(company)=='string','Invalid company')
   local typ,owner='character',who

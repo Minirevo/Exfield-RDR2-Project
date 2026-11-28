@@ -21,6 +21,7 @@ local messages = {
     weapon_drawn = 'Put away your firearm before moving it or equipping a tool.', no_ammo = 'No compatible ammunition or weapon already full.', cancelled = 'Reload cancelled.',
     busy = 'Bitte warte einen Moment.', request_conflict = 'Diese Anfrage wurde bereits anders verwendet.',
     database_error = 'Das Ergebnis ist unklar. Wiederhole denselben Auftrag oder aktualisiere das Inventar.',
+    already_clean='This weapon is already clean.', insufficient_stock='Required maintenance supplies are missing.',
     input_error = 'Gib eine gültige Menge und einen gültigen Zielplatz ein.',
 }
 
@@ -131,6 +132,10 @@ end
 local function normalize(action, data)
     if type(data) ~= 'table' then return end
     if action == 'sort' then return {} end
+    if action=='weaponClean' then
+        if (data.side=='player' or data.side=='equipment') and Inventory.Int(data.slot,200) and type(data.instance)=='string' and #data.instance<=64 then return {side=data.side,slot=data.slot,instance=data.instance} end
+        return
+    end
     if action == 'pickup' then
         if type(data.drop) == 'string' and #data.drop <= 80 then return { drop = data.drop } end
         return
@@ -152,6 +157,7 @@ end
 local function fingerprint(action, data, storage)
     local parts={ action, data.slot or false, data.target or false, data.quantity or false,
         data.recipient or false, data.drop or false, data.revision or false, data.storageRevision or false, storage or false }
+    if action=='weaponClean' then parts[#parts+1]=data.side;parts[#parts+1]=data.instance;parts[#parts+1]=data.equipmentRevision or false end
     if action:sub(1,4)=='belt' then parts[#parts+1]=data.beltRevision or false end
     if action:sub(1,9)=='equipment' then parts[#parts+1]=data.equipmentRevision or false end
     return json.encode(parts)
@@ -197,7 +203,7 @@ RegisterNetEvent(events .. 'request', function(ticket, seq, action, payload)
             return false, 'invalid_request'
         end
         if action:sub(1,4)=='belt' and not revision(payload.beltRevision) then return false,'invalid_request' end
-        if action:sub(1,9)=='equipment' and not revision(payload.equipmentRevision) then return false,'invalid_request' end
+        if (action:sub(1,9)=='equipment' or action=='weaponClean' and data.side=='equipment') and not revision(payload.equipmentRevision) then return false,'invalid_request' end
         data.equipmentRevision=payload.equipmentRevision
         data.beltRevision=payload.beltRevision
         data.revision = payload.revision
@@ -1116,14 +1122,7 @@ local function resetWeapon(src,reason)
  wheelViews[src]=nil
  TriggerClientEvent(events..'weaponReset',src,reason or 'Weapon session ended; recovering ammunition.')
 end
-local function recordShots(m,n)
- if n<=0 then return end
- m.shotsFired=(tonumber(m.shotsFired) or 0)+n
- local durability=math.max(65,math.min(180,tonumber(m.crafted and m.craftStats and m.craftStats.durability) or 100))
- local wear=(tonumber(m.craftWear) or 0)+n*100/durability
- local whole=math.floor(wear/20);m.craftWear=wear-whole*20
- m.condition=math.max(0,(tonumber(m.condition) or 100)-whole)
-end
+local function recordShots(m,n) WR.recordWear(m,n) end
 local function activeRow(src,id,e,b,slot)
  local row=e.slots[slot]
  local def=row and WR.models[row.item]
@@ -1809,3 +1808,67 @@ trusted('HorseStorage',function(resource,src,id)
  if not ok then return false,err end
  return open(src,0,id)
 end)
+
+-- Atomic material debit and service update; callers must authorize the physical station.
+local maintenanceLast={}
+local function maintenanceBoxes(src)
+ local id,why=Inventory.Session(src);if not id then return nil,why end
+ if GetResourceState('frontier_medical')=='started' and not exports.frontier_medical:CanAct(src) then return nil,'restricted' end
+ local ok,bag=Inventory.Player(src,id);if not ok then return nil,bag end
+ local loaded,belt=Inventory.Belt(src,id);if not loaded then return nil,belt end
+ local got,equip=Inventory.Equipment(src,id);if not got then return nil,equip end
+ return id,{player=bag,belt=belt,equipment=equip}
+end
+local function maintenanceKind(row,station)
+ if not row or not row.instance then return end
+ if station=='gunsmith' and WR.models[row.item] and not WR.models[row.item].experimental then return 'weapon' end
+ if (station=='forge' or station=='anvil' or station=='carpentry') and row.item:match('^gather_') and row.item~='gather_axe_job' and row.item~='gather_pickaxe_job' and Inventory.items[row.item].classification=='tool' then return 'tool' end
+end
+local function maintenanceMeta(row,kind)
+ local ok,m=pcall(json.decode,row.metadata)
+ if not ok or type(m)~='table' then return end
+ if kind=='weapon' and WR.loaded(row,WR.models[row.item])==nil then return end
+ return m
+end
+trusted('MaintenanceList',function(owner,src,station)
+ if owner~='frontier_production' then return false,'forbidden' end
+ local id,boxes=maintenanceBoxes(src);if not id then return false,boxes end
+ local out={}
+ for side,box in pairs(boxes) do for slot,row in pairs(box.slots) do
+  local kind=maintenanceKind(row,station);local m=kind and maintenanceMeta(row,kind)
+  if m then
+   local active=Inventory.WeaponSessions[src]
+   out[#out+1]={side=side,slot=slot,instance=row.instance,name=m.customName or Inventory.items[row.item].name,kind=kind,condition=WR.maintenanceValue(m.condition,100),dirt=WR.maintenanceValue(m.dirt),cost=WR.maintenanceQuote(m,kind),active=m.checkout~=nil or (active and active.instance==row.instance) or false,serviceCount=m.serviceCount or 0}
+  end
+ end end
+ table.sort(out,function(a,b)if a.name==b.name then return a.instance<b.instance end;return a.name<b.name end)
+ return true,out
+end)
+trusted('MaintenanceService',function(owner,src,station,instance,key)
+ if owner~='frontier_production' or type(instance)~='string' or #instance>64 or not requestKey(key) then return false,'invalid_request' end
+ return admit(src,maintenanceLast,function()
+  local id=Inventory.Session(src);if not id then return false,'character' end
+  local actor='resource:'..owner;local fp=json.encode({'maintenance',id,station,instance})
+  local checked,replay=Inventory.Replay(key,actor,fp);if not checked then return false,replay end;if replay then return true,key end
+  local generation=Inventory.Generation(src)
+  local who,boxes=maintenanceBoxes(src);if who~=id then return false,'character' end
+  local selected,container,kind
+  for _,box in pairs(boxes) do for _,row in pairs(box.slots) do if row.instance==instance then selected=row;container=box;kind=maintenanceKind(row,station) end end end
+  if not kind then return false,'not_found' end
+  local active=Inventory.WeaponSessions[src];if active and active.instance==instance then return false,'weapon_drawn' end
+  local m=maintenanceMeta(selected,kind);if not m or m.checkout then return false,'orphan_checkout' end
+  local cost=WR.maintenanceQuote(m,kind);if not cost then return false,'Already at full condition' end
+  local bag=boxes.player
+  for item,n in pairs(cost) do
+   local left=n
+   for slot=1,bag.slot_limit do local row=bag.slots[slot];if row and row.item==item then local take=math.min(left,row.quantity);Inventory.Take(bag,slot,take);left=left-take;if left==0 then break end end end
+   if left>0 then return false,'Missing '..item..' x'..left end
+  end
+  if not WR.service(m,kind,os.time()) then return false,'unusable' end
+  selected.metadata=json.encode(m)
+  if Inventory.Session(src)~=id or Inventory.Generation(src)~=generation then return false,'character' end
+  if container==bag then return Inventory.Commit(key,actor,fp,bag) end
+  return Inventory.Commit(key,actor,fp,bag,container)
+ end,250)
+end)
+AddEventHandler('playerDropped',function()maintenanceLast[source]=nil end)

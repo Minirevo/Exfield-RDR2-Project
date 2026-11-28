@@ -1,4 +1,6 @@
 local defaults = {
+    weapon_oil={name='Weapon care supplies',description='Consumable field maintenance supplies; removes dirt, not wear.',grams=150,maxStack=10,category='Maintenance'},
+    maintenance_parts={name='Workshop maintenance supplies',description='Consumable supplies for professional weapon servicing.',grams=250,maxStack=20,category='Maintenance'},
     property_station_gunsmith={name="Gunsmith's workbench",description='Placeable production station kit',grams=10000,maxStack=1,category='Production stations',usable=true},
     property_wagon_bench={name='Wagon construction bench',description='Placeable wagon construction bench',grams=12000,maxStack=1,category='Production stations',usable=true},
     -- Keep these kit IDs, weights and names aligned with PropertyConfig.Furniture.
