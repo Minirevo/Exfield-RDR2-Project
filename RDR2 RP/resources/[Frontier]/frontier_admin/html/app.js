@@ -1,6 +1,14 @@
 'use strict';
 const $=id=>document.getElementById(id);
 let data=null,selected='',visible=false;
+function setVisible(show){
+ visible=show;
+ document.body.classList.toggle('menu-open',show);
+ document.body.hidden=!show;
+ document.body.style.display=show?'block':'none';
+ $('app').hidden=!show;
+}
+setVisible(false);
 const money=n=>Number.isFinite(Number(n))&&n!==null&&n!==undefined?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(Number(n)/100):'—';
 const number=n=>Number.isFinite(Number(n))&&n!==null&&n!==undefined?Number(n).toLocaleString('en-US',{maximumFractionDigits:2}):'—';
 const time=n=>n?new Date(n*1000).toLocaleString():'Unavailable';
@@ -54,8 +62,11 @@ function render(){
  ledger();markets();
 }
 window.addEventListener('message',e=>{
- if(e.data?.type==='overview'){data=e.data.data;visible=true;$('app').hidden=false;render()}
- if(e.data?.type==='close'){visible=false;data=null;$('app').hidden=true}
+ if(e.data?.type==='overview'){
+  try{data=e.data.data||{};render();setVisible(true)}
+  catch(err){console.error('[frontier_admin] Render failed:',err);setVisible(false);data=null;post('close')}
+ }
+ if(e.data?.type==='close'){setVisible(false);data=null}
  if(e.data?.type==='issue'&&visible){$('issue').hidden=false;$('issue').textContent=e.data.message}
 });
 $('region').addEventListener('change',e=>{selected=e.target.value;if(data)markets()});
