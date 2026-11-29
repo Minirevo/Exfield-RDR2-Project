@@ -16,6 +16,11 @@ local function text(value)
     if type(value) == 'string' and value ~= '' then return value end
 end
 
+local function characterAge(value)
+    local n = tonumber(property(value))
+    if n and n == n and n % 1 == 0 and n >= 0 and n <= 150 then return n end
+end
+
 local function getCore()
     local ok, api = pcall(function() return exports.vorp_core:GetCore() end)
     if not ok or type(api) ~= 'table' or api.getUser == nil then
@@ -58,6 +63,7 @@ function provider.read(id)
         lastname = last,
         name = first and last and (first .. ' ' .. last) or first or last,
         dateOfBirth = text(character.dateOfBirth or character.dob),
+        age = characterAge(character.age or character.Age),
         gender = text(character.gender),
         group = text(property(user.getGroup)) or text(character.group or character.Group),
         job = text(character.job or character.Job),
