@@ -20,3 +20,5 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 button:disabled{opacity:.5;cursor:default}
 section,form,header,article,footer,.controls{border-color:#524634}
 progress{accent-color:#a7b67b}
+
+main.frontier-wood{width:min(1000px,94vw);padding:18px;border:2px solid #ad8952;background:repeating-linear-gradient(3deg,transparent 0 10px,#0d06032c 11px,#b88c5220 12px,transparent 14px 20px),linear-gradient(100deg,#50301d,#29190f 42%,#45291b 70%,#21140e)}main>header{display:flex;align-items:center;justify-content:space-between;padding:12px 15px}main>nav{display:flex;flex-wrap:wrap;gap:5px;margin:9px 0}main>section{background:linear-gradient(145deg,#493225,#302218);border:1px solid #967345;padding:14px;border-radius:3px}main h1{margin:0;color:#efd29b}main article{padding:12px;border-bottom:1px solid #9a784966}main button{font:600 13px Georgia,serif}
