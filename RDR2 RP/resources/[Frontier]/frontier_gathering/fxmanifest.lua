@@ -8,3 +8,5 @@ server_scripts {'@oxmysql/lib/MySQL.lua','server.lua'}
 client_scripts {'@vorp_core/client/dataview.lua','client.lua'}
 ui_page 'html/index.html'
 files {'html/index.html'}
+
+dependency 'frontier_ui'
