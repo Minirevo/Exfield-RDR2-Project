@@ -59,19 +59,19 @@ end
 MySQL.ready(function()
  while true do
   local ok,e=pcall(function()
-   for _,j in ipairs(Q("SELECT * FROM frontier_market_commercial_contracts WHERE state IN ('fund','accept','refund','active','settle') ORDER BY IF(state='active',1,0),created_at LIMIT 100") or {}) do
+   for _,j in ipairs(Q("SELECT * FROM frontier_market_commercial_contracts WHERE state IN ('fund','accept','refund','active','settle') ORDER BY IF(state='active',1,0),created_at LIMIT 12") or {}) do
     local ran,err=pcall(advance,j);if not ran then print('[frontier_trade/commercial] '..tostring(err)) end
    end
    -- Release player offer lock only after its reserved delivery has reached terminal state.
-   for _,j in ipairs(Q([[SELECT s.delivery_id FROM frontier_market_company_supply s JOIN frontier_trade_deliveries d ON d.id=s.delivery_id WHERE s.state='locked' AND d.state IN ('complete','rejected') LIMIT 100]]) or {}) do
+   for _,j in ipairs(Q([[SELECT s.delivery_id FROM frontier_market_company_supply s JOIN frontier_trade_deliveries d ON d.id=s.delivery_id WHERE s.state='locked' AND d.state IN ('complete','rejected') LIMIT 12]]) or {}) do
     Q('CALL frontier_market_company_release(?)',{j.delivery_id})
    end
    -- Close residual automatic procurement contracts (never company reservations).
-   for _,j in ipairs(Q([[SELECT c.id,c.seller_id FROM frontier_market_company_supply s JOIN frontier_trade_contracts c ON c.id=s.contract_id JOIN frontier_trade_deliveries d ON d.id=s.delivery_id WHERE c.state='active' AND c.active_delivery IS NULL AND d.state IN ('complete','rejected') LIMIT 100]]) or {}) do
+   for _,j in ipairs(Q([[SELECT c.id,c.seller_id FROM frontier_market_company_supply s JOIN frontier_trade_contracts c ON c.id=s.contract_id JOIN frontier_trade_deliveries d ON d.id=s.delivery_id WHERE c.state='active' AND c.active_delivery IS NULL AND d.state IN ('complete','rejected') LIMIT 12]]) or {}) do
     Q('CALL frontier_trade_contract_v1(?,?,?,?,?,?)',{'cancel',j.id,'',j.seller_id,0,0})
    end
   end)
   if not ok then print('[frontier_trade/commercial] '..tostring(e)) end
-  Wait(5000)
+  Wait(10000)
  end
 end)
