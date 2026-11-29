@@ -2,7 +2,9 @@
 local C,R=MarketConfig,MarketExchangeRules
 local I,E,B=exports.frontier_inventory,exports.frontier_economy,exports.frontier_business
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
-local busy=false;local lastCycle;local view;local nextRead=0;local issue
+local busy=false;local lastCycle;local view;local nextRead,nextRecover=0,0;local issue
+local P=C.performance
+local openUntil=0
 local function need(ok,msg)if not ok then error(tostring(msg),0) end;return ok end
 local function uuid()return need(V('SELECT LOWER(UUID())'),'UUID unavailable') end
 local function stock(id)local ok,v=I:MarketStock(id);need(ok,v);return v end
@@ -39,7 +41,7 @@ local function price(id,item,d,count)
 end
 local skip={stock_cap=true,slots=true,weight=true,invalid_item=true}
 local function recoverSources()
- for _,r in ipairs(need(Q("SELECT id FROM frontier_market_source_runs WHERE state='pending' ORDER BY created_at LIMIT 100"),'Source journal unavailable')) do
+ for _,r in ipairs(need(Q("SELECT id FROM frontier_market_source_runs WHERE state='pending' ORDER BY created_at LIMIT "..P.recoveryBatch),'Source journal unavailable')) do
   local ok,e=I:MarketSourceRun(r.id)
   if ok or skip[e] then U('UPDATE frontier_market_source_runs SET state=? WHERE id=? AND state=\'pending\'',{ok and 'done' or 'skipped',r.id})
   else print('[frontier_market/source] '..r.id..' '..tostring(e)) end
@@ -77,17 +79,21 @@ local function advance(id)
  return S('SELECT * FROM frontier_market_exchange_orders WHERE id=?',{id})
 end
 local function recoverOrders()
- for _,o in ipairs(need(Q("SELECT id FROM frontier_market_exchange_orders WHERE state IN ('pay','goods','settle','refund') ORDER BY created_at LIMIT 30"),'Exchange recovery unavailable')) do
+ for _,o in ipairs(need(Q("SELECT id FROM frontier_market_exchange_orders WHERE state IN ('pay','goods','settle','refund') ORDER BY created_at LIMIT "..P.recoveryBatch),'Exchange recovery unavailable')) do
   local ok,e=pcall(advance,o.id);if not ok then print('[frontier_market/exchange] '..tostring(e)) end
  end
 end
 local function read()
  local out={offers={},requests={},products=C.products,asOf=os.time()}
+ local pending={}
+ for _,r in ipairs(need(Q([[SELECT s.supplier,s.item_id,SUM(s.quantity) AS n FROM frontier_market_supply s JOIN frontier_trade_deliveries d ON d.id=s.delivery_id WHERE d.state='stock' GROUP BY s.supplier,s.item_id]]),'Pending supply unavailable')) do
+  pending[r.supplier..':'..r.item_id]=tonumber(r.n)
+ end
  for id,p in pairs(sources()) do
   local counts=stock(id)
   for item,d in pairs(p.items) do
    local count=counts[item] or 0
-   local n=R.available(count,reserved(id,item),d.reserve or 0)
+   local n=R.available(count,pending[id..':'..item] or 0,d.reserve or 0)
    local base={merchant=id,name=C.merchants[id].name,region=C.merchants[id].region,item=item,point=p.point}
    out.offers[#out.offers+1]={merchant=base.merchant,name=base.name,region=base.region,item=item,point=base.point,kind='buy',price=price(id,item,d,count),quantity=n}
    if id==C.harbour.id and d.bid then out.offers[#out.offers+1]={merchant=id,name=base.name,region=base.region,item=item,point=p.point,kind='export',price=d.bid} end
@@ -110,21 +116,32 @@ end
 function MarketExchange.step(cycle)
  if busy then return end
  local now=os.time();local changed=cycle and cycle~=lastCycle
- if not changed and now<nextRead then return end
- busy=true
+ local refresh=not view or changed or (now<openUntil and now>=nextRead)
+ if not changed and now<nextRecover and not refresh then return end
  local ok,e=pcall(function()
-  recoverSources();recoverOrders()
-  if changed then produce(cycle);recoverSources() end
-  view=read()
-  if changed then record(cycle,view);lastCycle=cycle end
-  nextRead=now+5
+  if now>=nextRecover or changed then
+   busy=true
+   local ran,err=pcall(function()
+    recoverSources();recoverOrders()
+    if changed then produce(cycle);recoverSources() end
+   end)
+   busy=false;nextRecover=os.time()+P.recoverySeconds
+   if not ran then error(err,0) end
+  end
+  -- Snapshot reads are not part of the checkout critical section.
+  if refresh then
+   view=read()
+   if changed then record(cycle,view);lastCycle=cycle end
+   nextRead=os.time()+P.overviewSeconds
+  end
  end)
  busy=false
- if ok then issue=nil else if issue~=tostring(e) then print('[frontier_market/exchange] '..tostring(e)) end;issue=tostring(e);nextRead=now+5 end
+ if ok then issue=nil else if issue~=tostring(e) then print('[frontier_market/exchange] '..tostring(e)) end;issue=tostring(e);nextRead=os.time()+P.overviewSeconds;nextRecover=os.time()+P.recoverySeconds end
 end
 exports('ExchangeSnapshot',function(src)
  if GetInvokingResource()~='frontier_trade' or not view then return false,'unavailable' end
  local who=exports.frontier_core:GetPlayerCharacterId(src);if not who then return false,'character_unavailable' end
+ openUntil=os.time()+P.adminLeaseSeconds
  local result={offers=view.offers,requests=view.requests,products=view.products,asOf=view.asOf,issue=issue and 'Exchange update delayed' or nil}
  local rows=Q([[SELECT cycle_key,TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',recorded_at) AS at,payload FROM frontier_market_exchange_history ORDER BY recorded_at DESC LIMIT 97]])
  result.history={}
