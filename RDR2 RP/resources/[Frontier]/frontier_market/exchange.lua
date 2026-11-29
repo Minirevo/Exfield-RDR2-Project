@@ -135,7 +135,6 @@ function MarketExchange.step(cycle)
    nextRead=os.time()+P.overviewSeconds
   end
  end)
- busy=false
  if ok then issue=nil else if issue~=tostring(e) then print('[frontier_market/exchange] '..tostring(e)) end;issue=tostring(e);nextRead=os.time()+P.overviewSeconds;nextRecover=os.time()+P.recoverySeconds end
 end
 exports('ExchangeSnapshot',function(src)
