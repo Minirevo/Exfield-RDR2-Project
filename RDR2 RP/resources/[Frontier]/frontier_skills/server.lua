@@ -36,7 +36,7 @@ RegisterNetEvent('frontier_skills:open',function()
  local ok,rows=pcall(MySQL.query.await,'SELECT skill,SUM(xp) AS xp FROM frontier_skill_events WHERE character_id=? GROUP BY skill',{id})
  if not ok or character(src)~=id then return end
  local xp={};for _,row in ipairs(rows or {}) do xp[row.skill]=tonumber(row.xp) end
- local out={};for k,label in pairs(R.names) do local s=R.stats(xp[k]);s.name=label;s.id=k;out[#out+1]=s end
+ local out={};for k,label in pairs(R.names) do out[#out+1]=R.describe(k,xp[k]) end
  table.sort(out,function(a,b)return a.name<b.name end)
  TriggerClientEvent('frontier_skills:view',src,out)
 end)
@@ -48,6 +48,6 @@ exports('LedgerSkills',function(src)
  local rows=MySQL.query.await('SELECT skill,SUM(xp) AS xp FROM frontier_skill_events WHERE character_id=? GROUP BY skill',{id})
  assert(type(rows)=='table' and character(src)==id,'Skills unavailable')
  local xp={};for _,row in ipairs(rows)do xp[row.skill]=tonumber(row.xp)end
- local out={};for k,label in pairs(R.names)do local s=R.stats(xp[k]);s.name=label;s.id=k;out[#out+1]=s end
+ local out={};for k,label in pairs(R.names)do out[#out+1]=R.describe(k,xp[k]) end
  table.sort(out,function(a,b)return a.name<b.name end);return out
 end)
