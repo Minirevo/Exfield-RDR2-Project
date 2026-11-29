@@ -23,7 +23,7 @@ local pages={character=true,inventory=true,trade=true,business=true,contracts=tr
 local function send(d)SendNUIMessage(d)end
 local function playing()
  local p=PlayerPedId()
- return LocalPlayer.state.IsInSession==true and p~=0 and not IsEntityDead(p) and not IsPauseMenuActive()
+ return LocalPlayer.state.IsInSession==true and p~=0 and IsEntityDead(p)~=true and IsEntityDead(p)~=1 and not IsPauseMenuActive()
 end
 local function cancelHandoff()
  if handoff then TriggerEvent('frontier_ui:cancelHandoff',handoff.token);handoff=nil end
@@ -40,7 +40,10 @@ end
 local function localState()
  local p=PlayerPedId();local max=GetEntityMaxHealth(p)
  local out={}
- if GetResourceState('frontier_medical')~='started' and max and max>0 then out.health=math.max(0,math.min(100,100*GetEntityHealth(p)/max)) end
+ if GetResourceState('frontier_medical')=='started' then
+  local ok,m=pcall(function()return exports.frontier_medical:LedgerCondition()end)
+  if ok and m then out.condition=m.dead and 'Deceased' or m.down and 'Unconscious' or m.injured and 'Symptoms present' or 'No reported symptoms' end
+ elseif max and max>0 then out.health=math.max(0,math.min(100,100*GetEntityHealth(p)/max)) end
  if GetResourceState('frontier_needs')=='started' then
   local ok,n=pcall(function()return exports.frontier_needs:GetState()end)
   if ok and n then for _,k in ipairs({'hunger','thirst','energy','stamina'})do out[k]=n[k]/10 end end
@@ -95,7 +98,7 @@ RegisterNUICallback('launch',function(d,cb)
  if handoff then
   local t=handoff.token
   SetTimeout(12000,function()
-   if handoff and handoff.token==t and not IsNuiFocused() then cancelHandoff();open(from);send({type='notice',message='The interface could not open. Check its location requirements and try again.'})end
+   if handoff and handoff.token==t and not IsNuiFocused() then cancelHandoff()end
   end)
  end
  cb({ok=true})
