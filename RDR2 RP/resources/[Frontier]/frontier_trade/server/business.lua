@@ -69,7 +69,7 @@ exports('BusinessAction',function(src,company,action,d)
   if action=='request' then
    U([[INSERT INTO frontier_trade_requests(id,buyer_id,bank_id,market_id,item_id,quantity,price_minor,budget_minor,state,expires_at,retry_at,base_quote_minor,quote_minor,next_quote_at)
      VALUES(?,?,?,?,?,?,?,?,'funding',DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? HOUR),UTC_TIMESTAMP(),?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? HOUR))]],
-     {ref,company,bank,d.market,d.item,d.quantity,cap,d.quantity*cap,cfg.LifetimeHours,d.price,d.price,cfg.EscalationHours})
+     {ref,company,bank,d.market,d.item,d.quantity,cap,d.quantity*cap,cfg.LifetimeHours,cap,cap,math.max(1,math.min(12,math.floor(tonumber(d.hours) or 1)))})
   else
    U([[INSERT INTO frontier_trade_offers(id,seller_id,seller_bank,market_id,item_id,quantity,available,unit_minor,expires_at)
      VALUES(?,?,?,?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? HOUR))]],{ref,company,bank,d.market,d.item,d.quantity,d.quantity,d.price,cfg.LifetimeHours})
@@ -80,8 +80,11 @@ exports('BusinessAction',function(src,company,action,d)
  if action=='accept' then
   local r=S("SELECT buyer_id,item_id FROM frontier_trade_requests WHERE id=? AND state='open'",{d.id})
   if not r or not active(r.buyer_id) or not farmSaleAllowed(company,r.item_id) then return false,'Request unavailable or agriculture license required' end
-  if MarketTradeCommercial.isMarket(d.id) then return MarketTradeCommercial.accept(src,company,bank,d.id,tonumber(d.quote)) end
-  ref=fresh();ok=contract('accept',ref,d.id,company,bank,0)
+  if not (exports.frontier_business:VerifyLicense('company',company,'commerce') or exports.frontier_business:VerifyLicense('company',company,'manufacturing') or exports.frontier_business:VerifyLicense('company',company,'mining') or (cfg.Agricultural[r.item_id] and exports.frontier_business:VerifyLicense('company',company,'agriculture'))) then return false,'Relevant producer or commerce licence required' end
+  local bid=tonumber(d.quote)
+  if not integer(bid,1,10000) then return false,'Invalid bid' end
+  local out=Q('CALL frontier_auction_bid(?,?,?,?,?)',{d.id,company,bank,'company',bid})
+  return out and out[1] and out[1][1] and out[1][1].code=='ok','Bid submitted; contract awarded at deadline'
  elseif action=='deliver' then
   if not integer(d.quantity,1,1000) or not fixture(src,company,d.fixture,'retrieve',true) then return false,'Invalid delivery or stock location' end
   local r=S([[SELECT r.id AS request_id,r.buyer_id,r.item_id FROM frontier_trade_contracts c JOIN frontier_trade_requests r ON r.id=c.request_id WHERE c.id=? AND c.seller_id=? AND c.state='active']],{d.id,company})
@@ -103,7 +106,10 @@ end)
 exports('BusinessSnapshot',function(company)
  if not allowedCaller() then return end
  return {markets=cfg.Markets,products=cfg.Products,commercial=MarketTradeCommercial.stats(company),
- requests=Q([[SELECT id,market_id,item_id,quantity-settled_quantity AS remaining,COALESCE(quote_minor,price_minor) AS price,state,buyer_id,active_contract,EXISTS(SELECT 1 FROM frontier_market_procurement p WHERE p.request_id=frontier_trade_requests.id) AS npc FROM frontier_trade_requests WHERE (state='open' AND expires_at>UTC_TIMESTAMP()) OR buyer_id=? ORDER BY expires_at DESC LIMIT 100]],{company}),
+ requests=Q([[SELECT id,market_id,item_id,quantity-settled_quantity AS remaining,price_minor AS price,state,buyer_id,active_contract,
+ (SELECT DATE_FORMAT(a.close_at,'%Y-%m-%d %H:%i:%s') FROM frontier_market_auctions a WHERE a.request_id=frontier_trade_requests.id) AS bid_deadline,
+ (SELECT a.stage FROM frontier_market_auctions a WHERE a.request_id=frontier_trade_requests.id) AS auction_stage,
+ (SELECT MIN(b.price) FROM frontier_market_bids b WHERE b.request_id=frontier_trade_requests.id) AS best_bid,EXISTS(SELECT 1 FROM frontier_market_procurement p WHERE p.request_id=frontier_trade_requests.id) AS npc FROM frontier_trade_requests WHERE (state='open' AND expires_at>UTC_TIMESTAMP()) OR buyer_id=? ORDER BY expires_at DESC LIMIT 100]],{company}),
  offers=Q([[SELECT id,market_id,item_id,available,unit_minor AS price,state,seller_id,active_sale FROM frontier_trade_offers WHERE (state='open' AND expires_at>UTC_TIMESTAMP()) OR seller_id=? ORDER BY expires_at DESC LIMIT 100]],{company}),
  contracts=Q([[SELECT c.id,c.seller_id,r.buyer_id,c.state,c.active_delivery,r.item_id,r.quantity-r.settled_quantity AS remaining,c.unit_minor AS price,IF((EXISTS(SELECT 1 FROM fb_companies b WHERE b.id=r.buyer_id) OR EXISTS(SELECT 1 FROM frontier_market_procurement p WHERE p.request_id=r.id)) AND EXISTS(SELECT 1 FROM fb_companies s WHERE s.id=c.seller_id),1,0) AS wagon_required FROM frontier_trade_contracts c JOIN frontier_trade_requests r ON r.id=c.request_id WHERE c.seller_id=? OR r.buyer_id=? ORDER BY c.due_at DESC LIMIT 60]],{company,company}),
  deliveries=Q([[SELECT d.id,d.quantity,d.state,d.claimed_at,r.item_id,r.buyer_id,c.seller_id FROM frontier_trade_deliveries d JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id WHERE c.seller_id=? OR r.buyer_id=? ORDER BY d.retry_at DESC LIMIT 60]],{company,company}),
