@@ -50,3 +50,9 @@ for id,label in pairs({gather_stone='Stone',gather_copper_ore='Copper ore',gathe
 
 -- Standard manufactured commodities; quality-specific goods retain metadata in physical transfers/retail.
 for id,label in pairs({prod_copper="Copper ingot",prod_gold="Refined gold",prod_leather="Tanned leather",prod_handle="Wooden tool handle",prod_leather_strap="Leather strap",prod_nails="Iron nails",prod_brick="Fired brick",prod_raw_pottery="Unfired pottery",prod_glass="Glass",prod_bottle="Glass bottle",prod_preserved_fish="Preserved fish",prod_meal="Prepared meal",prod_herbal_extract="Herbal extract"}) do TradeConfig.Products[id]=label end
+
+TradeConfig.Markets.armadillo='Armadillo'
+TradeConfig.Markets.vanhorn='Van Horn'
+TradeConfig.Markets.emerald_ranch='Emerald Ranch'
+TradeConfig.Products.farm_water='Farm water'
+for _,id in ipairs({'bandage','splint','tonic','weapon_oil','maintenance_parts','gather_bait'}) do TradeConfig.Products[id]=id:gsub('_',' ') end
