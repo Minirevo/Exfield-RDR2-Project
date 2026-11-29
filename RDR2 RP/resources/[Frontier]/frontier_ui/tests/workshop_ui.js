@@ -60,7 +60,7 @@ function testFarm(html,js){
  f.emit({type:'menu',data:{...data,facilities:[chicken],species:{chicken:{capacity:{small:30},feed:'farm_wheat',product:'farm_egg',mature:24}}}});
  assert.equal(g('farm-title').textContent,'Livestock ledger');
  const cards=g('content').querySelectorAll('.metric');
- assert(cards.some(n=>n.children[0].textContent==='Females'&&n.children[1].textContent==='20'));
+ assert(cards.some(n=>n.children[0].textContent==='Females'&&String(n.children[1].textContent)==='20'));
  const ready=g('content').querySelectorAll('.farm-attention')[0].children.find(n=>n.children[0].textContent==='Collect products');ready.click();
  assert.equal(g('pages').children[4].attrs['aria-pressed'],'true');
  const egg=g('content').querySelectorAll('.action-panel').find(n=>n.children[0].textContent==='Collect eggs');egg.children.at(-1).click();
