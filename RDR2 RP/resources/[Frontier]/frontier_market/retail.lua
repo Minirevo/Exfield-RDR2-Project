@@ -259,7 +259,7 @@ local function freight()
  if #merchants==0 then return end
  freightCursor=freightCursor%#merchants+1
  local id=merchants[freightCursor]
- if MarketCommercial.planFreight(id) then local ok,e=T:ClaimMarketDeliveries(id);need(ok,e) end
+ need(MarketCommercial.planFreight(id),'Delivery queue processing unavailable')
 end
 local function simulate(cycle)
  local tasks={}
