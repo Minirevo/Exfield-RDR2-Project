@@ -64,11 +64,15 @@ commit_request: BEGIN
 
     SET v_count = JSON_LENGTH(p_changes);
 
-    IF v_count IS NULL OR v_count NOT BETWEEN 1 AND 3 THEN
+    IF v_count IS NULL OR v_count NOT BETWEEN 1 AND 16 THEN
         SELECT 'invalid_request' AS code;
         LEAVE commit_request;
     END IF;
 
+
+    IF v_count>2 AND NOT (p_actor='resource:frontier_logistics' OR (p_actor='resource:frontier_jobs' AND v_count=3)) THEN
+        SELECT 'invalid_request' AS code; LEAVE commit_request;
+    END IF;
 
     START TRANSACTION;
 
