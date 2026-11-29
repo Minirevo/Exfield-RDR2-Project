@@ -34,8 +34,8 @@ function projected(id){
   const s=rows(box(p.from)?.box.slots).find(x=>x.slot===p.slot);if(!s)continue;
   if(p.from===id){weight-=s.grams*p.quantity;const x=stacks.find(x=>x.slot===s.slot);if(x)x.quantity-=p.quantity}
   if(p.to===id){weight+=s.grams*p.quantity;let left=p.quantity;
-   if(!s.instance)for(const x of stacks){if(x.quantity>0&&x.item===s.item&&x.metadata===s.metadata&&!x.instance){const n=Math.min(left,x.maxStack-x.quantity);x.quantity+=n;left-=n;if(!left)break}}
-   while(left>0){const n=Math.min(left,s.maxStack||1);stacks.push({...s,slot:-1,quantity:n});left-=n}
+   if(!s.instance)for(const x of stacks){if(x.quantity>0&&x.item===s.item&&x.metadata===s.metadata&&!x.instance){const n=Math.max(0,Math.min(left,(a.box.commercial&&s.bulkEligible?100000000:x.maxStack)-x.quantity));x.quantity+=n;left-=n;if(!left)break}}
+   while(left>0){const n=Math.min(left,a.box.commercial&&s.bulkEligible?100000000:s.maxStack||1);stacks.push({...s,slot:-1,quantity:n});left-=n}
   }
  }
  return {weight,slots:stacks.filter(x=>x.quantity>0).length};
