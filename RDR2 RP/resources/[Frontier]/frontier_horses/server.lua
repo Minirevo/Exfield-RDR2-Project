@@ -356,3 +356,46 @@ MySQL.ready(function()
   end) end end
  end)
 end)
+
+-- Only unassigned, gear-free boarded company horses may be offered. Preserve
+-- the sold record for audit, and change ownership and receipt atomically.
+local function specialtyEligible(h,company)
+ if not h or h.owner_type~='company' or h.owner_id~=company or h.status~='stored' or assigned(h.id) or pending(h.id) then return false end
+ local d=rec(h)
+ if next(d.gear or {}) or (tonumber(d.age) or 0)<C.adultAge then return false end
+ local slots=V("SELECT COUNT(*) FROM frontier_inventory_slots WHERE container_id=?",{ 's_horse_'..h.id })
+ return tonumber(slots)==0
+end
+exports('MarketSpecialtyHorse',function(company,id)
+ if GetInvokingResource()~='frontier_market' or not ready or busy then return false,'busy' end
+ busy=true
+ local ok,r=pcall(function()
+  local h=horse(id);if not specialtyEligible(h,company) then return nil end
+  return {id=h.id,model=h.model,stable=h.stable,record=h.record,updated=tonumber(h.updated),name=h.name}
+ end)
+ busy=false
+ if not ok then return false,'database_error' end
+ return r~=nil,r or 'unavailable'
+end)
+exports('MarketSpecialtyHorseTake',function(id)
+ if GetInvokingResource()~='frontier_market' or not ready or busy then return false,'busy' end
+ busy=true
+ local ran,ok,why=pcall(function()
+  local j=S("SELECT * FROM frontier_market_specialty WHERE id=? AND category='horse' AND state IN ('goods','settle','done')",{id})
+  if not j then return false,'invalid_request' end
+  if tonumber(j.goods_taken)==1 then return true end
+  local paid=V("SELECT id FROM frontier_economy_operations WHERE actor='market:commerce' AND request_key=? AND completed=1",{'market:retail:'..id..':specialty-pay'})
+  if not paid then return false,'missing_payment' end
+  local h=horse(j.asset_id)
+  if not specialtyEligible(h,j.company) or h.record~=j.asset_snapshot or tonumber(h.updated)~=tonumber(j.horse_updated) then return false,'unavailable' end
+  local changed=U([[UPDATE frontier_horses h JOIN frontier_market_specialty j ON j.asset_id=h.id
+   SET h.owner_type='market',h.owner_id=j.region,h.status='sold',j.goods_taken=1
+   WHERE j.id=? AND j.state='goods' AND j.goods_taken=0 AND h.owner_type='company' AND h.owner_id=j.company
+   AND h.status='stored' AND h.updated=j.horse_updated AND BINARY h.record=BINARY j.asset_snapshot]],{id})
+  if changed and changed>0 then return true end
+  return false,'conflict'
+ end)
+ busy=false
+ if not ran then return false,'database_error' end
+ return ok,why
+end)
