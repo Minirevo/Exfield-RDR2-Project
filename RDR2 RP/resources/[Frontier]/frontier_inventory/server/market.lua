@@ -284,21 +284,33 @@ exports('MarketSpecialtyStock',function(fixture)
 end)
 exports('MarketSpecialtyTake',function(id)
  if not caller() or not uuid(id) then return false,'forbidden' end
- local ok,o=Inventory.Db('single',[[SELECT * FROM frontier_market_specialty WHERE id=? AND state IN ('goods','settle','done') AND category IN ('weapon','tool')]],{id})
+ local ok,o=Inventory.Db('single',[[SELECT * FROM frontier_market_specialty WHERE id=? AND state IN ('goods','settle','done') AND category IN ('weapon','tool','commodity')]],{id})
  if not ok then return false,o end
  if not o then return false,'invalid_request' end
  local key='market:specialty:'..id..':goods'
  local actor='resource:frontier_market'
- local fp=json.encode({id,o.company,o.fixture_id,o.asset_id,o.item_id,o.asset_snapshot})
+ local fp=json.encode({id,o.company,o.fixture_id,o.asset_id,o.item_id,o.asset_snapshot,tonumber(o.quantity)})
  local read,replay=Inventory.Replay(key,actor,fp);if not read then return false,replay end
  if replay then return true,key end
  local paid,receipt=Inventory.Db('scalar',[[SELECT id FROM frontier_economy_operations WHERE actor='market:commerce' AND request_key=? AND completed=1]],{'market:retail:'..id..':specialty-pay'})
  if not paid then return false,receipt end
  if not receipt then return false,'missing_payment' end
- local f,owner=Inventory.Db('scalar',[[SELECT id FROM fb_fixtures WHERE id=? AND owner_type='company' AND owner_id=? AND kind='storage']],{o.fixture_id,o.company})
+ local f,owner=Inventory.Db('scalar',[[SELECT id FROM fb_fixtures WHERE id=? AND owner_type='company' AND owner_id=? AND kind=?]],{o.fixture_id,o.company,o.category=='commodity' and 'counter' or 'storage'})
  if not f then return false,owner end
  if not owner then return false,'unavailable' end
  local loaded,b=Inventory.Load('s_business_'..o.fixture_id);if not loaded then return false,b end
+ if o.category=='commodity' then
+  local def=Inventory.items[o.item_id];local left=tonumber(o.quantity)
+  if not def or not def.stackable or not def.transfer or not def.store or not Inventory.Int(left,10) then return false,'unavailable' end
+  for slot=1,b.slot_limit do
+   local r=b.slots[slot]
+   if r and r.item==o.item_id and not r.instance and not Inventory.IsDepartmentSupply(r) then
+    local chunk=math.min(left,r.quantity);local taken,why=Inventory.Take(b,slot,chunk);if not taken then return false,why end
+    left=left-chunk;if left==0 then return Inventory.Commit(key,actor,fp,b) end
+   end
+  end
+  return false,'unavailable'
+ end
  for slot,r in pairs(b.slots) do
   if r.instance==o.asset_id and r.item==o.item_id then
    if r.quantity~=1 or r.metadata~=o.asset_snapshot or Inventory.IsDepartmentSupply(r) then return false,'unavailable' end
@@ -308,4 +320,12 @@ exports('MarketSpecialtyTake',function(id)
   end
  end
  return false,'unavailable'
+end)
+
+exports('MarketCounterStock',function(fixture,item)
+ if not caller() or type(fixture)~='string' or not fixture:match('^[a-f0-9]+$') or #fixture>39 or type(item)~='string' then return false,'forbidden' end
+ local d=Inventory.items[item];if not d or not d.stackable or not d.transfer or not d.store then return false,'invalid_item' end
+ local ok,b=Inventory.Load('s_business_'..fixture);if not ok then return false,b end
+ local n=0;for _,r in pairs(b.slots) do if r.item==item and not r.instance and not Inventory.IsDepartmentSupply(r) then n=n+r.quantity end end
+ return true,n
 end)
