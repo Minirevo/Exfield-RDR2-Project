@@ -10,7 +10,7 @@ AddEventHandler=function(e,f)events[e]=f end
 TriggerClientEvent=function(e,src,seq,page,ok,data)replies[#replies+1]={src=src,seq=seq,page=page,ok=ok,data=data}end
 local core={}
 function core:GetPlayerCharacterId(src)assert(src==21);return character end
-function core:GetPlayer(src)assert(src==21);return {frontierCharacterId=character,name='Ledger tester',characterData={dateOfBirth='1870-01-01'}}end
+function core:GetPlayer(src)assert(src==21);return {frontierCharacterId=character,name='Ledger tester',age=27,characterData={dateOfBirth='1870-01-01'}}end
 exports={frontier_core=core,frontier_economy={GetLedgerBalances=function(_,src)assert(src==21);return true,{characterId=character,cash=100,bank=200}end},frontier_business={HasCompanyPermission=function(_,company,id,perm)assert(id==character and perm=='licenses');return company=='yes'end},frontier_property={LedgerOwnedPlots=function(_,src)assert(src==21);return {{name='Ranch',radius=100}}end},frontier_skills={LedgerSkills=function(_,src)assert(src==21);return {{name='Logging',xp=5,level=1,progress=.05}}end}}
 MySQL={query={await=function(q,a)
  queries[#queries+1]=q
@@ -22,7 +22,7 @@ end}}
 dofile('server.lua')
 local req=events['frontier_character:request']
 req(1,'character')
-assert(#queries==0 and replies[1].ok and replies[1].data.cash==100)
+assert(#queries==0 and replies[1].ok and replies[1].data.cash==100 and replies[1].data.age==27 and replies[1].data.birth==nil)
 req(2,'trade')
 assert(not replies[2].ok and #queries==0,'Throttle must prevent query spam')
 clock=1500;req(3,'trade')
@@ -35,7 +35,7 @@ assert(replies[5].data.plots[1].name=='Ranch')
 clock=3000;req(6,'professions')
 assert(replies[6].data.skills[1].xp==5)
 local before=#replies
-req(7,'admin');req({},'trade')
+req(7,'admin');req({},'trade');req(9,'inventory')
 assert(#replies==before,'Reject invalid pages and sequence types')
 character=nil;clock=4000;req(8,'character')
 assert(#replies==before,'No data without loaded character')
