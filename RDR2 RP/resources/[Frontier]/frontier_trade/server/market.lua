@@ -10,7 +10,7 @@ exports('ClaimMarketDeliveries',function(merchant)
  local rows=Q([[SELECT d.id,d.quantity,r.item_id FROM frontier_trade_deliveries d
  JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id
  JOIN frontier_market_procurement p ON p.request_id=r.id AND p.merchant=r.buyer_id
- WHERE r.buyer_id=? AND d.state='complete' AND d.claimed_at IS NULL AND NOT EXISTS(SELECT 1 FROM frontier_market_freight f WHERE f.delivery_id=d.id) ORDER BY d.id LIMIT 20]],{merchant})
+ WHERE r.buyer_id=? AND d.state='complete' AND d.claimed_at IS NULL AND NOT EXISTS(SELECT 1 FROM frontier_market_freight f WHERE f.delivery_id=d.id) ORDER BY d.id LIMIT 5]],{merchant})
  if not rows then return false,'database_error' end
  for _,r in ipairs(rows) do
   local ran,ok,e=pcall(function()return exports.frontier_inventory:ClaimTradeDelivery(r.id,merchant,r.item_id,tonumber(r.quantity)) end)
@@ -45,7 +45,7 @@ exports('CloseMarketSupplyContracts',function()
  if not caller() then return false,'forbidden' end
  local rows=Q([[SELECT c.id,c.seller_id FROM frontier_market_supply s
  JOIN frontier_trade_contracts c ON c.id=s.contract_id JOIN frontier_trade_deliveries d ON d.id=s.delivery_id
- WHERE c.state='active' AND c.active_delivery IS NULL AND d.state IN ('complete','rejected') LIMIT 30]])
+ WHERE c.state='active' AND c.active_delivery IS NULL AND d.state IN ('complete','rejected') LIMIT 8]])
  if not rows then return false,'database_error' end
  for _,c in ipairs(rows) do
   local r=Q('CALL frontier_trade_contract_v1(?,?,?,?,?,?)',{'cancel',c.id,'',c.seller_id,0,0})
