@@ -149,7 +149,7 @@ local function normalize(action, data)
     local needsDestination = action == 'move' or action == 'split' or action == 'storageMove'
         or action == 'storageSplit' or action == 'store' or action == 'retrieve' or action=='beltStore' or action=='beltRetrieve' or action=='beltMove' or action=='equipmentStore' or action=='equipmentRetrieve' or action=='equipmentMove'
     if not needsDestination and action ~= 'beltUse' and action ~= 'use' and action ~= 'give' and action ~= 'drop' then return end
-    if not Inventory.Int(data.slot, 200) or (action ~= 'use' and action~='beltUse' and not Inventory.Int(data.quantity, 10000))
+    if not Inventory.Int(data.slot, 200) or (action ~= 'use' and action~='beltUse' and not Inventory.Int(data.quantity, (action=='storageMove' or action=='store' or action=='retrieve') and 100000000 or 10000))
         or (needsDestination and not Inventory.Int(data.target, 200))
         or (action == 'give' and not Inventory.Int(data.recipient, 2147483647)) then return end
     return { slot = data.slot, quantity = action ~= 'use' and action~='beltUse' and data.quantity or nil,
