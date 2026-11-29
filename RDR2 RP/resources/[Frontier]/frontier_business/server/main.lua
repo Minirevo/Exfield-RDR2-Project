@@ -245,7 +245,10 @@ local function view(src)
   b.owner=isOwner(b.id,who)~=nil;b.ranks=Q('SELECT * FROM fb_ranks WHERE company_id=?',{b.id})
   b.licenses=Q("SELECT * FROM fb_licenses WHERE owner_type='company' AND owner_id=?",{b.id});b.locations=Q('SELECT * FROM fb_locations WHERE company_id=?',{b.id});b.receipts=(b.owner or allowed(b,who,'logs')) and Q("SELECT * FROM fb_receipts WHERE owner_type='company' AND owner_id=? AND hidden=0 ORDER BY created DESC LIMIT 100",{b.id}) or {};b.shares=shares(b.id);b.employees=Q('SELECT character_id,rank_id FROM fb_employees WHERE company_id=?',{b.id})
   b.proposals=Q("SELECT * FROM fb_proposals WHERE company_id=? AND status='open'",{b.id})
-  b.rights={};for _,k in ipairs(C.permissions) do b.rights[k]=allowed(b,who,k) end
+  -- Reuse the already loaded owner/employee authorization for this read-only view.
+  local e=not b.owner and employee(who) or nil
+  local rights=e and e.company_id==b.id and decode(e.rights) or {}
+  b.rights={};for _,k in ipairs(C.permissions) do b.rights[k]=b.status=='active' and (b.owner or rights[k]==true) or false end
   if b.owner or b.rights.trade then
    tradeView(b,who)
    if GetResourceState('frontier_market')=='started' then
@@ -295,7 +298,7 @@ RegisterNetEvent('frontier_business:action',function(a,d,request)
  busy=false
 end)
 local function tick()
- local t=now();tradeReceipts()
+ local t=now()
  U("UPDATE fb_proposals SET status='expired' WHERE status='open' AND expires<=?",{t})
  for _,b in ipairs(Q("SELECT * FROM fb_companies WHERE status='active' AND next_tax<=?",{t})) do
   local periods=math.floor((t-tonumber(b.next_tax))/C.week)+1;U('UPDATE fb_companies SET debt=debt+?,overdue=COALESCE(overdue,?),next_tax=next_tax+? WHERE id=?',{C.baseTax*periods,b.next_tax,periods*C.week,b.id})
@@ -352,8 +355,18 @@ MySQL.ready(function()
     U('UPDATE fb_retail SET retry_at=? WHERE id=? AND state=?',{now()+10,sale.id,sale.state})
     if not ok then print('[frontier_business] retail recovery '..sale.id..': '..tostring(e)) end
    end
-   if now()>=maintenance then maintenance=now()+5;tick() end
+   if now()>=maintenance then maintenance=now()+60;tick() end
   end) end
+ end)
+ -- Receipts are an independent read/write projection, not a company action.
+ CreateThread(function()
+  local lastIssue
+  while true do
+   Wait(10000)
+   local ok,e=pcall(tradeReceipts)
+   if not ok then if lastIssue~=tostring(e) then print('[frontier_business/receipts] '..tostring(e)) end;lastIssue=tostring(e)
+   else lastIssue=nil end
+  end
  end)
  CreateThread(function() while true do Wait(10000);run(payroll) end end)
 end)
@@ -555,30 +568,48 @@ tradeView=function(b,who)
 end
 -- Idempotent receipt synchronization catches crashes after Trade settles a payment.
 tradeReceipts=function()
- for _,side in ipairs({'buyer','seller'}) do
-  local actor=side=='buyer' and 'r.buyer_id' or 'c.seller_id'
-  Q(([[INSERT IGNORE INTO fb_receipts(id,owner_type,owner_id,reference_id,detail,created)
-   SELECT REPLACE(UUID(),'-',''),IF(b.id IS NULL,'character','company'),%s,CONCAT('trade:delivery:',d.id),
-   JSON_OBJECT('item',r.item_id,'quantity',d.quantity,'total',d.quantity*c.unit_minor,'buyer',r.buyer_id,'seller',c.seller_id),UNIX_TIMESTAMP()
-   FROM frontier_trade_deliveries d JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id
-   LEFT JOIN fb_companies b ON b.id=%s
-   WHERE d.state='complete' AND (b.id IS NOT NULL OR LEFT(%s,2)='f_')
-   AND NOT EXISTS(SELECT 1 FROM fb_receipts x WHERE x.owner_type=IF(b.id IS NULL,'character','company') AND x.owner_id=%s AND x.reference_id=CONCAT('trade:delivery:',d.id))
-   LIMIT 100]]):format(actor,actor,actor,actor))
-  actor=side=='buyer' and 's.buyer_id' or 'o.seller_id'
-  Q(([[INSERT IGNORE INTO fb_receipts(id,owner_type,owner_id,reference_id,detail,created)
-   SELECT REPLACE(UUID(),'-',''),IF(b.id IS NULL,'character','company'),%s,CONCAT('trade:sale:',s.id),
-   JSON_OBJECT('item',o.item_id,'quantity',s.quantity,'total',s.quantity*o.unit_minor,'buyer',s.buyer_id,'seller',o.seller_id),UNIX_TIMESTAMP()
-   FROM frontier_trade_sales s JOIN frontier_trade_offers o ON o.id=s.offer_id LEFT JOIN fb_companies b ON b.id=%s
-   WHERE s.state='complete' AND (b.id IS NOT NULL OR LEFT(%s,2)='f_')
-   AND NOT EXISTS(SELECT 1 FROM fb_receipts x WHERE x.owner_type=IF(b.id IS NULL,'character','company') AND x.owner_id=%s AND x.reference_id=CONCAT('trade:sale:',s.id))
-   LIMIT 100]]):format(actor,actor,actor,actor))
+ local rows=Q("SELECT source_kind,reference_id FROM frontier_business_receipt_queue ORDER BY seq LIMIT 25")
+ requireThat(rows,'Receipt queue unavailable; apply 012_performance.sql')
+ local groups={}
+ for _,r in ipairs(rows) do
+  groups[r.source_kind]=groups[r.source_kind] or {}
+  groups[r.source_kind][#groups[r.source_kind]+1]=r.reference_id
  end
- Q([[INSERT IGNORE INTO fb_receipts(id,owner_type,owner_id,reference_id,detail,created)
- SELECT REPLACE(UUID(),'-',''),'company',j.company,CONCAT('market:specialty:',j.id),
- JSON_OBJECT('item',j.item_id,'quantity',j.quantity,'total',j.amount,'buyer',j.region,'profile',j.profile),UNIX_TIMESTAMP()
- FROM frontier_market_specialty j WHERE j.state='done'
- AND NOT EXISTS(SELECT 1 FROM fb_receipts x WHERE x.owner_type='company' AND x.owner_id=j.company AND x.reference_id=CONCAT('market:specialty:',j.id)) LIMIT 100]])
+ for kind,ids in pairs(groups) do
+  local marks=string.rep('?,',#ids):sub(1,-2)
+  local statements={}
+  local function queue(q) statements[#statements+1]={query=q,values=ids} end
+  if kind=='delivery' or kind=='sale' then
+   for _,side in ipairs({'buyer','seller'}) do
+    if kind=='delivery' then
+     local actor=side=='buyer' and 'r.buyer_id' or 'c.seller_id'
+     queue(([[INSERT IGNORE INTO fb_receipts(id,owner_type,owner_id,reference_id,detail,created)
+      SELECT REPLACE(UUID(),'-',''),IF(b.id IS NULL,'character','company'),%s,CONCAT('trade:delivery:',d.id),
+      JSON_OBJECT('item',r.item_id,'quantity',d.quantity,'total',d.quantity*c.unit_minor,'buyer',r.buyer_id,'seller',c.seller_id),UNIX_TIMESTAMP()
+      FROM frontier_trade_deliveries d JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id
+      LEFT JOIN fb_companies b ON b.id=%s WHERE d.id IN (%s) AND d.state='complete'
+      AND (b.id IS NOT NULL OR LEFT(%s,2)='f_')]]):format(actor,actor,marks,actor))
+    else
+     local actor=side=='buyer' and 's.buyer_id' or 'o.seller_id'
+     queue(([[INSERT IGNORE INTO fb_receipts(id,owner_type,owner_id,reference_id,detail,created)
+      SELECT REPLACE(UUID(),'-',''),IF(b.id IS NULL,'character','company'),%s,CONCAT('trade:sale:',s.id),
+      JSON_OBJECT('item',o.item_id,'quantity',s.quantity,'total',s.quantity*o.unit_minor,'buyer',s.buyer_id,'seller',o.seller_id),UNIX_TIMESTAMP()
+      FROM frontier_trade_sales s JOIN frontier_trade_offers o ON o.id=s.offer_id LEFT JOIN fb_companies b ON b.id=%s
+      WHERE s.id IN (%s) AND s.state='complete' AND (b.id IS NOT NULL OR LEFT(%s,2)='f_')]]):format(actor,actor,marks,actor))
+    end
+   end
+  elseif kind=='specialty' then
+   queue(([[INSERT IGNORE INTO fb_receipts(id,owner_type,owner_id,reference_id,detail,created)
+    SELECT REPLACE(UUID(),'-',''),'company',j.company,CONCAT('market:specialty:',j.id),
+    JSON_OBJECT('item',j.item_id,'quantity',j.quantity,'total',j.amount,'buyer',j.region,'profile',j.profile),UNIX_TIMESTAMP()
+    FROM frontier_market_specialty j WHERE j.id IN (%s) AND j.state='done']]):format(marks))
+  else error('Unknown receipt event',0) end
+  local args={kind};for _,id in ipairs(ids) do args[#args+1]=id end
+  statements[#statements+1]={query="DELETE FROM frontier_business_receipt_queue WHERE source_kind=? AND reference_id IN ("..marks..")",values=args}
+  -- Receipt projection and acknowledgement are atomic. A crash cannot lose an event.
+  requireThat(MySQL.transaction.await(statements),'Receipt batch failed')
+  Wait(0)
+ end
 end
 
 -- Final liquidation is restartable at every state transition. Never delete a paid customer purchase.
