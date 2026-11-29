@@ -170,3 +170,12 @@ MarketConfig.specialty.commissions.institutional={
  saint_denis={category='weapon',profile='sheriff',title='Police supply contract',units=3,quality=70,condition=95,amount=4000,minRep=60},
  annesburg={category='tool',profile='industrial',title='Mining company equipment contract',units=3,quality=65,condition=90,amount=1050,minRep=50}
 }
+
+-- Wall-clock maintenance is independent of simulation speed.
+-- Slow SQL must not cause the worker to immediately repeat a heavy pass.
+MarketConfig.performance={
+ recoverySeconds=10, recoveryBatch=5, reviewSeconds=60,
+ freightSeconds=30, overviewSeconds=60, adminOverviewSeconds=15,
+ adminLeaseSeconds=30, fundingOverviewSeconds=120, ledgerSeconds=120,
+ testMinTickSeconds=15, freightPerPass=3
+}
