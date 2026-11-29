@@ -2,6 +2,13 @@
 const $=s=>document.getElementById(s), root=$('station-ui'), hud=$('station-hud'), old=document.querySelector('body > main');
 let state,waiting=false,retry=null,frame=0,active=false,working=false,page='craft',category='All',design={},designRecipe=null,showroom=false,previewTimer;
 const rows=x=>Object.values(x||{}), sec=n=>Math.floor(n/60)+'m '+n%60+'s';
+const stationThemes={
+ sawmill:['timber','TIMBER WORKS','▤'],carpentry:['timber','CARPENTER’S WORKSHOP','▤'],
+ smeltery:['metal','SMELTERY','◆'],forge:['metal','BLACKSMITH’S FORGE','◆'],anvil:['metal','BLACKSMITH’S ANVIL','◆'],
+ tanning:['hide','TANNERY','◇'],leatherwork:['hide','LEATHERWORK','◇'],stove:['hearth','KITCHEN','♨'],oven:['hearth','BAKERY','♨'],
+ mill:['grain','GRAIN MILL','✳'],kiln:['clay','CERAMIC KILN','◈'],pottery:['clay','POTTERY','◈'],glass:['glass','GLASSWORKS','◇'],
+ apothecary:['herbal','APOTHECARY','✿'],jewellery:['jewel','JEWELLER’S BENCH','◈'],gunsmith:['gun','GUNSMITH’S WORKSHOP','✦']
+};
 const money=n=>'$'+(Number(n)/100).toFixed(2);
 function select(id,items,defaultValue){
  const e=$(id);e.replaceChildren(...items.map(x=>new Option(x.name,x.id)));if(items.some(x=>x.id===defaultValue))e.value=defaultValue;
@@ -27,8 +34,9 @@ function catalog(){
  for(const name of cats){const b=button(name,()=>{category=name;catalog()});b.classList.toggle('chosen',category===name);c.append(b)}
  const search=$('st-search').value.toLowerCase(),list=$('st-cards');list.replaceChildren();
  for(const r of all.filter(r=>(category==='All'||(r.category||'General')===category)&&r.name.toLowerCase().includes(search))){
-  const b=button('',()=>{$('st-recipe').value=r.id;designRecipe=null;catalog();preview()});b.className='recipeCard'+(recipe()?.id===r.id?' chosen':'');node('strong',r.name,b);node('small',(r.difficulty||'Basic')+' · '+r.rounds+' stages',b);list.append(b)
+  const b=button('',()=>{$('st-recipe').value=r.id;designRecipe=null;catalog();preview()});b.className='recipeCard'+(recipe()?.id===r.id?' chosen':'');node('strong',r.name,b);node('small',(r.difficulty||'Basic')+' · '+r.rounds+' stages',b);node('small',r.quantity+' × '+label(r.output),b);if(r.manualOnly)b.dataset.design='weapon';list.append(b)
  }
+ if(!list.children.length)node('p','No matching recipes.',list);
 }
 function stopGunPreview(){if(!showroom)return;showroom=false;clearTimeout(previewTimer);root.classList.remove('gunShowroom');post('gunPreviewStop').catch(()=>{})}
 function refreshGunPreview(){if(!showroom)return;clearTimeout(previewTimer);previewTimer=setTimeout(()=>{const r=recipe();if(r?.manualOnly)post('gunPreview',{id:r.id,cosmetics:design.cosmetics}).then(x=>{if(!x.ok){stopGunPreview();status('Preview unavailable')}}).catch(()=>stopGunPreview())},120)}
@@ -56,17 +64,19 @@ function cosmeticHelp(key){
  return 'Changes the visible finish only; no gameplay bonus.';
 }
 function relative(v,base=100){const d=v-base;return d===0?'Standard':(d>0?'+':'')+d+'%'}
+let previousRatings={},lastRatings={};
 function updateGunStats(r){
  const materials=Object.values(design.materials).map(id=>r.designMaterials[id]).filter(Boolean);
- const grid=$('st-gun-stats-grid');if(!grid||!materials.length)return;grid.replaceChildren();
+ const grid=$('st-gun-stats-grid');if(!grid||!materials.length)return;grid.replaceChildren();const current={};
  for(const stat of gunStats){
   const v=Math.round(materials.reduce((a,m)=>a+Number(m[stat.key]),0)/materials.length);
-  const item=node('div',null,grid);item.className='gunStat';item.title=stat.tip;
+  current[stat.key]=v;const item=node('div',null,grid);item.className='gunStat';item.title=stat.tip;
   const line=node('div',null,item);line.className='gunStatLine';node('span',stat.name,line);
   const delta=node('strong',relative(v),line);delta.className=v===100?'neutral':(stat.lower?v<100:v>100)?'available':'missing';
   const track=node('div',null,item);track.className='gunStatTrack';const bar=node('span',null,track);bar.style.width=Math.min(100,v/1.5)+'%';bar.className=delta.className;
-  node('small',stat.live?'Active · '+v+'%':'Planned · '+v+'%',item);
+  node('small',stat.live?'Active · '+v+'%':'Informational · '+v+'%',item);const prev=previousRatings[stat.key];if(prev!=null&&prev!==v){const change=v-prev;const diff=node('small',(change>0?'+':'')+change+' pts vs prior design',item);diff.className=(stat.lower?change<0:change>0)?'available':'missing'}
  }
+ lastRatings=current;
  for(const [slot,id] of Object.entries(design.materials)){
   const m=r.designMaterials[id],detail=$('st-material-'+slot);if(!m||!detail)continue;detail.replaceChildren();
   for(const stat of gunStats){const val=m[stat.key];const chip=node('span',stat.name+': '+relative(val),detail);chip.className=val===100?'neutral':(stat.lower?val<100:val>100)?'available':'missing';chip.title=stat.tip}
@@ -76,12 +86,12 @@ function buildDesign(r){
  const box=$('st-design');box.hidden=!r.manualOnly;
  if(!r.manualOnly){stopGunPreview();designRecipe=null;return}
  if(designRecipe===r.id)return;
- stopGunPreview();designRecipe=r.id;design={name:'',materials:{},cosmetics:{}};box.replaceChildren();node('h3','Custom design',box);const actions=node('div',null,box);actions.className='gunPreviewActions';actions.append(button('Live 3D preview',()=>{showroom=!showroom;root.classList.toggle('gunShowroom',showroom);if(showroom)refreshGunPreview();else post('gunPreviewStop').catch(()=>{})}),button('Rotate left',()=>{if(showroom)post('gunPreviewRotate',{direction:'left'}).catch(()=>{})}),button('Rotate right',()=>{if(showroom)post('gunPreviewRotate',{direction:'right'}).catch(()=>{})}));
+ stopGunPreview();previousRatings={};lastRatings={};designRecipe=r.id;design={name:'',materials:{},cosmetics:{}};box.replaceChildren();node('h3','Custom design',box);const actions=node('div',null,box);actions.className='gunPreviewActions';actions.append(button('Live 3D preview',()=>{showroom=!showroom;root.classList.toggle('gunShowroom',showroom);if(showroom)refreshGunPreview();else post('gunPreviewStop').catch(()=>{})}),button('Rotate left',()=>{if(showroom)post('gunPreviewRotate',{direction:'left'}).catch(()=>{})}),button('Rotate right',()=>{if(showroom)post('gunPreviewRotate',{direction:'right'}).catch(()=>{})}));
  const summary=node('section',null,box);summary.id='st-gun-stats';node('h3','Combined design ratings',summary);const grid=node('div',null,summary);grid.id='st-gun-stats-grid';node('small','Standard = 100%. Before workmanship. Planned ratings are informational only.',summary);
- const name=node('input',null,box);name.maxLength=48;name.placeholder='Optional weapon name';name.oninput=()=>design.name=name.value;node('h3','Material choices',box);node('p','Each slot contributes equally to the combined fictional ratings. Appearance is separate.',box);
- for(const slot of r.designSlots){const l=node('label',r.designSlotLabels[slot],box);node('small',slotHelp[slot]||'Contributes to combined design ratings.',l);const s=node('select',null,l);for(const [id,m] of Object.entries(r.designMaterials))s.add(new Option(m.name,id));design.materials[slot]=s.value;s.onchange=()=>{design.materials[slot]=s.value;preview()};const detail=node('div',null,box);detail.id='st-material-'+slot;detail.className='gunMaterialDetail'}
- const details=node('details',null,box);node('summary','Appearance & finishes',details);
- for(const [key,opts] of Object.entries(r.cosmetics||{}).sort(([a],[b])=>cosmeticLabel(a).localeCompare(cosmeticLabel(b)))){const l=node('label',cosmeticLabel(key),details);node('small',cosmeticHelp(key),l);const s=node('select',null,l);s.add(new Option('Default',''));for(const o of opts){const cost=o.label==='Gold'?' · + refined gold':o.label==='Copper'||o.label==='Brass'?' · + copper ingot':'';s.add(new Option(o.label+cost,String(o.hash)))}s.onchange=()=>{if(s.value)design.cosmetics[key]=Number(s.value);else delete design.cosmetics[key];preview();refreshGunPreview()}}
+ const name=node('input',null,box);name.maxLength=48;name.placeholder='Optional weapon name';name.oninput=()=>design.name=name.value;node('h3','Workshop materials',box);node('p','Each material contributes equally to the combined design ratings. Appearance is separate.',box);const materialGrid=node('div',null,box);materialGrid.className='gun-material-grid';
+ for(const slot of r.designSlots){const group=node('div',null,materialGrid);group.className='gun-material-card';const l=node('label',r.designSlotLabels[slot],group);node('small',slotHelp[slot]||'Contributes to combined design ratings.',l);const s=node('select',null,l);for(const [id,m] of Object.entries(r.designMaterials))s.add(new Option(m.name,id));design.materials[slot]=s.value;s.onchange=()=>{previousRatings={...lastRatings};design.materials[slot]=s.value;preview()};const detail=node('div',null,group);detail.id='st-material-'+slot;detail.className='gunMaterialDetail'}
+ const details=node('details',null,box);node('summary','Appearance, finishes & engravings',details);details.className='gun-appearance';const appearanceGrid=node('div',null,details);appearanceGrid.className='gun-appearance-grid';
+ for(const [key,opts] of Object.entries(r.cosmetics||{}).sort(([a],[b])=>cosmeticLabel(a).localeCompare(cosmeticLabel(b)))){const l=node('label',cosmeticLabel(key),appearanceGrid);node('small',cosmeticHelp(key),l);const s=node('select',null,l);s.add(new Option('Default',''));for(const o of opts){const cost=o.label==='Gold'?' · + refined gold':o.label==='Copper'||o.label==='Brass'?' · + copper ingot':'';s.add(new Option(o.label+cost,String(o.hash)))}s.onchange=()=>{if(s.value)design.cosmetics[key]=Number(s.value);else delete design.cosmetics[key];preview();refreshGunPreview()}}
  node('p','Each choice is saved with the individual weapon. Cosmetic visibility and additional performance modifiers require in-game verification.',box);
 }
 function preview(){
@@ -92,17 +102,17 @@ function preview(){
  if(!r)return;
  const counts=npc||$('st-input').value==='storage'?state.inputCounts:state.bag;
  const inputs={...r.inputs};if(r.manualOnly){for(const id of Object.values(design.materials)){const item=r.designMaterials[id].item;inputs[item]=(inputs[item]||0)+1}for(const [k,v] of Object.entries(design.cosmetics)){const name=r.cosmetics[k]?.find(o=>o.hash===v)?.label;const item=name==='Gold'?'prod_gold':name==='Copper'||name==='Brass'?'prod_copper':null;if(item)inputs[item]=(inputs[item]||0)+1}}
- const p=$('st-preview');p.replaceChildren();node('h3','Materials required',p);
+ const p=$('st-preview');p.replaceChildren();node('h3','Materials required',p);const metrics=node('div',null,p);metrics.className='st-metrics';const metric=(title,value)=>{const c=node('div',null,metrics);c.className='st-metric';node('small',title,c);node('strong',value,c)};
  for(const [id,count] of Object.entries(inputs)){const have=Number(counts?.[id]||0),row=node('div',null,p);row.className='materialRow';node('span',label(id),row);const value=node('strong',have+' / '+count*n,row);value.className=have>=count*n?'available':'missing'}
  const timing=[3.6,3.3,3.1,2.6,2.2,2.05,1.9],duration=npc?r.npc:r.manualOnly?70:r.rounds*timing[r.rounds-1];
- node('p',r.quantity*n+' × '+label(r.output)+' · '+sec(Math.ceil(duration*n))+(npc?' · Wage '+money(Math.ceil(r.npc*n*state.wage/state.wageInterval)):' · '+r.rounds*n+' stages · '+r.difficulty),p);
+ metric('Output',r.quantity*n+' × '+label(r.output));metric('Est. duration',sec(Math.ceil(duration*n)));metric(npc?'Worker wage':'Difficulty',npc?money(Math.ceil(r.npc*n*state.wage/state.wageInterval)):(r.difficulty||'Basic'));if(!npc)metric('Work stages',r.rounds*n);metric('Quality',r.quality?'Skill & workmanship':'Fixed recipe');
  if(r.manualOnly)updateGunStats(r);
  const valid=Object.entries(inputs).every(([id,count])=>Number(counts?.[id]||0)>=count*n);
- $('st-start').disabled=waiting||!!retry||!valid||!Number.isInteger(n)||n<1||n>state.maxBatches||(npc&&!state.canNpc);
+ $('st-start').textContent=valid?'Begin craftsmanship':'Materials missing';$('st-start').disabled=waiting||!!retry||!valid||!Number.isInteger(n)||n<1||n>state.maxBatches||(npc&&!state.canNpc);
 }
 function render(){
  if(!state)return;
- const s=state.station;$('st-name').textContent=s.name;$('st-sub').textContent=s.plot+' · '+(s.ownerType==='company'?'Company':'Private')+' · profession level '+state.skill;
+ const s=state.station;const theme=stationThemes[s.kind]||['timber','WORKSHOP','✦'];root.dataset.station=theme[0];$('st-trade').textContent='FRONTIER · '+theme[1];$('st-emblem').textContent=theme[2];$('st-name').textContent=s.name;$('st-sub').textContent=s.plot+' · '+(s.ownerType==='company'?'Company':'Private')+' · profession level '+state.skill;
  const previous=$('st-recipe').value;select('st-recipe',rows(state.recipes),previous);catalog();
  $('st-batches').max=state.maxBatches;
  $('st-mode').querySelector('[value=npc]').disabled=!state.canNpc;
