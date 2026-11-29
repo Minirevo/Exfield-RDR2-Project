@@ -78,7 +78,7 @@ local function inbound(merchant,item)
  (SELECT COUNT(*) FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
  WHERE p.merchant=? AND p.item_id=? AND r.state IN ('funding','open') AND p.cycle_key LIKE 'e:%') AS emergency_orders,
  (SELECT COALESCE(SUM(d.quantity),0) FROM frontier_market_procurement p JOIN frontier_trade_contracts c ON c.request_id=p.request_id
- JOIN frontier_trade_deliveries d ON d.contract_id=c.id WHERE p.merchant=? AND p.item_id=? AND (d.state IN ('stock','payment') OR (d.state='complete' AND d.claimed_at IS NULL))) AS committed,
+ JOIN frontier_trade_deliveries d ON d.contract_id=c.id WHERE p.merchant=? AND p.item_id=? AND (d.state IN ('stock','payment') OR (d.state='complete' AND d.claimed_at IS NULL AND NOT EXISTS(SELECT 1 FROM frontier_market_freight f WHERE f.delivery_id=d.id AND f.state='pending')))) AS committed,
  (SELECT COALESCE(SUM(d.quantity),0) FROM frontier_market_procurement p JOIN frontier_trade_contracts c ON c.request_id=p.request_id
  JOIN frontier_trade_deliveries d ON d.contract_id=c.id WHERE p.merchant=? AND p.item_id=? AND d.state='complete' AND d.claimed_at IS NULL) AS unclaimed]],
  {merchant,item,merchant,item,merchant,item,merchant,item,merchant,item,merchant,item})
@@ -168,6 +168,10 @@ local function processPlayer(id)
  if not o then return nil end
  local p=C.pilot[o.shop];if not p then return {state='failed',issue='Invalid pilot store'} end
  local lines=json.decode(o.lines);local amount=R.total(p,lines,C.pricing)
+ if not amount or amount~=tonumber(o.total) then
+  local old={items={}};for item,d in pairs(p.items) do old.items[item]={retail=d.legacyRetail or d.retail} end
+  amount=R.total(old,lines,C.pricing)
+ end
  if not amount or amount~=tonumber(o.total) then return {state='failed',issue='Invalid pilot basket'} end
  local w=wallet('character',o.character_id);local m=wallet('market_merchant',p.merchant)
  if not w or not m then return {state='pay',issue='Wallet unavailable'} end
@@ -234,8 +238,8 @@ local function recover()
  local rows=Q("SELECT id FROM frontier_market_retail WHERE state IN ('pay','goods','settle','refund') ORDER BY created_at LIMIT 50")
  need(rows,'Retail recovery unavailable')
  for _,o in ipairs(rows) do advance(o.id) end
- for _,p in pairs(C.pilot) do local ok,e=T:ClaimMarketDeliveries(p.merchant);need(ok,e) end
- for id in pairs(C.supply.producers) do local ok,e=T:ClaimMarketDeliveries(id);need(ok,e) end
+ for _,p in pairs(C.pilot) do MarketCommercial.planFreight(p.merchant);local ok,e=T:ClaimMarketDeliveries(p.merchant);need(ok,e) end
+ for id in pairs(C.supply.producers) do MarketCommercial.planFreight(id);local ok,e=T:ClaimMarketDeliveries(id);need(ok,e) end
 end
 local function simulate(cycle)
  local tasks={}

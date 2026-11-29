@@ -37,7 +37,7 @@ local function demand(item,merchant)
 end
 local function manufacture(cycle,id,p,r)
  local counts=stock(id)
- local wanted=math.max(R.outputTarget(demand(r.output,id),p),math.min(p.target,p.reserve+48))
+ local wanted=math.max(R.outputTarget(demand(r.output,id),p),math.min(p.target,p.reserve+240))
  -- Input contracts also use the normal Trade system, including player priority.
  for item,d in pairs(p.inputs) do MarketRetail.procureInput(cycle,id,item,d) end
  if S('SELECT id FROM frontier_market_manufacture WHERE merchant=? AND cycle_key=?',{id,cycle}) then return end
@@ -57,6 +57,7 @@ local function dispatch(rows,cycle)
   local normalImport=R.importDelay(v.item_id,C.supply.producers,C.supply)
   local localWait=urgent>0 and math.min(normalLocal,C.stockPolicy.emergencyWaitTicks) or normalLocal
   local importWait=urgent>0 and math.min(normalImport,C.stockPolicy.emergencyWaitTicks) or normalImport
+  if ticks>=C.commercial.matchTicks and MarketCommercial.match(v,cycle) then goto next_request end
   if ticks>=localWait then
    for id,p in pairs(C.supply.producers) do
     if id~=v.buyer_id and p.output==v.item_id then
@@ -84,6 +85,7 @@ local function dispatch(rows,cycle)
    local wait=kind=='local' and localWait or importWait
    local ok,e=T:DispatchMarketSupply(v.id,supplier,kind,quantity,wait,cycle);need(ok,e)
   end
+  ::next_request::
  end
 end
 local function read()

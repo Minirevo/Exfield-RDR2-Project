@@ -24,7 +24,7 @@ function MarketExchange.available(id,item)
  return R.available(stock(id)[item] or 0,reserved(id,item),0)
 end
 local function price(id,item,d,count)
- local ask=R.ask(d.ask,count,d.cap,C.harbour.items[item] and C.harbour.items[item].bid)
+ local ask=R.ask(d.ask,count,d.cap,id==C.harbour.id and C.harbour.items[item].bid or nil)
  if d.manufactured then
   local p=C.supply.producers[id];local ok,recipe=exports.frontier_production:MarketRecipe(p.recipe)
   if ok then
@@ -93,13 +93,14 @@ local function read()
    if id==C.harbour.id and d.bid then out.offers[#out.offers+1]={merchant=id,name=base.name,region=base.region,item=item,point=p.point,kind='export',price=d.bid} end
   end
  end
- local depots={valentine_store={x=-311.3,y=805.4,z=118.98},valentine_baker={x=-311.3,y=805.4,z=118.98},valentine_butcher={x=-339,y=767.3,z=116.6},blackwater_store={x=-816.4,y=-1317.9,z=43.7},rhodes_mill={x=1340.3,y=-1375.1,z=80.5}}
+ local depots=C.depotPoints
  local rows=need(Q([[SELECT r.id,r.item_id AS item,r.buyer_id AS merchant,m.name,m.region_id AS region,
   r.quantity-r.settled_quantity AS quantity,COALESCE(r.quote_minor,r.price_minor) AS price
   FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
   JOIN frontier_market_merchants m ON m.id=p.merchant
   WHERE r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP() ORDER BY r.quote_minor DESC,r.id LIMIT 300]]),'Procurement unavailable')
  for _,r in ipairs(rows) do r.kind='request';r.point=depots[r.merchant];out.requests[#out.requests+1]=r end
+ if MarketCommercial then for _,o in ipairs(MarketCommercial.offers()) do out.offers[#out.offers+1]=o end end
  return out
 end
 local function record(cycle,v)
@@ -132,7 +133,7 @@ exports('ExchangeSnapshot',function(src)
   local row=rows[i];local v=json.decode(row.payload);local items={}
   for _,o in ipairs(v.offers or {}) do
    local a=items[o.item] or {};items[o.item]=a
-   if o.kind=='buy' and tonumber(o.quantity)>0 then a.ask=math.min(a.ask or math.huge,tonumber(o.price))
+   if (o.kind=='buy' or o.kind=='company_offer') and tonumber(o.quantity)>0 then a.ask=math.min(a.ask or math.huge,tonumber(o.price))
    elseif o.kind=='export' then a.bid=math.max(a.bid or 0,tonumber(o.price)) end
   end
   for _,o in ipairs(v.requests or {}) do local a=items[o.item] or {};items[o.item]=a;a.bid=math.max(a.bid or 0,tonumber(o.price)) end
@@ -162,7 +163,7 @@ exports('ExchangeOrder',function(src,kind,merchant,item,qty,quote,wagonId,person
   end
   if kind=='buy' then need(GetResourceState('frontier_business')=='started' and B:VerifyLicense(typ,owner,'commerce'),typ=='company' and 'Selected wagon company needs an active Commerce licence' or 'Personal Commerce licence required. Company licence requires that company\'s wagon.')
   else need(merchant==C.harbour.id and d.bid,'Only harbour exports are supported') end
-  if kind=='export' and item:match('^farm_') then need(GetResourceState('frontier_business')=='started' and B:VerifyLicense(typ,owner,'agriculture'),'Agriculture licence required for the selected owner') end
+  if kind=='export' and item:match('^farm_') then need(GetResourceState('frontier_business')=='started' and (B:VerifyLicense(typ,owner,'agriculture') or B:VerifyLicense(typ,owner,'commerce')),'Agriculture or Commerce licence required for the selected owner') end
   local pending=V("SELECT COUNT(*) FROM frontier_market_exchange_orders WHERE character_id=? AND state IN ('pay','goods','settle','refund')",{who});need(tonumber(pending)==0,'Previous exchange order still pending')
   local n=stock(merchant)[item] or 0
   local priceNow=kind=='buy' and price(merchant,item,d,n) or d.bid
@@ -185,4 +186,29 @@ exports('ExchangeOrder',function(src,kind,merchant,item,qty,quote,wagonId,person
  busy=false;nextRead=0
  if not ok then return false,tostring(result) end
  return true,result
+end)
+
+exports('MarketDepotPoint',function(id)
+ local caller=GetInvokingResource()
+ if caller~='frontier_trade' and caller~='frontier_logistics' then return nil end
+ local p=C.depotPoints[id];local m=C.merchants[id]
+ if p and m then return {id=id,name=m.name,x=p.x,y=p.y,z=p.z,ownerType='market',ownerId=id} end
+end)
+exports('AtMarketDepot',function(src,id)
+ if GetInvokingResource()~='frontier_trade' then return false end
+ local p=C.depotPoints[id];if not p then return false end
+ local ok,pos=I:MarketExchangePosition(src)
+ return ok and R.near(pos,p,C.harbour.reach)==true
+end)
+RegisterNetEvent('frontier_market:depotList',function()
+ local src=source
+ if not exports.frontier_core:GetPlayerCharacterId(src) then return end
+ local out={}
+ for id,p in pairs(C.depotPoints) do
+  -- Existing retail shop NPCs remain separate; only wholesale counters get a new ped.
+  if C.primary[id] or C.wholesaleManufacturers[id] or id==C.harbour.id then
+   out[#out+1]={id=id,name=C.merchants[id].name,region=C.merchants[id].region,x=p.x,y=p.y,z=p.z}
+  end
+ end
+ TriggerClientEvent('frontier_market:depotList',src,out)
 end)

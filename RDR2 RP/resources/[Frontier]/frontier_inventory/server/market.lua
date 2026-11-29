@@ -231,3 +231,40 @@ exports('MarketExchangeGoods',function(order)
  if left>0 then return false,'insufficient_stock' end
  return Inventory.Commit(key,actor,fp,src,player)
 end)
+
+exports('MarketFreightMove',function(id,phase)
+ if GetInvokingResource()~='frontier_logistics' or not uuid(id) or (phase~='reserve' and phase~='deliver' and phase~='fallback' and phase~='direct') then return false,'forbidden' end
+ local ok,r=Inventory.Db('single',[[SELECT m.delivery_id,m.merchant,f.state,d.quantity,q.item_id,q.buyer_id
+ FROM frontier_market_freight m JOIN fl_contracts f ON f.id=m.id AND f.customer_type='market'
+ JOIN frontier_trade_deliveries d ON d.id=m.delivery_id AND d.state='complete'
+ JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests q ON q.id=c.request_id
+ JOIN frontier_market_procurement p ON p.request_id=q.id AND p.merchant=q.buyer_id
+ WHERE m.id=?]],{id})
+ if not ok or not r then return false,ok and 'invalid_request' or r end
+ if r.merchant~=r.buyer_id or r.state~=phase then return false,'forbidden' end
+ local key='market:freight:'..id..':'..phase;local actor='resource:frontier_logistics'
+ local n=tonumber(r.quantity);local fp=json.encode({r.delivery_id,r.merchant,r.item_id,n,phase})
+ local checked,replay=Inventory.Replay(key,actor,fp);if not checked then return false,replay end
+ if replay then return true,key end
+ local route='lg_f_'..id:gsub('-','');local from,to
+ if phase=='reserve' then
+  ok,from=Inventory.Load('trade_'..r.delivery_id);if not ok then return false,from end
+  local made,e=Inventory.Ensure(route,'storage',200,100000000);if not made then return false,e end
+  ok,to=Inventory.Load(route)
+ elseif phase=='direct' then
+  ok,from=Inventory.Load('trade_'..r.delivery_id);if not ok then return false,from end
+  ok,to=box(r.merchant)
+ else
+  ok,from=Inventory.Load(route);if not ok then return false,from end
+  ok,to=box(r.merchant)
+ end
+ if not ok then return false,to end
+ local total=0
+ for _,s in pairs(from.slots) do if s.item~=r.item_id then return false,'unexpected_goods' end;total=total+s.quantity end
+ if total~=n then return false,'freight_stock_mismatch' end
+ for slot=1,from.slot_limit do
+  local s=from.slots[slot]
+  if s then local taken,v=Inventory.Take(from,slot,s.quantity);if not taken then return false,v end;local placed,e=Inventory.Place(to,v);if not placed then return false,e end end
+ end
+ return Inventory.Commit(key,actor,fp,from,to)
+end)

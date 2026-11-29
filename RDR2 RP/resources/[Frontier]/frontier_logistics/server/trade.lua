@@ -8,6 +8,7 @@ local function offers(src,w)
  return rows
 end
 local function destination(c)
+ if tonumber(c.npc)==1 and GetResourceState('frontier_market')=='started' then return exports.frontier_market:MarketDepotPoint(c.destination_id) end
  local p=L.B:LogisticsStockPoint('business_'..c.destination_id)
  if p and p.ownerType=='company' and p.ownerId==c.buyer_id then return p end
 end

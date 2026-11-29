@@ -1,0 +1,88 @@
+
+local C=MarketConfig
+local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
+local T,B=exports.frontier_trade,exports.frontier_business
+local function uuid()return V('SELECT LOWER(UUID())') end
+local function candidates(item,quote,buyer)
+ return Q([[SELECT o.id,o.seller_id,o.seller_bank,o.item_id,o.market_id,o.available,o.unit_minor,x.fixture_id,b.name,
+ COALESCE((SELECT GREATEST(0,LEAST(100,50+SUM(delta))) FROM frontier_market_commercial_contracts cc WHERE cc.company=o.seller_id AND cc.state='done'),50) AS reputation
+ FROM frontier_trade_offers o JOIN fb_companies b ON b.id=o.seller_id AND b.status='active'
+ JOIN fb_trade_routes x ON x.reference_id=o.id AND x.company_id=o.seller_id
+ WHERE o.state='open' AND o.active_sale IS NULL AND o.expires_at>UTC_TIMESTAMP() AND o.available>0
+ AND (?='' OR o.item_id=?) AND o.unit_minor<=? AND o.seller_id<>?
+ ORDER BY o.unit_minor,reputation DESC,o.id LIMIT 100]],{item,item,quote,buyer}) or {}
+end
+local function eligible(o)
+ if GetResourceState('frontier_business')~='started' then return nil end
+ local p=B:MarketOfferPoint(o.seller_id,o.fixture_id,o.item_id)
+ if p then return p end
+end
+MarketCommercial={}
+function MarketCommercial.offers()
+ local out={}
+ for _,o in ipairs(candidates('',10000,'')) do
+  if C.products[o.item_id] then
+   local p=eligible(o)
+   if p then out[#out+1]={kind='company_offer',merchant=o.seller_id,name=o.name,region=o.market_id,item=o.item_id,price=tonumber(o.unit_minor),quantity=tonumber(o.available),point=p,offer=o.id,reputation=tonumber(o.reputation)} end
+  end
+ end
+ return out
+end
+function MarketCommercial.match(v,cycle)
+ local r=S([[SELECT COALESCE(quote_minor,price_minor) AS quote,market_id FROM frontier_trade_requests WHERE id=? AND state='open' AND active_contract IS NULL]],{v.id})
+ if not r then return false end
+ local options={}
+ local dest=C.depotPoints[v.buyer_id]
+ for _,o in ipairs(candidates(v.item_id,tonumber(r.quote),v.buyer_id)) do
+  local p=eligible(o)
+  if p then
+   local dist=dest and math.sqrt((p.x-dest.x)^2+(p.y-dest.y)^2+(p.z-dest.z)^2) or 0
+   o.point=p;o.score=tonumber(o.unit_minor)+dist/5000+(100-tonumber(o.reputation))/100
+   options[#options+1]=o
+  end
+ end
+ table.sort(options,function(a,b)if a.score==b.score then return a.id<b.id end;return a.score<b.score end)
+ for _,o in ipairs(options) do
+  local n=math.min(tonumber(v.remaining),tonumber(o.available),C.commercial.maxQuantity)
+  local rows=Q('CALL frontier_market_company_dispatch(?,?,?,?,?,?,?)',{v.id,o.id,uuid(),uuid(),n,json.encode(o.point),cycle})
+  local code=rows and rows[1] and rows[1][1] and rows[1][1].code
+  if code=='ok' then return true end
+ end
+ return false
+end
+
+function MarketCommercial.planFreight(merchant)
+ if GetResourceState('frontier_logistics')~='started' then return end
+ local dest=C.depotPoints[merchant];if not dest then return end
+ local ok,counts=exports.frontier_inventory:MarketStock(merchant);if not ok then return end
+ local rows=Q([[SELECT d.id,d.quantity,r.item_id,r.bank_id,c.seller_id,s.supplier,cs.point_json,
+  g.grams FROM frontier_trade_deliveries d JOIN frontier_trade_contracts c ON c.id=d.contract_id
+  JOIN frontier_trade_requests r ON r.id=c.request_id JOIN frontier_market_procurement p ON p.request_id=r.id
+  LEFT JOIN frontier_market_supply s ON s.delivery_id=d.id
+  LEFT JOIN frontier_market_company_supply cs ON cs.delivery_id=d.id
+  JOIN frontier_inventory_items g ON g.id=r.item_id
+  LEFT JOIN frontier_market_freight f ON f.delivery_id=d.id
+  WHERE r.buyer_id=? AND d.state='complete' AND d.claimed_at IS NULL AND f.id IS NULL
+  AND (s.delivery_id IS NOT NULL OR cs.delivery_id IS NOT NULL) ORDER BY d.id LIMIT 20]],{merchant}) or {}
+ for _,r in ipairs(rows) do
+  local origin=r.point_json and json.decode(r.point_json) or C.depotPoints[r.supplier]
+  local region=C.merchants[merchant].region
+  local demand=math.max(1,math.floor(C.regions[region].population*C.products[r.item_id].demand/100))
+  local critical=(counts[r.item_id] or 0)<=demand*C.stockPolicy.criticalTicks
+  if C.supply.producers[merchant] then critical=(counts[r.item_id] or 0)<(C.supply.producers[merchant].inputs[r.item_id] and C.supply.producers[merchant].inputs[r.item_id].minOrder or 12) end
+  if origin and not critical then
+   local distance=math.sqrt((origin.x-dest.x)^2+(origin.y-dest.y)^2+(origin.z-dest.z)^2)
+   if distance>=C.commercial.freightMinDistance then
+    local id=uuid();local n=tonumber(r.quantity);local reward=math.min(2500,200+math.floor(distance/5)+n*2)
+    local payload=json.encode({market=true,origin={x=origin.x,y=origin.y,z=origin.z,name=origin.name or (C.merchants[r.supplier] and C.merchants[r.supplier].name) or 'Company warehouse'},
+     destination={x=dest.x,y=dest.y,z=dest.z,name=C.merchants[merchant].name},grams=tonumber(r.grams)*n,units=n,item=r.item_id,pickupSeconds=C.commercial.freightPickup,waitSeconds=C.commercial.freightWait})
+    local saved=MySQL.transaction.await({
+     {query="INSERT INTO frontier_market_freight(id,delivery_id,merchant) VALUES(?,?,?)",values={id,r.id,merchant}},
+     {query=[[INSERT INTO fl_contracts(id,customer_type,customer_id,customer_bank,origin_id,destination_id,reward,payload,state,deadline,created_at)
+      VALUES(?,'market',?,?,?,?,?,?,'fund',?,?)]],values={id,merchant,r.bank_id,r.supplier or 'company_wholesale',merchant,reward,payload,os.time()+C.commercial.freightWait,os.time()}}
+    })
+    if not saved then print('[frontier_market/freight] Could not schedule '..r.id) end
+   end
+  end
+ end
+end

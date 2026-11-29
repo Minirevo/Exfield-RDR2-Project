@@ -104,6 +104,7 @@ window.addEventListener('message', ({ data: event }) => {
     document.body.hidden = false;
     status(state.available ? '' : 'Marktdaten sind momentan unvollständig.');
     render();
+    if(event.depot){showTradePage('exchange');byId('exchangeResult').textContent='Trading depot: '+event.depot;}
 });
 const close = () => nui('close').catch(() => status('Schließen fehlgeschlagen.'));
 const refresh = () => nui('refresh', { market: byId('market').value }).catch(() => status('Aktualisieren fehlgeschlagen.'));
@@ -148,7 +149,7 @@ function renderExchange(){
  if(!products.some(([id])=>id===exchangeItem))exchangeItem=products.find(([id])=>id==='bread')?.[0]||products[0]?.[0]||'';
  for(const [id,p] of products)select.append(new Option(p.name,id,false,id===exchangeItem));
  const offers=rows(e.offers).filter(o=>o.item===exchangeItem);
- const sources=offers.filter(o=>o.kind==='buy').sort((a,b)=>a.price-b.price);
+ const sources=offers.filter(o=>o.kind==='buy'||o.kind==='company_offer').sort((a,b)=>a.price-b.price);
  const buyers=[...offers.filter(o=>o.kind==='export'),...rows(e.requests).filter(o=>o.item===exchangeItem)].sort((a,b)=>b.price-a.price);
  const best=sources.find(o=>Number(o.quantity)>0),bid=buyers[0];
  const selected=wagons.find(w=>w.id===exchangeWagon);
@@ -162,6 +163,7 @@ function renderExchange(){
  function line(parent,o){
   const n=record(parent,o.name+' · '+o.region+' | '+dollars(o.price)+' / unit | '+(o.kind==='export'?'Standing export offer':o.quantity+' units'));
   if(o.point)n.append(button('Mark depot',()=>nui('exchangeWaypoint',o.point)));
+  if(o.kind==='company_offer'){n.append(document.createTextNode(' · Company wholesale offer · reputation '+o.reputation+'/100 · purchase via Business/Trade sales offers'));return}
   if(o.kind==='buy'||o.kind==='export'){
    // Never hide purchase controls based on a cached licence result.
    // Actual permission is checked again on the server at checkout.

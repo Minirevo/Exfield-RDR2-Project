@@ -105,3 +105,32 @@ MarketConfig.wholesaleManufacturers={
 MarketConfig.supply.localTicks=16
 MarketConfig.supply.rawImportTicks=32
 MarketConfig.supply.finishedImportTicks=48
+
+-- Phase 6B: regional merchant margin, export floor and import spread.
+local export={farm_wheat=7,bread=38,water=12,flour=20,meat=28,farm_milk=12,farm_cotton=16,wood=14,coal=16,iron_ore=20,gather_stone=10,gather_fish=23,wooden_planks=30,iron_ingot=46,gather_pelt=19,prod_leather=40}
+for item,bid in pairs(export) do
+ local h=MarketConfig.harbour.items[item];h.bid=bid;h.ask=math.ceil(bid*1.25)+1
+end
+for _,p in pairs(MarketConfig.pilot) do
+ for item,d in pairs(p.items) do
+  local bid=export[item];d.legacyRetail=d.retail
+  d.wholesale=math.ceil(bid*1.12);d.retail=math.ceil(d.wholesale*1.65)
+ end
+end
+MarketConfig.supply.producers.rhodes_mill.inputs.farm_wheat.wholesale=8
+MarketConfig.supply.producers.valentine_baker.inputs.flour.wholesale=22
+MarketConfig.supply.producers.valentine_baker.inputs.water.wholesale=13
+MarketConfig.wholesaleManufacturers.rhodes_mill.ask=15
+MarketConfig.wholesaleManufacturers.valentine_baker.ask=29
+-- Larger wholesale production stocks; existing stock is not reset.
+for _,p in pairs(MarketConfig.supply.producers) do p.target=384;p.reserve=48;p.lines=3;p.maxBatches=9 end
+-- Geographic depot points used by both delivery and client presentation.
+MarketConfig.depotPoints={
+ valentine_store={x=-324.628,y=803.9818,z=116.88},
+ valentine_butcher={x=-335.7698,y=762.8827,z=116.5357},
+ blackwater_store={x=-784.738,y=-1321.73,z=42.884}
+}
+for id,p in pairs(MarketConfig.primary) do MarketConfig.depotPoints[id]=p.point end
+for id,p in pairs(MarketConfig.wholesaleManufacturers) do MarketConfig.depotPoints[id]=p.point end
+MarketConfig.depotPoints[MarketConfig.harbour.id]=MarketConfig.harbour.point
+MarketConfig.commercial={matchTicks=1,maxQuantity=250,freightWait=900,freightPickup=43200,freightTransit=43200,freightMinDistance=250}

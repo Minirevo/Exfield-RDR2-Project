@@ -48,7 +48,7 @@ end
 
 local function farmSaleAllowed(typ,id,item)
  if not TradeConfig.Agricultural[item] then return true end
- return GetResourceState('frontier_business')=='started' and exports.frontier_business:VerifyLicense(typ,id,'agriculture')
+ return GetResourceState('frontier_business')=='started' and (exports.frontier_business:VerifyLicense(typ,id,'agriculture') or exports.frontier_business:VerifyLicense(typ,id,'commerce'))
 end
 
 command('handelsangebot',function(source,actor,args)

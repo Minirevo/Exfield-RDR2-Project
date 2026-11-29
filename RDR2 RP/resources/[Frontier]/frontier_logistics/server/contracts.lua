@@ -13,8 +13,12 @@ end
 local function stock(src,id,perm,all)
  for _,s in ipairs(L.B:LogisticsStock(src,all)) do if s.id==id and s[perm] then return s end end
 end
-local function nearStock(src,w,id)
- local p=L.B:LogisticsStockPoint(id)
+local function freightPoint(c,origin)
+ if c.customer_type=='market' then local d=json.decode(c.payload);return origin and d.origin or d.destination end
+ return L.B:LogisticsStockPoint(origin and c.origin_id or c.destination_id)
+end
+local function nearStock(src,w,c,origin)
+ local p=freightPoint(c,origin)
  return p and w and w.state=='world' and L.near(src,p,C.InteractionDistance) and L.near(src,L.point(w),C.InteractionDistance) and L.dist(p,L.point(w))<=C.LoadDistance and L.stationary(w)
 end
 local function reservePlan(src,origin,route,lines,key,revision)
@@ -55,7 +59,8 @@ function L.acceptContract(src,w,id)
  local ok,b=L.I:LogisticsRead(L.route(w.id));local got,f=L.I:LogisticsRead(L.freightRoute(c.id))
  L.check(ok and got and b.weight+f.weight<=b.weightLimit and #b.slots+#f.slots<=b.capacity,'Not enough free wagon capacity')
  local bank=L.account(src,w.owner_type,w.owner_id,'trade');L.check(bank,'Carrier account unavailable')
- L.U("UPDATE fl_contracts SET state='pickup',carrier_type=?,carrier_id=?,carrier_bank=?,carrier_actor=?,wagon_id=? WHERE id=? AND state='open'",{w.owner_type,w.owner_id,bank,L.cid(src),w.id,c.id})
+ local d=json.decode(c.payload)
+ L.check(L.U("UPDATE fl_contracts SET state='pickup',carrier_type=?,carrier_id=?,carrier_bank=?,carrier_actor=?,wagon_id=?,deadline=? WHERE id=? AND state='open' AND deadline>?",{w.owner_type,w.owner_id,bank,L.cid(src),w.id,c.customer_type=='market' and L.now()+(d.pickupSeconds or 43200) or c.deadline,c.id,L.now()})==1,'Contract no longer available')
  L.broadcastWagon(w)
 end
 function L.contractAction(src,w,id,a)
@@ -70,17 +75,17 @@ function L.contractAction(src,w,id,a)
  end
  L.check(w and w.state=='world' and c.wagon_id==w.id and authority(src,c.carrier_type,c.carrier_id,'trade') and L.right(src,w,'trade') and L.near(src,L.point(w),C.InteractionDistance) and L.stationary(w) and not L.wagonBusy(w.id),'Approach your stationary carrier wagon')
  if a=='pickup' then
-  L.check(c.state=='pickup' and tonumber(c.deadline)>L.now() and nearStock(src,w,c.origin_id),'Approach origin with the assigned wagon before deadline')
+  L.check(c.state=='pickup' and tonumber(c.deadline)>L.now() and nearStock(src,w,c,true),'Approach origin with the assigned wagon before deadline')
   -- Cargo was frozen at order creation. Pickup associates the reserved hold with the physical wagon.
   update(c,'in_transit');L.broadcastWagon(w)
  elseif a=='deliver' then
-  L.check(c.state=='in_transit' and nearStock(src,w,c.destination_id),'Approach destination with the assigned wagon')
+  L.check(c.state=='in_transit' and nearStock(src,w,c,false),'Approach destination with the assigned wagon')
   update(c,'deliver')
  elseif a=='abandonContract' then
   L.check(c.state=='pickup','Loaded freight must be delivered or returned to origin')
   update(c,'return')
  elseif a=='returnFreight' then
-  L.check(c.state=='in_transit' and nearStock(src,w,c.origin_id),'Return freight at its original warehouse')
+  L.check(c.state=='in_transit' and nearStock(src,w,c,true),'Return freight at its original warehouse')
   update(c,'return')
  else L.check(false,'Unknown contract action') end
 end
@@ -91,7 +96,7 @@ function L.contractView(src,w)
   local carrier=c.carrier_id and authority(src,c.carrier_type,c.carrier_id,'trade')
   local theft=w and c.wagon_id==w.id and c.state=='in_transit' and not L.right(src,w,'trade') and tonumber(w.locked)==0
   if c.state=='open' or customer or carrier or theft then
-   local d=json.decode(c.payload);local origin=L.B:LogisticsStockPoint(c.origin_id);local dest=L.B:LogisticsStockPoint(c.destination_id)
+   local d=json.decode(c.payload);local origin=freightPoint(c,true);local dest=freightPoint(c,false)
    out[#out+1]={id=c.id,state=c.state,origin=origin and origin.name or c.origin_id,destination=dest and dest.name or c.destination_id,
     originPoint=origin,destinationPoint=dest,reward=c.reward,deadline=c.deadline,grams=d.grams,units=d.units,customer=customer,carrier=carrier==true,wagon=c.wagon_id,issue=c.issue,
     canSteal=theft==true,canAccept=w and c.state=='open' and tonumber(c.deadline)>L.now() and (c.customer_type~=w.owner_type or c.customer_id~=w.owner_id) and L.right(src,w,'trade') and L.licensed(w.owner_type,w.owner_id) or false}
@@ -99,10 +104,50 @@ function L.contractView(src,w)
  end
  return out
 end
+
+local function marketFreightMark(c,state)
+ L.check(MySQL.transaction.await({
+  {query="UPDATE frontier_market_freight SET state=? WHERE id=? AND state='pending'",values={state,c.id}},
+  {query="UPDATE frontier_trade_deliveries d JOIN frontier_market_freight f ON f.delivery_id=d.id SET d.claimed_at=UTC_TIMESTAMP() WHERE f.id=? AND d.claimed_at IS NULL",values={c.id}}
+ }),'Could not confirm freight delivery')
+end
+local function marketFreight(c,d)
+ if c.state=='fund' then
+  local paid,why=L.ECO:MarketFreightPayment(c.id,'fund')
+  if paid then update(c,'reserve')
+  elseif why=='insufficient_funds' then update(c,'direct','Buyer cannot fund carrier; NPC fallback')
+  else L.check(false,why) end
+ elseif c.state=='reserve' then
+  local ok,e=L.I:MarketFreightMove(c.id,'reserve');L.check(ok,e)
+  L.U("UPDATE fl_contracts SET state='open',deadline=?,issue='' WHERE id=? AND state='reserve'",{L.now()+(d.waitSeconds or 900),c.id})
+ elseif (c.state=='open' or c.state=='pickup') and tonumber(c.deadline)<=L.now() then
+  update(c,'fallback','Unassigned or missed pickup; NPC carrier')
+ elseif c.state=='return' then
+  update(c,'fallback','Returned to origin; NPC carrier')
+ elseif c.state=='deliver' or c.state=='fallback' or c.state=='direct' then
+  local ok,e=L.I:MarketFreightMove(c.id,c.state);L.check(ok,e)
+  marketFreightMark(c,'arrived')
+  local nextState=c.state=='deliver' and 'pay' or c.state=='direct' and 'complete' or 'market_refund'
+  update(c,nextState,c.state=='deliver' and '' or 'NPC fallback delivered')
+  local w=c.wagon_id and L.wagon(c.wagon_id);if w then L.broadcastWagon(w) end
+ elseif c.state=='pay' then
+  local ok,e=L.ECO:MarketFreightPayment(c.id,'pay');L.check(ok,e);update(c,'xp')
+ elseif c.state=='xp' then
+  local ok,e=L.K:GrantXP(c.carrier_actor,'transportation',math.min(1000,math.max(10,math.floor(d.grams/10000))),c.id);L.check(ok,e);update(c,'complete')
+ elseif c.state=='steal' then
+  local w=L.wagon(c.wagon_id);L.check(w and (w.state=='world' or w.state=='wreck_pending'),'Wagon unavailable')
+  local ok,e=L.I:LogisticsMoveAll('lg:'..c.id..':steal',L.freightRoute(c.id),L.route(w.id));L.check(ok,e)
+  update(c,'refund','Freight stolen; carrier not paid');L.broadcastWagon(w)
+ elseif c.state=='refund' or c.state=='market_refund' then
+  if c.state=='refund' then marketFreightMark(c,'lost') end
+  local ok,e=L.ECO:MarketFreightPayment(c.id,'refund');L.check(ok,e);update(c,c.state=='refund' and 'cancelled' or 'complete',c.issue)
+ end
+end
 function L.contractTick()
- for _,c in ipairs(L.Q("SELECT * FROM fl_contracts WHERE state NOT IN ('complete','cancelled','failed','wreck') ORDER BY created_at,id LIMIT 100")) do
+ for _,c in ipairs(L.Q("SELECT * FROM fl_contracts WHERE state NOT IN ('complete','cancelled','failed','wreck') AND (state NOT IN ('open','pickup','in_transit') OR (state IN ('open','pickup') AND deadline<=UNIX_TIMESTAMP())) ORDER BY created_at,id LIMIT 100")) do
   local ok,err=pcall(function()
    local d=json.decode(c.payload)
+   if c.customer_type=='market' then marketFreight(c,d);return end
    if c.state=='fund' then
     local paid,why=L.ECO:FundTradeHold(c.id,c.customer_id,tonumber(c.customer_bank),tonumber(c.reward))
     if paid then update(c,'reserve') elseif why=='insufficient_funds' then update(c,'failed',why) else L.check(false,why) end

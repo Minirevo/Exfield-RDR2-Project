@@ -82,3 +82,10 @@ item('general','weapon_oil','Weapon care supplies','Maintenance',75,nil,nil)
 
 -- Phase 3 pilot: fail closed for these products even if Market is stopped.
 ShopConfig.marketPilot={valentine={bread=true,water=true},valentinebutcher={meat=true},blackwater={bread=true,water=true}}
+
+-- Prevent unlimited legacy retail -> harbour resale arbitrage.
+for _,catalog in pairs(ShopConfig.catalogs) do
+ for item,floor in pairs({bread=75,water=24,meat=52,gather_fish=40}) do
+  if catalog[item] and catalog[item].buy then catalog[item].buy=math.max(catalog[item].buy,floor) end
+ end
+end

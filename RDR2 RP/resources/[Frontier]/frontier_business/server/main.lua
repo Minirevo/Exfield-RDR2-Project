@@ -776,3 +776,14 @@ exports('ExchangeCompanies',function(who)
  end
  return out
 end)
+
+exports('MarketOfferPoint',function(companyId,fid,item)
+ if GetInvokingResource()~='frontier_market' or not ready then return nil end
+ local b=company(companyId);local f=fixture(fid)
+ if not b or b.status~='active' or not f or f.owner_type~='company' or f.owner_id~=companyId or f.kind~='storage' then return nil end
+ local license=item:match('^farm_') and 'agriculture' or nil
+ local query="SELECT category FROM fb_licenses WHERE owner_type='company' AND owner_id=? AND active=1 AND "
+ local l;if license then l=S(query.."category IN (?, 'commerce')",{companyId,license}) else l=S(query.."category IN ('commerce','manufacturing','mining')",{companyId}) end
+ if not l then return nil end
+ local p=validFixture(f);if p then return {x=p.x,y=p.y,z=p.z,name=f.name} end
+end)

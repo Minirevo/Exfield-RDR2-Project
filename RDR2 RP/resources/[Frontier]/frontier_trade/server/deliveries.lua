@@ -45,7 +45,7 @@ end
 
 local function farmSaleAllowed(typ,id,item)
  if not TradeConfig.Agricultural[item] then return true end
- return GetResourceState('frontier_business')=='started' and exports.frontier_business:VerifyLicense(typ,id,'agriculture')
+ return GetResourceState('frontier_business')=='started' and (exports.frontier_business:VerifyLicense(typ,id,'agriculture') or exports.frontier_business:VerifyLicense(typ,id,'commerce'))
 end
 
 command('handelannehmen', function(source, character, args)
@@ -72,6 +72,8 @@ command('handelliefern', function(source, character, args)
     local id = db('scalar', 'SELECT UUID()')
     if not uuid(id) or core:GetPlayerCharacterId(source) ~= character then return 'Lieferung konnte nicht bestätigt werden.' end
     local item=db('scalar','SELECT r.item_id FROM frontier_trade_contracts c JOIN frontier_trade_requests r ON r.id=c.request_id WHERE c.id=?',{args[1]})
+    local depot=db('scalar',[[SELECT p.merchant FROM frontier_market_procurement p JOIN frontier_trade_contracts c ON c.request_id=p.request_id WHERE c.id=?]],{args[1]})
+    if depot and (GetResourceState('frontier_market')~='started' or not exports.frontier_market:AtMarketDepot(source,depot)) then return 'Bring the goods to the buyer depot first.' end
     if not item or not farmSaleAllowed('character',character,item) then return 'Agriculture license required or contract unavailable.' end
     if procedure('deliver', id, args[1], character, count) then
         return 'Lieferung vorgemerkt. Liefer-ID: ' .. id
@@ -148,7 +150,8 @@ end
 local function step(row)
     if row.state == 'stock' then
         local ok, reason
-        if row.market_supply then ok,reason=inventory:ReserveMarketSupply(row.id)
+        if row.company_supply then ok,reason=inventory:MoveTradeSaleStock(row.id,row.company_supply,row.item_id,tonumber(row.quantity),false)
+        elseif row.market_supply then ok,reason=inventory:ReserveMarketSupply(row.id)
         else ok,reason=inventory:ReserveTradeDelivery(row.id, row.seller_id, row.item_id, tonumber(row.quantity)) end
         if ok then
             local changed=db('update', "UPDATE frontier_trade_deliveries SET state='payment',retry_at=UTC_TIMESTAMP() WHERE id=? AND state='stock'", { row.id })
@@ -204,11 +207,12 @@ local function run()
     if expired then for _, row in ipairs(expired) do procedure('expire', row.id) end end
     -- Detect NPC routing by its persisted dispatch row, not by a name heuristic.
     local rows = db('query', [[
-        SELECT d.id,d.state,d.quantity,c.seller_id,c.seller_bank,r.id AS request_id,r.item_id,c.unit_minor AS price_minor,s.delivery_id AS market_supply,j.delivery_id AS market_job
+        SELECT d.id,d.state,d.quantity,c.seller_id,c.seller_bank,r.id AS request_id,r.item_id,c.unit_minor AS price_minor,s.delivery_id AS market_supply,j.delivery_id AS market_job,cs.offer_id AS company_supply
         FROM frontier_trade_deliveries d JOIN frontier_trade_contracts c ON c.id=d.contract_id
         JOIN frontier_trade_requests r ON r.id=c.request_id
         LEFT JOIN frontier_market_supply s ON s.delivery_id=d.id
         LEFT JOIN frontier_market_job_deliveries j ON j.delivery_id=d.id
+        LEFT JOIN frontier_market_company_supply cs ON cs.delivery_id=d.id
         WHERE d.state IN ('stock','payment') AND d.retry_at<=UTC_TIMESTAMP()
         ORDER BY d.retry_at,d.id LIMIT 40
     ]])

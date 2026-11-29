@@ -5,7 +5,7 @@ local Q,S,U=MySQL.query.await,MySQL.single.await,MySQL.update.await
 local cfg=TradeConfig
 local function id(v) return type(v)=='string' and #v==36 and v:match('^[a-f0-9-]+$') end
 local function integer(v,lo,hi) return type(v)=='number' and v%1==0 and v>=lo and v<=hi end
-local function farmSaleAllowed(id,item) return not cfg.Agricultural[item] or exports.frontier_business:VerifyLicense('company',id,'agriculture') end
+local function farmSaleAllowed(id,item) return not cfg.Agricultural[item] or exports.frontier_business:VerifyLicense('company',id,'agriculture') or exports.frontier_business:VerifyLicense('company',id,'commerce') end
 local function allowedCaller() return GetInvokingResource()=='frontier_business' end
 local function fresh() return MySQL.scalar.await('SELECT UUID()') end
 local function procedure(name,a,ref,parent,actor,value,quote)
@@ -80,11 +80,13 @@ exports('BusinessAction',function(src,company,action,d)
  if action=='accept' then
   local r=S("SELECT buyer_id,item_id FROM frontier_trade_requests WHERE id=? AND state='open'",{d.id})
   if not r or not active(r.buyer_id) or not farmSaleAllowed(company,r.item_id) then return false,'Request unavailable or agriculture license required' end
+  if MarketTradeCommercial.isMarket(d.id) then return MarketTradeCommercial.accept(src,company,bank,d.id,tonumber(d.quote)) end
   ref=fresh();ok=contract('accept',ref,d.id,company,bank,0)
  elseif action=='deliver' then
   if not integer(d.quantity,1,1000) or not fixture(src,company,d.fixture,'retrieve',true) then return false,'Invalid delivery or stock location' end
-  local r=S([[SELECT r.buyer_id,r.item_id FROM frontier_trade_contracts c JOIN frontier_trade_requests r ON r.id=c.request_id WHERE c.id=? AND c.seller_id=? AND c.state='active']],{d.id,company})
+  local r=S([[SELECT r.id AS request_id,r.buyer_id,r.item_id FROM frontier_trade_contracts c JOIN frontier_trade_requests r ON r.id=c.request_id WHERE c.id=? AND c.seller_id=? AND c.state='active']],{d.id,company})
   if not r or not active(r.buyer_id) or not farmSaleAllowed(company,r.item_id) then return false,'Contract unavailable or agriculture license required' end
+  if MarketTradeCommercial.isMarket(r.request_id) then return false,'NPC procurement requires physical company wagon delivery at the buyer depot' end
   if S('SELECT id FROM fb_companies WHERE id=?',{r.buyer_id}) then return false,'Company deliveries require a wagon at the buyer warehouse. Load your goods, travel there and use the wagon cargo menu.' end
   ref=fresh();route(ref,company,d.fixture);ok=contract('deliver',ref,d.id,company,d.quantity)
  elseif action=='buy' then
@@ -100,10 +102,10 @@ exports('BusinessAction',function(src,company,action,d)
 end)
 exports('BusinessSnapshot',function(company)
  if not allowedCaller() then return end
- return {markets=cfg.Markets,products=cfg.Products,
- requests=Q([[SELECT id,market_id,item_id,quantity-settled_quantity AS remaining,COALESCE(quote_minor,price_minor) AS price,state,buyer_id,active_contract FROM frontier_trade_requests WHERE (state='open' AND expires_at>UTC_TIMESTAMP()) OR buyer_id=? ORDER BY expires_at DESC LIMIT 100]],{company}),
+ return {markets=cfg.Markets,products=cfg.Products,commercial=MarketTradeCommercial.stats(company),
+ requests=Q([[SELECT id,market_id,item_id,quantity-settled_quantity AS remaining,COALESCE(quote_minor,price_minor) AS price,state,buyer_id,active_contract,EXISTS(SELECT 1 FROM frontier_market_procurement p WHERE p.request_id=frontier_trade_requests.id) AS npc FROM frontier_trade_requests WHERE (state='open' AND expires_at>UTC_TIMESTAMP()) OR buyer_id=? ORDER BY expires_at DESC LIMIT 100]],{company}),
  offers=Q([[SELECT id,market_id,item_id,available,unit_minor AS price,state,seller_id,active_sale FROM frontier_trade_offers WHERE (state='open' AND expires_at>UTC_TIMESTAMP()) OR seller_id=? ORDER BY expires_at DESC LIMIT 100]],{company}),
- contracts=Q([[SELECT c.id,c.seller_id,r.buyer_id,c.state,c.active_delivery,r.item_id,r.quantity-r.settled_quantity AS remaining,c.unit_minor AS price,IF(EXISTS(SELECT 1 FROM fb_companies b WHERE b.id=r.buyer_id) AND EXISTS(SELECT 1 FROM fb_companies s WHERE s.id=c.seller_id),1,0) AS wagon_required FROM frontier_trade_contracts c JOIN frontier_trade_requests r ON r.id=c.request_id WHERE c.seller_id=? OR r.buyer_id=? ORDER BY c.due_at DESC LIMIT 60]],{company,company}),
+ contracts=Q([[SELECT c.id,c.seller_id,r.buyer_id,c.state,c.active_delivery,r.item_id,r.quantity-r.settled_quantity AS remaining,c.unit_minor AS price,IF((EXISTS(SELECT 1 FROM fb_companies b WHERE b.id=r.buyer_id) OR EXISTS(SELECT 1 FROM frontier_market_procurement p WHERE p.request_id=r.id)) AND EXISTS(SELECT 1 FROM fb_companies s WHERE s.id=c.seller_id),1,0) AS wagon_required FROM frontier_trade_contracts c JOIN frontier_trade_requests r ON r.id=c.request_id WHERE c.seller_id=? OR r.buyer_id=? ORDER BY c.due_at DESC LIMIT 60]],{company,company}),
  deliveries=Q([[SELECT d.id,d.quantity,d.state,d.claimed_at,r.item_id,r.buyer_id,c.seller_id FROM frontier_trade_deliveries d JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id WHERE c.seller_id=? OR r.buyer_id=? ORDER BY d.retry_at DESC LIMIT 60]],{company,company}),
  sales=Q([[SELECT s.id,s.quantity,s.state,s.claimed_at,o.item_id,s.buyer_id,o.seller_id FROM frontier_trade_sales s JOIN frontier_trade_offers o ON o.id=s.offer_id WHERE s.buyer_id=? OR o.seller_id=? ORDER BY s.retry_at DESC LIMIT 60]],{company,company})}
 end)
@@ -118,6 +120,7 @@ exports('DrainBusiness',function(company,expired)
   for _,v in ipairs(Q([[SELECT d.id FROM frontier_trade_deliveries d JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id WHERE r.buyer_id=? AND d.state='complete' AND d.claimed_at IS NULL LIMIT 100]],{company})) do claim(0,company,v.id,'delivery',false) end
   for _,v in ipairs(Q("SELECT id FROM frontier_trade_sales WHERE buyer_id=? AND state='complete' AND claimed_at IS NULL LIMIT 100",{company})) do claim(0,company,v.id,'sale',false) end
  end
+ local dep=MySQL.scalar.await("SELECT COUNT(*) FROM frontier_market_commercial_contracts WHERE company=? AND state NOT IN ('done','failed')",{company});if tonumber(dep or 1)>0 then return false end
  local pending=MySQL.scalar.await([[SELECT
  (SELECT COUNT(*) FROM frontier_trade_requests WHERE buyer_id=? AND state IN ('funding','open','refund'))+
  (SELECT COUNT(*) FROM frontier_trade_offers WHERE seller_id=? AND state IN ('stock','open','return'))+
@@ -147,11 +150,14 @@ local function wagonOffers(src,company,ref)
  local who=core:GetPlayerCharacterId(src)
  if not who or not exports.frontier_business:HasCompanyPermission(company,who,'trade') or not active(company) then return {} end
  local sql=[[SELECT c.id,c.seller_id,r.buyer_id,r.item_id,r.quantity-r.settled_quantity AS remaining,c.unit_minor AS price,
-  x.fixture_id AS destination_id,b.name AS buyer_name
+  COALESCE(x.fixture_id,p.merchant) AS destination_id,COALESCE(b.name,m.name) AS buyer_name,
+  IF(p.request_id IS NULL,0,1) AS npc
   FROM frontier_trade_contracts c JOIN frontier_trade_requests r ON r.id=c.request_id
-  JOIN fb_companies b ON b.id=r.buyer_id AND b.status='active'
-  JOIN fb_trade_routes x ON x.reference_id=r.id AND x.company_id=r.buyer_id
-  WHERE c.seller_id=? AND c.state='active' AND c.active_delivery IS NULL AND r.state='open'
+  LEFT JOIN fb_companies b ON b.id=r.buyer_id AND b.status='active'
+  LEFT JOIN fb_trade_routes x ON x.reference_id=r.id AND x.company_id=r.buyer_id
+  LEFT JOIN frontier_market_procurement p ON p.request_id=r.id
+  LEFT JOIN frontier_market_merchants m ON m.id=p.merchant
+  WHERE (b.id IS NOT NULL AND x.fixture_id IS NOT NULL OR p.request_id IS NOT NULL) AND c.seller_id=? AND c.state='active' AND c.active_delivery IS NULL AND r.state='open'
   AND r.active_contract=c.id AND c.due_at>UTC_TIMESTAMP() AND r.expires_at>UTC_TIMESTAMP()
   AND r.quantity>r.settled_quantity]]
  local args={company}

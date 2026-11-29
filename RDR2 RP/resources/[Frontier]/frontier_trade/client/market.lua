@@ -1,4 +1,5 @@
 local focused, active, ready = false, nil, false
+local depotSelection
 local sequence = 0
 
 local function close()
@@ -34,7 +35,7 @@ RegisterNetEvent('frontier_trade:marketSnapshot', function(request, data)
     if source ~= 65535 or active ~= request then return end
     active = nil
     if not focused then SetNuiFocus(true, true); SetNuiFocusKeepInput(false); focused = true end
-    SendNUIMessage({ type = 'snapshot', data = data })
+    SendNUIMessage({ type = 'snapshot', data = data, depot = depotSelection });depotSelection=nil
 end)
 RegisterNetEvent('frontier_trade:closeMarket', function()
     if source == 65535 then close() end
@@ -85,4 +86,9 @@ end)
 RegisterNetEvent('frontier_trade:exchangeResult',function(message)
  if source~=65535 or not focused then return end
  SendNUIMessage({type='exchangeResult',message=tostring(message)})
+end)
+
+AddEventHandler('frontier_trade:openDepot',function(region,id)
+ if type(region)~='string' or not region:match('^[a-z_]+$') or focused or active or not ready or IsNuiFocused() then return end
+ depotSelection=id;load(region)
 end)

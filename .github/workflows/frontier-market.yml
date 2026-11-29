@@ -18,6 +18,8 @@ jobs:
           lua5.4 tests/retail.lua
           lua5.4 tests/supply.lua
           lua5.4 tests/exchange.lua
+          luac5.4 -p depots_client.lua
+          lua5.4 tests/commercial.lua
           cd ../frontier_admin
           for f in *.lua client/*.lua server/*.lua; do luac5.4 -p "$f"; done
           node --check html/app.js
@@ -35,6 +37,9 @@ jobs:
           luac5.4 -p client/market.lua
           cd ../frontier_logistics
           for f in server/*.lua; do luac5.4 -p "$f"; done
+          cd ../frontier_business
+          luac5.4 -p server/main.lua
+          node --check html/app.js
           cd ../frontier_shops
           for f in *.lua; do luac5.4 -p "$f"; done
           lua5.4 tests/rules.lua

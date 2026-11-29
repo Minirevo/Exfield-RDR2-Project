@@ -249,3 +249,67 @@ tradeExport('PayTradeSale', function(reference, buyer, debit, seller, credit, am
             { key=reference..':sale', reason='Marktverkauf bezahlt' })
     end,reference)
 end)
+
+-- Commercial security escrow, only Trade's durable settlement worker.
+exports('SettleCommercialDeposit',function(id)
+ if GetInvokingResource()~='frontier_trade' or not validReference(id) then return false,'forbidden' end
+ local ok,j=Economy.Db('single',[[SELECT j.*,c.state AS contract_state,r.bank_id AS actual_buyer,
+  a.owner_type AS seller_type,a.owner_id AS seller_owner,b.owner_type AS buyer_type,b.owner_id AS buyer_owner,r.buyer_id
+  FROM frontier_market_commercial_contracts j JOIN frontier_trade_contracts c ON c.id=j.id AND c.seller_id=j.company AND c.seller_bank=j.seller_bank
+  JOIN frontier_trade_requests r ON r.id=j.request_id AND r.id=c.request_id JOIN frontier_market_procurement p ON p.request_id=r.id
+  JOIN frontier_economy_accounts a ON a.id=j.seller_bank JOIN frontier_economy_accounts b ON b.id=j.buyer_bank
+  WHERE j.id=? AND j.state='settle' AND c.state IN ('closed','cancelled','expired') AND a.account_type='bank' AND b.account_type='bank' AND a.currency='USD' AND b.currency='USD']],{id})
+ if not ok then return false,j end
+ if not j or j.seller_type~='business' or j.seller_owner~=j.company or j.buyer_type~='market_merchant' or j.buyer_owner~=j.buyer_id or tonumber(j.buyer_bank)~=tonumber(j.actual_buyer) then return false,'forbidden' end
+ local amount,returned,qty,n=tonumber(j.deposit),tonumber(j.returned),tonumber(j.quantity),tonumber(j.delivered)
+ if not Economy.PositiveInteger(amount,Economy.MaxMinor) or not Economy.PositiveInteger(qty,1000) or not n or n<0 or n>qty or returned~=math.floor(amount*n/qty) then return false,'invalid_amount' end
+ local counted,actual=Economy.Db('scalar',"SELECT COALESCE(SUM(quantity),0) FROM frontier_trade_deliveries WHERE contract_id=? AND state='complete'",{id})
+ if not counted or tonumber(actual)~=n then return false,'delivery_mismatch' end
+ local found,hold=holdAccount(id);if not found or not hold then return false,'escrow_unavailable' end;hold=tonumber(hold)
+ local checked,funded=Economy.Db('scalar',[[SELECT o.id FROM frontier_economy_operations o
+ JOIN frontier_economy_ledger d ON d.operation_id=o.id AND d.entry_type='debit' AND d.account_id=? AND d.amount_minor=?
+ JOIN frontier_economy_ledger c ON c.operation_id=o.id AND c.entry_type='credit' AND c.account_id=? AND c.amount_minor=?
+ WHERE o.actor='trade:escrow' AND o.request_key=? AND o.completed=1]],{j.seller_bank,amount,hold,amount,id..':fund'})
+ if not checked or not funded then return false,'missing_funding' end
+ if returned>0 then
+  local paid,e=Economy.Apply('trade:escrow','transfer',hold,tonumber(j.seller_bank),returned,{key=id..':deposit-return',reason='Commercial deposit returned',reference=id})
+  if not paid then return false,e end
+ end
+ if amount-returned>0 then
+  local paid,e=Economy.Apply('trade:escrow','transfer',hold,tonumber(j.buyer_bank),amount-returned,{key=id..':deposit-forfeit',reason='Commercial deposit compensation',reference=id})
+  if not paid then return false,e end
+ end
+ return true
+end)
+exports('MarketFreightPayment',function(id,phase)
+ if GetInvokingResource()~='frontier_logistics' or not validReference(id) then return false,'forbidden' end
+ local ok,c=Economy.Db('single',[[SELECT f.*,m.delivery_id,r.buyer_id,r.bank_id,a.owner_type AS payer_kind,a.owner_id AS payer_owner
+ FROM fl_contracts f JOIN frontier_market_freight m ON m.id=f.id
+ JOIN frontier_trade_deliveries d ON d.id=m.delivery_id AND d.state='complete'
+ JOIN frontier_trade_contracts t ON t.id=d.contract_id JOIN frontier_trade_requests r ON r.id=t.request_id
+ JOIN frontier_market_procurement p ON p.request_id=r.id
+ JOIN frontier_economy_accounts a ON a.id=f.customer_bank AND a.account_type='bank' AND a.currency='USD'
+ WHERE f.id=? AND f.customer_type='market']],{id})
+ if not ok then return false,c end
+ if not c or c.payer_kind~='market_merchant' or c.payer_owner~=c.buyer_id or c.customer_id~=c.buyer_id or tonumber(c.customer_bank)~=tonumber(c.bank_id) then return false,'forbidden' end
+ local n,bank=tonumber(c.reward),tonumber(c.customer_bank)
+ if not Economy.PositiveInteger(n,2500) then return false,'invalid_amount' end
+ if phase=='fund' then
+  if c.state~='fund' then return false,'forbidden' end
+  local made,e=Economy.Db('query','CALL frontier_economy_provision_trade_hold(?)',{id});if not made then return false,e end
+ end
+ local got,hold=holdAccount(id);if not got or not hold then return false,'escrow_unavailable' end;hold=tonumber(hold)
+ if phase=='fund' then return Economy.Apply('trade:escrow','transfer',bank,hold,n,{key=id..':fund',reason='NPC freight reward reserved',reference=id}) end
+ local checked,receipt=Economy.Db('scalar',[[SELECT o.id FROM frontier_economy_operations o JOIN frontier_economy_ledger d ON d.operation_id=o.id
+ WHERE o.actor='trade:escrow' AND o.request_key=? AND o.completed=1 AND d.account_id=? AND d.entry_type='debit' AND d.amount_minor=?]],{id..':fund',bank,n})
+ if not checked or not receipt then return false,'missing_funding' end
+ if phase=='refund' and (c.state=='refund' or c.state=='market_refund') then
+  return Economy.Apply('trade:escrow','transfer',hold,bank,n,{key=id..':freight-refund',reason='NPC freight fee refunded',reference=id})
+ end
+ if phase~='pay' or c.state~='pay' then return false,'forbidden' end
+ local verified,goods=Economy.Db('scalar',[[SELECT request_key FROM frontier_inventory_receipts WHERE request_key=? AND actor='resource:frontier_logistics' AND completed=1]],{'market:freight:'..id..':deliver'})
+ if not verified or not goods then return false,'missing_goods_receipt' end
+ local found,carrier=Economy.Db('scalar',[[SELECT id FROM frontier_economy_accounts WHERE id=? AND owner_id=? AND owner_type=? AND account_type='bank' AND currency='USD']],{c.carrier_bank,c.carrier_id,c.carrier_type=='company' and 'business' or 'character'})
+ if not found or not carrier then return false,'carrier_unavailable' end
+ return Economy.Apply('trade:escrow','transfer',hold,tonumber(carrier),n,{key=id..':freight-pay',reason='NPC freight delivery paid',reference=id})
+end)
