@@ -165,6 +165,7 @@ CREATE TABLE IF NOT EXISTS frontier_market_v3_tasks (
  subject VARCHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
  due_at BIGINT UNSIGNED NOT NULL,
  interval_seconds INT UNSIGNED NOT NULL,
+ next_attempt BIGINT UNSIGNED NOT NULL DEFAULT 0,
  KEY ix_v3_due(due_at,task_key)
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS frontier_market_v3_demand (
