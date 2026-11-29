@@ -77,3 +77,29 @@ function R.available(category,used,identical,spend,amount,cfg)
  local cap=cfg[category]
  return cap and used<cap.units and identical<cap.identical and spend+amount<=cap.budget
 end
+
+-- Commissions validate the same server-owned item metadata used for valuation.
+function R.commissionMatch(req,item,m)
+ if type(req)~='table' or type(m)~='table' then return false,'Invalid commission or metadata' end
+ local quality,condition
+ if req.category=='horse' then
+  local g=m.genes or {};if type(g.speed)~='number' or type(g.stamina)~='number' or type(g.health)~='number' then return false,'Missing horse genes' end
+  quality=(g.speed+g.stamina+g.health)/3;condition=num(m.health,0,0,100)
+ else
+  if R.category(item,m)~=req.category then return false,'Wrong product category' end
+  quality=num(m.quality,0,0,100);condition=num(m.condition,0,0,100)
+  if req.category=='tool' then condition=math.min(condition,100*num(m.uses,0,0,100000)/math.max(1,num(m.maxUses,1,1,100000))) end
+ end
+ if quality<tonumber(req.min_quality) then return false,'Quality requirement not met' end
+ if condition<tonumber(req.min_condition) then return false,'Condition requirement not met' end
+ if req.category=='weapon' then
+  local p=profiles.weapon[req.profile]
+  if p and p.stat and num((m.craftStats or {})[p.stat],0,0,200)<95 then return false,'Customer requires '..p.stat..' rating of 95' end
+  if p and p.cosmetic then
+   local decorated=false;for _,v in pairs(type(m.cosmetics)=='table' and m.cosmetics or {}) do if v=='Gold' or v=='Silver' or v=='Brass' then decorated=true end end
+   if not decorated then return false,'Collector requires a decorative finish' end
+  end
+ end
+ return true
+end
+function R.reputation(delta)return math.max(0,math.min(100,50+(tonumber(delta) or 0))) end
