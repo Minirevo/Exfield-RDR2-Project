@@ -45,8 +45,8 @@ const cargoPages=new Map();
 function cargoPageShape(){const w=window.innerWidth,h=window.innerHeight;const cols=w<900?4:w<1200?5:6;return {cols,size:cols*(h<650?4:h<800?5:7)}}
 function cargoPage(parent,id,total,size){const count=Math.max(1,Math.ceil(total/size)),page=Math.max(0,Math.min(cargoPages.get(id)||0,count-1));cargoPages.set(id,page);const nav=el('nav',null,'slot-pages');const go=n=>{cargoPages.set(id,n);render()};nav.append(btn('‹ Prev',()=>go(page-1),page===0),el('span','Page '+(page+1)+' / '+count),btn('Next ›',()=>go(page+1),page===count-1));nav.hidden=count<=1;parent.append(nav);return page}
 function cargoItemIcon(item){const type=item.classification;if(['longgun','sidearm','ammo'].includes(type)){const img=el('img',null,'cargo-icon weapon-icon');img.src='https://cfx-nui-frontier_ui/icons/'+type+'.svg';img.alt='';img.draggable=false;return img}return el('span',cargoIcon(item),'cargo-icon')}
-function activeWagonContracts(){return rows(data.contracts).filter(c=>c.wagon===data.wagon?.id&&(c.carrier||c.canSteal))}
-function availableWagonWork(){return rows(data.contracts).filter(c=>c.canAccept)}
+function activeWagonContracts(){if(!data.wagon)return [];return rows(data.contracts).filter(c=>c.wagon===data.wagon?.id&&(c.carrier||c.canSteal))}
+function availableWagonWork(){if(!data.wagon)return [];return rows(data.contracts).filter(c=>c.canAccept)}
 function hasWagonDeliveries(){return activeWagonContracts().length>0||(data.wagon?.owner_type==='company'&&data.manage&&rows(data.tradeContracts).length>0)}
 function cargoIcon(item){if(item.classification==='longgun')return '╾━';if(item.classification==='sidearm')return '⌐';if(item.classification==='ammo')return '▮▮';const id=item.item||'',s=(item.category||'').toLowerCase();const freightIcons={logistics_frame:'▤',logistics_wheel:'☸',logistics_axle:'↔',logistics_fittings:'⚙',logistics_harness:'♧',logistics_lockpick:'⚿',property_wagon_bench:'▥'};if(freightIcons[id])return freightIcons[id];if(item.beltEligible)return /pickaxe/.test(id)?'⛏':/axe/.test(id)?'🪓':/knife/.test(id)?'🔪':'⚒';if(/wood|plank/.test(id))return '🪵';if(/ore|coal|stone|clay|sand/.test(id))return '◆';if(/gold/.test(id))return '◈';if(/bread|meat|food|nahrung/.test(id+' '+s))return '🍞';if(/water|getränke/.test(id+' '+s))return '💧';if(/seed|herb|crop/.test(id))return '🌿';return '◉'}
 function pane(parent,a,target){
@@ -127,7 +127,7 @@ function cargo(){
  dock.append(btn('Confirm cargo transfers',()=>request('load',{lines:plan,revisions:Object.fromEntries(rows(data.inventories).map(x=>[x.id,x.box.revision]))}),!plan.length||plan.length>80||bad),btn('Clear plan',()=>{plan=[];cargoChoice=null;render()},!plan.length));
 }
 function tradeContracts(){
- if(data.wagon?.owner_type!=='company'||!data.manage)return;
+ if(data.wagon?.owner_type!=='company'||!data.manage||!rows(data.tradeContracts).length)return;
  heading(content,'Company trade deliveries');
  const list=rows(data.tradeContracts);if(!list.length)content.append(el('p','Accept a company purchase contract in the Business trade menu.','muted'));
  for(const c of list){const r=el('div',null,'card');content.append(r);r.append(el('h3',c.buyer_name+' · '+c.item_id),el('p',c.remaining+' remaining · '+c.onboard+' onboard · '+money(c.price)+' / unit'),el('p','Destination: '+c.destination+(c.point?' ('+Number(c.point.x).toFixed(1)+', '+Number(c.point.y).toFixed(1)+')':'')));
