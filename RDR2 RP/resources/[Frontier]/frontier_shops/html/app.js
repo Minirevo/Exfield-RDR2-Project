@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id),money=n=>'$'+(Number(n||0)/100).toFixed(2);
-let data=null,mode='buy',cart=new Map(),pending=false,timer;
+let data=null,mode='buy',cart=new Map(),pending=false,timer,catalogPage=0;
 function el(tag,text,parent,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;if(parent)parent.append(n);return n}
 function button(parent,text,fn,disabled=false){const b=el('button',text,parent);b.disabled=disabled;b.onclick=fn;return b}
 function post(route,body={}){return fetch('https://'+GetParentResourceName()+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(r=>r.json())}
@@ -31,13 +31,15 @@ function farmDelivery(root){
  goods.onchange=()=>{young.checked=false;update()};qty.oninput=update;dest.onchange=update;young.onchange=update;update();
  if(f.orders.length){const p=el('article',undefined,root,'receipt');el('h3','Pending farm orders',p);for(const o of f.orders)el('p',o.item+' × '+o.quantity+' · '+money(o.amount)+' · '+o.phase,p)}
 }
-function renderProducts(){const root=$('products');root.replaceChildren();if(mode==='farm'){farmDelivery(root);return}if(mode==='receipts'){
+function renderProducts(){const root=$('products'),pager=$('catalog-pages');root.replaceChildren();pager.replaceChildren();pager.hidden=true;if(mode==='farm'){farmDelivery(root);return}if(mode==='receipts'){
  for(const o of data.orders){const a=el('article',undefined,root,'receipt');el('h3',(o.mode==='buy'?'Purchase':'Sale')+' · '+money(o.total),a);el('p',o.state.toUpperCase()+' · '+new Date(Number(o.created)*1000).toLocaleString(),a);for(const l of o.lines||[])el('p',l.quantity+' × '+(product(l.id)?.name||l.id)+(l.unitMinor!==undefined?' @ '+money(l.unitMinor):''),a);if(o.issue)el('p',o.issue,a);el('p','Order '+o.id+(o.receipt?' · Receipt '+o.receipt:''),a)}
  if(!data.orders.length)el('p','No transactions yet.',root,'empty');return
  }
  const query=$('search').value.toLowerCase(),category=$('category').value;
  const visible=data.catalog.filter(d=>d[mode]&&(category==='All categories'||d.category===category)&&(d.name+' '+d.category+' '+d.id).toLowerCase().includes(query));
- for(const d of visible){const a=el('article',undefined,root,'product'),img=el('div',undefined,a,'image');
+ const pageSize=12,count=Math.max(1,Math.ceil(visible.length/pageSize));catalogPage=Math.min(Math.max(0,catalogPage),count-1);
+ if(count>1){pager.hidden=false;button(pager,'‹ Previous',()=>{catalogPage--;renderProducts()},pending||catalogPage===0);el('span','Page '+(catalogPage+1)+' / '+count+' · '+visible.length+' goods',pager);button(pager,'Next ›',()=>{catalogPage++;renderProducts()},pending||catalogPage===count-1)}
+ for(const d of visible.slice(catalogPage*pageSize,(catalogPage+1)*pageSize)){const a=el('article',undefined,root,'product'),img=el('div',undefined,a,'image');
  if(d.icon){const i=el('img',undefined,img);i.src='icons/'+d.icon+'.png';i.alt='';i.onerror=()=>{img.replaceChildren();el('span',d.category.toUpperCase(),img)}}else el('span',d.category.toUpperCase(),img);
  el('h3',d.name,a);el('div',d.spec?d.spec.slot+' · '+d.spec.capacity+' rounds · '+d.spec.ammo:d.description,a,'desc');el('div',(Number(d.grams)/1000).toFixed(2)+' kg · In satchel: '+d.owned,a,'meta');el('div',money(d[mode])+' / unit',a,'price');
  if(d.market)el('p',d.marketUnavailable?'Market temporarily unavailable':(Number(d.stock||0)+' in stock'),a,'meta');
@@ -48,17 +50,18 @@ function renderProducts(){const root=$('products');root.replaceChildren();if(mod
 function renderBasket(){if(!data)return;const b=$('basket');b.replaceChildren();let total=0;for(const [id,n] of cart){const d=product(id);if(!d||!d[mode])continue;const row=el('div',undefined,b,'line'),left=el('div',undefined,row);el('strong',d.name,left);el('div',money(d[mode]*n),left,'meta');const step=el('div',undefined,row,'stepper');button(step,'−',()=>adjust(id,-1),pending);el('span',n,step);button(step,'+',()=>adjust(id,1),pending||n>=cap(d));total+=d[mode]*n}
  if(!cart.size)el('p','Your basket is empty.',b,'muted');$('total').textContent=money(total);$('checkout').textContent=mode==='sell'?'Confirm sale':'Confirm purchase';$('checkout').disabled=pending||!cart.size||mode==='farm'||mode==='receipts'||(mode==='buy'&&total>data.cash);$('clear').disabled=pending||!cart.size;$('basketTitle').textContent=mode==='sell'?'Goods to sell':'Your basket';$('basketNote').textContent=mode==='sell'?'Payment goes to your cash balance.':'Pay in cash and receive goods in your satchel.';
 }
-function render(){if(!data)return;$('title').textContent=data.shop;$('kind').textContent=data.kind;$('cash').textContent=money(data.cash);$('weight').textContent=(data.weight/1000).toFixed(1)+' / '+(data.weightLimit/1000).toFixed(1)+' kg satchel';
+function render(){if(!data)return;document.body.dataset.shopKind=data.kind;$('title').textContent=data.shop;$('kind').textContent=data.kind;$('cash').textContent=money(data.cash);$('weight').textContent=(data.weight/1000).toFixed(1)+' / '+(data.weightLimit/1000).toFixed(1)+' kg satchel';
  $('farmTab').hidden=!data.farm;if(mode==='farm'&&!data.farm)mode='buy';
  $('kind').textContent=data.kind+(data.farmUnavailable?' · Farm deliveries temporarily unavailable':'');
  for(const b of $('tabs').querySelectorAll('button')){b.classList.toggle('active',b.dataset.mode===mode);b.disabled=pending||(b.dataset.mode==='sell'&&!data.catalog.some(d=>d.sell))}
  $('search').parentElement.style.display=['receipts','farm'].includes(mode)?'none':'';categories();renderProducts();renderBasket();
 }
-$('tabs').onclick=e=>{const m=e.target.dataset.mode;if(!m||pending||m===mode)return;mode=m;cart.clear();$('search').value='';render()};
-$('search').oninput=renderProducts;$('category').onchange=renderProducts;
+$('tabs').onclick=e=>{const m=e.target.dataset.mode;if(!m||pending||m===mode)return;mode=m;catalogPage=0;cart.clear();$('search').value='';render()};
+function resetCatalogue(){catalogPage=0;renderProducts()}
+$('search').oninput=resetCatalogue;$('category').onchange=resetCatalogue;
 $('clear').onclick=()=>{if(!pending){cart.clear();render()}};
 $('checkout').onclick=()=>{if(!pending&&cart.size&&['buy','sell'].includes(mode))request('checkout',{mode,lines:[...cart].map(([id,quantity])=>({id,quantity}))})};
 $('refresh').onclick=()=>request('refresh',{});
 function close(){unlock();data=null;cart.clear();document.body.hidden=true;post('close').catch(()=>{})}
 $('close').onclick=close;document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
-window.addEventListener('message',e=>{const m=e.data;if(m.type==='view'){const fresh=!data,oldTicket=data?.ticket;data=m.data;unlock();if(fresh){mode='buy';$('search').value='';$('status').textContent='';cart.clear()}else if(oldTicket!==data.ticket){cart.clear()}document.body.hidden=false;render()}else if(m.type==='notice'){unlock();$('status').textContent=m.message;render()}else if(m.type==='close'){unlock();data=null;cart.clear();document.body.hidden=true}});
+window.addEventListener('message',e=>{const m=e.data;if(m.type==='view'){const fresh=!data,oldTicket=data?.ticket;data=m.data;unlock();if(fresh){mode='buy';catalogPage=0;$('search').value='';$('status').textContent='';cart.clear()}else if(oldTicket!==data.ticket){cart.clear()}document.body.hidden=false;render()}else if(m.type==='notice'){unlock();$('status').textContent=m.message;render()}else if(m.type==='close'){unlock();data=null;cart.clear();document.body.hidden=true}});
