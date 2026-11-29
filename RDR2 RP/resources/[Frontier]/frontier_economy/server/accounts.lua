@@ -160,3 +160,11 @@ end)
 Economy.Export('GetAccountBalance', function(_, id)
     return Economy.GetAccountBalance(id)
 end)
+
+-- Read-only access for the Character Ledger, not full economy trust.
+exports('GetLedgerBalances',function(src)
+ if GetInvokingResource()~='frontier_character' then return false,'forbidden' end
+ local ok,a=Economy.GetCharacterAccounts(src)
+ if not ok then return false,a end
+ return true,{characterId=a.characterId,cash=a.cash.balance_minor,bank=a.bank.balance_minor}
+end)
