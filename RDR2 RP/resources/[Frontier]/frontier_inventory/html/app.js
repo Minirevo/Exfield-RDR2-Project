@@ -251,7 +251,7 @@ function render() {
     el('retry').hidden = !retry;el('retry').disabled = Boolean(waiting);el('refresh').disabled = disabled;el('sort').disabled = disabled;
 }
 function weaponDetails(item,m){
- const root=el('details');root.replaceChildren();const make=(tag,text,parent,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=String(text);if(cls)n.className=cls;if(parent)parent.append(n);return n};
+ const root=el('details'),extra=el('weapon-extra');root.replaceChildren();extra.replaceChildren();extra.hidden=false;const make=(tag,text,parent,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=String(text);if(cls)n.className=cls;if(parent)parent.append(n);return n};
  const nice=k=>String(k).replaceAll('_',' ').replaceAll(':',' · ').replace(/^./,x=>x.toUpperCase());
  const panel=make('div',null,root,'weapon-inspection'),portrait=make('div',null,panel,'weapon-portrait');portrait.append(itemIcon(item));
  make('small',(m.crafted?'Handcrafted':'Standard weapon')+' · '+weight(item.grams*item.quantity),panel);
@@ -259,7 +259,7 @@ function weaponDetails(item,m){
  for(const [label,value] of [['Quality',m.quality!=null?m.quality+'/100':'—'],['Condition',m.condition!=null?m.condition+'%':'—'],['Stored rounds',m.loaded??0],['Dirt',(m.dirt??0)+'%']]){
   const c=make('div',null,metrics,'weapon-metric');make('small',label,c);make('strong',value,c);
  }
- const section=(title)=>{const c=make('section',null,panel,'weapon-group');make('h3',title,c);return c};
+ const section=(title)=>{const c=make('section',null,extra,'weapon-group');make('h3',title,c);return c};
  const pairs=(c,entries)=>{const dl=make('dl',null,c);for(const [k,v] of entries){if(v===undefined||v===null||v==='')continue;const row=make('div',null,dl,'stat-row');make('dt',k,row);make('dd',v,row)}};
  if(m.craftStats&&typeof m.craftStats==='object'){
   const c=section('Craft attributes');
@@ -280,6 +280,7 @@ function renderSelection(){
     const item = box && itemAt(box, selection.slot);
     el('selection').hidden = !item;
     el('no-selection').hidden=Boolean(item);
+    el('weapon-extra').hidden=true;el('weapon-extra').replaceChildren();
     if (item) {
         const personal = selection.side === 'player';
         el('item').textContent = item.name;
