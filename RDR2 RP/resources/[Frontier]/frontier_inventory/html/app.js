@@ -49,7 +49,7 @@ function makeButton(text, fn, disabled = false) {
 function meta(item){try{return typeof item.metadata==='string'?JSON.parse(item.metadata):item.metadata||{}}catch{return {}}}
 function canEquip(item){return Boolean(item?.instance&&/^gather_(axe|pickaxe|shovel|pan|knife|rod)_/.test(item.item)&&Number(meta(item).uses)>0)}
 function isEquipped(item){return !!item?.instance&&data?.equipped?.instance===item.instance}
-function glyph(item){const id=item.item||'',s=(item.category||'').toLowerCase();const freightIcons={logistics_frame:'▤',logistics_wheel:'☸',logistics_axle:'↔',logistics_fittings:'⚙',logistics_harness:'♧',logistics_lockpick:'⚿',property_wagon_bench:'▥'};if(freightIcons[id])return freightIcons[id];if(item.beltEligible)return /pickaxe/.test(id)?'⛏':/axe/.test(id)?'🪓':/knife/.test(id)?'🔪':'⚒';if(/wood|plank/.test(id))return '🪵';if(/ore|coal|stone|clay|sand/.test(id))return '◆';if(/gold/.test(id))return '◈';if(/bread|meat|food|nahrung/.test(id+' '+s))return '🍞';if(/water|getränke/.test(id+' '+s))return '💧';if(/seed|herb|crop/.test(id))return '🌿';return '◉'}
+function glyph(item){if(item.classification==='longgun')return '╾━';if(item.classification==='sidearm')return '⌐';if(item.classification==='ammo')return '▮▮';const id=item.item||'',s=(item.category||'').toLowerCase();const freightIcons={logistics_frame:'▤',logistics_wheel:'☸',logistics_axle:'↔',logistics_fittings:'⚙',logistics_harness:'♧',logistics_lockpick:'⚿',property_wagon_bench:'▥'};if(freightIcons[id])return freightIcons[id];if(item.beltEligible)return /pickaxe/.test(id)?'⛏':/axe/.test(id)?'🪓':/knife/.test(id)?'🔪':'⚒';if(/wood|plank/.test(id))return '🪵';if(/ore|coal|stone|clay|sand/.test(id))return '◆';if(/gold/.test(id))return '◈';if(/bread|meat|food|nahrung/.test(id+' '+s))return '🍞';if(/water|getränke/.test(id+' '+s))return '💧';if(/seed|herb|crop/.test(id))return '🌿';return '◉'}
 function stackCompatible(a,b){
  return Boolean(a&&b&&!a.instance&&!b.instance&&a.item===b.item&&a.metadata===b.metadata&&Number(a.maxStack)>1);
 }
@@ -160,12 +160,12 @@ function showContext(ev,side,slot,item){
 function showSlots(side, box) {
     const list = el(side + '-slots');
     el(side + '-count').textContent = weight(box.weight) + ' / ' + weight(box.weightLimit)
-        + ' · ' + box.available + ' von ' + box.capacity + ' Plätzen frei';
-    list.replaceChildren();
+        + ' · ' + box.available + ' / ' + box.capacity + ' free';
+    const scroll=list.scrollTop;list.replaceChildren();
     const filter=el('search').value.toLowerCase().trim(),cat=el('category').value;
     for (let slot=1;slot<=box.capacity;slot++){
         const item=itemAt(box,slot);
-        if(item&&(filter&&!((item.name||'')+' '+(item.item||'')).toLowerCase().includes(filter)||cat&&item.category!==cat))continue;
+        if(side!=='belt'&&side!=='equipment'&&item&&(filter&&!((item.name||'')+' '+(item.item||'')).toLowerCase().includes(filter)||cat&&item.category!==cat))continue;
         if(!item&&(filter||cat)&&side!=='belt'&&side!=='equipment')continue;
         const heading=item?item.name+' × '+item.quantity:text.empty;
         const button=makeButton('',()=>{},Boolean(waiting||retry));
@@ -188,6 +188,7 @@ function showSlots(side, box) {
         button.addEventListener('click',ev=>slotClick(ev,side,slot,item));
         list.append(button);
     }
+    list.scrollTop=scroll;
 }
 
 let chestConfirm=null;
@@ -213,6 +214,9 @@ function renderChest(disabled){
 function render() {
     if (!data) return;
     const disabled = Boolean(waiting || retry);
+    document.querySelector('main').classList.toggle('has-storage',Boolean(data.storage));
+    el('title').textContent=data.storage?'Storage inventory':'Inventory';
+    el('mode-note').textContent=data.storage?(data.chestHeader?.name||data.storage.label||'Nearby storage'):'Personal satchel';
     el('storage').hidden = !data.storage;
     el('belt').hidden = !data.belt;
     el('equipment').hidden = !data.equipment;
@@ -234,6 +238,7 @@ function renderSelection(){
     const box = selection && data[selection.side];
     const item = box && itemAt(box, selection.slot);
     el('selection').hidden = !item;
+    el('no-selection').hidden=Boolean(item);
     if (item) {
         const personal = selection.side === 'player';
         el('item').textContent = item.name;
@@ -249,6 +254,7 @@ function renderSelection(){
             give: personal && item.transfer && el('recipient').options.length > 0,
             drop: personal && item.drop, store: personal && Boolean(data.storage) && item.store,
             retrieve: selection.side==='storage', beltStore: personal&&item.beltEligible&&Boolean(data.belt), beltRetrieve: selection.side==='belt',
+            equipmentStore: personal&&Boolean(data.equipment)&&['longgun','sidearm','ammo'].includes(item.classification), equipmentRetrieve: selection.side==='equipment',
         };
         for (const button of buttons) {
             button.hidden = !allowed[button.dataset.action];
@@ -295,6 +301,7 @@ function itemAction(action) {
     if (!selection || waiting || retry) return;
     const item = itemAt(data[selection.side], selection.slot);
     if (!item) return;
+    if(action==='equipmentStore'||action==='equipmentRetrieve'){transfer(selection,action==='equipmentStore'?'equipment':'player',null,Number(el('quantity').value));return}
     if(action==='equip'){submit('equip',{side:selection.side,slot:selection.slot});return}
     const payload = { slot: selection.slot };
     if (action !== 'use') {
@@ -337,6 +344,7 @@ window.addEventListener('message', ({ data: event }) => {
         clearDrag();suppressClick=false;selection = waiting = retry = null;hideContext();el('search').value='';el('category').value='';
         el('message').textContent = '';
         document.body.hidden = false;
+        for(const side of labels)el(side+'-slots').scrollTop=0;
         render();
         el('close').focus();
     } else if (event?.type === 'close') {
