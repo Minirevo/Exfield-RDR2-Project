@@ -1,0 +1,160 @@
+-- Economy V3: apply after all V2 migrations and inventory 099, server stopped.
+CREATE TABLE IF NOT EXISTS frontier_market_auctions (
+ request_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+ stage ENUM('prepare','open','award','closed') NOT NULL,
+ due_at DATETIME NOT NULL,
+ close_at DATETIME NOT NULL,
+ award_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+ winner VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+ winning_price BIGINT UNSIGNED NULL,
+ KEY ix_auction_due(stage,due_at,request_id),
+ FOREIGN KEY(request_id) REFERENCES frontier_trade_requests(id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS frontier_market_bids (
+ request_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ seller VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ seller_bank BIGINT UNSIGNED NOT NULL,
+ kind ENUM('npc','character','company') NOT NULL,
+ price BIGINT UNSIGNED NOT NULL,
+ submitted DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ PRIMARY KEY(request_id,seller), KEY ix_auction_rank(request_id,price,submitted,seller),
+ FOREIGN KEY(request_id) REFERENCES frontier_market_auctions(request_id),
+ CHECK(price>0)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS frontier_market_v3_suppliers (
+ item_id VARCHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ merchant VARCHAR(48) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ cost_minor INT UNSIGNED NOT NULL, reserve_qty INT UNSIGNED NOT NULL DEFAULT 0,
+ chance_pct INT UNSIGNED NOT NULL,
+ PRIMARY KEY(item_id,merchant)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS frontier_market_bulk_transit (
+ delivery_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+ FOREIGN KEY(delivery_id) REFERENCES frontier_trade_deliveries(id)
+) ENGINE=InnoDB;
+-- Existing unassigned requests become auctions once; active contracts survive.
+INSERT IGNORE INTO frontier_market_auctions(request_id,stage,due_at,close_at)
+ SELECT id,'prepare',UTC_TIMESTAMP(),LEAST(expires_at,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 MINUTE))
+ FROM frontier_trade_requests WHERE state='open' AND active_contract IS NULL AND expires_at>UTC_TIMESTAMP();
+DROP TRIGGER IF EXISTS frontier_auction_guard;
+DROP TRIGGER IF EXISTS frontier_auction_publish;
+DROP PROCEDURE IF EXISTS frontier_auction_prepare;
+DROP PROCEDURE IF EXISTS frontier_auction_bid;
+DROP PROCEDURE IF EXISTS frontier_auction_close;
+DELIMITER //
+CREATE TRIGGER frontier_auction_guard BEFORE UPDATE ON frontier_trade_requests FOR EACH ROW
+BEGIN
+ IF OLD.active_contract IS NULL AND NEW.active_contract IS NOT NULL
+ AND EXISTS(SELECT 1 FROM frontier_market_auctions WHERE request_id=OLD.id AND (stage<>'award' OR NOT(award_id <=> NEW.active_contract))) THEN
+  SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Auction must award this contract first';
+ END IF;
+END//
+CREATE TRIGGER frontier_auction_publish AFTER UPDATE ON frontier_trade_requests FOR EACH ROW
+BEGIN
+ IF NEW.state='open' AND NEW.active_contract IS NULL AND (OLD.state='funding' OR OLD.active_contract IS NOT NULL) THEN
+  DELETE FROM frontier_market_bids WHERE request_id=NEW.id;
+  INSERT INTO frontier_market_auctions(request_id,stage,due_at,close_at)
+   VALUES(NEW.id,'prepare',UTC_TIMESTAMP(),LEAST(NEW.expires_at,GREATEST(DATE_ADD(UTC_TIMESTAMP(),INTERVAL 5 MINUTE),LEAST(COALESCE(NEW.next_quote_at,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 MINUTE)),DATE_ADD(UTC_TIMESTAMP(),INTERVAL 12 HOUR)))))
+   ON DUPLICATE KEY UPDATE stage='prepare',due_at=UTC_TIMESTAMP(),close_at=LEAST(NEW.expires_at,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 MINUTE)),award_id=NULL,winner=NULL,winning_price=NULL;
+ END IF;
+END//
+CREATE PROCEDURE frontier_auction_prepare(IN p_id CHAR(36))
+proc: BEGIN
+ DECLARE v_item VARCHAR(48);DECLARE v_buyer VARCHAR(64);DECLARE v_cap BIGINT UNSIGNED;DECLARE v_qty INT UNSIGNED;DECLARE v_state VARCHAR(16);
+ DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK;RESIGNAL;END;
+ START TRANSACTION;
+ SELECT item_id,buyer_id,price_minor,quantity-settled_quantity,state INTO v_item,v_buyer,v_cap,v_qty,v_state
+ FROM frontier_trade_requests WHERE id=p_id FOR UPDATE;
+ IF NOT EXISTS(SELECT 1 FROM frontier_market_auctions WHERE request_id=p_id AND stage='prepare') THEN ROLLBACK;SELECT 'unavailable' AS code;LEAVE proc;END IF;
+ IF v_state<>'open' OR v_qty<1 THEN UPDATE frontier_market_auctions SET stage='closed' WHERE request_id=p_id;COMMIT;SELECT 'ok' AS code;LEAVE proc;END IF;
+ INSERT IGNORE INTO frontier_market_bids(request_id,seller,seller_bank,kind,price)
+ SELECT p_id,s.merchant,a.id,'npc',CEIL(s.cost_minor*(1.10+MOD(CRC32(CONCAT(p_id,s.merchant,'price')),31)/100))
+ FROM frontier_market_v3_suppliers s
+ JOIN frontier_stock_quantities q ON q.container_id=CONCAT('mkt_',s.merchant) AND q.item_id=s.item_id
+ JOIN frontier_economy_accounts a ON a.owner_type='market_merchant' AND a.owner_id=s.merchant AND a.account_type='bank' AND a.currency='USD'
+ WHERE s.item_id=v_item AND s.merchant<>v_buyer AND q.quantity-q.reserved>=v_qty+s.reserve_qty
+ AND MOD(CRC32(CONCAT(p_id,s.merchant,'chance')),100)<s.chance_pct
+ AND CEIL(s.cost_minor*(1.10+MOD(CRC32(CONCAT(p_id,s.merchant,'price')),31)/100))<=v_cap;
+ UPDATE frontier_market_auctions SET stage='open',due_at=close_at WHERE request_id=p_id;
+ COMMIT;SELECT 'ok' AS code;
+END//
+CREATE PROCEDURE frontier_auction_bid(IN p_id CHAR(36),IN p_seller VARCHAR(64),IN p_bank BIGINT UNSIGNED,IN p_kind VARCHAR(12),IN p_price BIGINT UNSIGNED)
+proc: BEGIN
+ DECLARE v_cap BIGINT UNSIGNED;DECLARE v_buyer VARCHAR(64);
+ DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK;RESIGNAL;END;
+ START TRANSACTION;
+ SELECT price_minor,buyer_id INTO v_cap,v_buyer FROM frontier_trade_requests WHERE id=p_id AND state='open' AND active_contract IS NULL AND expires_at>UTC_TIMESTAMP() FOR UPDATE;
+ IF v_cap IS NULL OR p_price<1 OR p_price>v_cap OR p_seller=v_buyer OR p_kind NOT IN ('character','company')
+ OR NOT EXISTS(SELECT 1 FROM frontier_market_auctions WHERE request_id=p_id AND stage IN ('prepare','open') AND close_at>UTC_TIMESTAMP())
+ OR NOT EXISTS(SELECT 1 FROM frontier_economy_accounts WHERE id=p_bank AND owner_id=p_seller AND owner_type=IF(p_kind='company','business','character') AND account_type='bank' AND currency='USD') THEN
+  ROLLBACK;SELECT 'unavailable' AS code;LEAVE proc;
+ END IF;
+ INSERT INTO frontier_market_bids(request_id,seller,seller_bank,kind,price)
+ VALUES(p_id,p_seller,p_bank,p_kind,p_price) ON DUPLICATE KEY UPDATE seller_bank=VALUES(seller_bank),price=LEAST(price,VALUES(price));
+ COMMIT;SELECT 'ok' AS code;
+END//
+CREATE PROCEDURE frontier_auction_close(IN p_id CHAR(36))
+proc: BEGIN
+ DECLARE v_item VARCHAR(48);DECLARE v_buyer VARCHAR(64);DECLARE v_cap BIGINT UNSIGNED;DECLARE v_qty INT UNSIGNED;
+ DECLARE v_bank BIGINT UNSIGNED;DECLARE v_due DATETIME;DECLARE v_seller VARCHAR(64);DECLARE v_sbank BIGINT UNSIGNED;
+ DECLARE v_kind VARCHAR(12);DECLARE v_price BIGINT UNSIGNED;DECLARE v_contract CHAR(36);DECLARE v_delivery CHAR(36);
+ DECLARE v_percent INT;DECLARE v_rep INT;DECLARE v_revision INT;DECLARE v_grams INT;
+ DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK;RESIGNAL;END;
+ START TRANSACTION;
+ SELECT item_id,buyer_id,price_minor,quantity-settled_quantity,bank_id,expires_at INTO v_item,v_buyer,v_cap,v_qty,v_bank,v_due
+ FROM frontier_trade_requests WHERE id=p_id AND state='open' AND active_contract IS NULL AND expires_at>UTC_TIMESTAMP() FOR UPDATE;
+ IF NOT EXISTS(SELECT 1 FROM frontier_market_auctions WHERE request_id=p_id AND stage='open' AND close_at<=UTC_TIMESTAMP()) THEN ROLLBACK;SELECT 'unavailable' AS code;LEAVE proc;END IF;
+ IF v_buyer IS NULL THEN UPDATE frontier_market_auctions SET stage='closed' WHERE request_id=p_id;COMMIT;SELECT 'ok' AS code;LEAVE proc;END IF;
+ SELECT b.seller,b.seller_bank,b.kind,b.price INTO v_seller,v_sbank,v_kind,v_price
+ FROM frontier_market_bids b JOIN frontier_economy_accounts a ON a.id=b.seller_bank AND a.owner_id=b.seller AND a.currency='USD' AND a.account_type='bank'
+ LEFT JOIN frontier_stock_quantities q ON q.container_id=CONCAT('mkt_',b.seller) AND q.item_id=v_item
+ LEFT JOIN frontier_market_v3_suppliers s ON s.merchant=b.seller AND s.item_id=v_item
+ LEFT JOIN fb_companies c ON c.id=b.seller
+ WHERE b.request_id=p_id AND b.price<=v_cap AND b.seller<>v_buyer
+ AND ((b.kind='npc' AND a.owner_type='market_merchant' AND q.quantity-q.reserved>=v_qty+s.reserve_qty)
+ OR (b.kind='character' AND a.owner_type='character')
+ OR (b.kind='company' AND a.owner_type='business' AND c.status='active'))
+ ORDER BY b.price,b.submitted,b.seller LIMIT 1;
+ IF v_seller IS NULL THEN
+  UPDATE frontier_trade_requests SET state='refund',retry_at=UTC_TIMESTAMP(),attempts=0 WHERE id=p_id;
+  UPDATE frontier_market_auctions SET stage='closed' WHERE request_id=p_id;
+  COMMIT;SELECT 'ok' AS code;LEAVE proc;
+ END IF;
+ SET v_contract=LOWER(UUID());
+ IF v_kind='npc' THEN
+  -- The container revision lock serializes this stock debit with mixed inventory commits.
+  SELECT revision INTO v_revision FROM frontier_inventory_containers WHERE id=CONCAT('mkt_',v_seller) FOR UPDATE;
+  SELECT grams INTO v_grams FROM frontier_inventory_items WHERE id=v_item AND max_stack>1;
+  IF v_revision IS NULL OR v_grams IS NULL OR v_qty*v_grams>100000000 THEN
+   DELETE FROM frontier_market_bids WHERE request_id=p_id AND seller=v_seller;COMMIT;SELECT 'retry' AS code;LEAVE proc;
+  END IF;
+  UPDATE frontier_stock_quantities q JOIN frontier_market_v3_suppliers s ON s.merchant=v_seller AND s.item_id=q.item_id
+   SET q.quantity=q.quantity-v_qty WHERE q.container_id=CONCAT('mkt_',v_seller) AND q.item_id=v_item AND q.quantity-q.reserved>=v_qty+s.reserve_qty;
+  IF ROW_COUNT()<>1 THEN DELETE FROM frontier_market_bids WHERE request_id=p_id AND seller=v_seller;COMMIT;SELECT 'retry' AS code;LEAVE proc;END IF;
+  UPDATE frontier_inventory_containers SET revision=revision+1 WHERE id=CONCAT('mkt_',v_seller);
+  SET v_delivery=LOWER(UUID());
+ END IF;
+ UPDATE frontier_market_auctions SET stage='award',award_id=v_contract,winner=v_seller,winning_price=v_price,due_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 15 SECOND) WHERE request_id=p_id;
+ UPDATE frontier_trade_requests SET quote_minor=v_price WHERE id=p_id;
+ IF v_kind='company' THEN
+  SELECT GREATEST(0,LEAST(100,50+COALESCE(SUM(delta),0))) INTO v_rep FROM frontier_market_commercial_contracts WHERE company=v_seller AND state='done';
+  SET v_percent=CASE WHEN v_rep>=90 THEN 5 WHEN v_rep>=75 THEN 10 WHEN v_rep>=50 THEN 15 WHEN v_rep>=25 THEN 25 ELSE 40 END;
+  INSERT INTO frontier_market_commercial_contracts(id,request_id,company,seller_bank,buyer_bank,quantity,unit_minor,deposit,percent,state)
+   VALUES(v_contract,p_id,v_seller,v_sbank,v_bank,v_qty,v_price,GREATEST(1,CEIL(v_qty*v_price*v_percent/100)),v_percent,'fund');
+ ELSE
+  UPDATE frontier_trade_requests SET active_contract=v_contract WHERE id=p_id;
+  INSERT INTO frontier_trade_contracts(id,request_id,seller_id,seller_bank,unit_minor,due_at,active_delivery)
+   VALUES(v_contract,p_id,v_seller,v_sbank,v_price,LEAST(v_due,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 12 HOUR)),v_delivery);
+  IF v_kind='npc' THEN
+   INSERT INTO frontier_trade_deliveries(id,contract_id,quantity,state,retry_at) VALUES(v_delivery,v_contract,v_qty,'payment',UTC_TIMESTAMP());
+   INSERT INTO frontier_market_supply(delivery_id,contract_id,request_id,cycle_key,supplier,source_kind,item_id,quantity,unit_minor)
+    VALUES(v_delivery,v_contract,p_id,CONCAT('auction:',v_contract),v_seller,'local',v_item,v_qty,v_price);
+   INSERT INTO frontier_market_bulk_transit(delivery_id) VALUES(v_delivery);
+   INSERT INTO frontier_inventory_containers(id,kind,slot_limit,weight_limit) VALUES(CONCAT('mkt_transit_',v_delivery),'storage',200,100000000);
+   INSERT INTO frontier_stock_quantities(container_id,item_id,quantity) VALUES(CONCAT('mkt_transit_',v_delivery),v_item,v_qty);
+  END IF;
+  UPDATE frontier_market_auctions SET stage='closed' WHERE request_id=p_id;
+ END IF;
+ COMMIT;SELECT 'ok' AS code;
+END//
+DELIMITER ;
