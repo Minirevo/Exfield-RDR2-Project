@@ -787,3 +787,20 @@ exports('MarketOfferPoint',function(companyId,fid,item)
  if not l then return nil end
  local p=validFixture(f);if p then return {x=p.x,y=p.y,z=p.z,name=f.name} end
 end)
+
+-- Dedicated read-only specialty authorization. No generic business wallet grant.
+exports('MarketSpecialtySeller',function(id,category,fid)
+ if GetInvokingResource()~='frontier_market' or not ready then return nil end
+ local b=company(id)
+ if not b or b.status~='active' or not account(b) then return nil end
+ local function licensed(k)return S("SELECT category FROM fb_licenses WHERE owner_type='company' AND owner_id=? AND active=1 AND category=?",{id,k})~=nil end
+ if category=='weapon' then if not licensed('weapons') then return nil end
+ elseif category=='tool' then if not (licensed('manufacturing') or licensed('commerce')) then return nil end
+ elseif category=='horse' then if not (licensed('agriculture') or licensed('commerce')) then return nil end
+ else return nil end
+ if category=='horse' then return {bank=account(b),name=b.name} end
+ local f=fixture(fid)
+ if not f or f.owner_type~='company' or f.owner_id~=id or f.kind~='storage' then return nil end
+ local p=validFixture(f);if not p then return nil end
+ return {bank=account(b),name=b.name,x=p.x,y=p.y,z=p.z}
+end)
