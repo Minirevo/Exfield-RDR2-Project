@@ -31,7 +31,7 @@ local function db(method, statement, params)
     return true, result
 end
 
-local function create(source, id, market, item, quantity, price, cap)
+local function create(source, id, market, item, quantity, price, cap, hours)
     cap = cap or price
     if not reference(id) or type(market) ~= 'string' or not config.Markets[market]
         or type(item) ~= 'string' or not config.Products[item]
@@ -57,7 +57,7 @@ local function create(source, id, market, item, quantity, price, cap)
            base_quote_minor, quote_minor, next_quote_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'funding', DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? HOUR), UTC_TIMESTAMP(), ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? HOUR))
         ON DUPLICATE KEY UPDATE id = id
-    ]], { id, character, accounts.bank.id, market, item, quantity, cap, quantity * cap, config.LifetimeHours, price, price, config.EscalationHours })
+    ]], { id, character, accounts.bank.id, market, item, quantity, cap, quantity * cap, config.LifetimeHours, price, price, math.max(1,math.min(12,math.floor(tonumber(hours) or 1))) })
     if not saved then return false, issue end
     local read, row = db('single', [[
         SELECT buyer_id, market_id, item_id, quantity, price_minor, base_quote_minor, state
@@ -129,7 +129,7 @@ end
 
 local nextQuoteReview=0
 local function tick()
-    if config.EscalationPercent > 0 and os.time()>=nextQuoteReview then
+    if false and config.EscalationPercent > 0 and os.time()>=nextQuoteReview then
         nextQuoteReview=os.time()+60
         local due, quotes = db('query', [[
             SELECT id,market_id,item_id,quote_minor,
@@ -199,7 +199,7 @@ RegisterCommand('handelsgesuch', function(source, args)
     local ok, id = db('scalar', 'SELECT UUID()')
 	print('[FRONTIER DEBUG] UUID generated:', ok, id)
     if not ok then notify(source, 'Der Markt ist momentan nicht erreichbar.'); return end
-    local accepted, createIssue = create(source, id, market, item, quantity, price, args[5] and (tonumber(args[5]) or 0))
+    local accepted, createIssue = create(source, id, market, item, quantity, price, args[5] and (tonumber(args[5]) or 0),args[6])
 	print('[FRONTIER DEBUG] create() result:', accepted, createIssue)
     if accepted then
         notify(source, 'Gesuch eingereicht. Die Budgetprüfung läuft. Vorgang: ' .. id)
