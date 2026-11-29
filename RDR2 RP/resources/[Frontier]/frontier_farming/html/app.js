@@ -92,7 +92,7 @@ function render(){
  const list=data.facilities||[];const tabs=$('tabs'),root=$('content');tabs.hidden=false;tabs.replaceChildren();root.replaceChildren();$('pages').replaceChildren();$('pages').hidden=true;
  if(!list.some(v=>v.building.id===selected))selected=list[0]?.building.id;
  for(const f of list){const b=el('button',f.building.size+' '+f.building.kind,tabs);b.onclick=()=>{selected=f.building.id;render()};b.setAttribute('aria-pressed',String(f.building.id===selected))}
- const f=list.find(v=>v.building.id===selected);if(!f){el('p','No authorized completed farm facilities nearby.',root);return}
+ const f=list.find(v=>v.building.id===selected);if(!f){farmTheme('field','Farm management','Completed facilities near you');el('p','No authorized completed farm facilities nearby.',root);return}
  const b=f.building;farmTheme(b.kind,b.kind==='field'?'Field ledger':b.kind==='well'?'Water supply':'Livestock ledger',human(b.size)+' '+human(b.kind)+' · nearby facility');el('h2',human(b.size)+' '+human(b.kind),root);
  if(f.unbound){button(root,'Register personally','bind');el('label','Or company ID with farm grant',root);const i=el('input',null,root);button(root,'Register company','bind',()=>({company:i.value.trim()}));return}
  const ownerLine=el('small',human(f.ownerType)+' · '+f.owner,root);ownerLine.className='farm-ref';const ref=el('small',' · Facility '+b.id,root);ref.className='farm-ref';
