@@ -93,6 +93,9 @@ function supply(){
  for(const parent of [p,o,d,j,w])parent.replaceChildren();
  const name=id=>data.market?.merchants?.[id]?.name|| (id==='market_external'?'External imports':id);
  const goods=id=>data.market?.products?.[id]?.name||id;
+ const matching=$('companyMatching');matching.replaceChildren();
+ for(const r of list(v?.companyMatching))row(matching,[name(r.buyer),goods(r.item),number(r.remaining),r.reason||'Unknown',time(r.at),r.id]);
+ if(!matching.children.length){const tr=el('tr'),td=el('td','empty','No player matching attempts yet.');td.colSpan=6;tr.append(td);matching.append(tr)}
  const counts=obj=>Object.entries(obj||{}).map(([id,n])=>goods(id)+' × '+number(n)).join(', ')||'Empty';
  for(const [,m] of entries(v?.producers))row(p,[m.name,m.recipe,goods(m.output),number(m.capacity)+' / h',number(m.reserve)+' / '+number(m.target),counts(m.stock)]);
  for(const r of Array.isArray(v?.orders)?v.orders:[]){
