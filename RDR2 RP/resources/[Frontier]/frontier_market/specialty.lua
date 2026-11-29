@@ -32,7 +32,7 @@ local function permission(src,company,stock)
  local who=exports.frontier_core:GetPlayerCharacterId(src)
  need(who and uid(company,32) and #company==32,'Invalid company or character')
  need(B:HasCompanyPermission(company,who,'trade'),'Company trade permission required')
- if stock then need(B:HasCompanyPermission(company,who,'stock'),'Company stock permission required') end
+ if stock then need(B:HasCompanyPermission(company,who,'stock') and B:HasCompanyPermission(company,who,'retrieve'),'Company stock and retrieve permissions required') end
  return who
 end
 local function amount(v)
@@ -43,12 +43,15 @@ local function seller(company,category,fixture)
  return B:MarketSpecialtySeller(company,category,fixture)
 end
 local function guarded(src,fn)
- if src==0 then return end
- if busy then return say(src,'Market busy, try again shortly.') end
+ if src==0 then return false,'Player required' end
+ if busy then return false,'Market busy, try again shortly.' end
  busy=true
  local ok,e=pcall(fn);busy=false
- if not ok then say(src,tostring(e));print('[frontier_market/specialty] '..tostring(e)) end
+ if not ok then say(src,tostring(e));return false,tostring(e) end
+ return true,'Request recorded; refresh to check settlement.'
 end
+local handlers={}
+local function register(name,fn,restricted) handlers[name]=fn;RegisterCommand(name,fn,restricted) end
 local function insert(company,info,category,reg,asset,item,fixture,metadata,updated,price)
  local id=need(V('SELECT LOWER(UUID())'),'ID unavailable')
  need(not S("SELECT id FROM frontier_market_specialty WHERE active_asset=?",{asset}),'Asset already listed or being purchased')
@@ -63,7 +66,7 @@ end
 local function stockOwner(company,fixture)
  return seller(company,'weapon',fixture) or seller(company,'tool',fixture)
 end
-RegisterCommand('specialtystock',function(src,args)guarded(src,function()
+register('specialtystock',function(src,args)return guarded(src,function()
  local company,fixture=args[1],args[2]
  permission(src,company,true);need(uid(fixture,39),'Usage: /specialtystock <company id> <storage fixture id>')
  local info=need(stockOwner(company,fixture),'Licensed company storage required')
@@ -79,7 +82,7 @@ RegisterCommand('specialtystock',function(src,args)guarded(src,function()
  end
  if shown==0 then say(src,'No eligible crafted weapons or tools in this storage.') end
 end)end,false)
-RegisterCommand('specialtylist',function(src,args)guarded(src,function()
+register('specialtylist',function(src,args)return guarded(src,function()
  local company,fixture,slot=args[1],args[2],tonumber(args[3])
  permission(src,company,true);need(uid(fixture,39) and slot and slot%1==0 and slot>0,'Usage: /specialtylist <company id> <fixture id> <slot> <price cents>')
  local price=amount(args[4]);need(stockOwner(company,fixture),'Licensed company storage required')
@@ -93,7 +96,7 @@ RegisterCommand('specialtylist',function(src,args)guarded(src,function()
  local id=insert(company,info,category,reg,selected.instance,selected.item,fixture,selected.metadata,0,price)
  say(src,('Listed %s for $%.2f in %s. %s | %s'):format(m.customName or selected.item,price/100,reg,q and ('Current NPC valuation $%.2f'):format(q/100) or p,id))
 end)end,false)
-RegisterCommand('specialtyhorses',function(src,args)guarded(src,function()
+register('specialtyhorses',function(src,args)return guarded(src,function()
  local company=args[1];permission(src,company,false);need(seller(company,'horse',''),'Agriculture or commerce licence required')
  for _,h in ipairs(Q("SELECT id,name,model,stable,status FROM frontier_horses WHERE owner_type='company' AND owner_id=? AND status='stored' ORDER BY name LIMIT 25",{company}) or {}) do
   local ok,r=exports.frontier_horses:MarketSpecialtyHorse(company,h.id)
@@ -102,7 +105,7 @@ RegisterCommand('specialtyhorses',function(src,args)guarded(src,function()
   end
  end
 end)end,false)
-RegisterCommand('specialtyhorse',function(src,args)guarded(src,function()
+register('specialtyhorse',function(src,args)return guarded(src,function()
  local company,asset=args[1],args[2]
  permission(src,company,false);need(uid(asset,32),'Usage: /specialtyhorse <company id> <horse id> <price cents>')
  local price=amount(args[3]);local info=need(seller(company,'horse',''),'Agriculture or commerce licence required')
@@ -112,13 +115,13 @@ RegisterCommand('specialtyhorse',function(src,args)guarded(src,function()
  local id=insert(company,info,'horse',reg,h.id,h.model,'',h.record,h.updated,price)
  say(src,('Listed %s for $%.2f. %s | %s'):format(h.name,price/100,q and ('Current NPC valuation $%.2f'):format(q/100) or p,id))
 end)end,false)
-RegisterCommand('specialtyoffers',function(src,args)guarded(src,function()
+register('specialtyoffers',function(src,args)return guarded(src,function()
  local company=args[1];permission(src,company,false)
  local rows=Q([[SELECT id,item_id,amount,state,issue,region,profile FROM frontier_market_specialty WHERE company=? ORDER BY created_at DESC LIMIT 20]],{company})
  for _,r in ipairs(rows or {}) do say(src,('%s | %s | $%.2f | %s | %s'):format(r.id,r.item_id,tonumber(r.amount)/100,r.state,r.issue or r.profile or r.region)) end
  if not rows or #rows==0 then say(src,'No specialty listings yet.') end
 end)end,false)
-RegisterCommand('specialtycancel',function(src,args)guarded(src,function()
+register('specialtycancel',function(src,args)return guarded(src,function()
  local id=args[1];need(uid(id,36) and #id==36,'Usage: /specialtycancel <listing id>')
  local o=need(S('SELECT company,state FROM frontier_market_specialty WHERE id=?',{id}),'Listing not found')
  permission(src,o.company,false);if o.state=='commission' then
@@ -188,7 +191,7 @@ local function generateBoard()
  end
  boardDay=day
 end
-RegisterCommand('specialtycommissions',function(src,args)guarded(src,function()
+register('specialtycommissions',function(src,args)return guarded(src,function()
  local reg=args[1];need(C.regions[reg],'Usage: /specialtycommissions <region id>')
  local rows=need(Q([[SELECT r.*,IF(r.batch_id='',1,(SELECT COUNT(*) FROM frontier_market_specialty_requests b WHERE b.batch_id=r.batch_id)) AS units,TIMESTAMPDIFF(HOUR,UTC_TIMESTAMP(),r.expires_at) AS hours_left FROM frontier_market_specialty_requests r
  LEFT JOIN frontier_market_specialty s ON s.id=r.id WHERE r.region=? AND r.expires_at>UTC_TIMESTAMP() AND s.id IS NULL ORDER BY r.request_day DESC,r.category,r.slot_no LIMIT 20]],{reg}),'Commission board unavailable')
@@ -201,10 +204,10 @@ RegisterCommand('specialtycommissions',function(src,args)guarded(src,function()
  end
  if #rows==0 then say(src,'No unclaimed commissions in this region.') end
 end)end,false)
-RegisterCommand('specialtyreputation',function(src,args)guarded(src,function()
+register('specialtyreputation',function(src,args)return guarded(src,function()
  permission(src,args[1],false);say(src,'Company specialty reputation: '..reputation(args[1])..'/100')
 end)end,false)
-RegisterCommand('specialtyaccept',function(src,args)guarded(src,function()
+register('specialtyaccept',function(src,args)return guarded(src,function()
  local company,id=args[1],args[2];permission(src,company,false);need(uid(id,36) and #id==36,'Usage: /specialtyaccept <company id> <commission id>')
  local r=need(S([[SELECT * FROM frontier_market_specialty_requests WHERE id=? AND expires_at>UTC_TIMESTAMP()]],{id}),'Commission expired or unavailable')
  local batch=r.batch_id or ''
@@ -234,7 +237,7 @@ local function submit(o,asset,item,fixture,snapshot,updated)
  WHERE id=? AND state='commission' AND deadline>UTC_TIMESTAMP()]],{asset,item,fixture,snapshot,updated,o.id})
  need(n==1,'Commission changed before submission')
 end
-RegisterCommand('specialtyfulfill',function(src,args)guarded(src,function()
+register('specialtyfulfill',function(src,args)return guarded(src,function()
  local company,id,fixture,slot=args[1],args[2],args[3],tonumber(args[4]);permission(src,company,true)
  need(uid(id,36) and uid(fixture,39) and slot and slot%1==0 and slot>0,'Usage: /specialtyfulfill <company> <commission> <fixture> <slot>')
  local o=commission(company,id);need(o.category~='horse','Use /specialtyfulfillhorse for horses')
@@ -243,7 +246,7 @@ RegisterCommand('specialtyfulfill',function(src,args)guarded(src,function()
  need(selected,'Unique item not found');local ok,why=R.commissionMatch(o,selected.item,jsonObject(selected.metadata));need(ok,why)
  submit(o,selected.instance,selected.item,fixture,selected.metadata,0);say(src,'Commission submitted. Exact item and payment will be settled by the worker.')
 end)end,false)
-RegisterCommand('specialtyfulfillhorse',function(src,args)guarded(src,function()
+register('specialtyfulfillhorse',function(src,args)return guarded(src,function()
  local company,id,asset=args[1],args[2],args[3];permission(src,company,false);need(uid(id,36) and uid(asset,32),'Usage: /specialtyfulfillhorse <company> <commission> <horse id>')
  local o=commission(company,id);need(o.category=='horse' and seller(company,'horse',''),'Horse commission or licence unavailable')
  local ok,h=exports.frontier_horses:MarketSpecialtyHorse(company,asset);need(ok,h);need(horseRegion(h.stable)==o.region,'Board horse in requested region')
@@ -332,3 +335,62 @@ function MarketSpecialty.step(now)
  if ok then lastError=nil else local msg=tostring(e);if msg~=lastError then print('[frontier_market/specialty] '..msg) end;lastError=msg end
 end
 function MarketSpecialty.overview()return {data=overview,issue=lastError and 'Specialty market delayed; check server console' or nil} end
+
+exports('MarketSpecialtyAction',function(src,company,mode,d)
+ if GetInvokingResource()~='frontier_business' or type(d)~='table' then return false,'Forbidden' end
+ local a=({
+ list={'specialtylist',{company,d.fixture,tostring(d.slot),tostring(d.price)}},
+ horse={'specialtyhorse',{company,d.asset,tostring(d.price)}},
+ accept={'specialtyaccept',{company,d.id}},
+ fulfill={'specialtyfulfill',{company,d.id,d.fixture,tostring(d.slot)}},
+ fulfillhorse={'specialtyfulfillhorse',{company,d.id,d.asset}},
+ cancel={'specialtycancel',{d.id}}
+ })[mode]
+ if not a then return false,'Unknown action' end
+ return handlers[a[1]](src,a[2])
+end)
+exports('MarketSpecialtyView',function(src,company)
+ if GetInvokingResource()~='frontier_business' then return nil end
+ local who=permission(src,company,false)
+ local out={reputation=reputation(company),items={},horses={},board={},orders={}}
+ local rows=Q([[SELECT s.id,s.asset_id,s.item_id,s.category,s.region,s.amount,s.state,s.issue,s.mode,s.profile,s.quantity,r.min_quality,r.min_condition,TIMESTAMPDIFF(HOUR,UTC_TIMESTAMP(),s.deadline) AS hours_left
+ FROM frontier_market_specialty s LEFT JOIN frontier_market_specialty_requests r ON r.id=s.id WHERE s.company=? ORDER BY (s.state IN ('open','pay','commission','goods','settle','refund')) DESC,s.created_at DESC LIMIT 80]],{company})
+ out.orders=rows or {}
+ local active={}
+ for _,o in ipairs(out.orders) do if o.state=='open' or o.state=='pay' or o.state=='goods' or o.state=='settle' or o.state=='refund' then active[o.asset_id]=true end end
+ if B:HasCompanyPermission(company,who,'stock') and B:HasCompanyPermission(company,who,'retrieve') then
+  for _,f in ipairs(Q("SELECT id FROM fb_fixtures WHERE owner_type='company' AND owner_id=? AND kind='storage' ORDER BY id LIMIT 20",{company}) or {}) do
+   local info=stockOwner(company,f.id)
+   if info then
+    local reg=region(info)
+    local ok,items=I:MarketSpecialtyStock(f.id)
+    if ok then for _,r in ipairs(items) do
+     local m=jsonObject(r.metadata);local cat=m and R.category(r.item,m)
+     if cat and not active[r.instance] and seller(company,cat,f.id) and #out.items<60 then
+      local quote,profile=R.quote(cat,r.item,m,reg)
+      out.items[#out.items+1]={name=m.customName or r.item,item=r.item,slot=r.slot,fixture=f.id,region=reg,category=cat,quality=m.quality,quote=quote,profile=profile}
+     end
+    end end
+   end
+  end
+ end
+ if seller(company,'horse','') and GetResourceState('frontier_horses')=='started' then
+  for _,h in ipairs(Q("SELECT id,name FROM frontier_horses WHERE owner_type='company' AND owner_id=? AND status='stored' ORDER BY name LIMIT 25",{company}) or {}) do
+   if not active[h.id] then
+    local ok,r=exports.frontier_horses:MarketSpecialtyHorse(company,h.id)
+    if ok then local reg=horseRegion(r.stable);if reg then
+     local q,p=R.quote('horse',r.model,jsonObject(r.record),reg)
+     out.horses[#out.horses+1]={id=h.id,name=h.name,region=reg,quote=q,profile=p}
+    end end
+   end
+  end
+ end
+ local seen={}
+ for _,r in ipairs(Q([[SELECT r.*,IF(r.batch_id='',1,(SELECT COUNT(*) FROM frontier_market_specialty_requests b WHERE b.batch_id=r.batch_id)) AS units,TIMESTAMPDIFF(HOUR,UTC_TIMESTAMP(),r.expires_at) AS hours_left
+ FROM frontier_market_specialty_requests r LEFT JOIN frontier_market_specialty s ON s.id=r.id WHERE r.expires_at>UTC_TIMESTAMP() AND s.id IS NULL ORDER BY r.request_day DESC,r.region,r.category,r.slot_no LIMIT 150]]) or {}) do
+  if (r.batch_id=='' or not seen[r.batch_id]) and seller(company,r.category,'') then
+   seen[r.batch_id]=true;out.board[#out.board+1]=r
+  end
+ end
+ return out
+end)
