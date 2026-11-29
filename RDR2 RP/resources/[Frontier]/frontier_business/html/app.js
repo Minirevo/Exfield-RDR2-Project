@@ -109,7 +109,7 @@ function trade(p,b){intro(p,'Trade','Buy and sell through the existing Frontier 
 }
 let specialtyRegion='';
 function specialty(p,b){
- const v=b.specialty;if(!v){empty(p,'Specialty market unavailable. Check server startup or company permissions.');return}
+ const v=b.specialty;if(!v){const s=panel(p,'NPC specialty market');hint(s,'Load this market on demand to avoid querying it while using the rest of the Business Ledger.');csubmit(s,'Load specialty market',b,'specialtyView',{});return}
  const send=(p,t,operation,d,opts={})=>csubmit(p,t,b,'specialty',()=>({operation,...(typeof d==='function'?d():d)}),opts);
  let s=panel(p,'NPC specialty market');
  row(s,'Company reputation',String(v.reputation)+' / 100');
