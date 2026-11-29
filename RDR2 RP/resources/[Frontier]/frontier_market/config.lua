@@ -152,3 +152,12 @@ MarketConfig.specialty={pollSeconds=30,caps={
 MarketConfig.specialty.wallet={initial=10000,hourlyPer100=300,minimumHourly=150,cap=20000}
 MarketConfig.specialty.everyday={interval=120,maxBatch=10,minBatch=5,unitsPer100=10,minDaily=10,pricePremium=1.15,
  items={bread=true,water=true,meat=true,flour=true,gather_fish=true,farm_milk=true}}
+
+-- One public order of each category per region per day, plus one premium
+-- weapon request for established gunsmiths. Rewards are experimental.
+MarketConfig.specialty.commissions={
+ hours=48,premiumHours=72,
+ regular={weapon={quality=55,condition=90,amount=3000},tool={quality=50,condition=90,amount=850},horse={quality=50,condition=90,amount=4500}},
+ premium={quality=75,condition=95,amount=6500,minRep=60},
+ weaponProfiles={valentine='rancher',saint_denis='collector',blackwater='sheriff',rhodes='rancher',annesburg='citizen',strawberry='hunter',tumbleweed='citizen'}
+}
