@@ -126,11 +126,11 @@ MarketFunding={}
 function MarketFunding.step(test,admin)
  local now=os.time()
  local mode=test and test.token or 'normal'
- local cycleKey=test and (mode..':'..test.hour) or mode
+ local cycleKey=test and (mode..':'..test.hour) or ('normal:'..math.floor(now/3600))
  if not nextRun or now>=nextRun or (lastCycle~=cycleKey and not issue) then
   nextRun=now+(test and 5 or 60);lastCycle=cycleKey
   local ok,e=pcall(cycle,test)
-  if ok then issue=nil;nextRun=os.time()+60 else
+  if ok then issue=nil;nextRun=test and (os.time()+60) or (math.floor(os.time()/3600)+1)*3600 else
    local msg=tostring(e)
    if issue~=msg then print('[frontier_market/funding] '..msg) end
    issue=msg
