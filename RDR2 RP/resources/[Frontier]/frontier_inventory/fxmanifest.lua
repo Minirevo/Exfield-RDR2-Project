@@ -22,3 +22,7 @@ server_scripts {
 client_script 'client/inventory.lua'
 ui_page 'html/index.html'
 files { 'html/index.html', 'html/style.css', 'html/app.js' }
+
+-- Shared ledger navigation bridge.
+dependency 'frontier_ui'
+client_script '@frontier_ui/bridge.lua'
