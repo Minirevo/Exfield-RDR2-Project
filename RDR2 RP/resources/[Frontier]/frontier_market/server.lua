@@ -141,6 +141,7 @@ MySQL.ready(function()
     local cycle=active and (testTick>0 and ('t:'..active.token..':'..testTick) or nil) or (not active and current and ('n:'..current.epoch) or nil)
     MarketRetail.step(cycle)
     if MarketRetail.isReady() then MarketExchange.step(cycle);MarketSupply.step(cycle) end
+    MarketSpecialty.step(now)
    end
    local mode=testClock and testClock.token or 'normal'
    if os.time()>=nextLedger or lastLedgerMode~=mode then
@@ -155,7 +156,7 @@ MySQL.ready(function()
 end)
 exports('GetAdminOverview',function()
  if GetInvokingResource()~='frontier_admin' then return false,'forbidden' end
- return true,{mode='commerce',ready=ready,market=testSnapshot or current,ledger=overview,funding=MarketFunding.overview(),clock=clockView(),retail=MarketRetail.overview(),supply=MarketSupply.overview(),
+ return true,{mode='commerce',ready=ready,market=testSnapshot or current,ledger=overview,funding=MarketFunding.overview(),clock=clockView(),retail=MarketRetail.overview(),supply=MarketSupply.overview(),specialty=MarketSpecialty.overview(),
   marketIssue=lastError and 'Market simulation delayed; see server console' or (not current and 'Waiting for first snapshot' or nil),
   ledgerIssue=lastLedgerError or (not overview and 'Waiting for ledger snapshot' or nil),tickSeconds=C.tickSeconds,serverTime=os.time()}
 end)
