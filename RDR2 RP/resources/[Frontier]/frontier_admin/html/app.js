@@ -134,6 +134,75 @@ function markets(){
  for(const [id,v] of entries(m?.merchants)){const names=ids=>(ids||[]).map(id=>m.products[id]?.name||id).join(', ');const f=data.funding?.data?.merchants?.[id];row(mt,[v.name,m.regions[v.region]?.name||v.region,v.kind,(v.inputs?.length?names(v.inputs)+' → ':'')+names(v.products),money(f?.balance),money(f?.funding),money(f?.inflow),money(f?.outflow)])}
  if(!m){const tr=el('tr'),td=el('td','empty','Registry unavailable.');td.colSpan=8;tr.append(td);mt.append(tr)}
 }
+
+const pages={overview:['Economic overview','Real money, stock and supply at a glance.'],shops:['Shops & prices','Physical inventory, current prices and procurement.'],supply:['Supply & employment','Manufacturing, delivery progress and player work.'],money:['Money & funding','Ledger movements and protected wallet balances.'],business:['NPC businesses','Registry, balances and lifetime cash flows.'],regions:['Regional projections','Indicative regional simulation, not physical stock or actual shop prices.']};
+let page='overview',trendProduct='';
+const list=v=>Array.isArray(v)?v:[];
+const finite=v=>v!==null&&v!==undefined&&Number.isFinite(Number(v));
+const delta=n=>Number(n)===0?'No change':(n>0?'+':'−')+money(Math.abs(n));
+function showPage(next){
+ if(!pages[next])return;
+ page=next;
+ for(const n of document.querySelectorAll('[data-view]'))n.hidden=n.dataset.view!==page;
+ for(const b of document.querySelectorAll('[data-page]')){const active=b.dataset.page===page;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')}
+ $('pageTitle').textContent=pages[page][0];$('pageDescription').textContent=pages[page][1];
+ document.querySelector('main').scrollTop=0;
+}
+function stockItems(v){return entries(v?.shops).flatMap(([,shop])=>entries(shop.items).map(([id,item])=>({...item,key:shop.merchant+':'+id,shop:shop.name})))}
+function statusLine(parent,title,detail,tone,amount){
+ const line=el('div','status-line'),text=el('div','status-text');text.append(el('strong','',title),el('small','',detail));line.append(text,el('span','signal '+tone,amount));parent.append(line);
+}
+function summary(){
+ const l=data.ledger,f=data.funding?.data,r=data.retail?.data,s=data.supply?.data;
+ const items=stockItems(r),history=list(data.retail?.history),last=history[history.length-1],prev=history[history.length-2],today=list(l?.days).find(d=>d.day===l?.today);
+ const critical=items.filter(i=>i.urgent),low=items.filter(i=>!i.urgent&&Number(i.stock)<=Number(i.minimum)),pending=list(s?.orders);
+ const errors=Object.entries({...s?.worker?.deliveries,...s?.claimErrors}).filter(([,e])=>e&&e.stage!=='rejected');
+ $('overviewMetrics').replaceChildren(metric('Total recorded money',money(l?.total),'All accounts including escrow'),metric('Private-sector money',money(l?.private),'Characters and player companies'),metric('NPC wallet balances',money(f?.merchantBalance),'Available NPC capital'),metric('Reserved funds',money(l?.escrow),'Trade and retail escrow'),metric('Stock alerts',r?number(critical.length+low.length):'—',r?critical.length+' critical · '+low.length+' low':'Unavailable'),metric('Outstanding procurement',s?number(pending.length)+(pending.length>=50?'+':''):'—','Funding, open and refund requests in view'));
+ const a=$('attention');a.replaceChildren();
+ if(!r||!s)statusLine(a,'Market data incomplete','Check resources and refresh.','warn','Unavailable');
+ if(data.retail?.issue||data.supply?.issue)statusLine(a,'Market update delayed','Check server diagnostics.','warn','Stale');
+ for(const i of [...critical,...low])statusLine(a,i.shop+' · '+i.name,number(i.stock)+' / '+number(i.target)+' available · '+number(i.incoming)+' incoming',i.urgent?'bad':'warn',i.urgent?'Critical':'Low');
+ if(errors.length||s?.worker?.issue)statusLine(a,'Delivery processing issue',errors.length+' recorded retry issues; see dispatch history.','bad','Check');
+ if(f?.pending>0)statusLine(a,'Funding intents pending',number(f.pending)+' pending ledger intents.','warn','Pending');
+ if(!a.children.length)statusLine(a,'No active stock or worker alerts','Based on the current snapshot.','good','Healthy');
+ const m=$('movements');m.replaceChildren();
+ if(!last||!prev)empty(m,'Waiting for two recorded market ticks.');
+ else{
+  const moves=items.map(i=>({i,a:last.items?.[i.key]?.price,b:prev.items?.[i.key]?.price})).filter(x=>finite(x.a)&&finite(x.b)).sort((a,b)=>Math.abs(b.a-b.b)-Math.abs(a.a-a.b));
+  for(const x of moves){const d=x.a-x.b;statusLine(m,x.i.shop+' · '+x.i.name,money(x.b)+' → '+money(x.a),d>0?'warn':d<0?'good':'neutral',delta(d))}
+  if(!moves.length)empty(m,'No comparable products.');
+ }
+ $('todayFlow').replaceChildren(metric('Issued',money(l?(today?.issued??0):null),'New ledger credits'),metric('Removed',money(l?(today?.removed??0):null),'Money sinks'),metric('Net creation',money(l?Number(today?.issued||0)-Number(today?.removed||0):null),'Issued minus removed'),metric('Transferred',money(l?(today?.transferred??0):null),'Movement of existing money'));
+ $('liveStatus').textContent=data.ready?(data.clock?.rate>1?'Accelerated test · real transactions':'Live economy'):'Market unavailable';
+ $('lastUpdate').textContent='Server snapshot: '+time(data.serverTime);
+ trend(items,history);
+}
+function svgEl(tag,attrs,txt){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(txt!==undefined)e.textContent=txt;return e}
+function plot(parent,points,key,format,target){
+ parent.replaceChildren();const values=points.filter(p=>finite(p[key])).map(p=>Number(p[key]));
+ if(!values.length){empty(parent,'Waiting for recorded ticks.');return}
+ const min=key==='stock'?0:Math.max(0,Math.min(...values)-2),max=Math.max(min+1,...values,key==='stock'&&finite(target)?Number(target):0)+(key==='price'?2:0);
+ const W=420,H=168,L=51,R=12,T=12,B=28,x=i=>L+(W-L-R)*(points.length===1?.5:i/(points.length-1)),y=n=>T+(H-T-B)*(max-n)/(max-min);
+ const svg=svgEl('svg',{viewBox:'0 0 '+W+' '+H,role:'img','aria-label':key+' over recorded market ticks'});
+ for(let i=0;i<=3;i++){const n=min+(max-min)*i/3;svg.append(svgEl('line',{x1:L,y1:y(n),x2:W-R,y2:y(n),class:'gridline'}),svgEl('text',{x:L-6,y:y(n)+4,'text-anchor':'end',class:'axislabel'},format(Math.round(n))))}
+ if(key==='stock'&&finite(target))svg.append(svgEl('line',{x1:L,y1:y(Number(target)),x2:W-R,y2:y(Number(target)),class:'targetline'}));
+ let seg=[];function flush(){if(seg.length>1)svg.append(svgEl('polyline',{points:seg.join(' '),class:key+'-line'}));seg=[]}
+ points.forEach((p,i)=>{if(!finite(p[key])){flush();return}if(i>0&&p.mode!==points[i-1].mode)flush();seg.push(x(i)+','+y(Number(p[key])))});flush();
+ points.forEach((p,i)=>{if(!finite(p[key]))return;const c=svgEl('circle',{cx:x(i),cy:y(Number(p[key])),r:i===points.length-1?3.5:1.6,class:key+'-dot'});c.append(svgEl('title',{},p.label+' · '+format(p[key])));svg.append(c)});
+ svg.append(svgEl('text',{x:L,y:H-7,class:'axislabel'},points[0].label),svgEl('text',{x:W-R,y:H-7,'text-anchor':'end',class:'axislabel'},points.length>1?points[points.length-1].label:''));parent.append(svg);
+}
+function trend(items,history){
+ const select=$('trendProduct');select.replaceChildren();
+ if(!items.some(i=>i.key===trendProduct))trendProduct=items[0]?.key||'';
+ for(const i of items){const o=el('option','',i.shop+' · '+i.name);o.value=i.key;o.selected=i.key===trendProduct;select.append(o)}
+ const current=items.find(i=>i.key===trendProduct);
+ const points=history.map(p=>{const cycle=String(p.cycle||''),test=cycle.startsWith('t:');return {...p.items?.[trendProduct],mode:test?cycle.split(':').slice(0,2).join(':'):'normal',label:test?'T'+cycle.split(':').pop():new Date(Number(p.at)*1000).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}});
+ const prev=points[points.length-2],last=points[points.length-1];
+ $('trendSummary').replaceChildren(metric('Current price',money(current?.price),last&&prev&&finite(last.price)&&finite(prev.price)?delta(last.price-prev.price)+' since last tick':'No previous tick'),metric('Physical inventory',current?number(current.stock)+' / '+number(current.target):'—',last&&prev&&finite(last.stock)&&finite(prev.stock)?(last.stock-prev.stock>0?'+':'')+number(last.stock-prev.stock)+' since last tick':'Dashed line = target'),metric('Current procurement bid',money(current?.wholesale),'New orders only'));
+ plot($('priceTrend'),points,'price',money);plot($('stockTrend'),points,'stock',number,current?.target);
+ $('trendNote').textContent=points.length+' recorded ticks (max 97). Equal spacing represents recorded ticks, not wall time. T = accelerated tick. Breaks separate clock sessions. History starts at Market startup, survives menu closing, and resets on Market restart.';
+}
+
 let speedPending=false,speedTimeout=null,refreshCycles=0;
 function clock(){
  const c=data.clock||{},rate=c.rate||1,active=rate>1;
@@ -147,7 +216,7 @@ function clock(){
 }
 function render(){
  const issue=[data.marketIssue,data.ledgerIssue,data.funding?.issue,data.retail?.issue,data.supply?.issue].filter(Boolean).join(' · ');$('issue').hidden=!issue;$('issue').textContent=issue;
- ledger();funding();retail();supply();markets();clock();
+ ledger();funding();retail();supply();markets();clock();summary();
 }
 window.addEventListener('message',e=>{
  if(e.data?.type==='overview'){
@@ -158,6 +227,9 @@ window.addEventListener('message',e=>{
  if(e.data?.type==='speedResult'&&visible){speedPending=false;clearTimeout(speedTimeout);$('clockMessage').textContent=e.data.message;if(data)clock()}
  if(e.data?.type==='issue'&&visible){$('issue').hidden=false;$('issue').textContent=e.data.message}
 });
+for(const b of document.querySelectorAll('[data-page]'))b.onclick=()=>showPage(b.dataset.page);
+for(const b of document.querySelectorAll('[data-go]'))b.onclick=()=>showPage(b.dataset.go);
+$('trendProduct').onchange=e=>{trendProduct=e.target.value;if(data)trend(stockItems(data.retail?.data),list(data.retail?.history))};
 $('region').addEventListener('change',e=>{selected=e.target.value;if(data)markets()});
 $('close').onclick=()=>post('close');$('refresh').onclick=()=>post('refresh');
 document.addEventListener('keydown',e=>{if(visible&&e.key==='Escape'){e.preventDefault();post('close')}});

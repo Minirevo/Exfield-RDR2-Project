@@ -4,6 +4,8 @@ local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scal
 local busy,ready=false,false
 local snapshot,issue,lastCycle,nextPoll,nextRead
 local prices={}
+local trendHistory={}
+local trendCycle
 local function need(ok,msg)if not ok then error(tostring(msg),0) end;return ok end
 local function uuid()return need(V('SELECT LOWER(UUID())'),'UUID unavailable') end
 local function wallet(typ,id)
@@ -256,6 +258,15 @@ local function reviewStock(now)
   for item,d in pairs(p.items) do procure(key,site,p,item,d) end
  end
 end
+local function recordTrend(cycle,data)
+ if not cycle or cycle==trendCycle then return end
+ local point={cycle=cycle,at=data.asOf,items={}}
+ for _,shop in pairs(data.shops) do
+  for item,v in pairs(shop.items) do point.items[shop.merchant..':'..item]={price=v.price,stock=v.stock,target=v.target,bid=v.wholesale} end
+ end
+ trendHistory[#trendHistory+1]=point;trendCycle=cycle
+ if #trendHistory>97 then table.remove(trendHistory,1) end
+end
 local function read()
  local out={asOf=os.time(),shops={},orders={},requests={},inputPrices={}}
  for id,p in pairs(C.supply.producers) do
@@ -304,11 +315,15 @@ function MarketRetail.step(cycle)
  local ok,e=pcall(function()
   if not ready then seed() end
   recover()
-  if cycle and cycle~=lastCycle then updatePrices(cycle);simulate(cycle);lastCycle=cycle end
+  local changed=cycle and cycle~=lastCycle
+  if changed then updatePrices(cycle);simulate(cycle);lastCycle=cycle end
   reviewStock(now)
-  if not nextRead or now>=nextRead or cycle~=lastCycle then snapshot=read();nextRead=now+5 end
+  if changed or not nextRead or now>=nextRead or (lastCycle and trendCycle~=lastCycle) then
+   snapshot=read();nextRead=now+5
+   recordTrend(lastCycle,snapshot)
+  end
  end)
  busy=false
  if ok then issue=nil else local msg=tostring(e);if issue~=msg then print('[frontier_market/retail] '..msg) end;issue=msg end
 end
-function MarketRetail.overview()return {data=snapshot,issue=issue and 'Retail delayed; see server console' or (not snapshot and 'Waiting for real shop stock' or nil)} end
+function MarketRetail.overview()return {data=snapshot,history=trendHistory,issue=issue and 'Retail delayed; see server console' or (not snapshot and 'Waiting for real shop stock' or nil)} end
