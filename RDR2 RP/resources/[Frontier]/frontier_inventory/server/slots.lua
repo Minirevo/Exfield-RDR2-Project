@@ -30,6 +30,19 @@ function Inventory.Place(container, stack, at)
         end
         return false,'slots'
     end
+    if container.commercial and def.stackable and not stack.instance and stack.metadata==def.metadata then
+        if at and not Inventory.Int(at,container.slot_limit) then return false,'invalid_slot' end
+        if at and container.slots[at] and not compatible(container.slots[at],stack) then return false,'stack_conflict' end
+        for _,existing in pairs(container.slots) do
+            if compatible(existing,stack) then
+                if existing.quantity+stack.quantity>100000000 then return false,'quantity' end
+                existing.quantity=existing.quantity+stack.quantity;return true
+            end
+        end
+        if at then container.slots[at]=copy(stack,stack.quantity);return true end
+        for slot=1,container.slot_limit do if not container.slots[slot] then container.slots[slot]=copy(stack,stack.quantity);return true end end
+        return false,'slots'
+    end
     local left = stack.quantity
     if at then
         if not Inventory.Int(at, container.slot_limit) then return false, 'invalid_slot' end
@@ -79,6 +92,7 @@ end
 function Inventory.Move(container, from, to, quantity, split)
     if from == to or not Inventory.Int(to, container.slot_limit) then return false, 'invalid_slot' end
     local existing = container.slots[from]
+    if container.commercial and existing and not existing.instance and Inventory.items[existing.item].stackable and existing.metadata==Inventory.items[existing.item].metadata and (split or quantity<existing.quantity) then return false,'commodity_stock' end
     if split and (container.slots[to] or not existing or not Inventory.Int(quantity, existing.quantity - 1)) then
         return false, 'stack_conflict'
     end
@@ -95,11 +109,11 @@ function Inventory.Present(container, forBrowser)
         slots[#slots + 1] = { slot = slot, item = stack.item, name = (function() if type(stack.metadata)=='string' then local ok,m=pcall(json.decode,stack.metadata);if ok and type(m)=='table' and m.crafted and type(m.customName)=='string' and #m.customName<=48 and #m.customName>0 then return m.customName end end;return item.name end)(), description = item.description,
             quantity = stack.quantity, grams = item.grams, usable = item.usable, drop = item.drop,
             transfer = item.transfer, store = item.store, metadata = stack.metadata, instance = stack.instance,
-            category=item.category, icon=item.icon, maxStack=item.maxStack, classification=item.classification, beltEligible=Inventory.BeltEligible(stack.item) }
+            category=item.category, icon=item.icon, maxStack=item.maxStack, bulkEligible=item.stackable and not stack.instance and stack.metadata==item.metadata, classification=item.classification, beltEligible=Inventory.BeltEligible(stack.item) }
     end
     table.sort(slots, function(a, b) return a.slot < b.slot end)
     return { slots = slots, capacity = container.slot_limit, weight = Inventory.Weight(container),
-        weightLimit = container.weight_limit, available = container.slot_limit - used, label = container.label, revision = container.revision }
+        commercial=container.commercial==true, weightLimit = container.weight_limit, available = container.slot_limit - used, label = container.label, revision = container.revision }
 end
 
 -- Department-issued stock is not a tradable commodity. Ordinary copies of
