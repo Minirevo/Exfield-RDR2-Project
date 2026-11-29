@@ -6,7 +6,7 @@ local function started(r)return GetResourceState(r)=='started' end
 local function rows(sql,args)local r=Q(sql,args);assert(type(r)=='table','Database unavailable');return r end
 local function profile(src,id)
  local p=core:GetPlayer(src);assert(p and p.frontierCharacterId==id,'Character unavailable')
- local d=p.characterData or {};local out={name=p.name or 'Character',birth=d.dateOfBirth,gender=d.gender}
+ local d=p.characterData or {};local out={name=p.name or 'Character',age=p.age,gender=d.gender}
  if started('frontier_economy') then
   local ok,a=exports.frontier_economy:GetLedgerBalances(src)
   if ok and a.characterId==id then out.cash=a.cash;out.bank=a.bank end
@@ -15,7 +15,6 @@ local function profile(src,id)
 end
 local pages={}
 pages.character=profile
-pages.inventory=function()return {} end
 pages.trade=function(_,id)
  if not started('frontier_trade') then error('Trade unavailable') end
  return {requests=rows([[SELECT item_id,market_id,state,quantity-settled_quantity AS remaining,COALESCE(quote_minor,price_minor) AS price FROM frontier_trade_requests WHERE buyer_id=? AND state='open' ORDER BY expires_at DESC LIMIT 30]],{id}),offers=rows([[SELECT item_id,market_id,state,available,unit_minor AS price FROM frontier_trade_offers WHERE seller_id=? AND state='open' ORDER BY expires_at DESC LIMIT 30]],{id})}
