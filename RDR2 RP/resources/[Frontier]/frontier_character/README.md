@@ -17,3 +17,10 @@ Legitimate fallback commands are retained for testing and recovery. The old whee
 - Check an ordinary character cannot see unauthorized company licenses or another character's records.
 - Switch characters; verify no old character info. Test a late response and disconnect/rejoin. Confirm native control/focus returns after ESC, NUI resource restart and failed launch.
 - Confirm scale and hints persist, that diagnostics are not registered with default config, and that no new polling occurs while the ledger is closed.
+
+## Direct inventory and storage
+- Selecting Inventory in the Character Ledger opens the satchel immediately; no intermediate page. The return button restores the previous ledger page.
+- Placed storage furniture opens the inventory with the chest and satchel side by side. First use by a property owner creates a personal storage registration; existing registered chests keep their owner, contents and access rules. Sales counters retain their retail UI. Camp chests and saddlebags keep their existing direct access and ownership.
+- The chest header shows its owner; an eligible personal chest can be linked to a company with existing property stock rights and the appropriate company permissions. Empty it and unlink any active storage dependencies first. The confirmation changes ownership, not item contents. Company reassignment and unregistering remain business administration operations.
+- The character overview displays the age stored in VORP, not an inferred birth date. Unknown age is shown as not registered. Restart the server so existing character sessions reload the provider data.
+- Smoke test: direct satchel opening/return; first placed chest, existing personal and company chest, unauthorized player, full chest and empty chest link, denied company without a grant, after-link stock permissions, sales counter UI, and reconnect with saved age. No new migration is required.
