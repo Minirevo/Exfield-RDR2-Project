@@ -74,6 +74,7 @@ RegisterCommand('jobs',function()
  if opened then close() end
  local mode,id=nearest();if mode then open(mode,id) else open('personal') end
 end,false)
+if GetConvarInt('frontier_dev_commands',0)==1 then
 RegisterCommand('jobdebug',function()
  local pos=GetEntityCoords(PlayerPedId())
  local best,dist,kind,place
@@ -92,6 +93,7 @@ RegisterCommand('jobdebug',function()
  end
  print('[frontier_jobs] '..msg);TriggerEvent('chat:addMessage',{args={'Employment',msg}})
 end,false)
+end
 local prompt,group
 local function removeMarkers()
  for key,b in pairs(blips) do
@@ -130,18 +132,20 @@ CreateThread(function()
   Wait(10000)
  end
 end)
+if GetConvarInt('frontier_dev_commands',0)==1 then
 RegisterCommand('jobmarkers',function()
  removeMarkers()
  local count=createMarkers()
  TriggerEvent('chat:addMessage',{args={'Employment',('Created %d employment map markers.'):format(count)}})
 end,false)
+end
 CreateThread(function()
  group=GetRandomIntInRange(0,0xffffff);prompt=UiPromptRegisterBegin()
  UiPromptSetControlAction(prompt,joaat('INPUT_CONTEXT_X'));UiPromptSetText(prompt,VarString(10,'LITERAL_STRING','Employment'))
  UiPromptSetEnabled(prompt,true);UiPromptSetVisible(prompt,true);UiPromptSetStandardMode(prompt,true);UiPromptSetGroup(prompt,group,0);UiPromptRegisterEnd(prompt)
  while true do
   local sleep=500
-  if not opened then
+  if not opened and not IsNuiFocused() then
    local mode,id=nearest()
    if mode then
     sleep=0;local p=(mode=='board' and C.boards or C.employers)[id]
@@ -239,6 +243,7 @@ local function spawnEmployer(id,p)
   SetModelAsNoLongerNeeded(hash)
  end
 end
+if GetConvarInt('frontier_dev_commands',0)==1 then
 RegisterCommand('jobnpc',function()
  local pos=GetEntityCoords(PlayerPedId())
  for id,p in pairs(C.employers) do
@@ -248,6 +253,7 @@ RegisterCommand('jobnpc',function()
  end
  TriggerEvent('chat:addMessage',{args={'Employment','Nearby NPCs will be recreated. Check F8 or /jobdebug for the spawn result.'}})
 end,false)
+end
 CreateThread(function()
  while true do
   local pos=GetEntityCoords(PlayerPedId())
