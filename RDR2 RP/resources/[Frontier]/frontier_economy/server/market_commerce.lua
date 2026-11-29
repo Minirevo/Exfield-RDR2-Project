@@ -61,3 +61,38 @@ exports('MarketExchangePayment',function(id,phase)
  if not got or not merchant then return false,'merchant_wallet_unavailable' end
  return Economy.Apply('market:commerce','transfer',hold,tonumber(merchant),amount,{key=key..'settle',reason='Domestic wholesale sale',reference=id})
 end)
+
+-- Population-funded specialty sales. No minting; immutable journal drives escrow.
+exports('MarketSpecialtyPayment',function(id,phase)
+ if GetInvokingResource()~='frontier_market' or type(id)~='string' or #id~=36 or not id:match('^[a-f0-9-]+$') then return false,'forbidden' end
+ if phase~='pay' and phase~='settle' and phase~='refund' then return false,'invalid_request' end
+ local ok,o=db('single',[[SELECT j.*,p.owner_id AS payer_owner,p.owner_type AS payer_type,p.account_type AS payer_kind,p.currency AS payer_currency,
+  b.owner_id AS seller_owner,b.owner_type AS seller_type,b.account_type AS seller_kind,b.currency AS seller_currency
+  FROM frontier_market_specialty j JOIN frontier_economy_accounts p ON p.id=j.buyer_bank
+  JOIN frontier_economy_accounts b ON b.id=j.seller_bank WHERE j.id=?]],{id})
+ if not ok then return false,o end
+ if not o or o.state~=phase or o.payer_owner~=o.region or o.payer_type~='market_population' or o.payer_kind~='bank' or o.payer_currency~='USD'
+  or o.seller_owner~=o.company or o.seller_type~='business' or o.seller_kind~='bank' or o.seller_currency~='USD' then return false,'forbidden' end
+ local amount=tonumber(o.amount);if not Economy.PositiveInteger(amount,250000) then return false,'invalid_amount' end
+ local prefix='market:retail:'..id..':specialty-'
+ if phase~='pay' then
+  local checked,receipt=db('scalar',[[SELECT id FROM frontier_economy_operations WHERE actor='market:commerce' AND request_key=? AND completed=1]],{prefix..'pay'})
+  if not checked then return false,receipt end
+  if not receipt then return false,'missing_payment' end
+  local goods=tonumber(o.goods_taken)==1
+  if o.category~='horse' then
+   local read,found=db('scalar',[[SELECT request_key FROM frontier_inventory_receipts WHERE request_key=? AND actor='resource:frontier_market' AND completed=1]],{'market:specialty:'..id..':goods'})
+   if not read then return false,found end
+   goods=found~=nil
+  end
+  if phase=='settle' and not goods then return false,'missing_goods_receipt' end
+  if phase=='refund' and goods then return false,'goods_already_taken' end
+ end
+ local made,e=db('query','CALL frontier_economy_provision_market_retail_hold(?)',{id});if not made then return false,e end
+ local found,hold=db('scalar',[[SELECT id FROM frontier_economy_accounts WHERE owner_type='market_retail_hold' AND owner_id=? AND account_type='escrow' AND currency='USD']],{id})
+ if not found or not hold then return false,'database_error' end
+ local payer,seller=tonumber(o.buyer_bank),tonumber(o.seller_bank);hold=tonumber(hold)
+ local from,to=payer,hold
+ if phase=='settle' then from,to=hold,seller elseif phase=='refund' then from,to=hold,payer end
+ return Economy.Apply('market:commerce','transfer',from,to,amount,{key=prefix..phase,reason='NPC specialty purchase '..phase,reference=id})
+end)
