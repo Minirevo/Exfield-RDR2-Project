@@ -5,25 +5,47 @@ exports('MarketClaimDiagnostics',function()
  if not caller() then return false,'forbidden' end
  return true,claimErrors
 end)
-exports('ClaimMarketDeliveries',function(merchant)
+local function claim(merchant,r)
+ local ran,ok,e=pcall(function()return exports.frontier_inventory:ClaimTradeDelivery(r.id,merchant,r.item_id,tonumber(r.quantity)) end)
+ if ran and ok then
+  local changed=U('UPDATE frontier_trade_deliveries SET claimed_at=UTC_TIMESTAMP() WHERE id=? AND claimed_at IS NULL',{r.id})
+  if changed~=nil then claimErrors[r.id]=nil;return true end
+  claimErrors[r.id]={stage='claim confirmation',reason='database_error',at=os.time()}
+  return false,'database_error'
+ end
+ local msg=tostring(ran and e or ok):sub(1,200)
+ if not claimErrors[r.id] or claimErrors[r.id].reason~=msg then print('[frontier_trade/market] Claim '..r.id..': '..msg) end
+ claimErrors[r.id]={stage='stock collection',reason=msg,at=os.time()}
+ return false,msg
+end
+exports('ClaimMarketDelivery',function(merchant,id)
  if not caller() then return false,'forbidden' end
- local rows=Q([[SELECT d.id,d.quantity,r.item_id FROM frontier_trade_deliveries d
+ if type(merchant)~='string' or #merchant>48 or type(id)~='string' or #id~=36 then return false,'invalid_request' end
+ -- Primary-key lookup; never accept caller-supplied item or quantity.
+ local r=S([[SELECT d.id,d.quantity,r.item_id FROM frontier_market_delivery_queue q
+ JOIN frontier_trade_deliveries d ON d.id=q.delivery_id
  JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id
  JOIN frontier_market_procurement p ON p.request_id=r.id AND p.merchant=r.buyer_id
- WHERE r.buyer_id=? AND d.state='complete' AND d.claimed_at IS NULL AND NOT EXISTS(SELECT 1 FROM frontier_market_freight f WHERE f.delivery_id=d.id) ORDER BY d.id LIMIT 5]],{merchant})
+ WHERE q.delivery_id=? AND q.merchant=? AND p.merchant=q.merchant
+ AND d.state='complete' AND d.claimed_at IS NULL
+ AND NOT EXISTS(SELECT 1 FROM frontier_market_freight f WHERE f.delivery_id=d.id)]],{id,merchant})
+ if not r then return false,'unavailable' end
+ local ok,e=claim(merchant,r)
+ for key,v in pairs(claimErrors) do if os.time()-v.at>3600 then claimErrors[key]=nil end end
+ return ok,e
+end)
+-- Legacy bulk entry point retained for compatibility; the market now calls the
+-- single-delivery export after deciding whether freight is required.
+exports('ClaimMarketDeliveries',function(merchant)
+ if not caller() then return false,'forbidden' end
+ local rows=Q([[SELECT d.id,d.quantity,r.item_id FROM frontier_market_delivery_queue q
+ JOIN frontier_trade_deliveries d ON d.id=q.delivery_id
+ JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id
+ JOIN frontier_market_procurement p ON p.request_id=r.id AND p.merchant=r.buyer_id
+ WHERE q.merchant=? AND p.merchant=q.merchant AND d.state='complete' AND d.claimed_at IS NULL
+ AND NOT EXISTS(SELECT 1 FROM frontier_market_freight f WHERE f.delivery_id=d.id) ORDER BY q.delivery_id LIMIT 5]],{merchant})
  if not rows then return false,'database_error' end
- for _,r in ipairs(rows) do
-  local ran,ok,e=pcall(function()return exports.frontier_inventory:ClaimTradeDelivery(r.id,merchant,r.item_id,tonumber(r.quantity)) end)
-  if ran and ok then
-   local changed=U('UPDATE frontier_trade_deliveries SET claimed_at=UTC_TIMESTAMP() WHERE id=? AND claimed_at IS NULL',{r.id})
-   if changed~=nil then claimErrors[r.id]=nil else claimErrors[r.id]={stage='claim confirmation',reason='database_error',at=os.time()} end
-  else
-   local msg=tostring(ran and e or ok):sub(1,200)
-   if not claimErrors[r.id] or claimErrors[r.id].reason~=msg then print('[frontier_trade/market] Claim '..r.id..': '..msg) end
-   claimErrors[r.id]={stage='stock collection',reason=msg,at=os.time()}
-  end
- end
- for id,e in pairs(claimErrors) do if os.time()-e.at>3600 then claimErrors[id]=nil end end
+ for _,r in ipairs(rows) do claim(merchant,r) end
  return true
 end)
 
