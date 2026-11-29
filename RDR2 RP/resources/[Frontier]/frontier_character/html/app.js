@@ -1,0 +1,60 @@
+'use strict';
+const $=id=>document.getElementById(id), content=$('content'), nav=$('navigation');
+const pages=[
+ ['character','Character','Your personal affairs and identity','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21v-2a8 8 0 0 1 16 0v2'],
+ ['inventory','Inventory','Manage the items, tools and equipment you carry','M6 7h12l2 14H4z M9 7V5a3 3 0 0 1 6 0v2'],
+ ['trade','Trade','Regional markets, listings and exchange depots','M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4'],
+ ['business','Business','Your companies, ledgers and commercial affairs','M3 21V7h18v14M8 7V3h8v4M2 21h20M9 21v-6h6v6'],
+ ['contracts','Contracts','Trade and freight obligations in your own name','M5 3h14v18H5zM8 8h8M8 12h8M8 16h5'],
+ ['employment','Employment','Your occupation, wages and job board records','M3 7h18v14H3zM8 7V4h8v3M3 12h18M10 11v3h4v-3'],
+ ['properties','Properties','Your land, settlements and property rights','M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7'],
+ ['transport','Horses & Wagons','Your animals, transport and registered vehicles','M3 6h12l3 5h3v6H3zM7 17a3 3 0 1 0 0 6 3 3 0 0 0 0-6M17 17a3 3 0 1 0 0 6 3 3 0 0 0 0-6'],
+ ['licenses','Licenses','Personal and company permits','M6 3h12v15H6zM9 7h6M9 11h6M9 18v4l3-2 3 2v-4'],
+ ['professions','Professions','Experience and progression across the Frontier','M3 21h18M5 18v-6h4v6M10 18V8h4v10M15 18V3h4v15'],
+ ['settings','Settings','Make this ledger your own','M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2']
+];
+let current='character', data={}, available={}, pending=false, launching=false, open=false, message='',timer;
+const list=x=>Array.isArray(x)?x:Object.values(x||{});
+const money=x=>x===null||x===undefined?'Unavailable':'$'+(Number(x)/100).toFixed(2);
+const nice=x=>String(x??'Unknown').replace(/_/g,' ').replace(/^./,m=>m.toUpperCase());
+const date=x=>x?new Date(Number(x)*1000).toLocaleDateString():'Not specified';
+const create=(tag,parent,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(cls)e.className=cls;parent?.append(e);return e};
+const icon=(path,parent)=>{const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('aria-hidden','true');p.setAttribute('d',path);s.append(p);parent.append(s)};
+function post(route,d={}){return fetch('https://'+GetParentResourceName()+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(r=>r.json())}
+function notice(s){$('notice').hidden=!s;$('notice').textContent=s||'';clearTimeout(timer);if(s)timer=setTimeout(()=>{$('notice').hidden=true},6000)}
+function select(id){if(!open||pending||launching||!pages.some(p=>p[0]===id))return;pending=true;post('page',{page:id}).then(r=>{if(!r.ok){pending=false;notice('Section unavailable.')}}).catch(()=>{pending=false;notice('Could not contact client.')})}
+function launch(key){if(launching||!available[key])return;launching=true;post('launch',{action:key}).then(r=>{launching=false;if(!r.ok)notice('This action is not available right now.')}).catch(()=>{launching=false;notice('Could not open this interface.')})}
+function actions(items){const p=create('div',content,undefined,'actions');for(const [key,label] of items){const b=create('button',p,label,'frontier-button');b.disabled=!available[key];b.onclick=()=>launch(key)}}
+function group(title){const g=create('section',content,undefined,'group');create('h3',g,title);return g}
+function row(parent,title,sub,value,status){const r=create('div',parent,undefined,'row'),l=create('div',r);create('strong',l,title);if(sub)create('small',l,sub);if(value!==undefined)create('span',r,value,status===true?'status':status===false?'warn':undefined)}
+function records(title,items,render,empty='No records found.'){const g=group(title);const a=list(items);if(!a.length)create('div',g,empty,'empty');else a.forEach(x=>render(g,x))}
+function hint(text){create('div',content,text,'hint')}
+function meter(parent,title,val){const v=Math.min(100,Math.max(0,Number(val)||0)),m=create('div',parent,undefined,'meter'),l=create('label',m);create('span',l,title);create('span',l,Math.round(v)+'%');const b=create('div',m,undefined,'bar');create('i',b).style.width=v+'%'}
+function metric(p,label,value){const m=create('div',p,undefined,'metric');create('small',m,label);create('strong',m,value)}
+const renderers={
+ character(){const m=create('div',content,undefined,'metrics');metric(m,'Character',data.name||'Unknown');metric(m,'Date of birth',data.birth||'Not registered');metric(m,'Cash',money(data.cash));metric(m,'Bank',money(data.bank));const g=group('Condition');const n=data.needs||{};for(const [k,label] of Object.entries({health:'Health',hunger:'Nutrition',thirst:'Hydration',energy:'Energy',stamina:'Stamina'}))if(n[k]!==undefined)meter(g,label,n[k]);if(!Object.keys(n).length)create('div',g,'No recent condition reading.','empty');actions([['documents','Present identification'],['medical','Medical chart'],['medicalbills','Medical bills'],['bank','Visit banking interface']]);hint('Your medical chart shows detailed injuries. Banking actions require a nearby bank.')},
+ inventory(){actions([['inventory','Open satchel & equipment']]);hint('The existing inventory manages slots, tools, ammunition, transfers and item use. Physical storage remains accessible at its location.')},
+ trade(){actions([['trade','Open regional trade market'],['propertyMarket','Property market']]);records('Your purchase requests',data.requests,(g,r)=>row(g,nice(r.item_id),nice(r.market_id)+' · '+r.remaining+' remaining',money(r.price)));records('Your sale offers',data.offers,(g,r)=>row(g,nice(r.item_id),nice(r.market_id)+' · '+r.available+' available',money(r.price)));hint('Company listings are available through the Business Ledger. Visit the appropriate depot to collect or export goods.')},
+ business(){actions([['business','Open Business Ledger']]);records('Your companies',data.companies,(g,r)=>row(g,r.name,[r.units!=null?(Number(r.units)/100).toFixed(2)+'% ownership':null,r.rank_name].filter(Boolean).join(' · '),nice(r.status),r.status==='active'));hint('Full company management, finances, NPC commissions, stock and employee permissions remain in the Business Ledger.')},
+ contracts(){actions([['trade','Trade contracts & collections'],['freight','Freight registry'],['business','Company contracts']]);records('Personal trade contracts',data.trade,(g,r)=>row(g,nice(r.item_id),r.remaining+' remaining · '+money(r.price)+' per unit',nice(r.state)));records('Personal freight contracts',data.freight,(g,r)=>row(g,'Freight · '+String(r.id).slice(0,8),date(r.deadline)+' · '+money(r.reward),nice(r.state)));hint('Only contracts in your own name appear here. Open the relevant management interface for company obligations and actions.')},
+ employment(){actions([['employment','My jobs & history'],['business','Employment & companies']]);records('Current employment',data.employment,(g,r)=>row(g,r.company,r.rank_name+' · '+nice(r.status),money(r.wage)+' / 10 min'));hint('Visit a job board or employer to accept public work. Your accepted jobs are available in My Jobs.')},
+ properties(){actions([['property','Manage nearby property'],['propertyMarket','Browse property market']]);records('Owned settlements',data.plots,(g,r)=>row(g,r.name||'Settlement',r.radius!=null?r.radius+' m radius':'Registered plot',nice(r.status||'active')));hint('Building, furniture placement and stock access require being at the property.')},
+ transport(){actions([['horsecall','Call horse'],['stable','Visit stable'],['logistics','Wagons & freight']]);records('Personal horses',data.horses,(g,r)=>row(g,r.name,nice(r.stable)+' · '+nice(r.model),nice(r.status)));records('Personal wagons',data.wagons,(g,r)=>row(g,r.name,'Condition '+r.condition_value+' · Quality '+r.quality,nice(r.state)));hint('Stable purchases and horse management require a nearby stable; company-owned transport is available in its management interface.')},
+ licenses(){actions([['documents','Present documents'],['business','Government registry']]);records('Registered permits',data.licenses,(g,r)=>row(g,nice(r.category)+' license',(r.company||'Personal')+' · Tax due '+date(r.next_tax)+(Number(r.debt)>0?' · Debt '+money(r.debt):''),Number(r.active)===1&&(!r.status||r.status==='active')?'Active':'Inactive',Number(r.active)===1&&(!r.status||r.status==='active')));hint('License issuance and renewals remain governed by the physical office and company permissions.')},
+ professions(){const g=group('Skill progression'),p=create('div',g,undefined,'skills');for(const s of list(data.skills)){const c=create('div',p,undefined,'skill');create('strong',c,s.name);create('small',c,' · Level '+s.level+' · '+s.xp+' XP');meter(c,'Next level',Number(s.progress)*100)}if(!p.children.length)create('div',g,'No skill information available.','empty')},
+ settings(){const g=group('Personal ledger preferences'),l=create('label',g,undefined,'pref');create('span',l,'Interface scale');const i=create('input',l);i.type='range';i.min='85';i.max='105';i.step='5';i.value=String(scale);i.oninput=()=>{scale=Number(i.value);applyScale();savePrefs()};const r=create('label',g,undefined,'pref');create('span',r,'Show contextual hints');const c=create('input',r);c.type='checkbox';c.checked=showHints;c.onchange=()=>{showHints=c.checked;savePrefs()};const b=create('button',g,'Restore defaults','frontier-button');b.onclick=()=>{scale=100;showHints=true;savePrefs();applyScale();render()};hint('Hold TAB, move to Character and release. Escape closes the ledger. The return button on supported management screens brings you back.')}
+};
+let scale=100,showHints=true;try{const p=JSON.parse(localStorage.getItem('frontierLedgerPrefs')||'{}');if([85,90,95,100,105].includes(p.scale))scale=p.scale;showHints=p.hints!==false}catch{}
+function savePrefs(){try{localStorage.setItem('frontierLedgerPrefs',JSON.stringify({scale,hints:showHints}))}catch{}}
+function applyScale(){$('ledger').style.transform='scale('+scale/100+')'}
+function render(){const p=pages.find(x=>x[0]===current)||pages[0];$('title').textContent=p[1];$('subtitle').textContent=p[2];$('refresh').disabled=pending||current==='settings';nav.replaceChildren();for(const [id,label,,path] of pages){const b=create('button',nav);icon(path,b);create('span',b,label);if(id===current)b.setAttribute('aria-current','page');b.onclick=()=>select(id)}content.replaceChildren();if(pending){hint('Consulting the registry…');return}if(message){hint(message);return}renderers[current]?.();if(!showHints&&current!=='settings')content.querySelectorAll('.hint').forEach(e=>e.hidden=true)}
+window.addEventListener('message',e=>{const d=e.data;if(!d||typeof d!=='object')return;
+ if(d.type==='open'){open=true;document.body.hidden=false;available=d.available||{};current=d.page||'character';data={};message='';$('name').textContent='Character';pending=true;applyScale();render()}
+ if(d.type==='close'){open=false;document.body.hidden=true;pending=false;launching=false;data={};notice('');return}
+ if(!open)return;
+ if(d.type==='loading'){current=d.page;available=d.available||available;pending=true;message='';data={};render()}
+ if(d.type==='page'&&d.page===current){pending=false;message='';data=d.data||{};if(current==='character'&&data.name)$('name').textContent=data.name;render()}
+ if(d.type==='error'&&d.page===current){pending=false;message=d.message||'Section unavailable';render()}
+ if(d.type==='notice')notice(d.message)
+});
+$('close').onclick=()=>post('close').catch(()=>{});$('refresh').onclick=()=>select(current);document.addEventListener('keydown',e=>{if(open&&e.key==='Escape'){e.preventDefault();post('close').catch(()=>{})}});post('ready').catch(()=>{});
