@@ -551,8 +551,8 @@ local function tradeMove(owner, delivery, character, item, quantity, taking)
         if not known then return false,market end
         if market~=character then return false,'forbidden' end
         stockId='mkt_'..character
-        local made,why=Inventory.Ensure(stockId,'storage',200,100000000)
-        if not made then return false,why end
+        -- The market container is provisioned on first use below; existing
+        -- warehouses do not need a write just to receive a delivery.
     end
     if taking then
         local loaded,source=Inventory.Db('single','SELECT wagon_id,seller_id FROM ft_wagon_deliveries WHERE delivery_id=?',{delivery})
@@ -579,7 +579,14 @@ local function tradeMove(owner, delivery, character, item, quantity, taking)
     if taking then ok,replay=Inventory.Ensure(boxId,'storage',200,100000000);if not ok then return false,replay end
     elseif stockId:sub(1,2)=='p_' then ok,replay=Inventory.Ensure(stockId,'player',InventoryConfig.Slots,InventoryConfig.WeightGrams);if not ok then return false,replay end end
     local box,player;ok,box=Inventory.Load(boxId);if not ok then return false,box end
-    if not confiscate then ok,player=Inventory.Load(stockId);if not ok then return false,player end end
+    if not confiscate then
+        ok,player=Inventory.Load(stockId)
+        if not ok and player=='not_found' and not taking and stockId:sub(1,4)=='mkt_' then
+            local made,why=Inventory.Ensure(stockId,'storage',200,100000000);if not made then return false,why end
+            ok,player=Inventory.Load(stockId)
+        end
+        if not ok then return false,player end
+    end
     local from,to=player,box;if not taking then from,to=box,player end
     local remaining=quantity
     for slot=1,from.slot_limit do local stack=from.slots[slot]
