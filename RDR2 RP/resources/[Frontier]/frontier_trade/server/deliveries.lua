@@ -164,8 +164,13 @@ local function step(row)
         end
         return false,'stock reservation',reason
     end
-    local ok,reason=economy:PayTradeDelivery(row.request_id, row.id, row.seller_id, tonumber(row.seller_bank),
-        tonumber(row.quantity) * tonumber(row.price_minor))
+    local ok,reason
+    local amount=tonumber(row.quantity)*tonumber(row.price_minor)
+    if row.market_job then
+        ok,reason=economy:PayMarketJobCash(row.request_id,row.id,row.seller_id,tonumber(row.seller_bank),amount)
+    else
+        ok,reason=economy:PayTradeDelivery(row.request_id,row.id,row.seller_id,tonumber(row.seller_bank),amount)
+    end
     if not ok then return false,'payment',reason end
     if not procedure('complete', row.id) then return false,'contract completion','procedure failed or unavailable' end
     marketErrors[row.id]=nil
@@ -175,8 +180,8 @@ local function step(row)
         pcall(function()
             for _,player in pairs(core:GetPlayers()) do
                 if player.frontierCharacterId==row.seller_id and core:GetPlayerCharacterId(player.source)==row.seller_id then
-                    local amount=tonumber(row.quantity)*tonumber(row.price_minor)
-                    TriggerClientEvent('frontier_jobs:notice',player.source,('Market delivery paid: $%.2f credited to your bank for %d x %s.'):format(amount/100,tonumber(row.quantity),row.item_id))
+                    local destination=reason.paidTo=='bank' and 'bank' or 'cash'
+                    TriggerClientEvent('frontier_jobs:notice',player.source,('Market delivery paid: $%.2f in %s for %d x %s.'):format(amount/100,destination,tonumber(row.quantity),row.item_id))
                     break
                 end
             end

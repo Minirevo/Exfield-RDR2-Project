@@ -86,15 +86,15 @@ function board(p){
 function marketWork(p){
  const F=MarketWorkFilters,rows=F.list(data.marketWork);
  el('h2','Market delivery work',p);
- el('p','Funded orders · Deliver 1–10 items at a time. Payment goes to your bank after verification. Agricultural goods require a license.',p);
- if(data.marketBank!==undefined&&data.marketBank!==null)el('p','Current Frontier bank balance: '+cash(data.marketBank),p).className='meta';
+ el('p','Funded orders · Deliver 1–10 items at a time. Payment is issued in cash after verification. Agricultural goods require a license.',p);
+ if(data.marketCash!==undefined&&data.marketCash!==null)el('p','Current cash balance: '+cash(data.marketCash),p).className='meta';
  const recent=F.list(data.marketHistory)[0];
  if(recent){
   const error=data.marketErrors?.[recent.delivery_id];
   const paid=recent.receipt&&Number(recent.paid_minor)>0;
-  const status=paid?'Bank credit confirmed: '+cash(recent.paid_minor)+' · Receipt '+recent.receipt:recent.state==='rejected'?'Rejected — no payment':recent.state==='complete'?'Completed but bank credit not verified':'Awaiting '+(recent.state==='stock'?'stock verification':'payment');
+  const status=paid?(recent.paid_to==='bank'?'Bank credit confirmed: ':'Cash payment confirmed: ')+cash(recent.paid_minor)+' · Receipt '+recent.receipt:recent.state==='rejected'?'Rejected — no payment':recent.state==='complete'?'Completed but payment not verified':'Awaiting '+(recent.state==='stock'?'stock verification':'payment');
   const latest=article(p,'Latest market delivery',recent.quantity+' × '+recent.item_id+' — '+recent.employer,status);
-  if(paid)el('p','Bank balance after payment: '+cash(recent.bank_after),latest);
+  if(paid)el('p',(recent.paid_to==='bank'?'Bank':'Cash')+' balance after payment: '+cash(recent.balance_after),latest);
   if(error)el('p',error.stage+': '+error.reason,latest);
   if(!paid&&Number(recent.retry_seconds)>0&&['stock','payment'].includes(recent.state))el('p','Next retry in '+recent.retry_seconds+' seconds',latest);
   btn(actions(latest),'Refresh payment status',()=>send('refresh'));
@@ -144,8 +144,8 @@ function marketWork(p){
  el('summary','Recent market deliveries ('+(data.marketHistory||[]).length+')',history);
  for(const j of data.marketHistory||[]){
   const paid=j.receipt&&Number(j.paid_minor)>0,error=data.marketErrors?.[j.delivery_id];
-  const state=paid?'Bank credit confirmed'+(j.claimed_at?' · Received':''):j.state==='complete'?'Completed · bank credit unverified':j.state==='stock'?'Stock verification':j.state==='payment'?'Payment pending':j.state;
-  const a=article(history,j.employer+' — '+j.quantity+' × '+j.item_id,state+' · '+(paid?cash(j.paid_minor)+' credited to bank':cash(Number(j.quantity)*Number(j.unit_minor))+' expected')+(j.receipt?' · Receipt '+j.receipt:''),'Delivery '+j.delivery_id);
+  const state=paid?(j.paid_to==='bank'?'Bank credit confirmed':'Cash payment confirmed')+(j.claimed_at?' · Received':''):j.state==='complete'?'Completed · payment unverified':j.state==='stock'?'Stock verification':j.state==='payment'?'Payment pending':j.state;
+  const a=article(history,j.employer+' — '+j.quantity+' × '+j.item_id,state+' · '+(paid?cash(j.paid_minor)+(j.paid_to==='bank'?' credited to bank':' paid in cash'):cash(Number(j.quantity)*Number(j.unit_minor))+' expected')+(j.receipt?' · Receipt '+j.receipt:''),'Delivery '+j.delivery_id);
   if(error)el('p',error.stage+': '+error.reason,a);
  }
 }

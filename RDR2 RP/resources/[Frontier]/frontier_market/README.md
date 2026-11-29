@@ -50,3 +50,6 @@ Retail stock is reviewed every five real seconds, including between simulation t
 
 ## Phase 5 — market delivery employment
 Apply sql/007_market_jobs.sql. Jobs displays funded market procurement as small on-site delivery opportunities, max ten units, using the same Trade lock, inventory receipt, payment and collection as wholesale trade. No duplicate demand or new money generation for these jobs. Market jobs use existing Trade bank settlement, while legacy starter jobs retain cash. The Trade worker releases the remainder after each employment delivery. The user may still use ordinary Trade for larger orders. Delivery depots use existing notice boards/butcher location; physical freight is later. Trade needs EXECUTE on frontier_market_job_dispatch and SELECT on the new journal; Jobs needs SELECT on journal, market/trade and economy receipt data. Full restart; runtime verification required. See frontier_jobs/README.md.
+
+### Phase 5 cash settlement update
+Market work now pays cash from the original reserved Trade funds. Commercial Trade remains bank-based. Existing bank payouts are retained and identified by their original receipt; no second payment. No migration. Restart Economy, Trade and Jobs together.
