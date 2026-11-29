@@ -141,6 +141,12 @@ local function usage(o)
  FROM frontier_market_specialty WHERE region=? AND category=? AND matched_at>=UTC_DATE()
  AND state IN ('pay','commission','goods','settle','done')]],{o.item_id,o.region,o.category})
 end
+local function availableMoney(wallet)
+ if not wallet then return 0 end
+ local pending=tonumber(V("SELECT COALESCE(SUM(amount),0) FROM frontier_market_specialty WHERE buyer_bank=? AND state='pay'",{wallet.id}))
+ if pending==nil then return 0 end
+ return math.max(0,tonumber(wallet.balance_minor)-pending)
+end
 local function tryMatch(o)
  local info=seller(o.company,o.category,o.fixture_id)
  if not info or tonumber(info.bank)~=tonumber(o.seller_bank) then return note(o,'Company licence, account or storage unavailable') end
@@ -151,7 +157,7 @@ local function tryMatch(o)
  local used=need(usage(o),'Demand unavailable')
  if not R.available(o.category,tonumber(used.used),tonumber(used.identical),tonumber(used.spend),tonumber(o.amount),C.specialty.caps) then return note(o,'Regional daily demand or spending limit reached') end
  local wallet=S([[SELECT id,balance_minor FROM frontier_economy_accounts WHERE owner_type='market_population' AND owner_id=? AND account_type='bank' AND currency='USD']],{'specialty_'..o.region})
- if not wallet or tonumber(wallet.balance_minor)<tonumber(o.amount) then return note(o,'NPC population budget insufficient') end
+ if not wallet or availableMoney(wallet)<tonumber(o.amount) then return note(o,'NPC population budget insufficient') end
  U([[UPDATE frontier_market_specialty SET state='pay',buyer_bank=?,profile=?,matched_at=UTC_TIMESTAMP(),issue=NULL WHERE id=? AND state='open']],{wallet.id,profile,o.id})
 end
 local function reputation(company)
@@ -171,14 +177,28 @@ local function generateBoard()
   local d=P.premium;local profile=P.weaponProfiles[reg]
   need(U([[INSERT IGNORE INTO frontier_market_specialty_requests(id,request_day,region,category,slot_no,profile,title,min_quality,min_condition,min_rep,amount,expires_at)
   VALUES(LOWER(UUID()),?,?,'weapon',2,?,?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? HOUR))]],{day,reg,profile,'Premium '..profile..' commission',d.quality,d.condition,d.minRep,d.amount,P.premiumHours})~=nil,'Premium commission write failed')
+  local batch=P.institutional[reg]
+  if batch then
+   local key=need(V('SELECT SHA2(?,256)',{'institution:'..day..':'..reg}),'Institution ID unavailable')
+   for slot=1,batch.units do
+    need(U([[INSERT IGNORE INTO frontier_market_specialty_requests(id,request_day,region,category,slot_no,batch_id,profile,title,min_quality,min_condition,min_rep,amount,expires_at)
+    VALUES(LOWER(UUID()),?,?,?,?,?,?,?,?,?,?,?,DATE_ADD(UTC_DATE(),INTERVAL 3 DAY))]],{day,reg,batch.category,slot+2,key,batch.profile,batch.title,batch.quality,batch.condition,batch.minRep,batch.amount})~=nil,'Institutional commission write failed')
+   end
+  end
  end
  boardDay=day
 end
 RegisterCommand('specialtycommissions',function(src,args)guarded(src,function()
  local reg=args[1];need(C.regions[reg],'Usage: /specialtycommissions <region id>')
- local rows=need(Q([[SELECT r.*,TIMESTAMPDIFF(HOUR,UTC_TIMESTAMP(),r.expires_at) AS hours_left FROM frontier_market_specialty_requests r
+ local rows=need(Q([[SELECT r.*,IF(r.batch_id='',1,(SELECT COUNT(*) FROM frontier_market_specialty_requests b WHERE b.batch_id=r.batch_id)) AS units,TIMESTAMPDIFF(HOUR,UTC_TIMESTAMP(),r.expires_at) AS hours_left FROM frontier_market_specialty_requests r
  LEFT JOIN frontier_market_specialty s ON s.id=r.id WHERE r.region=? AND r.expires_at>UTC_TIMESTAMP() AND s.id IS NULL ORDER BY r.request_day DESC,r.category,r.slot_no LIMIT 20]],{reg}),'Commission board unavailable')
- for _,r in ipairs(rows) do say(src,('%s | %s | quality %d, condition %d, reputation %d | $%.2f | %dh | %s'):format(r.title,r.category,tonumber(r.min_quality),tonumber(r.min_condition),tonumber(r.min_rep),tonumber(r.amount)/100,tonumber(r.hours_left),r.id)) end
+ local seen={}
+ for _,r in ipairs(rows) do
+  if r.batch_id=='' or not seen[r.batch_id] then
+   seen[r.batch_id]=true;local units=tonumber(r.units)
+   say(src,('%s | %d × %s | quality %d, condition %d, reputation %d | $%.2f total | %dh | %s'):format(r.title,units,r.category,tonumber(r.min_quality),tonumber(r.min_condition),tonumber(r.min_rep),tonumber(r.amount)*units/100,tonumber(r.hours_left),r.id))
+  end
+ end
  if #rows==0 then say(src,'No unclaimed commissions in this region.') end
 end)end,false)
 RegisterCommand('specialtyreputation',function(src,args)guarded(src,function()
@@ -187,20 +207,22 @@ end)end,false)
 RegisterCommand('specialtyaccept',function(src,args)guarded(src,function()
  local company,id=args[1],args[2];permission(src,company,false);need(uid(id,36) and #id==36,'Usage: /specialtyaccept <company id> <commission id>')
  local r=need(S([[SELECT * FROM frontier_market_specialty_requests WHERE id=? AND expires_at>UTC_TIMESTAMP()]],{id}),'Commission expired or unavailable')
- need(not S('SELECT id FROM frontier_market_specialty WHERE id=?',{id}),'Commission already accepted')
+ local batch=r.batch_id or ''
+ local group=need(S([[SELECT COUNT(*) AS units,COALESCE(SUM(r.amount),0) AS total,COALESCE(SUM(s.id IS NOT NULL),0) AS taken,COALESCE(SUM(r.expires_at<=UTC_TIMESTAMP()),0) AS expired FROM frontier_market_specialty_requests r LEFT JOIN frontier_market_specialty s ON s.id=r.id WHERE r.id=? OR (r.batch_id<>'' AND r.batch_id=?)]],{id,batch}),'Commission group unavailable')
+ local units,total=tonumber(group.units),tonumber(group.total)
+ need(units>0 and tonumber(group.taken)==0 and tonumber(group.expired)==0,'Commission already accepted or expired')
  local info=need(seller(company,r.category,''),'Required company licence missing')
  need(reputation(company)>=tonumber(r.min_rep),'Company reputation too low')
  local used=need(usage({item_id='commission_'..r.category,region=r.region,category=r.category}),'Demand unavailable')
  local cap=C.specialty.caps[r.category]
- need(tonumber(used.used)<cap.units and tonumber(used.spend)+tonumber(r.amount)<=cap.budget,'Regional commission demand exhausted today')
+ need(tonumber(used.used)+units<=cap.units and tonumber(used.spend)+total<=cap.budget,'Regional commission demand exhausted today')
  local wallet=need(S([[SELECT id,balance_minor FROM frontier_economy_accounts WHERE owner_type='market_population' AND owner_id=? AND account_type='bank' AND currency='USD']],{'specialty_'..r.region}),'Buyer reserve unavailable')
- local pending=tonumber(V("SELECT COALESCE(SUM(amount),0) FROM frontier_market_specialty WHERE buyer_bank=? AND state='pay'",{wallet.id})) or 0
- need(tonumber(wallet.balance_minor)-pending>=tonumber(r.amount),'NPC commission budget insufficient')
+ need(availableMoney(wallet)>=total,'NPC commission budget insufficient')
  local n=U([[INSERT INTO frontier_market_specialty(id,company,seller_bank,region,category,asset_id,item_id,asset_snapshot,amount,buyer_bank,profile,mode,state,matched_at,deadline)
  SELECT r.id,?,?,r.region,r.category,CONCAT('commission:',r.id),CONCAT('commission_',r.category),'{}',r.amount,?,r.profile,'commission','pay',UTC_TIMESTAMP(),r.expires_at
- FROM frontier_market_specialty_requests r WHERE r.id=? AND r.expires_at>UTC_TIMESTAMP()]],{company,info.bank,wallet.id,id})
- need(n==1,'Commission acceptance failed')
- say(src,'Commission accepted; escrow funding pending. Check /specialtyoffers before crafting. Commission ID: '..id)
+ FROM frontier_market_specialty_requests r WHERE (r.id=? OR (r.batch_id<>'' AND r.batch_id=?)) AND r.expires_at>UTC_TIMESTAMP()]],{company,info.bank,wallet.id,id,batch})
+ need(n==units,'Commission acceptance failed')
+ say(src,('Accepted %d deliverable(s); escrow funding pending. Check /specialtyoffers for individual IDs and funded status before crafting.'):format(units))
 end)end,false)
 local function commission(company,id)
  local o=need(S([[SELECT s.*,r.min_quality,r.min_condition FROM frontier_market_specialty s JOIN frontier_market_specialty_requests r ON r.id=s.id WHERE s.id=? AND s.company=? AND s.mode='commission' AND s.state='commission' AND s.deadline>UTC_TIMESTAMP()]],{id,company}),'Commission not funded, expired or unavailable')
@@ -250,7 +272,7 @@ local function everyday(now)
       local ok,n=I:MarketCounterStock(o.fixture_id,o.item_id)
       local wallet=S([[SELECT id,balance_minor FROM frontier_economy_accounts WHERE owner_type='market_population' AND owner_id=? AND account_type='bank' AND currency='USD']],{reg})
       if ok and wallet then
-       local quantity=math.min(n,P.maxBatch,cap-tonumber(used.used),math.floor(tonumber(wallet.balance_minor)/price))
+       local quantity=math.min(n,P.maxBatch,cap-tonumber(used.used),math.floor(availableMoney(wallet)/price))
        if quantity>=P.minBatch or quantity>0 and n<P.minBatch then
         local asset=need(V('SELECT SHA2(?,256)',{o.cursor_key}),'Counter ID unavailable')
         if not S('SELECT id FROM frontier_market_specialty WHERE active_asset=?',{asset}) then
@@ -266,9 +288,11 @@ local function everyday(now)
   end
  end
 end
+local recoveryCursor=''
 local function recover()
  U([[UPDATE frontier_market_specialty SET state='refund',issue='Commission expired; NPC funds returning',reputation_delta=-5 WHERE state='commission' AND deadline<=UTC_TIMESTAMP()]])
- for _,o in ipairs(Q([[SELECT * FROM frontier_market_specialty WHERE state IN ('pay','goods','settle','refund') ORDER BY matched_at,id LIMIT 30]]) or {}) do
+ for _,o in ipairs(Q([[SELECT * FROM frontier_market_specialty WHERE state IN ('pay','goods','settle','refund') ORDER BY (id<=?),id LIMIT 30]],{recoveryCursor}) or {}) do
+  recoveryCursor=o.id
   if o.state=='goods' then
    local ok,e
    if o.category=='horse' then
