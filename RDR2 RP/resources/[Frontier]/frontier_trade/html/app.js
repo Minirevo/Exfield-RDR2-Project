@@ -134,7 +134,7 @@ nui('ready').catch(() => {});
 byId('propertyMarket').addEventListener('click',()=>nui('propertyMarket').catch(()=>status('Grundstücksmarkt nicht erreichbar.')));
 
 let tradePage='market';
-function showTradePage(page){tradePage=page;for(const panel of document.querySelectorAll('[data-page]'))panel.hidden=panel.dataset.page!==page;for(const b of document.querySelectorAll('[data-trade]'))b.setAttribute('aria-pressed',String(b.dataset.trade===page));document.querySelector('main').scrollTop=0}
+function showTradePage(page){tradePage=page;for(const panel of document.querySelectorAll('[data-page]'))panel.hidden=panel.dataset.page!==page;for(const b of document.querySelectorAll('[data-trade]'))b.setAttribute('aria-pressed',String(b.dataset.trade===page));document.querySelector('.trade-pages').scrollTop=0}
 for(const b of document.querySelectorAll('[data-trade]'))b.addEventListener('click',()=>showTradePage(b.dataset.trade));showTradePage(tradePage);
 
 const dollars=n=>'$'+(Number(n)/100).toFixed(2);
@@ -156,7 +156,12 @@ function renderExchange(){
  const licensed=selected?selected.licensed===true:e.licensed===true;
  const companies=rows(e.commerceCompanies).map(c=>c.name);
  const hint=selected?(selected.ownerType==='company'?'Company':'Personal')+' wagon · '+(licensed?'Commerce licence active':'Commerce licence not detected'):e.licensed?'Personal Commerce licence active':'Personal Commerce licence not detected';
- record(summary,(e.issue||'Real available inventory and funded requests')+' · '+hint+(best&&bid?' · Best quoted gross spread: '+dollars(Number(bid.price)-Number(best.price))+' / unit (not reserved)':''));
+ record(summary,(e.issue||'Real available inventory and funded requests')+' · '+hint);
+ const metrics=document.createElement('div');metrics.className='exchange-metrics';summary.append(metrics);
+ for(const [label,value] of [['Lowest available purchase',best?dollars(best.price)+' / unit':'No stock'],['Highest buyer quote',bid?dollars(bid.price)+' / unit':'No buyer'],['Quoted gross spread',best&&bid?dollars(Number(bid.price)-Number(best.price))+' / unit':'Unavailable']]){
+  const card=document.createElement('div');card.className='exchange-metric';const title=document.createElement('small'),val=document.createElement('strong');title.textContent=label;val.textContent=value;card.append(title,val);metrics.append(card);
+ }
+ if(best&&bid)record(summary,'Indicative spread only; no reservation, travel costs or eligibility guaranteed.');
  if(!selected&&!e.licensed&&companies.length)record(summary,'Licensed company: '+companies.join(', ')+'. Bring its stationary authorised company wagon to the depot, refresh and select it under Cargo. Company licences do not cover your personal satchel.');
  if(!e.businessReady)record(summary,'Business service unavailable; licences cannot be verified.');
  if(!licensed&&!companies.length&&e.businessReady)record(summary,'Check Personal → Personal licenses at the registry; refresh after the licence purchase is complete.');
