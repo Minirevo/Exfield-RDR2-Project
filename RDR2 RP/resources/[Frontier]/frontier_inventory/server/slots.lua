@@ -20,6 +20,16 @@ function Inventory.Place(container, stack, at)
     if Inventory.Weight(container) + stack.quantity * def.grams > container.weight_limit then
         return false, 'weight'
     end
+    if container.bulk then
+        if at or not def.stackable or not def.transfer or not def.store or stack.instance or stack.metadata~=def.metadata then return false,'invalid_item' end
+        for _,existing in pairs(container.slots) do
+            if existing.item==stack.item then existing.quantity=existing.quantity+stack.quantity;return true end
+        end
+        for slot=1,container.slot_limit do
+            if not container.slots[slot] then container.slots[slot]=copy(stack,stack.quantity);return true end
+        end
+        return false,'slots'
+    end
     local left = stack.quantity
     if at then
         if not Inventory.Int(at, container.slot_limit) then return false, 'invalid_slot' end
@@ -59,7 +69,7 @@ function Inventory.Take(container, slot, quantity)
     if not Inventory.Int(slot, container.slot_limit) then return false, 'invalid_slot' end
     local stack = container.slots[slot]
     if not stack then return false, 'not_found' end
-    if not Inventory.Int(quantity, stack.quantity) then return false, 'quantity' end
+    if not Inventory.Int(quantity, stack.quantity-(container.bulk and (stack.reserved or 0) or 0)) then return false, 'quantity' end
     local removed = copy(stack, quantity)
     stack.quantity = stack.quantity - quantity
     if stack.quantity == 0 then container.slots[slot] = nil end
