@@ -251,8 +251,8 @@ local function recover()
  for _,o in ipairs(rows) do recoveryCursor=o.id;advance(o.id);Wait(0) end
 end
 local function freight()
- for _,p in pairs(C.pilot) do MarketCommercial.planFreight(p.merchant);local ok,e=T:ClaimMarketDeliveries(p.merchant);need(ok,e) end
- for id in pairs(C.supply.producers) do MarketCommercial.planFreight(id);local ok,e=T:ClaimMarketDeliveries(id);need(ok,e) end
+ for _,p in pairs(C.pilot) do if MarketCommercial.planFreight(p.merchant) then local ok,e=T:ClaimMarketDeliveries(p.merchant);need(ok,e) end;Wait(0) end
+ for id in pairs(C.supply.producers) do if MarketCommercial.planFreight(id) then local ok,e=T:ClaimMarketDeliveries(id);need(ok,e) end;Wait(0) end
 end
 local function simulate(cycle)
  local tasks={}
