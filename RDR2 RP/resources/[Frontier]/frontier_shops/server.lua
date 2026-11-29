@@ -88,6 +88,8 @@ local function view(src,v)
  end
  v.farmAvailable=farm~=false
  v.ticket=uuid()
+ v.marketPrices={}
+ for id,d in pairs(catalog) do if d.market and not d.marketUnavailable then v.marketPrices[id]=d.buy end end
  if sessions[src]==v and valid(src,v) then TriggerClientEvent(E..'view',src,{ticket=v.ticket,shop=C.sites[v.site].name,kind=C.types[C.sites[v.site].kind],cash=accounts.cash.balance_minor,weight=bag.weight,weightLimit=bag.weightLimit,catalog=list,orders=orders,farm=farm,farmUnavailable=farmUnavailable,maxQuantity=C.maxQuantity}) end
 end
 local function state(id,old,new,issue)
@@ -172,6 +174,11 @@ RegisterNetEvent(E..'checkout',function(ticket,mode,lines)
    local d=catalog[line.id]
    if d.market then
     managed=true;need(mode=='buy' and not d.marketUnavailable and line.quantity<=d.stock,'Not enough shop stock. Refresh or try later.')
+    if not v.marketPrices or v.marketPrices[line.id]~=d.buy then
+     msg(src,'Market price changed. Review the refreshed basket before confirming again.');view(src,v);return
+    end
+    -- This is the server-verified price, never a client-supplied value.
+    line.unitMinor=d.buy
    else legacy=true end
   end
   need(not (managed and legacy),'Buy market-stock goods in a separate basket for this pilot.')

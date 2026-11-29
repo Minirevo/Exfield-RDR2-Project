@@ -24,3 +24,6 @@ Update all resources together, particularly frontier_farming/server.lua. A runni
 
 ## Market V2 pilot
 The Valentine and Blackwater general stores' bread/water and Valentine butcher's raw meat are stock-backed when Market Phase 3 is installed. These items fail closed without Market. Buy pilot products separately from legacy goods. The Valentine butcher's direct meat buyback is replaced with Trade procurement contracts. Other catalog items and farm delivery integrations unchanged. See frontier_market/README.md for migrations and deployment. 
+
+## Variable-price pilot
+Apply Market sql/008_real_prices.sql and restart Market, Shops and Admin. Managed stock uses the current market quote. A checkout whose displayed price changed is rejected before any order is saved; review the refreshed basket. The server freezes each accepted price in the order, so asynchronous settlement and receipts do not reprice. Ordinary catalog items remain unchanged.

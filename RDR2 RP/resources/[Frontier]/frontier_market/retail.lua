@@ -3,6 +3,7 @@ local I,E,T=exports.frontier_inventory,exports.frontier_economy,exports.frontier
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
 local busy,ready=false,false
 local snapshot,issue,lastCycle,nextPoll,nextRead
+local prices={}
 local function need(ok,msg)if not ok then error(tostring(msg),0) end;return ok end
 local function uuid()return need(V('SELECT LOWER(UUID())'),'UUID unavailable') end
 local function wallet(typ,id)
@@ -21,6 +22,46 @@ local function policy(site,p,item,d)
   return target,minimum,minOrder,C.stockPolicy.maxOpenOrders,demand
  end
  return d.target,d.minimum,d.minOrder or 1,d.maxOpenOrders or 1,nil
+end
+local function priceKey(merchant,item)return merchant..':'..item end
+local function priceFor(merchant,item,d)
+ return prices[priceKey(merchant,item)] or {retail=d.retail,wholesale=d.wholesale,cap=math.ceil(d.wholesale*C.supply.importPremium)}
+end
+local function loadPrices()
+ local rows=Q('SELECT merchant,item_id,retail_minor,wholesale_minor,cap_minor,cycle_key,stock_ratio FROM frontier_market_prices')
+ need(type(rows)=='table','Real prices unavailable')
+ local out={}
+ for _,v in ipairs(rows) do
+  out[priceKey(v.merchant,v.item_id)]={retail=tonumber(v.retail_minor),wholesale=tonumber(v.wholesale_minor),cap=tonumber(v.cap_minor),cycle=v.cycle_key,ratio=tonumber(v.stock_ratio)}
+ end
+ prices=out
+end
+local function updatePrices(cycle)
+ -- Once per processed simulation tick per product. Restart or retry of the
+ -- same cycle cannot apply the smoothing step a second time.
+ local sites={}
+ for site,p in pairs(C.pilot) do sites[site]=p end
+ for id,p in pairs(C.supply.producers) do sites[id]={merchant=id,items=p.inputs} end
+ for site,p in pairs(sites) do
+  local counts=stock(p.merchant)
+  for item,d in pairs(p.items) do
+   local old=priceFor(p.merchant,item,d)
+   if old.cycle~=cycle then
+    local target=policy(site,p,item,d)
+    local v=R.prices(d,counts[item] or 0,target,old,C.pricing,C.supply.importPremium)
+    need(U([[INSERT INTO frontier_market_prices(merchant,item_id,retail_minor,wholesale_minor,cap_minor,cycle_key,stock_ratio,updated_at)
+     VALUES(?,?,NULLIF(?,0),?,?,?,?,UTC_TIMESTAMP(6))
+     ON DUPLICATE KEY UPDATE
+     retail_minor=IF(cycle_key<>VALUES(cycle_key),VALUES(retail_minor),retail_minor),
+     wholesale_minor=IF(cycle_key<>VALUES(cycle_key),VALUES(wholesale_minor),wholesale_minor),
+     cap_minor=IF(cycle_key<>VALUES(cycle_key),VALUES(cap_minor),cap_minor),
+     stock_ratio=IF(cycle_key<>VALUES(cycle_key),VALUES(stock_ratio),stock_ratio),
+     updated_at=IF(cycle_key<>VALUES(cycle_key),VALUES(updated_at),updated_at),
+     cycle_key=VALUES(cycle_key)]],{p.merchant,item,v.retail or 0,v.wholesale,v.cap,cycle,v.ratio})~=nil,'Real price update failed')
+   end
+  end
+ end
+ loadPrices()
 end
 local function inbound(merchant,item)
  local row=S([[SELECT
@@ -82,6 +123,7 @@ local function seed()
   end
  end
  bootstrap()
+ loadPrices()
  ready=true
 end
 local function transition(id,old,new,why,receipt)
@@ -121,7 +163,7 @@ local function processPlayer(id)
  local o=S("SELECT * FROM frontier_shops_orders WHERE id=? AND state='market' AND mode='buy'",{id})
  if not o then return nil end
  local p=C.pilot[o.shop];if not p then return {state='failed',issue='Invalid pilot store'} end
- local lines=json.decode(o.lines);local amount=R.total(p,lines)
+ local lines=json.decode(o.lines);local amount=R.total(p,lines,C.pricing)
  if not amount or amount~=tonumber(o.total) then return {state='failed',issue='Invalid pilot basket'} end
  local w=wallet('character',o.character_id);local m=wallet('market_merchant',p.merchant)
  if not w or not m then return {state='pay',issue='Wallet unavailable'} end
@@ -140,7 +182,7 @@ exports('GetRetailCatalog',function(site)
  if GetInvokingResource()~='frontier_shops' or not ready or not C.pilot[site] then return false,'Market stock unavailable' end
  local p=C.pilot[site];local ok,counts=pcall(stock,p.merchant)
  if not ok then return false,'Market stock unavailable' end
- local out={};for item,d in pairs(p.items) do out[item]={stock=counts[item] or 0,price=d.retail} end
+ local out={};for item,d in pairs(p.items) do out[item]={stock=counts[item] or 0,price=priceFor(p.merchant,item,d).retail} end
  return true,out
 end)
 local function consume(cycle,site,p,item,d)
@@ -152,8 +194,9 @@ local function consume(cycle,site,p,item,d)
  if not w or not m then return end
  local counts=stock(p.merchant)
  local demand=R.demand(C.regions[region].population,C.products[item].demand)
- local n=R.consume(counts[item] or 0,demand,w.balance,d.retail)
- if n>0 then create(uuid(),key,site,p,'market_population',region,w,m,{{id=item,quantity=n}},n*d.retail) end
+ local price=priceFor(p.merchant,item,d).retail
+ local n=R.consume(counts[item] or 0,demand,w.balance,price)
+ if n>0 then create(uuid(),key,site,p,'market_population',region,w,m,{{id=item,quantity=n,unitMinor=price}},n*price) end
 end
 local function procure(cycle,site,p,item,d)
  local counts=stock(p.merchant);local n=counts[item] or 0
@@ -166,7 +209,8 @@ local function procure(cycle,site,p,item,d)
  if S('SELECT request_id FROM frontier_market_procurement WHERE cycle_key=?',{key}) then return end
  local reserved=tonumber(V("SELECT COALESCE(SUM(budget_minor),0) FROM frontier_trade_requests WHERE buyer_id=? AND state='funding'",{p.merchant}))
  need(reserved~=nil,'Pending budget unavailable')
- local cap=math.ceil(d.wholesale*C.supply.importPremium)
+ local current=priceFor(p.merchant,item,d)
+ local cap=current.cap
  local qty=R.orderQuantity(n,incoming,open,m.balance,reserved,cap,target,minimum,minOrder,maxOrders,demand and demand*4 or minOrder,demand~=nil)
  if qty<1 and demand then
   qty=R.extraEmergency(n,committed,demand,C.stockPolicy,open,available,emergency,m.balance,reserved,cap)
@@ -176,7 +220,7 @@ local function procure(cycle,site,p,item,d)
  local id=uuid();local region=C.merchants[p.merchant].region
  local ok=MySQL.transaction.await({
   {query=[[INSERT INTO frontier_trade_requests(id,buyer_id,bank_id,market_id,item_id,quantity,price_minor,budget_minor,state,expires_at,retry_at,base_quote_minor,quote_minor)
-   VALUES(?,?,?,?,?,?,?,?,'funding',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR),UTC_TIMESTAMP(),?,?)]],values={id,p.merchant,m.id,region,item,qty,cap,qty*cap,d.wholesale,d.wholesale}},
+   VALUES(?,?,?,?,?,?,?,?,'funding',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR),UTC_TIMESTAMP(),?,?)]],values={id,p.merchant,m.id,region,item,qty,cap,qty*cap,current.wholesale,current.wholesale}},
   {query='INSERT INTO frontier_market_procurement(request_id,merchant,item_id,cycle_key) VALUES(?,?,?,?)',values={id,p.merchant,item,key}}
  })
  need(ok,'Procurement transaction failed')
@@ -202,13 +246,19 @@ local function reviewStock(now)
  end
 end
 local function read()
- local out={asOf=os.time(),shops={},orders={},requests={}}
+ local out={asOf=os.time(),shops={},orders={},requests={},inputPrices={}}
+ for id,p in pairs(C.supply.producers) do
+  for item,d in pairs(p.inputs) do
+   local current=priceFor(id,item,d)
+   out.inputPrices[#out.inputPrices+1]={merchant=C.merchants[id].name,item=C.products[item].name,base=d.wholesale,quote=current.wholesale,cap=current.cap,ratio=current.ratio}
+  end
+ end
  for site,p in pairs(C.pilot) do
   local counts=stock(p.merchant);local v={name=C.merchants[p.merchant].name,region=C.merchants[p.merchant].region,merchant=p.merchant,items={}}
   for item,d in pairs(p.items) do
    local target,minimum,_,_,demand=policy(site,p,item,d)
    local incoming,open,committed=inbound(p.merchant,item)
-   v.items[item]={name=C.products[item].name,stock=counts[item] or 0,target=target,minimum=minimum,price=d.retail,wholesale=d.wholesale,incoming=incoming,openOrders=open,demand=demand,committed=committed,urgent=R.urgentNeed(counts[item] or 0,committed,demand,C.stockPolicy)>0}
+   v.items[item]={name=C.products[item].name,stock=counts[item] or 0,target=target,minimum=minimum,price=priceFor(p.merchant,item,d).retail,wholesale=priceFor(p.merchant,item,d).wholesale,priceBase=d.retail,wholesaleBase=d.wholesale,importCap=priceFor(p.merchant,item,d).cap,incoming=incoming,openOrders=open,demand=demand,committed=committed,urgent=R.urgentNeed(counts[item] or 0,committed,demand,C.stockPolicy)>0}
   end
   out.shops[site]=v
  end
@@ -241,7 +291,7 @@ function MarketRetail.step(cycle)
  local ok,e=pcall(function()
   if not ready then seed() end
   recover()
-  if cycle and cycle~=lastCycle then simulate(cycle);lastCycle=cycle end
+  if cycle and cycle~=lastCycle then updatePrices(cycle);simulate(cycle);lastCycle=cycle end
   reviewStock(now)
   if not nextRead or now>=nextRead or cycle~=lastCycle then snapshot=read();nextRead=now+5 end
  end)

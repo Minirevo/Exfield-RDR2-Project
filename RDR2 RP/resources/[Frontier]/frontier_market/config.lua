@@ -7,6 +7,8 @@ MarketConfig={
  },
  -- Retail reserve: 10h demand + 25% player margin; reorder after 7h + margin.
  stockPolicy={targetTicks=40,reorderTicks=28,playerBuffer=1.25,minOrderTicks=4,maxOpenOrders=4,criticalTicks=8,emergencyTargetTicks=12,emergencyWaitTicks=4},
+ -- Real market prices; regional observation prices stay separate.
+ pricing={normalRatio=.70,retailFloor=.85,retailCeiling=1.40,wholesaleFloor=.85,wholesaleCeiling=1.25,step=.05,minMargin=2},
  -- All waiting periods are processed market ticks (15 simulated minutes).
  supply={localTicks=8,rawImportTicks=16,finishedImportTicks=24,importPremium=1.20,maxDelivery=60,
   producers={

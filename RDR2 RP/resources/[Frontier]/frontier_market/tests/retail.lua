@@ -38,3 +38,25 @@ assert(R.extraEmergency(20,0,3,risk,4,1,0,10000,0,27)==0)
 assert(R.extraEmergency(20,0,3,risk,5,0,1,10000,0,27)==0)
 assert(R.extraEmergency(20,0,3,risk,4,0,0,0,0,27)==0)
 print('Player shock and emergency stock rules passed')
+
+local pc={normalRatio=.70,retailFloor=.85,retailCeiling=1.40,wholesaleFloor=.85,wholesaleCeiling=1.25,step=.05,minMargin=2}
+local bread={retail=30,wholesale=22}
+local function converge(stock)
+ local v={}
+ for _=1,50 do v=R.prices(bread,stock,150,v,pc,1.2);assert(v.retail>=v.cap+2) end
+ return v
+end
+local scarce=converge(0);local full=converge(200);local normal=converge(105)
+assert(scarce.retail==42 and scarce.wholesale==28 and scarce.cap==34)
+assert(full.retail==26 and full.wholesale==19 and full.cap==23)
+assert(normal.retail==30 and normal.wholesale==22)
+local first=R.prices(bread,0,150,{},pc,1.2)
+assert(first.retail==32 and first.wholesale==23)
+local raw=R.prices({wholesale=6},0,600,{},pc,1.2)
+assert(raw.retail==nil and raw.wholesale==7 and raw.cap==9)
+assert(R.total(p,{{id='bread',quantity=2,unitMinor=32},{id='water',quantity=3,unitMinor=21}},pc)==127)
+assert(R.total(p,{{id='bread',quantity=2}},pc)==60)
+assert(not R.total(p,{{id='bread',quantity=1,unitMinor=1}},pc))
+assert(not R.total(p,{{id='bread',quantity=1,unitMinor=99}},pc))
+assert(not R.total(p,{{id='bread',quantity=1,unitMinor=30},{id='water',quantity=1}},pc))
+print('Dynamic price bounds, smoothing and frozen baskets passed')

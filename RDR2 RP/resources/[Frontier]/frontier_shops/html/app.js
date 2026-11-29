@@ -32,7 +32,7 @@ function farmDelivery(root){
  if(f.orders.length){const p=el('article',undefined,root,'receipt');el('h3','Pending farm orders',p);for(const o of f.orders)el('p',o.item+' × '+o.quantity+' · '+money(o.amount)+' · '+o.phase,p)}
 }
 function renderProducts(){const root=$('products');root.replaceChildren();if(mode==='farm'){farmDelivery(root);return}if(mode==='receipts'){
- for(const o of data.orders){const a=el('article',undefined,root,'receipt');el('h3',(o.mode==='buy'?'Purchase':'Sale')+' · '+money(o.total),a);el('p',o.state.toUpperCase()+' · '+new Date(Number(o.created)*1000).toLocaleString(),a);for(const l of o.lines||[])el('p',l.quantity+' × '+(product(l.id)?.name||l.id),a);if(o.issue)el('p',o.issue,a);el('p','Order '+o.id+(o.receipt?' · Receipt '+o.receipt:''),a)}
+ for(const o of data.orders){const a=el('article',undefined,root,'receipt');el('h3',(o.mode==='buy'?'Purchase':'Sale')+' · '+money(o.total),a);el('p',o.state.toUpperCase()+' · '+new Date(Number(o.created)*1000).toLocaleString(),a);for(const l of o.lines||[])el('p',l.quantity+' × '+(product(l.id)?.name||l.id)+(l.unitMinor!==undefined?' @ '+money(l.unitMinor):''),a);if(o.issue)el('p',o.issue,a);el('p','Order '+o.id+(o.receipt?' · Receipt '+o.receipt:''),a)}
  if(!data.orders.length)el('p','No transactions yet.',root,'empty');return
  }
  const query=$('search').value.toLowerCase(),category=$('category').value;
