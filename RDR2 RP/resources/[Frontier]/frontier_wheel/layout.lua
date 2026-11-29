@@ -9,7 +9,7 @@ function FrontierWheelLayout.main(guns)
   entry('Tools','page','tools'),entry('Food','page','food'),
   entry('Drinks','page','drink'),entry('Medicine','page','medicine'),
   entry('Utility','disabled'),entry('Unarmed','holster'),
-  entry('Character','page','character')
+  entry('Character','menu','frontier_character','frontier_character')
  }
 end
 function FrontierWheelLayout.character()
