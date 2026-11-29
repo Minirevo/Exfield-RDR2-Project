@@ -139,7 +139,7 @@ local function marketLocation(merchant)
 end
 local function marketView(src,v,data)
  data.marketWork={};data.marketHistory={}
- if GetResourceState('frontier_trade')~='started' then return end
+ if GetResourceState('frontier_trade')~='started' then data.marketIssue='Trade service is unavailable';return end
  local ok,err=pcall(function()
   if v.mode=='board' or v.mode=='employer' or v.mode=='personal' then
    local rows=Q([[SELECT r.id,r.buyer_id AS merchant,m.name AS employer,m.region_id AS town,r.item_id,r.quantity-r.settled_quantity AS remaining,COALESCE(r.quote_minor,r.price_minor) AS quote
@@ -147,7 +147,8 @@ local function marketView(src,v,data)
     WHERE r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP() AND r.quantity>r.settled_quantity
     ORDER BY r.expires_at,r.id LIMIT 500]])
    local counts={};local pos=position(src)
-   for _,r in ipairs(rows or {}) do
+   need(type(rows)=='table','Market order query failed')
+   for _,r in ipairs(rows) do
     local id,loc=marketLocation(r.merchant)
     if loc and (v.mode~='employer' or id==v.place) then
      if counts[r.item_id]==nil then local good,n=inv:GetItemCount(src,r.item_id);counts[r.item_id]=good and n or 0 end

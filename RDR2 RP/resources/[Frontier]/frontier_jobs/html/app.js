@@ -1,4 +1,39 @@
 'use strict';
+// Display-only grouping. Never merge IDs, prices, or settlement permissions.
+const MarketWorkFilters=(()=>{
+ const sort=(a,b)=>String(a).localeCompare(String(b));
+ function list(value){
+  if(Array.isArray(value))return value.filter(r=>r&&typeof r==='object');
+  if(value&&typeof value==='object')return Object.keys(value).filter(k=>/^\d+$/.test(k)).sort((a,b)=>Number(a)-Number(b)).map(k=>value[k]).filter(r=>r&&typeof r==='object');
+  return [];
+ }
+ function matching(rows,f){
+  return list(rows).filter(r=>(!f.region||r.region===f.region)&&(!f.town||r.town===f.town)&&(!f.merchant||r.merchant===f.merchant));
+ }
+ function options(rows,key,label){
+  return [...new Map(list(rows).filter(r=>typeof r[key]==='string'&&r[key]).map(r=>[r[key],r[label]||r[key]])).entries()].sort((a,b)=>sort(a[1],b[1]));
+ }
+ function groups(rows){
+  const employers=new Map();
+  for(const r of list(rows)){
+   if(typeof r.merchant!=='string'||typeof r.item_id!=='string'||!r.id)continue;
+   if(!employers.has(r.merchant))employers.set(r.merchant,{merchant:r.merchant,employer:r.employer,town:r.townName,region:r.region,depot:r.depot,depotName:r.depotName,near:r.near,items:new Map(),orders:0});
+   const g=employers.get(r.merchant),key=JSON.stringify([r.item_id,Number(r.quote)]);
+   if(!g.items.has(key))g.items.set(key,{item:r.item_id,quote:Number(r.quote),total:0,rows:[],owned:Number(r.owned)||0});
+   const i=g.items.get(key);i.total+=Number(r.remaining)||0;i.rows.push(r);g.orders++;
+  }
+  return [...employers.values()].sort((a,b)=>Number(b.near)-Number(a.near)||sort(a.town,b.town)||sort(a.employer,b.employer)).map(g=>({...g,items:[...g.items.values()].sort((a,b)=>sort(a.item,b.item)||b.quote-a.quote)}));
+ }
+ function maxBatch(item){return Math.max(0,...item.rows.map(r=>Math.min(Number(r.maxBatch)||0,Number(r.owned)||0)));}
+ function choose(item,quantity){
+  if(!Number.isInteger(quantity)||quantity<1)return null;
+  return item.rows.find(r=>r.near&&quantity<=Math.min(Number(r.maxBatch)||0,Number(r.owned)||0))||null;
+ }
+ return {list,matching,options,groups,maxBatch,choose};
+})();
+if(typeof module!=='undefined'&&module.exports)module.exports=MarketWorkFilters;
+
+if(typeof document!=='undefined'){
 const $=id=>document.getElementById(id),cash=n=>'$'+(Number(n||0)/100).toFixed(2);
 let data=null,tab='',pending=false,timeout;
 let marketFilter={region:'',town:'',merchant:''},marketLabels={},marketHistoryOpen=false;
@@ -49,7 +84,7 @@ function board(p){
  if(j.kind==='task')btn(b,'Accept task',()=>confirmDo('Accept this one-time task?', 'acceptTask',{id:j.id}));else{const msg=field(a,'Application message','textarea');btn(a,'Apply',()=>send('apply',{id:j.id,message:msg.value}))}}
 }
 function marketWork(p){
- const F=MarketWorkFilters,rows=data.marketWork||[];
+ const F=MarketWorkFilters,rows=F.list(data.marketWork);
  el('h2','Market delivery work',p);
  el('p','Funded orders · Deliver 1–10 items at a time. Payment goes to your bank after verification. Agricultural goods require a license.',p);
  if(data.marketIssue)el('p',data.marketIssue,p);
@@ -78,7 +113,7 @@ function marketWork(p){
   if(!g.near)el('p','Travel to the marked depot to submit.',a).className='meta';
   for(const item of g.items){
    const section=el('div',undefined,a);section.className='market-product';
-   const name=item.item.replace(/^farm_/,'').replaceAll('_',' ');
+   const name=item.item.replace(/^farm_/,'').replace(/_/g,' ');
    el('h3',name.charAt(0).toUpperCase()+name.slice(1),section);
    el('p',item.total+' units requested across '+item.rows.length+' '+(item.rows.length===1?'order':'orders')+' · '+cash(item.quote)+' per unit · '+item.owned+' in satchel',section).className='meta';
    const max=F.maxBatch(item),controls=el('div',undefined,section);controls.className='market-delivery';
@@ -129,13 +164,18 @@ function manage(p){const a=article(p,'Create advertisement','Recruitment or a fu
  for(const j of data.companyJobs){const c=article(p,j.title,j.description,j.kind+' · '+j.state+' · '+cash(j.reward)+(j.worker_name?' · '+j.worker_name:'')),b=actions(c);if(j.state==='open')btn(b,'Cancel posting',()=>confirmDo('Cancel unaccepted posting?','cancel',{id:j.id}));if(j.state==='submitted')btn(b,'Approve & pay',()=>confirmDo('Confirm completed work and release reserved pay?','approve',{id:j.id}));}
 }
 function applications(p){for(const a of data.applications){const x=article(p,a.name+' — '+a.title,a.message,a.state+(a.online?' · Player ID '+a.online:' · Offline')),b=actions(x);if(a.state==='pending'){btn(b,'Mark contacted',()=>send('application',{id:a.posting,character:a.character_id,decision:'contacted'}));btn(b,'Decline',()=>send('application',{id:a.posting,character:a.character_id,decision:'declined'}))}}el('p','Use the existing Business employee invitation workflow to hire applicants.',p)}
-function render(){if(!data)return;const p=$('content'),n=$('tabs');p.replaceChildren();n.replaceChildren();$('title').textContent=data.mode==='manage'?data.company.name+' employment':data.mode==='board'?data.boards[data.place].name:data.mode==='employer'?data.employers[data.place].name:'My work contracts';
+function render(){if(!data)return;
+ try {const p=$('content'),n=$('tabs');p.replaceChildren();n.replaceChildren();$('title').textContent=data.mode==='manage'?data.company.name+' employment':data.mode==='board'?data.boards[data.place].name:data.mode==='employer'?data.employers[data.place].name:'My work contracts';
  const personal=[['mine','Active jobs ('+data.mine.length+')'],['marketWork','Market work'],['history','Contract history']];
  const tabs=data.mode==='manage'?[['manage','Advertisements'],['applications','Applications'],...personal]:data.mode==='personal'?personal:[['board','Available work'],...personal];
  if(!tabs.some(t=>t[0]===tab))tab=tabs[0][0];for(const [id,t] of tabs){const b=btn(n,t,()=>{tab=id;render()});if(id===tab)b.className='active'}
- ({board,mine,marketWork,history,manage,applications})[tab](p);if(!p.children.length)el('p',tab==='mine'?'You have no active jobs.':'No entries yet.',p)}
+ ({board,mine,marketWork,history,manage,applications})[tab](p);if(!p.children.length)el('p',tab==='mine'?'You have no active jobs.':'No entries yet.',p)
+ }catch(e){console.error('[frontier_jobs] Render failed',e);const p=$('content');p.replaceChildren();el('p','Unable to display this tab. Refresh or clear filters below.',p);btn(p,'Reset filters and reload view',()=>{marketFilter={region:'',town:'',merchant:''};marketLabels={};tab='';send('refresh')});$('status').textContent='Employment display error: '+String(e.message||e)}
+}
 function close(){unlock();document.body.hidden=true;post('close').catch(()=>{})}
 $('close').onclick=close;$('refresh').onclick=()=>send('refresh');
 $('clearRoute').onclick=()=>post('clearRoute').then(r=>{$('status').textContent=r.ok?'Employment route cleared.':'Unable to clear route.'});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
-window.addEventListener('message',e=>{const d=e.data;if(d.type==='view'){if(!data||data.ticket!==d.data.ticket)tab='';data=d.data;unlock();document.body.hidden=false;render()}else if(d.type==='notice'){unlock();$('status').textContent=d.message;render()}else if(d.type==='close'){unlock();document.body.hidden=true;data=null}});
+window.addEventListener('message',e=>{const d=e.data;if(d.type==='view'){if(!data||data.ticket!==d.data.ticket)tab='';data=d.data;for(const k of ['jobs','postings','mine','history','companyJobs','applications','marketWork','marketHistory'])data[k]=MarketWorkFilters.list(data[k]);unlock();document.body.hidden=false;render()}else if(d.type==='notice'){unlock();$('status').textContent=d.message;render()}else if(d.type==='close'){unlock();document.body.hidden=true;data=null}});
+
+}

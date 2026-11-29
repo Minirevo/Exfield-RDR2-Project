@@ -1,4 +1,4 @@
-const assert=require('node:assert/strict'),F=require('../html/market_filters.js');
+const assert=require('node:assert/strict'),F=require('../html/app.js');
 const base={merchant:'v',employer:'Valentine Store',town:'valentine',townName:'Valentine',region:'New Hanover',item_id:'bread',quote:22,near:true,owned:30,maxBatch:10,remaining:45};
 const rows=[{...base,id:'a'},{...base,id:'b',remaining:4,maxBatch:4},{...base,id:'c',quote:24},{...base,id:'d',merchant:'b',town:'blackwater',townName:'Blackwater',region:'West Elizabeth'}];
 assert.equal(F.matching(rows,{region:'New Hanover'}).length,3);
@@ -13,3 +13,11 @@ assert.equal(F.choose(item,10).id,'a');assert.equal(F.choose(item,11),null);
 assert.equal(F.choose({...item,rows:item.rows.map(r=>({...r,near:false}))},1),null);
 assert.equal(F.choose(item,1.5),null);
 console.log('Market work filter and grouping tests passed');
+
+assert.deepEqual(F.list({}),[]);
+assert.deepEqual(F.matching({},{}),[]);
+assert.deepEqual(F.groups({}),[]);
+assert.equal(F.groups({'1':rows[0],'2':rows[1]}).length,1);
+assert.equal(F.options({},'town','townName').length,0);
+assert.equal(F.list(null).length,0);
+console.log('Empty and Lua table payload cases passed');
