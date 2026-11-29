@@ -5,6 +5,8 @@ MarketConfig={
   valentinebutcher={merchant='valentine_butcher',items={meat={seed=12,target=18,minimum=6,retail=35,wholesale=25}}},
   blackwater={merchant='blackwater_store',items={bread={seed=16,target=24,minimum=8,retail=30,wholesale=22},water={seed=20,target=28,minimum=10,retail=20,wholesale=14}}}
  },
+ -- Retail reserve: 10h demand + 25% player margin; reorder after 7h + margin.
+ stockPolicy={targetTicks=40,reorderTicks=28,playerBuffer=1.25,minOrderTicks=4,maxOpenOrders=4},
  -- All waiting periods are processed market ticks (15 simulated minutes).
  supply={localTicks=8,rawImportTicks=16,finishedImportTicks=24,importPremium=1.20,maxDelivery=24,
   producers={

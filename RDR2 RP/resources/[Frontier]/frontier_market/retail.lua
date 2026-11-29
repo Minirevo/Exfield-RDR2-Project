@@ -13,6 +13,49 @@ end
 local function stock(m)
  local ok,data=I:MarketStock(m);need(ok,data);return data
 end
+local function policy(site,p,item,d)
+ if C.pilot[site] then
+  local region=C.regions[C.merchants[p.merchant].region]
+  local demand=R.demand(region.population,C.products[item].demand)
+  local target,minimum,minOrder=R.stockPolicy(demand,C.stockPolicy)
+  return target,minimum,minOrder,C.stockPolicy.maxOpenOrders,demand
+ end
+ return d.target,d.minimum,1,1,nil
+end
+local function inbound(merchant,item)
+ local row=S([[SELECT
+ (SELECT COALESCE(SUM(r.quantity-r.settled_quantity),0) FROM frontier_market_procurement p
+ JOIN frontier_trade_requests r ON r.id=p.request_id WHERE p.merchant=? AND p.item_id=? AND r.state IN ('funding','open')) AS ordered,
+ (SELECT COUNT(*) FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
+ WHERE p.merchant=? AND p.item_id=? AND r.state IN ('funding','open')) AS open_orders,
+ (SELECT COALESCE(SUM(d.quantity),0) FROM frontier_market_procurement p JOIN frontier_trade_contracts c ON c.request_id=p.request_id
+ JOIN frontier_trade_deliveries d ON d.contract_id=c.id WHERE p.merchant=? AND p.item_id=? AND d.state='complete' AND d.claimed_at IS NULL) AS unclaimed]],
+ {merchant,item,merchant,item,merchant,item})
+ need(row,'Incoming stock unavailable')
+ return (tonumber(row.ordered) or 0)+(tonumber(row.unclaimed) or 0),tonumber(row.open_orders) or 0
+end
+local function bootstrap()
+ for site,p in pairs(C.pilot) do
+  local counts=stock(p.merchant)
+  for item,d in pairs(p.items) do
+   local row=S('SELECT quantity,state FROM frontier_market_stock_buffer WHERE merchant=? AND item_id=?',{p.merchant,item})
+   if not row then
+    local target=policy(site,p,item,d)
+    local incoming=inbound(p.merchant,item)
+    local n=math.max(0,target-(counts[item] or 0)-incoming)
+    need(n<=1000,'Opening buffer exceeds limit')
+    need(U([[INSERT IGNORE INTO frontier_market_stock_buffer(merchant,item_id,quantity,state)
+     VALUES(?,?,?,?)]],{p.merchant,item,n,n==0 and 'done' or 'pending'})~=nil,'Opening buffer journal unavailable')
+    row=S('SELECT quantity,state FROM frontier_market_stock_buffer WHERE merchant=? AND item_id=?',{p.merchant,item})
+   end
+   need(row,'Opening buffer intent unavailable')
+   if row.state=='pending' then
+    local ok,e=I:MarketBufferStock(p.merchant,item);need(ok,e)
+    need(U("UPDATE frontier_market_stock_buffer SET state='done' WHERE merchant=? AND item_id=? AND state='pending'",{p.merchant,item})~=nil,'Opening buffer confirmation failed')
+   end
+  end
+ end
+end
 local function seed()
  local sites={}
  for site,p in pairs(C.pilot) do sites[site]=p end
@@ -29,6 +72,7 @@ local function seed()
    end
   end
  end
+ bootstrap()
  ready=true
 end
 local function transition(id,old,new,why,receipt)
@@ -98,24 +142,22 @@ local function consume(cycle,site,p,item,d)
  local w=wallet('market_population',region);local m=wallet('market_merchant',p.merchant)
  if not w or not m then return end
  local counts=stock(p.merchant)
- local demand=math.max(1,math.floor(C.products[item].demand*C.regions[region].population/100))
+ local demand=R.demand(C.regions[region].population,C.products[item].demand)
  local n=R.consume(counts[item] or 0,demand,w.balance,d.retail)
  if n>0 then create(uuid(),key,site,p,'market_population',region,w,m,{{id=item,quantity=n}},n*d.retail) end
 end
 local function procure(cycle,site,p,item,d)
  local counts=stock(p.merchant);local n=counts[item] or 0
- if n>d.minimum then return end
+ local target,minimum,minOrder,maxOrders,demand=policy(site,p,item,d)
+ local incoming,open=inbound(p.merchant,item)
+ if n+incoming>minimum or open>=maxOrders then return end
  local m=wallet('market_merchant',p.merchant);if not m then return end
  local key=cycle..':'..site..':'..item
  if S('SELECT request_id FROM frontier_market_procurement WHERE cycle_key=?',{key}) then return end
- local open=V([[SELECT COUNT(*) FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
- WHERE p.merchant=? AND p.item_id=? AND (r.state IN ('funding','open','refund') OR EXISTS(
- SELECT 1 FROM frontier_trade_contracts c JOIN frontier_trade_deliveries x ON x.contract_id=c.id WHERE c.request_id=r.id AND x.state='complete' AND x.claimed_at IS NULL))]],{p.merchant,item})
- need(open~=nil,'Procurement status unavailable');if tonumber(open)>0 then return end
  local reserved=tonumber(V("SELECT COALESCE(SUM(budget_minor),0) FROM frontier_trade_requests WHERE buyer_id=? AND state='funding'",{p.merchant}))
  need(reserved~=nil,'Pending budget unavailable')
  local cap=math.ceil(d.wholesale*C.supply.importPremium)
- local qty=R.procure(n,d.target,m.balance,reserved,cap)
+ local qty=R.orderQuantity(n,incoming,open,m.balance,reserved,cap,target,minimum,minOrder,maxOrders,(demand or 1)*4)
  if qty<1 then return end
  local id=uuid();local region=C.merchants[p.merchant].region
  local ok=MySQL.transaction.await({
@@ -141,7 +183,11 @@ local function read()
  local out={asOf=os.time(),shops={},orders={},requests={}}
  for site,p in pairs(C.pilot) do
   local counts=stock(p.merchant);local v={name=C.merchants[p.merchant].name,region=C.merchants[p.merchant].region,merchant=p.merchant,items={}}
-  for item,d in pairs(p.items) do v.items[item]={name=C.products[item].name,stock=counts[item] or 0,target=d.target,minimum=d.minimum,price=d.retail,wholesale=d.wholesale} end
+  for item,d in pairs(p.items) do
+   local target,minimum,_,_,demand=policy(site,p,item,d)
+   local incoming,open=inbound(p.merchant,item)
+   v.items[item]={name=C.products[item].name,stock=counts[item] or 0,target=target,minimum=minimum,price=d.retail,wholesale=d.wholesale,incoming=incoming,openOrders=open,demand=demand}
+  end
   out.shops[site]=v
  end
  out.orders=Q([[SELECT merchant,payer_type,amount,`lines`,state,receipt,cycle_key FROM frontier_market_retail ORDER BY created_at DESC LIMIT 30]])

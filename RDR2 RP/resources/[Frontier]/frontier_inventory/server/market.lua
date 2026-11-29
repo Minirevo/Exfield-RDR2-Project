@@ -30,6 +30,24 @@ exports('MarketSeed',function(merchant,item,n)
  if replay then return true,key end
  return Inventory.Change({key=key,actor=actor,fingerprint=fp},b,true,item,n)
 end)
+-- One-time stock buffer. No recurring free restock.
+exports('MarketBufferStock',function(merchant,item)
+ if not caller() or not id(merchant) or not id(item) then return false,'forbidden' end
+ local known,row=Inventory.Db('single',[[SELECT quantity,state FROM frontier_market_stock_buffer WHERE merchant=? AND item_id=?]],{merchant,item})
+ if not known then return false,row end
+ if not row then return false,'invalid_request' end
+ local n=tonumber(row.quantity)
+ if not Inventory.Int(n,1000) then return false,'invalid_request' end
+ local key='market:buffer:v1:'..merchant..':'..item
+ local actor='resource:frontier_market'
+ local fp=json.encode({merchant,item,n})
+ local checked,replay=Inventory.Replay(key,actor,fp);if not checked then return false,replay end
+ if replay then return true,key end
+ if row.state~='pending' then return false,'missing_receipt' end
+ local d=Inventory.items[item];if not d or not d.stackable or not d.transfer or not d.store then return false,'invalid_item' end
+ local ok,b=box(merchant);if not ok then return false,b end
+ return Inventory.Change({key=key,actor=actor,fingerprint=fp},b,true,item,n)
+end)
 exports('MarketDeliverRetail',function(order)
  if not caller() or not uuid(order) then return false,'forbidden' end
  local ok,o=Inventory.Db('single',"SELECT * FROM frontier_market_retail WHERE id=? AND state IN ('goods','settle','done')",{order})

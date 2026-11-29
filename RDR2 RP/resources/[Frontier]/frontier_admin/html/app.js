@@ -74,14 +74,14 @@ function retail(){
  const stock=$('realStock'),orders=$('retailOrders'),req=$('procurement');
  stock.replaceChildren();orders.replaceChildren();req.replaceChildren();
  const names={};
- for(const [,shop] of entries(v?.shops)){names[shop.merchant]=shop.name;for(const [,item] of entries(shop.items))row(stock,[shop.name,item.name,number(item.stock)+' / '+number(item.target),number(item.minimum),money(item.price),money(item.wholesale)])}
+ for(const [,shop] of entries(v?.shops)){names[shop.merchant]=shop.name;for(const [,item] of entries(shop.items))row(stock,[shop.name,item.name,number(item.stock)+' / '+number(item.target),number(item.incoming),item.demand?((Number(item.stock)/Number(item.demand)/4).toFixed(1)+'h'):'—',number(item.minimum),money(item.price),money(item.wholesale)])}
  for(const o of Array.isArray(v?.orders)?v.orders:[]){
   let lines=[];try{lines=typeof o.lines==='string'?JSON.parse(o.lines):o.lines||[]}catch{}
   row(orders,[names[o.merchant]||o.merchant,o.payer_type+(String(o.cycle_key||'').startsWith('t:')?' · TEST':''),lines.map(l=>l.quantity+' × '+l.id).join(', '),money(o.amount),o.state,o.receipt||'—'])
  }
  for(const o of Array.isArray(v?.requests)?v.requests:[])row(req,[names[o.merchant]||o.merchant,o.item_id,number(o.settled_quantity)+' / '+number(o.quantity),money(o.quote_minor??o.price_minor)+' / '+money(o.price_minor),procurementStatus(o),o.id]);
  for(const [p,msg] of [[stock,'Real stock unavailable.'],[orders,v?'No retail purchases yet.':'Retail unavailable.'],[req,v?'No procurement requests yet.':'Procurement unavailable.']]){
-  if(!p.children.length){const tr=el('tr'),td=el('td','empty',msg);td.colSpan=6;tr.append(td);p.append(tr)}
+  if(!p.children.length){const tr=el('tr'),td=el('td','empty',msg);td.colSpan=p===stock?8:6;tr.append(td);p.append(tr)}
  }
 }
 function supply(){

@@ -15,3 +15,18 @@ end
 function MarketRetailRules.procure(stock,target,balance,reserved,price)
  return math.max(0,math.min(target-stock,math.floor(math.max(0,balance-reserved)/price),1000))
 end
+
+function MarketRetailRules.demand(pop,rate)
+ return math.max(1,math.floor(pop*rate/100))
+end
+function MarketRetailRules.stockPolicy(demand,c)
+ return math.ceil(demand*c.targetTicks*c.playerBuffer),
+  math.ceil(demand*c.reorderTicks*c.playerBuffer),math.max(1,demand*c.minOrderTicks)
+end
+function MarketRetailRules.orderQuantity(stock,incoming,open,balance,reserved,price,target,minimum,minOrder,maxOrders,critical)
+ local position=stock+incoming
+ if position>minimum or open>=maxOrders then return 0 end
+ local n=MarketRetailRules.procure(position,target,balance,reserved,price)
+ if n<minOrder and stock>critical then return 0 end
+ return n
+end
