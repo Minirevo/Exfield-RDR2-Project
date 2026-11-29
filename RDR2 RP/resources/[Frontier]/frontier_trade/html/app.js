@@ -61,8 +61,11 @@ function render() {
     }
     for (const row of rows(state.requests)) {
         if (filter && filter !== row.item_id) continue;
-        const node = record(market, name(row.item_id) + ' × ' + row.remaining + ' | ' + row.price_minor + ' Cent je Stück ');
-        if (Number(row.available)) node.append(button('Annehmen', () => submit('accept', [row.id, String(row.price_minor)])));
+        const node = record(market, name(row.item_id) + ' × ' + row.remaining + ' | ' + row.price_minor + ' Cent maximal | Frist: ' + (row.bid_deadline||'wird vorbereitet') + ' UTC | Bestes Gebot: ' + (row.best_bid??'—') + ' ');
+        if (Number(row.available)) {
+ const bid=document.createElement('input');bid.type='number';bid.min='1';bid.max=String(row.price_minor);bid.value=String(Math.max(1,Math.min(Number(row.price_minor),row.best_bid==null?Number(row.price_minor):Number(row.best_bid)-1)));bid.setAttribute('aria-label','Gebot in Cent je Stück');
+ node.append(bid,button('Gebot abgeben',()=>{if(bid.reportValidity())submit('accept',[row.id,bid.value])}));
+}
         if (Number(row.cancellable)) node.append(button('Stornieren', () => submit('cancel', [row.id])));
     }
     for (const row of rows(state.contracts)) {
@@ -116,13 +119,7 @@ document.addEventListener('keydown',(event) => { if (event.key === 'Escape' && !
 byId('create').addEventListener('submit',(event) => {
     event.preventDefault();
     const args = [byId('market').value,byId('product').value,byId('quantity').value,byId('price').value];
-    if (byId('cap').value) {
-        if (Number(byId('cap').value) < Number(byId('price').value)) {
-            status('Die Preisobergrenze darf nicht unter dem Startpreis liegen.');
-            return;
-        }
-        args.push(byId('cap').value);
-    }
+    args.push(byId('price').value,byId('bidHours').value);
     submit('create',args);
 });
 byId('sell').addEventListener('click',() => {
@@ -186,7 +183,7 @@ function renderExchange(){
    if(unavailable)n.append(document.createTextNode(' · Out of stock'));
    else if(o.kind==='buy'&&!licensed)n.append(document.createTextNode(' · Commerce licence must be verified at checkout'));
    if(selected&&((o.kind==='buy'&&!selected.canBuy)||(o.kind==='export'&&!selected.canExport)))n.append(document.createTextNode(' · Check wagon permissions'));
-  }else n.append(document.createTextNode(' · Funded demand; use existing Trade / Jobs. Commercial reservations not enabled here yet.'));
+  }else n.append(document.createTextNode(' · Funded demand; submit a bid in the Market tab.'));
  }
  sources.forEach(o=>line(buys,o));buyers.forEach(o=>line(sells,o));
  if(!sources.length)record(buys,'No wholesale sources.');if(!buyers.length)record(sells,'No known buyers.');
