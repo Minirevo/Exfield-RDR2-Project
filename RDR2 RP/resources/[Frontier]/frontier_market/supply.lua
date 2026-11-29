@@ -18,11 +18,18 @@ local function recipes()
 end
 local recoveryCursor=''
 local function recovery()
- local rows=need(Q([[SELECT id FROM frontier_market_manufacture WHERE state='pending' AND due_at<=UTC_TIMESTAMP() ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch}),'Manufacture journal unavailable')
+ local rows=need(Q([[SELECT id,v3_reserved FROM frontier_market_manufacture WHERE state='pending' AND due_at<=UTC_TIMESTAMP() ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch}),'Manufacture journal unavailable')
  for _,v in ipairs(rows) do
   recoveryCursor=v.id
-  local ok,e=I:MarketManufacture(v.id);need(ok,e)
-  need(U("UPDATE frontier_market_manufacture SET state='done' WHERE id=? AND state='pending'",{v.id})~=nil,'Manufacture confirmation failed')
+  if v.v3_reserved==true or tonumber(v.v3_reserved)==1 then
+   local result=Q('CALL frontier_market_finish_v3(?)',{v.id});local code=result and result[1] and result[1][1] and result[1][1].code
+   if code~='ok' and code~='deferred' and code~='unavailable' then
+    U("UPDATE frontier_market_manufacture SET due_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 60 SECOND),issue=? WHERE id=? AND state='pending'",{tostring(code or 'database_error'),v.id})
+   end
+  else
+   local ok,e=I:MarketManufacture(v.id);need(ok,e)
+   need(U("UPDATE frontier_market_manufacture SET state='done' WHERE id=? AND state='pending'",{v.id})~=nil,'Manufacture confirmation failed')
+  end
  end
  local ok,e=T:CloseMarketSupplyContracts();need(ok,e)
 end
@@ -48,8 +55,9 @@ local function manufacture(cycle,id,p,r)
  if batches<1 then return end
  local inputs={}
  for item,n in pairs(r.inputs) do inputs[item]=n*batches end
- need(U([[INSERT INTO frontier_market_manufacture(id,merchant,cycle_key,recipe,inputs_json,item_id,quantity,batches,due_at)
- VALUES(?,?,?,?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? SECOND))]],{uuid(),id,cycle,p.recipe,json.encode(inputs),r.output,r.quantity*batches,batches,math.max(1,math.ceil(batches/(p.lines or 1))*r.seconds)})~=nil,'Manufacture plan failed')
+ local result=Q('CALL frontier_market_plan_v3(?,?,?,?,?,?,?,?,?)',{uuid(),id,cycle,p.recipe,json.encode(inputs),r.output,r.quantity*batches,batches,math.max(1,math.ceil(batches/(p.lines or 1))*r.seconds)})
+ local code=result and result[1] and result[1][1] and result[1][1].code
+ need(code=='ok' or code=='unavailable' or code=='insufficient_stock','Manufacture plan failed: '..tostring(code))
 end
 local function dispatch(rows,cycle)
  for _,v in ipairs(rows) do
