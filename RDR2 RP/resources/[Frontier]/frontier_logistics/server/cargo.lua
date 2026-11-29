@@ -55,7 +55,7 @@ function L.startLoad(src,w,crate,d)
  local snap=L.cargoSnapshot(src,w,crate);local byId={}
  for _,entry in ipairs(snap.inventories) do byId[entry.id]=entry end
  for _,line in ipairs(d.lines) do
-  L.check(type(line)=='table' and byId[line.from] and byId[line.to] and L.R.integer(line.slot,1,200) and L.R.integer(line.quantity,1,10000),'Invalid transfer line')
+  L.check(type(line)=='table' and byId[line.from] and byId[line.to] and L.R.integer(line.slot,1,200) and L.R.integer(line.quantity,1,100000000),'Invalid transfer line')
   local a,b=byId[line.from],byId[line.to];L.check(a.retrieve and b.deposit,'Storage permission denied')
   L.check(d.revisions[a.id]==a.box.revision and d.revisions[b.id]==b.box.revision,'Cargo changed; refresh and plan again')
   local original
