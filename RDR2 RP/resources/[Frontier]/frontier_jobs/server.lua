@@ -144,7 +144,7 @@ local function marketView(src,v,data)
   if v.mode=='board' or v.mode=='employer' or v.mode=='personal' then
    local rows=Q([[SELECT r.id,r.buyer_id AS merchant,m.name AS employer,m.region_id AS town,r.item_id,r.quantity-r.settled_quantity AS remaining,COALESCE(r.quote_minor,r.price_minor) AS quote
     FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id JOIN frontier_market_merchants m ON m.id=p.merchant
-    WHERE r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP() AND r.quantity>r.settled_quantity
+    WHERE r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP() AND r.quantity>r.settled_quantity AND NOT EXISTS(SELECT 1 FROM frontier_market_auctions a WHERE a.request_id=r.id)
     ORDER BY r.expires_at,r.id LIMIT 500]])
    local counts={};local pos=position(src)
    need(type(rows)=='table','Market order query failed')
