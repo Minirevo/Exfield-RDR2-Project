@@ -17,6 +17,8 @@ jobs:
           done
           node --check frontier_character/html/app.js
           node --check frontier_inventory/html/app.js
+          node --check frontier_logistics/html/app.js
+          node frontier_ui/tests/storage_ui.js
           (cd frontier_business && lua5.4 tests/direct_chest.lua)
           node --check frontier_ui/return.js
           node --check frontier_ui/professions.js
