@@ -4,3 +4,6 @@
 .slot.equipped{border-color:#a7b67b;box-shadow:inset 0 0 0 1px #a7b67b}.equipped-label{position:absolute;top:2px;right:4px;font-size:9px;color:#c6d69b}
 
 #equipment{border-top:1px solid #524634;margin-top:12px;padding-top:10px}#equipment-slots{grid-template-columns:repeat(4,minmax(0,1fr));max-height:none}#equipment-slots .slot-number{font-size:10px}
+
+/* Compact ownership controls, intentionally not a business-management menu. */
+.chest-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px;padding:7px 9px;margin:6px 0;border:1px solid #927044;background:#33251b;color:#e2c895;font-size:12px;border-radius:3px}.chest-header[hidden],#chest-link[hidden]{display:none!important}#chest-link{display:flex;gap:6px;align-items:center}#chest-link select{max-width:180px}#chest-link button,#chest-confirm button{font-size:11px;padding:5px 8px}#chest-confirm{justify-content:flex-start}#chest-confirm span{flex:1;min-width:150px}
