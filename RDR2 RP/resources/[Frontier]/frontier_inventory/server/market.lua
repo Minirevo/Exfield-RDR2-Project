@@ -17,9 +17,9 @@ exports('MarketStock',function(merchant)
  if not caller() then return false,'forbidden' end
  if not id(merchant) then return false,'invalid_request' end
  -- A stock overview never creates or locks an existing container.
- local ok,rows=Inventory.Db('query',[[SELECT m.id,c.id AS container,s.item_id,SUM(s.quantity) AS quantity
+ local ok,rows=Inventory.Db('query',[[SELECT m.id,c.id AS container,s.item_id,SUM(s.quantity-s.reserved) AS quantity
  FROM frontier_market_merchants m LEFT JOIN frontier_inventory_containers c ON c.id=?
- LEFT JOIN frontier_inventory_slots s ON s.container_id=c.id
+ LEFT JOIN frontier_stock_quantities s ON s.container_id=c.id
  WHERE m.id=? GROUP BY m.id,c.id,s.item_id]],{'mkt_'..merchant,merchant})
  if not ok then return false,rows end
  if not rows[1] then return false,'forbidden' end
