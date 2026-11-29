@@ -148,8 +148,9 @@ tradeExport('PayTradeDelivery', function(reference, operation, character, bankId
         local known,row=Economy.Db('single',[[SELECT s.source_kind,s.supplier,s.quantity,s.unit_minor,r.bank_id AS buyer_bank,c.seller_bank
          FROM frontier_market_supply s JOIN frontier_trade_deliveries d ON d.id=s.delivery_id
          JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id
-         JOIN frontier_market_procurement p ON p.request_id=r.id AND p.merchant=r.buyer_id
-         WHERE s.delivery_id=? AND s.request_id=? AND s.contract_id=c.id AND d.state='payment'
+         LEFT JOIN frontier_market_procurement p ON p.request_id=r.id AND p.merchant=r.buyer_id
+         LEFT JOIN frontier_market_bulk_transit bt ON bt.delivery_id=s.delivery_id
+         WHERE (p.request_id IS NOT NULL OR bt.delivery_id IS NOT NULL) AND s.delivery_id=? AND s.request_id=? AND s.contract_id=c.id AND d.state='payment'
          AND c.active_delivery=d.id AND r.active_contract=c.id AND r.state='open' AND s.supplier=c.seller_id
          AND s.quantity=d.quantity AND s.unit_minor=c.unit_minor]],{operation,reference})
         if not known then return false,row end
@@ -256,11 +257,11 @@ exports('SettleCommercialDeposit',function(id)
  local ok,j=Economy.Db('single',[[SELECT j.*,c.state AS contract_state,r.bank_id AS actual_buyer,
   a.owner_type AS seller_type,a.owner_id AS seller_owner,b.owner_type AS buyer_type,b.owner_id AS buyer_owner,r.buyer_id
   FROM frontier_market_commercial_contracts j JOIN frontier_trade_contracts c ON c.id=j.id AND c.seller_id=j.company AND c.seller_bank=j.seller_bank
-  JOIN frontier_trade_requests r ON r.id=j.request_id AND r.id=c.request_id JOIN frontier_market_procurement p ON p.request_id=r.id
+  JOIN frontier_trade_requests r ON r.id=j.request_id AND r.id=c.request_id
   JOIN frontier_economy_accounts a ON a.id=j.seller_bank JOIN frontier_economy_accounts b ON b.id=j.buyer_bank
   WHERE j.id=? AND j.state='settle' AND c.state IN ('closed','cancelled','expired') AND a.account_type='bank' AND b.account_type='bank' AND a.currency='USD' AND b.currency='USD']],{id})
  if not ok then return false,j end
- if not j or j.seller_type~='business' or j.seller_owner~=j.company or j.buyer_type~='market_merchant' or j.buyer_owner~=j.buyer_id or tonumber(j.buyer_bank)~=tonumber(j.actual_buyer) then return false,'forbidden' end
+ if not j or j.seller_type~='business' or j.seller_owner~=j.company or (j.buyer_type~='market_merchant' and j.buyer_type~='business' and j.buyer_type~='character') or j.buyer_owner~=j.buyer_id or tonumber(j.buyer_bank)~=tonumber(j.actual_buyer) then return false,'forbidden' end
  local amount,returned,qty,n=tonumber(j.deposit),tonumber(j.returned),tonumber(j.quantity),tonumber(j.delivered)
  if not Economy.PositiveInteger(amount,Economy.MaxMinor) or not Economy.PositiveInteger(qty,1000) or not n or n<0 or n>qty or returned~=math.floor(amount*n/qty) then return false,'invalid_amount' end
  local counted,actual=Economy.Db('scalar',"SELECT COALESCE(SUM(quantity),0) FROM frontier_trade_deliveries WHERE contract_id=? AND state='complete'",{id})
