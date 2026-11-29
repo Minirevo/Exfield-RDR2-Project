@@ -40,7 +40,7 @@ local originals=setmetatable({}, {__mode='k'})
 function Inventory.Load(id)
     if id:sub(1,4)=='mkt_' then
         local ok,rows=Inventory.Db('query',[[SELECT c.id,c.kind,c.revision,c.weight_limit,c.label,s.item_id,s.quantity,s.reserved
-          FROM frontier_inventory_containers c LEFT JOIN frontier_stock_quantities s ON s.container_id=c.id
+          FROM frontier_inventory_containers c LEFT JOIN frontier_stock_quantities s ON s.container_id=c.id AND s.quantity>0
           WHERE c.id=? ORDER BY s.item_id]],{id})
         if not ok then return false,rows end
         local b=rows[1];if not b then return false,'not_found' end
