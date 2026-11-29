@@ -1,0 +1,151 @@
+/* Frontier player-facing institutional ledgers. Opt-in via data-frontier-ui.
+   No rules for Administration, gameplay feedback, or hidden elements. */
+body[data-frontier-ui]{--frame:#29190f;--leather:#493024;--brass:#b39153;--ink:#49321e;--paper:#ead6ad;--accent:#b39153;--tint:#493024;--wood:repeating-linear-gradient(3deg,transparent 0 10px,#0d06032c 11px,#b88c5220 12px,transparent 14px 20px),linear-gradient(100deg,#50301d,#29190f 42%,#45291b 70%,#21140e);--hide:linear-gradient(135deg,var(--tint),#251910);--sheet:radial-gradient(ellipse at 25% 15%,#f8e8c8,#e0c99f 70%,#c9ad80);font-family:system-ui,sans-serif}
+body[data-frontier-ui="trade"]{--tint:#3f4631;--accent:#a8ab70}
+body[data-frontier-ui="property"]{--tint:#513c28;--accent:#bda26e}
+body[data-frontier-ui="horses"]{--tint:#69452c;--accent:#c3a06c}
+body[data-frontier-ui="jobs"]{--tint:#4b4931;--accent:#b9a16d}
+body[data-frontier-ui="medical"]{--tint:#38443a;--accent:#a3a98a}
+body[data-frontier-ui="economy"]{--tint:#4b3831;--accent:#c2a66c}
+body[data-frontier-ui="shops"]{--tint:#60402c;--accent:#c2a06a}
+body[data-frontier-ui="shops"][data-shop-kind="gunsmith"]{--tint:#373b39;--accent:#b7a17a}
+body[data-frontier-ui] [hidden]{display:none!important}
+body[data-frontier-ui]:not([data-frontier-ui="wheel"]):not([data-frontier-ui="gathering"]):not(.showroom) main{box-sizing:border-box;background:var(--wood);border:2px solid var(--accent);border-radius:7px;box-shadow:0 18px 80px #000a,inset 0 0 0 5px #29190f,inset 0 0 0 6px #967345;padding:15px;gap:8px;color:#ead6ad}
+body[data-frontier-ui] main>header,body[data-frontier-ui="wheel"] #docs>header{box-sizing:border-box;display:flex;align-items:center;gap:12px;justify-content:space-between;padding:11px 15px;background:var(--hide);border:1px solid var(--accent);border-radius:3px;flex:none;color:#f1d5a0;box-shadow:inset 0 0 0 3px #26190e66}
+body[data-frontier-ui] main>header h1,body[data-frontier-ui="wheel"] #docs h1{font:600 28px Georgia,serif;margin:3px 0;color:#efd29b}
+body[data-frontier-ui] main>header small,body[data-frontier-ui] main>header .eyebrow{font:10px system-ui;letter-spacing:1.8px;color:var(--accent)}
+body[data-frontier-ui] main>header p{color:#d4bd94;margin:4px 0;font-size:12px}
+body[data-frontier-ui] main button,body[data-frontier-ui] main input,body[data-frontier-ui] main select,body[data-frontier-ui] main textarea,body[data-frontier-ui="wheel"] #docs button,body[data-frontier-ui="wheel"] #docs select{box-sizing:border-box;min-width:0;font:13px system-ui;color:#f0dcb4;background:linear-gradient(#5b412b,#35251a);border:1px solid #a17d4b;border-radius:3px;padding:8px 10px}
+body[data-frontier-ui] main select option{color:#f0dcb4;background:#3a291d}
+body[data-frontier-ui] main button{font-family:Georgia,serif;font-weight:600;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
+body[data-frontier-ui] main button:hover:not(:disabled),body[data-frontier-ui] main button.active,body[data-frontier-ui] main button[aria-pressed=true],body[data-frontier-ui] main button.selected{background:#795533;color:#ffe6b2;border-color:#e2be82}
+body[data-frontier-ui] main button:disabled{opacity:.48;cursor:default}
+body[data-frontier-ui] main button.danger{background:#713d30;color:#ffe0bb;border-color:#ad745e}
+body[data-frontier-ui] main :is(button,input,select,textarea):focus-visible{outline:2px solid #e6c58d;outline-offset:1px}
+body[data-frontier-ui] main h2,body[data-frontier-ui] main h3{font-family:Georgia,serif;font-weight:600;overflow-wrap:anywhere}
+body[data-frontier-ui] main>nav{display:flex;flex-wrap:wrap;flex:none;gap:6px;padding:6px 0;margin:0;border-bottom:1px solid #a17d4b}
+body[data-frontier-ui] main>footer{flex:none;border-top:1px solid #9e7b47;color:#c9b18a;font-size:11px;padding:8px 3px;margin:0}
+body[data-frontier-ui] main #status{font-size:12px;color:#efc783;min-height:0;padding:5px 3px}
+body[data-frontier-ui] main #status:empty{display:none}
+body[data-frontier-ui] main progress{accent-color:#75834d}
+body[data-frontier-ui] main .fw-paper{background:var(--sheet);color:var(--ink);border:1px solid #a98954;border-radius:3px;box-shadow:inset 0 0 0 3px #b99a6a;min-width:0;min-height:0;scrollbar-color:#967447 #d7bf93}
+body[data-frontier-ui] main .fw-paper :is(h2,h3,strong){color:#50351e}
+body[data-frontier-ui] main .fw-paper :is(p,small,.muted,.hint,.intro,.caption,.meta,.details){color:#725638}
+body[data-frontier-ui] main .fw-paper :is(article,.panel,.metric,.receipt){background:#f7e5c34d;color:var(--ink);border-color:#af8e5e;border-radius:3px}
+body[data-frontier-ui] main .fw-paper :is(input,select,textarea):not([type=checkbox]){background:#f4e3c0;color:#49321e;border-color:#ac8b58}
+body[data-frontier-ui] main .fw-paper :is(.tag,.field>span){color:#805b30}
+body[data-frontier-ui] main .fw-paper button:not(.danger){color:#f3dcb1}
+body[data-frontier-ui] main .fw-paper .empty{color:#765a38}
+body[data-frontier-ui] main .fw-paper :is(.row,.record-line){border-color:#ad8b5977}
+body[data-frontier-ui] main .fw-paper .positive,body[data-frontier-ui] main .fw-paper .available{color:#456231}
+body[data-frontier-ui] main .fw-paper .negative,body[data-frontier-ui] main .fw-paper .missing{color:#873f35}
+body[data-frontier-ui="business"] main{width:min(1330px,95vw);height:min(850px,92vh);margin:4vh auto}
+body[data-frontier-ui="business"] .layout{grid-template-columns:215px minmax(0,1fr);gap:10px}
+body[data-frontier-ui="business"] aside{background:var(--hide);border:1px solid var(--accent);border-radius:3px;padding:12px;box-shadow:inset 0 0 0 3px #25190e}
+body[data-frontier-ui="business"] #nav button{border:1px solid #98744755;display:block;text-align:left;line-height:1.4}
+body[data-frontier-ui="business"] #nav button.active{box-shadow:inset 3px 0 #e2c48b}
+body[data-frontier-ui="business"] #content{padding:18px;min-height:0}
+body[data-frontier-ui="business"] #status{background:transparent;border:0;padding:4px 7px}
+body[data-frontier-ui="business"] .metrics{gap:8px;margin:12px 0 16px}
+body[data-frontier-ui="business"] .metric{padding:11px}
+body[data-frontier-ui="business"] .metric strong{font-size:23px}
+body[data-frontier-ui="business"] .subnav button{background:linear-gradient(#513a27,#34251a)}
+body[data-frontier-ui="business"] .check{border-color:#ad8b59}
+body[data-frontier-ui="business"] .subnav{margin-bottom:12px}
+body[data-frontier-ui="trade"] main{width:min(1240px,95vw);height:min(850px,92vh);max-height:none;margin:4vh auto;display:flex;flex-direction:column;overflow:hidden}
+body[data-frontier-ui="trade"] header button{float:none}
+.trade-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;flex:none}
+.trade-toolbar label{display:flex;align-items:center;gap:5px;font-size:12px}
+.trade-toolbar select{max-width:32vw}
+body[data-frontier-ui="trade"] #tradeTabs{margin:0;padding:4px 0 7px}
+.trade-pages{flex:1;overflow:auto;min-height:0;padding:12px}
+body[data-frontier-ui="trade"] .trade-pages section,body[data-frontier-ui="trade"] .trade-pages form{background:#f5e3bd55;border:1px solid #aa8959;margin:0 0 10px;padding:12px}
+body[data-frontier-ui="trade"] .trade-pages article{border-bottom:1px solid #ad8b5977;padding:8px 0;line-height:1.5}
+body[data-frontier-ui="trade"] .exchange-chart{background:#2b2319;max-width:none}
+body[data-frontier-ui="trade"] #exchangeSummary{background:#eddbb6;border:1px solid #ae8d58;padding:10px;border-radius:3px}
+body[data-frontier-ui="trade"] #exchangeResult{color:#704c25;background:#f8e4bf;border-color:#b39360}
+.trade-exchange-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.trade-exchange-columns>div{min-width:0;padding:10px;border:1px solid #b59665;background:#f5e4c34d;border-radius:3px}
+.trade-exchange-columns h3{margin:0 0 8px}
+body[data-frontier-ui="property"] main{right:4vw;top:4vh;width:min(1050px,93vw);max-height:92vh}
+body[data-frontier-ui="property"] #content{padding:15px;flex:1;min-height:0}
+body[data-frontier-ui="property"] #content h2{margin:12px 0 8px}
+body[data-frontier-ui="property"] .metrics small{letter-spacing:.5px}
+body[data-frontier-ui="property"] .property-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:9px}
+body[data-frontier-ui="property"] .property-cards article{margin:0;min-width:0}
+body[data-frontier-ui="property"] .property-cards h3{margin:0 0 6px}
+body[data-frontier-ui="property"] .property-cards p{margin:4px 0 9px}
+body[data-frontier-ui="horses"]:not(.showroom) main{width:min(1180px,94vw);height:90vh;margin:5vh auto}
+body[data-frontier-ui="horses"]:not(.showroom) #content{background:var(--sheet);color:var(--ink);border:1px solid #ab8958;border-radius:3px;box-shadow:inset 0 0 0 3px #b99a6a;padding:14px;grid-template-columns:repeat(auto-fit,minmax(245px,1fr))}
+body[data-frontier-ui="horses"]:not(.showroom) #content article{background:#f6e5c44f;border:1px solid #ad8c5a;border-radius:3px}
+body[data-frontier-ui="horses"]:not(.showroom) #content article p{color:#715437}
+body[data-frontier-ui="horses"]:not(.showroom) #content article h2{color:#50351e}
+body[data-frontier-ui="horses"].showroom main{padding:0;gap:0;background:transparent}
+body[data-frontier-ui="horses"].showroom .marketCard{background:var(--hide);border:1px solid var(--accent);box-shadow:0 8px 30px #0008,inset 0 0 0 3px #29190f77}
+body[data-frontier-ui="horses"].showroom .showroomNav{background:var(--hide);border-color:var(--accent)}
+body[data-frontier-ui="jobs"] main{width:min(1050px,94vw);height:min(790px,92vh);margin:4vh auto}
+body[data-frontier-ui="jobs"] #content{padding:14px;min-height:0}
+body[data-frontier-ui="jobs"] #content article{padding:12px;border-left:3px solid #9a7a46}
+body[data-frontier-ui="jobs"] .market-filters{background:#ead5ac}
+body[data-frontier-ui="jobs"] #status{font-weight:normal}
+body[data-frontier-ui="medical"] #chart{width:min(1100px,94vw);height:min(760px,92vh);max-height:none;display:flex;flex-direction:column;overflow:hidden}
+body[data-frontier-ui="medical"] #chart .layout{grid-template-columns:270px minmax(0,1fr);gap:10px;min-height:0;flex:1}
+body[data-frontier-ui="medical"] #chart .layout>section{overflow:auto;min-height:0;padding:13px}
+body[data-frontier-ui="medical"] #chart .layout>section:first-child{background:var(--hide);border:1px solid var(--accent);border-radius:3px}
+body[data-frontier-ui="medical"] #chart .layout>section:first-child svg{height:min(340px,46vh)}
+body[data-frontier-ui="medical"] #chart .work-panel{background:var(--sheet);color:var(--ink);border:1px solid #a98954;border-radius:3px;box-shadow:inset 0 0 0 3px #b99a6a}
+body[data-frontier-ui="medical"] #chart .work-panel :is(h2,h3){color:#50351e}
+body[data-frontier-ui="medical"] #chart .work-panel .hint{color:#755a3b}
+body[data-frontier-ui="medical"] #chart .work-panel :is(#details,#findings,#vitals,#visible-detail,#billing-lines,.vital-grid>div){background:#f5e4c14f;border:1px solid #ad8b59;color:#50351e}
+body[data-frontier-ui="medical"] #chart .work-panel .vital-grid small{color:#795c3b}
+body[data-frontier-ui="medical"] #chart #visible-detail.active-bleeding{color:#873f35;border-color:#b36857}
+body[data-frontier-ui="medical"] #chart .work-panel #notice,body[data-frontier-ui="medical"] #hospital-notice{color:#8c462e}
+body[data-frontier-ui="medical"] #chart #operation{background:#3b3025;color:#f0d7ab}
+body[data-frontier-ui="medical"] #chart #operation h2,body[data-frontier-ui="medical"] #chart #operation .hint{color:#efd0a0}
+body[data-frontier-ui="medical"] #chart footer{margin:0}
+body[data-frontier-ui="medical"] #hospital{width:min(1040px,94vw);height:min(770px,92vh);max-height:none;display:flex;flex-direction:column;overflow:hidden}
+body[data-frontier-ui="medical"] #hospital-content{flex:1;min-height:0;overflow:auto;padding:14px}
+body[data-frontier-ui="medical"] #hospital-content .hospital-entry{background:#f7e5c34d;border:1px solid #af8e5e}
+body[data-frontier-ui="medical"] #hospital-content .record-line strong{color:#5c3d22}
+body[data-frontier-ui="medical"] #hospital-notice{color:#edb897;margin:0}
+body[data-frontier-ui="economy"] #terminal{width:min(1040px,94vw);max-height:92vh;margin:4vh auto;padding:15px;overflow:auto}
+body[data-frontier-ui="economy"] .heading{margin:0}
+body[data-frontier-ui="economy"] .balances{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}
+body[data-frontier-ui="economy"] .balances div{width:auto;margin:0;background:var(--hide);border:1px solid var(--accent);padding:14px;border-radius:3px}
+body[data-frontier-ui="economy"] .balances dd{font:600 30px Georgia;color:#efd39b}
+body[data-frontier-ui="economy"] .actions{margin:8px 0}
+body[data-frontier-ui="economy"] #payment,body[data-frontier-ui="economy"] #history{padding:15px;margin:9px 0}
+body[data-frontier-ui="economy"] #payment input{width:min(440px,95%)}
+body[data-frontier-ui="economy"] #history th{background:#5c422c;color:#f1d5a4;border-color:#997446}
+body[data-frontier-ui="economy"] #history td{border-color:#b08d5b}
+body[data-frontier-ui="shops"] main{width:min(1320px,95vw);height:min(835px,92vh);margin:4vh auto}
+body[data-frontier-ui="shops"] .workspace{grid-template-columns:minmax(0,1fr) 310px;gap:10px}
+body[data-frontier-ui="shops"] .catalog{background:var(--hide);border:1px solid var(--accent);border-radius:3px;padding:12px;min-width:0}
+body[data-frontier-ui="shops"] .filters{background:var(--tint)}
+body[data-frontier-ui="shops"] #products{grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px}
+body[data-frontier-ui="shops"] .product{background:linear-gradient(135deg,#513824,#2e2117);border-color:#9c794a;border-radius:3px;padding:9px}
+body[data-frontier-ui="shops"] .product h3{font-size:17px;line-height:1.2}
+body[data-frontier-ui="shops"] .product .image{height:74px;background:radial-gradient(ellipse,#7a5837,#35251a 75%);border:1px solid #8f6d42}
+body[data-frontier-ui="shops"] .product .image img{height:64px}
+body[data-frontier-ui="shops"] aside{padding:13px;gap:8px}
+body[data-frontier-ui="shops"] aside .total{border-color:#a98a59}
+body[data-frontier-ui="shops"] aside .total strong{color:#50351e}
+body[data-frontier-ui="shops"] .catalog-pages{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px;color:#d5bb8c;font-size:12px}
+body[data-frontier-ui="wheel"] .sector{fill:#3b291fee;stroke:#a08252;stroke-width:2}
+body[data-frontier-ui="wheel"] .sector.category{fill:#62452fee}
+body[data-frontier-ui="wheel"] .sector.active,body[data-frontier-ui="wheel"] .sector.category.active{fill:#8c6338;stroke:#f0d092;stroke-width:3}
+body[data-frontier-ui="wheel"] .sector.empty{fill:#241b15dd;stroke:#6e5439}
+body[data-frontier-ui="wheel"] .sector.active.empty{fill:#544331}
+body[data-frontier-ui="wheel"] .label{fill:#f0dcb7;font:600 12px system-ui}
+body[data-frontier-ui="wheel"] .number{fill:#d8b77d}
+body[data-frontier-ui="wheel"] #docs{background:var(--wood);border:2px solid var(--accent);padding:14px;max-height:88vh;width:min(700px,92vw);box-shadow:0 18px 65px #0009,inset 0 0 0 4px #29190f}
+body[data-frontier-ui="wheel"] #docs article{background:var(--sheet);border:1px solid #b19261;padding:15px;box-shadow:inset 0 0 0 3px #b99a6a;border-radius:3px}
+body[data-frontier-ui="wheel"] #docs article h2{font-family:Georgia;font-size:20px}
+body[data-frontier-ui="gathering"] aside{background:var(--hide);border:2px solid #af8a50;border-radius:4px;box-shadow:0 8px 28px #0008,inset 0 0 0 3px #29190f88}
+body[data-frontier-ui="gathering"] #work{width:min(420px,90vw);padding:13px}
+body[data-frontier-ui="gathering"] #hint{border-width:1px}
+body[data-frontier-ui="gathering"] #bar{background:#302217;border:1px solid #a17d4b;height:24px}
+body[data-frontier-ui="gathering"] #target{background:#81945f}
+@media(max-width:950px){body[data-frontier-ui="business"] .layout{grid-template-columns:165px minmax(0,1fr)}body[data-frontier-ui="business"] #content{padding:12px}body[data-frontier-ui="shops"] .workspace{grid-template-columns:minmax(0,1fr) 235px}body[data-frontier-ui="medical"] #chart .layout{grid-template-columns:205px minmax(0,1fr)}body[data-frontier-ui="shops"] #products{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}.trade-exchange-columns{grid-template-columns:1fr}}
+@media(max-width:700px){body[data-frontier-ui="medical"] #chart .layout{grid-template-columns:145px minmax(0,1fr)}body[data-frontier-ui="shops"] .workspace{grid-template-columns:minmax(0,1fr) 190px}body[data-frontier-ui="business"] .layout{grid-template-columns:130px minmax(0,1fr)}body[data-frontier-ui] main button{padding:5px 7px;font-size:12px}}
+@media(max-height:740px){body[data-frontier-ui]:not(.showroom) main>header{padding:6px 10px}body[data-frontier-ui] main>header h1{font-size:22px}body[data-frontier-ui] main>nav{padding:3px 0 6px}body[data-frontier-ui] main button{padding:6px 8px}body[data-frontier-ui="medical"] #chart .layout>section{padding:8px}body[data-frontier-ui="shops"] .product .image{height:58px}body[data-frontier-ui="shops"] .product .image img{height:50px}}
