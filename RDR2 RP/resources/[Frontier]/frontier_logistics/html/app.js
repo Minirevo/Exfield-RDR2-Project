@@ -41,6 +41,13 @@ function projected(id){
  return {weight,slots:stacks.filter(x=>x.quantity>0).length};
 }
 let cargoTab='cargo',cargoSearch='',cargoChoice=null;
+const cargoPages=new Map();
+function cargoPageShape(){const w=window.innerWidth,h=window.innerHeight;const cols=w<900?4:w<1200?5:6;return {cols,size:cols*(h<650?4:h<800?5:7)}}
+function cargoPage(parent,id,total,size){const count=Math.max(1,Math.ceil(total/size)),page=Math.max(0,Math.min(cargoPages.get(id)||0,count-1));cargoPages.set(id,page);const nav=el('nav',null,'slot-pages');const go=n=>{cargoPages.set(id,n);render()};nav.append(btn('‹ Prev',()=>go(page-1),page===0),el('span','Page '+(page+1)+' / '+count),btn('Next ›',()=>go(page+1),page===count-1));nav.hidden=count<=1;parent.append(nav);return page}
+function cargoItemIcon(item){const type=item.classification;if(['longgun','sidearm','ammo'].includes(type)){const img=el('img',null,'cargo-icon weapon-icon');img.src='https://cfx-nui-frontier_ui/icons/'+type+'.svg';img.alt='';img.draggable=false;return img}return el('span',cargoIcon(item),'cargo-icon')}
+function activeWagonContracts(){return rows(data.contracts).filter(c=>c.wagon===data.wagon?.id&&(c.carrier||c.canSteal))}
+function availableWagonWork(){return rows(data.contracts).filter(c=>c.canAccept)}
+function hasWagonDeliveries(){return activeWagonContracts().length>0||(data.wagon?.owner_type==='company'&&data.manage&&rows(data.tradeContracts).length>0)}
 function cargoIcon(item){if(item.classification==='longgun')return '╾━';if(item.classification==='sidearm')return '⌐';if(item.classification==='ammo')return '▮▮';const id=item.item||'',s=(item.category||'').toLowerCase();const freightIcons={logistics_frame:'▤',logistics_wheel:'☸',logistics_axle:'↔',logistics_fittings:'⚙',logistics_harness:'♧',logistics_lockpick:'⚿',property_wagon_bench:'▥'};if(freightIcons[id])return freightIcons[id];if(item.beltEligible)return /pickaxe/.test(id)?'⛏':/axe/.test(id)?'🪓':/knife/.test(id)?'🔪':'⚒';if(/wood|plank/.test(id))return '🪵';if(/ore|coal|stone|clay|sand/.test(id))return '◆';if(/gold/.test(id))return '◈';if(/bread|meat|food|nahrung/.test(id+' '+s))return '🍞';if(/water|getränke/.test(id+' '+s))return '💧';if(/seed|herb|crop/.test(id))return '🌿';return '◉'}
 function pane(parent,a,target){
  const p=el('section',null,'pane cargo-pane frontier-leather');parent.append(p);
@@ -55,13 +62,17 @@ function pane(parent,a,target){
  grid.ondragleave=e=>{if(!grid.contains(e.relatedTarget))grid.classList.remove('dragover')};
  grid.ondrop=e=>{e.preventDefault();grid.classList.remove('dragover');if(drag)add(drag.from,a.id,drag.slot,drag.qty);drag=null};
  const q=cargoSearch.trim().toLowerCase(),items=rows(a.box.slots),bySlot=new Map(items.map(s=>[Number(s.slot),s]));
- for(let i=1;i<=a.box.capacity;i++){
-  const s=bySlot.get(i);if(q&&(!s||!(s.name+' '+s.item).toLowerCase().includes(q)))continue;
+ let slots=Array.from({length:a.box.capacity},(_,i)=>i+1);
+ if(q)slots=slots.filter(i=>{const s=bySlot.get(i);return s&&(s.name+' '+s.item).toLowerCase().includes(q)});
+ const shape=cargoPageShape(),page=cargoPage(p,a.id,slots.length,shape.size);
+ grid.style.gridTemplateColumns='repeat('+shape.cols+',minmax(0,1fr))';
+ for(const i of slots.slice(page*shape.size,(page+1)*shape.size)){
+  const s=bySlot.get(i);
   const available=s?s.quantity-outgoing(a.id,s.slot):0;
   const tile=el('button',null,'cargo-slot '+(s?'filled':'empty'));tile.type='button';
   tile.append(el('small',String(i),'slot-number'));tile.disabled=pending||!!retry||!s||available<=0||!a.retrieve||!box(target)?.deposit;
   if(s){
-   tile.append(el('span',cargoIcon(s),'cargo-icon'),el('span',s.name,'cargo-name'),el('small','×'+available,'cargo-count'));
+   tile.append(cargoItemIcon(s),el('span',s.name,'cargo-name'),el('small','×'+available,'cargo-count'));
    tile.title=s.name+' · '+kg(s.grams*available);
    if(cargoChoice?.from===a.id&&cargoChoice.slot===s.slot)tile.classList.add('chosen');
    tile.onclick=e=>{if(e.shiftKey||e.ctrlKey){add(a.id,target,s.slot,e.ctrlKey?1:available);return}cargoChoice={from:a.id,to:target,slot:s.slot,qty:available};render()};
@@ -79,20 +90,25 @@ function cargo(){
  const a=box(data.route),others=rows(data.inventories).filter(x=>x.id!==data.route);
  if(!a||!others.length)return content.append(el('p','No other inventory accessible.'));
  if(!others.some(x=>x.id===selected))selected=others[0].id;
+ if(cargoTab==='delivery'&&!hasWagonDeliveries())cargoTab='cargo';
+ if(cargoTab==='work'&&!availableWagonWork().length)cargoTab='cargo';
  const tabs=el('nav',null,'cargo-tabs');
- for(const [id,name] of [['cargo','Cargo'],['registration','Wagon registration'],['contracts','Contracts']]){
+ for(const [id,name] of [['cargo','Cargo'],['registration','Wagon registration']]){
   if(id!=='cargo'&&!data.wagon)continue;
   const t=btn(name,()=>{cargoTab=id;render()},id!=='cargo'&&plan.length>0);t.setAttribute('aria-pressed',String(cargoTab===id));tabs.append(t);
  }
+ if(hasWagonDeliveries())tabs.append(btn('Active deliveries',()=>{cargoTab='delivery';render()},plan.length>0));
  content.append(tabs);
  if(cargoTab==='registration'&&data.wagon){
   const card=el('section',null,'card frontier-paper registry-card');content.append(card);heading(card,'Wagon registration');
   card.append(el('p',data.wagon.id+' · condition '+data.wagon.condition_value+'% · quality '+data.wagon.quality+'%'+(Number(data.wagon.stolen)?' · REPORTED STOLEN':'')));
-  if(data.manage)card.append(btn(Number(data.wagon.locked)?'Unlock cargo':'Lock cargo',()=>request('lock'),plan.length>0),btn('Store empty wagon at yard',()=>request('store'),plan.length>0));return;
+  if(data.manage)card.append(btn(Number(data.wagon.locked)?'Unlock cargo':'Lock cargo',()=>request('lock'),plan.length>0),btn('Store empty wagon at yard',()=>request('store'),plan.length>0));
+  if(availableWagonWork().length)card.append(btn('Available freight work',()=>{cargoTab='work';render()},plan.length>0));return;
  }
- if(cargoTab==='contracts'&&data.wagon){tradeContracts();contracts();return}
+ if(cargoTab==='delivery'&&data.wagon){tradeContracts();contracts(activeWagonContracts());return}
+ if(cargoTab==='work'&&data.wagon){contracts(availableWagonWork());return}
  const toolbar=el('div',null,'cargo-toolbar');content.append(toolbar);const sel=select(others,selected);label(toolbar,'Nearby inventory',sel);sel.disabled=pending||!!retry;sel.onchange=()=>{selected=sel.value;cargoChoice=null;render()};
- const search=el('input');search.type='search';search.placeholder='Find cargo…';search.value=cargoSearch;search.oninput=()=>{cargoSearch=search.value;const pos=search.selectionStart;render();const n=document.getElementById('cargo-search');n?.focus();try{n?.setSelectionRange(pos,pos)}catch{}};search.id='cargo-search';toolbar.append(search);
+ const search=el('input');search.type='search';search.placeholder='Find cargo…';search.value=cargoSearch;search.oninput=()=>{cargoSearch=search.value;cargoPages.clear();const pos=search.selectionStart;render();const n=document.getElementById('cargo-search');n?.focus();try{n?.setSelectionRange(pos,pos)}catch{}};search.id='cargo-search';toolbar.append(search);
  const cols=el('div',null,'cargo-workspace');content.append(cols);pane(cols,box(selected),data.route);pane(cols,a,selected);
  const dock=el('aside',null,'cargo-dock frontier-paper');cols.append(dock);heading(dock,'Transfer ledger');
  const picked=cargoChoice&&rows(box(cargoChoice.from)?.box.slots).find(x=>x.slot===cargoChoice.slot);
@@ -151,9 +167,9 @@ function registry(){
  }
  contracts();
 }
-function contracts(){
+function contracts(records=rows(data.contracts)){
  heading(content,'Independent transport orders');
- for(const c of rows(data.contracts)){
+ for(const c of records){
   const r=el('div',null,'card');content.append(r);
   r.append(el('h3',c.origin+' → '+c.destination),el('p',c.state+' · '+kg(c.grams)+' · '+money(c.reward)+(c.issue?' · '+c.issue:'')));
   if(c.canSteal)r.append(btn('Break freight seal / steal cargo',()=>request('stealFreight',{contract:c.id})));if(c.canAccept)r.append(btn('Accept contract',()=>request('acceptContract',{contract:c.id})));
@@ -180,25 +196,24 @@ function bench(){
 function render(){
  if(!data)return;
  $('title').textContent=data.mode==='cargo'?(data.wagon?.name||'Recovery crate'):data.mode==='bench'?'Wagon construction':data.mode==='locked'?'Locked wagon':'Freight registry';
- const offsets=new Map([...content.querySelectorAll('.cargo-grid')].map(g=>[g.dataset.inventory,g.scrollTop]));
  panel.classList.toggle('cargo-mode',data.mode==='cargo'&&cargoTab==='cargo');
  content.replaceChildren();
  if(data.mode==='cargo')cargo();else if(data.mode==='bench')bench();else if(data.mode==='locked'){
   content.append(el('p','Cargo is locked. Legal registration: '+data.wagon.id));if(data.manage)content.append(btn('Unlock cargo',()=>request('lock')));else content.append(btn('Pick cargo lock',()=>request('pick')));
  }else registry();
- for(const g of content.querySelectorAll('.cargo-grid'))g.scrollTop=offsets.get(g.dataset.inventory)||0;
  $('refresh').disabled=pending||!!retry;$('retry').hidden=!retry;$('retry').disabled=pending;
 }
 $('close').onclick=()=>post('close');$('refresh').onclick=()=>request('refresh');$('retry').onclick=()=>{if(retry)request(retry.action,retry.data,true)};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&data)post('close')});
-function hide(){cargoTab='cargo';cargoChoice=null;cargoSearch='';data=null;plan=[];pending=false;retry=null;panel.hidden=true;$('activity').hidden=true;document.body.hidden=true;cancelAnimationFrame(frame)}
+function hide(){cargoPages.clear();cargoTab='cargo';cargoChoice=null;cargoSearch='';data=null;plan=[];pending=false;retry=null;panel.hidden=true;$('activity').hidden=true;document.body.hidden=true;cancelAnimationFrame(frame)}
 function activity(d,lock){
  hide();document.body.hidden=false;$('activity').hidden=false;$('activity-title').textContent=lock?'Pick cargo lock':d.label;$('activity-note').textContent=lock?'Press SPACE in the green zone':'Backspace to cancel';
  $('target').hidden=!lock;$('marker').hidden=!lock;$('progress').hidden=lock;$('target').style.left=((d.target||0)-.1)*100+'%';$('target').style.width='20%';
  const start=performance.now();const tick=t=>{const e=t-start;if(lock)$('marker').style.left=(e%2000)/20+'%';else $('progress').style.width=Math.min(100,e/d.ms*100)+'%';if(e<d.ms)frame=requestAnimationFrame(tick);else $('activity-note').textContent='Waiting for confirmation…'};frame=requestAnimationFrame(tick);
 }
+window.addEventListener('resize',()=>{if(data&&!drag)render()});
 window.addEventListener('message',({data:d})=>{
- if(d.type==='open'){content.replaceChildren();cargoTab='cargo';cargoChoice=null;cargoSearch='';data=d.data;plan=[];pending=false;retry=null;document.body.hidden=false;panel.hidden=false;status('');render()}
+ if(d.type==='open'){content.replaceChildren();cargoPages.clear();cargoTab='cargo';cargoChoice=null;cargoSearch='';data=d.data;plan=[];pending=false;retry=null;document.body.hidden=false;panel.hidden=false;status('');render()}
  else if(d.type==='result'&&data){pending=false;retry=d.retry&&lastRequest?{...lastRequest,retry:true,seq:d.seq}:null;if(d.snapshot){data=d.snapshot;if(!d.retry){plan=[];cargoChoice=null}}status(d.message);render()}
  else if(d.type==='notice'&&data)status(d.message);
  else if(d.type==='close'||d.type==='activityEnd')hide();
