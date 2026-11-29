@@ -6,12 +6,12 @@
     <title>Frontier Bank</title>
     <link rel="stylesheet" href="style.css">
     <script defer src="app.js"></script>
-<link rel="stylesheet" href="https://cfx-nui-frontier_ui/western.css"><script defer src="https://cfx-nui-frontier_ui/return.js"></script></head>
-<body>
+<link rel="stylesheet" href="https://cfx-nui-frontier_ui/western.css"><script defer src="https://cfx-nui-frontier_ui/return.js"></script><link rel="stylesheet" href="https://cfx-nui-frontier_ui/player-ledgers.css"></head>
+<body data-frontier-ui="economy">
     <main id="terminal" hidden aria-labelledby="bank-title">
         <header class="heading">
             <div>
-                <h1 id="bank-title">Frontier Bank</h1>
+                <small>FRONTIER · BANKING HOUSE</small><h1 id="bank-title">Frontier Bank</h1>
                 <p id="character"></p>
             </div>
             <button id="close" type="button">Schließen <kbd>Esc</kbd></button>
@@ -27,7 +27,7 @@
             <button type="button" data-panel="history">Verlauf</button>
             <button type="button" id="refresh">Kontostand aktualisieren</button>
         </nav>
-        <form id="payment" hidden>
+        <form id="payment" class="fw-paper" hidden>
             <h2 id="payment-title"></h2>
             <label id="recipient-field" hidden>Spieler-ID des Empfängers
                 <input id="recipient" inputmode="numeric" maxlength="10">
@@ -40,7 +40,7 @@
             </label>
             <button type="submit">Auftrag ausführen</button>
         </form>
-        <section id="history" hidden aria-labelledby="history-title">
+        <section id="history" class="fw-paper" hidden aria-labelledby="history-title">
             <div class="history-heading">
                 <h2 id="history-title">Buchungsverlauf</h2>
                 <label>Konto
