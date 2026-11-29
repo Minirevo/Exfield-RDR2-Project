@@ -20,6 +20,8 @@ jobs:
           lua5.4 tests/exchange.lua
           luac5.4 -p depots_client.lua
           lua5.4 tests/commercial.lua
+          lua5.4 tests/fast_matching.lua
+          lua5.4 tests/specialty.lua
           cd ../frontier_admin
           for f in *.lua client/*.lua server/*.lua; do luac5.4 -p "$f"; done
           node --check html/app.js
@@ -30,6 +32,7 @@ jobs:
           for f in *.lua server/*.lua; do luac5.4 -p "$f"; done
           lua5.4 tests/market_job_cash.lua
           lua5.4 tests/commercial_settlement.lua
+          lua5.4 tests/specialty_payment.lua
           cd ../frontier_inventory
           for f in *.lua server/*.lua; do luac5.4 -p "$f"; done
           cd ../frontier_trade
@@ -47,6 +50,8 @@ jobs:
           node --check html/app.js
           cd ../frontier_production
           for f in *.lua server/*.lua; do luac5.4 -p "$f"; done
+          cd ../frontier_horses
+          for f in *.lua; do luac5.4 -p "$f"; done
           cd ../frontier_jobs
           for f in *.lua; do luac5.4 -p "$f"; done
           lua5.4 tests/rules.lua
