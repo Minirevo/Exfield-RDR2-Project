@@ -1,6 +1,7 @@
 local C,R=MarketConfig,MarketRules
 local ready=false
 local current,overview,lastError,lastLedgerError
+local adminUntil,nextTestTick=0,0
 local testClock,testSnapshot,testTick,changing,generation=nil,nil,0,false,0
 local function enabled()return GetConvarInt('frontier_market_testmode',0)==1 end
 local function endTest()generation=generation+1;testClock=nil;testSnapshot=nil;testTick=0 end
@@ -95,7 +96,8 @@ end
 local function testStep(s)
  MarketClock.update(s,os.time())
  local due=math.floor(s.elapsed/C.tickSeconds)
- if due<=testTick then return end
+ if due<=testTick or os.time()<nextTestTick then return end
+ nextTestTick=os.time()+C.performance.testMinTickSeconds
  local observed=signals()
  if testClock~=s then return end
  local base=testSnapshot or current
@@ -135,17 +137,18 @@ MySQL.ready(function()
     local ok,e=pcall(function()if not ready then init() end;tick() end)
     if not ok then report(e) end
    end
+   local admin=os.time()<adminUntil
    if ready then
     local active=testClock
-    MarketFunding.step(active and {token=active.token,hour=math.floor(active.elapsed/3600)} or nil)
+    MarketFunding.step(active and {token=active.token,hour=math.floor(active.elapsed/3600)} or nil,admin)
     local cycle=active and (testTick>0 and ('t:'..active.token..':'..testTick) or nil) or (not active and current and ('n:'..current.epoch) or nil)
-    MarketRetail.step(cycle)
-    if MarketRetail.isReady() then MarketExchange.step(cycle);MarketSupply.step(cycle) end
-    MarketSpecialty.step(now)
+    MarketRetail.step(cycle,admin)
+    if MarketRetail.isReady() then MarketExchange.step(cycle);MarketSupply.step(cycle,admin) end
+    MarketSpecialty.step(os.time(),admin)
    end
    local mode=testClock and testClock.token or 'normal'
-   if os.time()>=nextLedger or lastLedgerMode~=mode then
-    lastLedgerMode=mode;nextLedger=os.time()+(testClock and 5 or 60)
+   if admin and (os.time()>=nextLedger or lastLedgerMode~=mode) then
+    lastLedgerMode=mode;nextLedger=os.time()+C.performance.ledgerSeconds
     local good,data=pcall(ledger)
     if good then overview=data;lastLedgerError=nil
     else if not lastLedgerError then print('[frontier_market] Ledger read failed: '..tostring(data)) end;lastLedgerError='Ledger unavailable; see server console' end
@@ -156,6 +159,7 @@ MySQL.ready(function()
 end)
 exports('GetAdminOverview',function()
  if GetInvokingResource()~='frontier_admin' then return false,'forbidden' end
+ adminUntil=os.time()+C.performance.adminLeaseSeconds
  return true,{mode='commerce',ready=ready,market=testSnapshot or current,ledger=overview,funding=MarketFunding.overview(),clock=clockView(),retail=MarketRetail.overview(),supply=MarketSupply.overview(),specialty=MarketSpecialty.overview(),
   marketIssue=lastError and 'Market simulation delayed; see server console' or (not current and 'Waiting for first snapshot' or nil),
   ledgerIssue=lastLedgerError or (not overview and 'Waiting for ledger snapshot' or nil),tickSeconds=C.tickSeconds,serverTime=os.time()}
