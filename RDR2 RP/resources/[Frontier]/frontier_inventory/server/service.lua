@@ -440,7 +440,7 @@ function Inventory.Change(ctx, container, add, item, quantity, metadata)
             local entry = container.slots[slot]
             if entry and entry.item == item and (not metadata or metadata == entry.metadata) and (ctx.actor=='resource:frontier_medical' or not Inventory.IsDepartmentSupply(entry)) then
                 local count = math.min(entry.quantity, quantity)
-                Inventory.Take(container, slot, count)
+                local taken,why=Inventory.Take(container, slot, count);if not taken then return false,why end
                 quantity = quantity - count
                 if quantity == 0 then break end
             end
