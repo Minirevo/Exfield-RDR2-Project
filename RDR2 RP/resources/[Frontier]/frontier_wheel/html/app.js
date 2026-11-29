@@ -6,6 +6,9 @@ let slots=[],selected=0,page='main',loading=false;
 const ns='http://www.w3.org/2000/svg';
 function add(tag,attrs,text){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text!==undefined)n.textContent=text;ring.append(n);return n;}
 function point(r,a){return [250+Math.sin(a)*r,250-Math.cos(a)*r].join(' ');}
+const wheelIcons={
+ tools:'M4 20L19 5M3 4L10 5L15 10M15 3L21 9L18 12',food:'M12 7C3 1 1 15 7 20C9 23 12 20 12 20C12 20 16 23 18 20C24 14 21 2 12 7ZM12 7L14 2',drink:'M8 3H16V7L19 11V21H5V11L8 7ZM8 3H16',medicine:'M4 5H20V21H4ZM9 5V2H15V5M12 9V17M8 13H16',frontier_character:'M12 11A4 4 0 1 0 12 3A4 4 0 0 0 12 11ZM4 21V18Q4 13 12 13Q20 13 20 18V21Z',main:'M19 5L5 12L19 19',holster:'M5 6L19 20M19 6L5 20'
+};
 function render(){
  ring.replaceChildren();
  const count=slots.length||9,step=2*Math.PI/count;
@@ -13,14 +16,17 @@ function render(){
   const a=i*step,start=a-step/2,end=a+step/2,s=slots[i]||{},empty=s.kind==='disabled'||!s.kind;
   add('path',{d:'M '+point(112,start)+' L '+point(240,start)+' A 240 240 0 0 1 '+point(240,end)+' L '+point(112,end)+' A 112 112 0 0 0 '+point(112,start)+' Z',class:'sector'+(empty?' empty':'')+(s.kind==='page'?' category':'')+(selected===i+1?' active':'')});
   const px=250+Math.sin(a)*176,py=250-Math.cos(a)*176;
-  add('text',{x:px,y:py-9,class:'number'},s.kind==='page'?'›':s.kind==='disabled'?'—':String(i+1));
+  const weapon=page==='main'&&i<2;
+  if(weapon) add('image',{x:px-27,y:py-32,width:54,height:24,href:'https://cfx-nui-frontier_ui/icons/'+(i===0?'longgun':'sidearm')+'.svg',opacity:empty?.25:1});
+  else if(wheelIcons[s.target]||wheelIcons[s.kind])add('path',{d:wheelIcons[s.target]||wheelIcons[s.kind],transform:'translate('+(px-11)+' '+(py-32)+') scale(.92)',fill:'none',stroke:'#e2c48b','stroke-width':1.7,'stroke-linecap':'round','stroke-linejoin':'round'});
+  else add('text',{x:px,y:py-9,class:'number'},s.kind==='page'?'›':s.kind==='disabled'?'—':String(i+1));
   const label=s.name||'Empty',display=label.length>20?label.slice(0,18)+'…':label;
   add('text',{x:px,y:py+12,class:'label'},display);
   if(s.kind==='weapon')add('text',{x:px,y:py+29,class:'label'},'Clip '+s.loaded+' · Belt '+s.quick);
   else if(s.kind==='consume')add('text',{x:px,y:py+29,class:'label'},'× '+s.quantity);
   else if(s.equipped)add('text',{x:px,y:py+29,class:'label'},'Equipped');
  }
- add('circle',{cx:250,cy:250,r:107,fill:'#171613ed',stroke:'#7d6d59','stroke-width':1});
+ add('circle',{cx:250,cy:250,r:107,fill:'#291b13f5',stroke:'#b39153','stroke-width':2});
  const s=slots[selected-1];
  title.textContent='FRONTIER / '+(page==='main'?'EQUIPMENT':page.toUpperCase());
  nameEl.textContent=s?.name||(loading?'Loading tools…':page==='main'?'Equipment':page==='character'?'Character':'Tools');
