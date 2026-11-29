@@ -30,7 +30,7 @@ function MarketCommercial.offers()
 end
 function MarketCommercial.match(v,cycle)
  local r=S([[SELECT COALESCE(quote_minor,price_minor) AS quote,market_id FROM frontier_trade_requests WHERE id=? AND state='open' AND active_contract IS NULL]],{v.id})
- if not r then return false end
+ if not r then return false,'Request is no longer available' end
  local options={}
  local dest=C.depotPoints[v.buyer_id]
  for _,o in ipairs(candidates(v.item_id,tonumber(r.quote),v.buyer_id)) do
@@ -46,9 +46,41 @@ function MarketCommercial.match(v,cycle)
   local n=math.min(tonumber(v.remaining),tonumber(o.available),C.commercial.maxQuantity)
   local rows=Q('CALL frontier_market_company_dispatch(?,?,?,?,?,?,?)',{v.id,o.id,uuid(),uuid(),n,json.encode(o.point),cycle})
   local code=rows and rows[1] and rows[1][1] and rows[1][1].code
-  if code=='ok' then return true end
+  if code=='ok' then return true,'Matched player offer' end
  end
- return false
+ if #options>0 then return false,'Offer or request changed during dispatch' end
+ local n=tonumber(V([[SELECT COUNT(*) FROM frontier_trade_offers o JOIN fb_companies b ON b.id=o.seller_id AND b.status='active' WHERE o.item_id=? AND o.state='open' AND o.available>0 AND o.expires_at>UTC_TIMESTAMP() AND o.seller_id<>?]],{v.item_id,v.buyer_id})) or 0
+ if n==0 then return false,'No player offer' end
+ if #candidates(v.item_id,tonumber(r.quote),v.buyer_id)==0 then return false,'Above buyer quote, busy or no trade route' end
+ return false,'No eligible licensed storage location'
+end
+
+local nextMatch,cursor,diagnostics=0,'',{}
+function MarketCommercial.step(cycle,now)
+ if not cycle or now<nextMatch then return end
+ local interval=math.max(5,C.commercial.pollSeconds or 30)
+ nextMatch=now+interval
+ local limit=C.commercial.matchBatch or 30
+ -- Only funded, outstanding procurement; no new demand or currency creation.
+ -- Rotate by request ID so a long list of unmatched orders cannot starve later ones.
+ local rows=Q([[SELECT r.id,r.buyer_id,r.item_id,r.quantity-r.settled_quantity AS remaining
+ FROM frontier_trade_requests r JOIN frontier_market_procurement p ON p.request_id=r.id
+ WHERE r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP()
+ AND r.quantity>r.settled_quantity ORDER BY (r.id<=?),r.id LIMIT ?]],{cursor,limit})
+ assert(rows,'Company matching query failed')
+ local key='fast:'..math.floor(now/interval)
+ for _,r in ipairs(rows) do
+  cursor=r.id
+  local ok,reason=MarketCommercial.match(r,key)
+  diagnostics[r.id]={id=r.id,buyer=r.buyer_id,item=r.item_id,remaining=tonumber(r.remaining),reason=reason,matched=ok,at=now}
+ end
+ for id,d in pairs(diagnostics) do if now-d.at>600 then diagnostics[id]=nil end end
+end
+function MarketCommercial.diagnostics()
+ local out={};for _,d in pairs(diagnostics) do out[#out+1]=d end
+ table.sort(out,function(a,b)if a.at==b.at then return a.id<b.id end;return a.at>b.at end)
+ while #out>60 do table.remove(out) end
+ return out
 end
 
 function MarketCommercial.planFreight(merchant)
