@@ -246,7 +246,13 @@ local function view(src)
   b.licenses=Q("SELECT * FROM fb_licenses WHERE owner_type='company' AND owner_id=?",{b.id});b.locations=Q('SELECT * FROM fb_locations WHERE company_id=?',{b.id});b.receipts=(b.owner or allowed(b,who,'logs')) and Q("SELECT * FROM fb_receipts WHERE owner_type='company' AND owner_id=? AND hidden=0 ORDER BY created DESC LIMIT 100",{b.id}) or {};b.shares=shares(b.id);b.employees=Q('SELECT character_id,rank_id FROM fb_employees WHERE company_id=?',{b.id})
   b.proposals=Q("SELECT * FROM fb_proposals WHERE company_id=? AND status='open'",{b.id})
   b.rights={};for _,k in ipairs(C.permissions) do b.rights[k]=allowed(b,who,k) end
-  if b.owner or b.rights.trade then tradeView(b,who) end
+  if b.owner or b.rights.trade then
+   tradeView(b,who)
+   if GetResourceState('frontier_market')=='started' then
+    local ok,v=pcall(function()return exports.frontier_market:MarketSpecialtyView(src,b.id)end)
+    if ok then b.specialty=v end
+   end
+  end
   if b.owner or b.rights.stock then stockView(b,who) end
   if b.owner or b.rights.finance then local ok,v=eco:GetAccountBalance(account(b));if ok then b.balance=v.balance_minor end end
   if b.owner or b.rights.logs then b.logs=Q('SELECT * FROM fb_logs WHERE company_id=? ORDER BY id DESC LIMIT 100',{b.id}) end
@@ -273,6 +279,11 @@ RegisterNetEvent('frontier_business:action',function(a,d,request)
  busy=true
  local ok,message=pcall(function()
   requireThat(not S('SELECT id FROM fb_jobs LIMIT 1'),'A financial transaction is pending. Try again shortly.')
+  if a=='specialty' then
+   requireThat(GetResourceState('frontier_market')=='started','Market unavailable')
+   local ok,e=exports.frontier_market:MarketSpecialtyAction(src,d.company,d.operation,d)
+   requireThat(ok,e);return e
+  end
   return handle(src,a,d)
  end)
  if not ok then print('[frontier_business] action='..a..' '..tostring(message)) end
@@ -563,6 +574,11 @@ tradeReceipts=function()
    AND NOT EXISTS(SELECT 1 FROM fb_receipts x WHERE x.owner_type=IF(b.id IS NULL,'character','company') AND x.owner_id=%s AND x.reference_id=CONCAT('trade:sale:',s.id))
    LIMIT 100]]):format(actor,actor,actor,actor))
  end
+ Q([[INSERT IGNORE INTO fb_receipts(id,owner_type,owner_id,reference_id,detail,created)
+ SELECT REPLACE(UUID(),'-',''),'company',j.company,CONCAT('market:specialty:',j.id),
+ JSON_OBJECT('item',j.item_id,'quantity',j.quantity,'total',j.amount,'buyer',j.region,'profile',j.profile),UNIX_TIMESTAMP()
+ FROM frontier_market_specialty j WHERE j.state='done'
+ AND NOT EXISTS(SELECT 1 FROM fb_receipts x WHERE x.owner_type='company' AND x.owner_id=j.company AND x.reference_id=CONCAT('market:specialty:',j.id)) LIMIT 100]])
 end
 
 -- Final liquidation is restartable at every state transition. Never delete a paid customer purchase.
@@ -571,6 +587,9 @@ liquidate=function(b,t)
  local expired=tonumber(b.liquidate_until)<=t
  local drained=exports.frontier_trade:DrainBusiness(b.id,expired)
  if not expired or not drained then return false end
+ U("UPDATE frontier_market_specialty SET state='cancelled',completed_at=UTC_TIMESTAMP(),issue='Company closing' WHERE company=? AND state='open'",{b.id})
+ U("UPDATE frontier_market_specialty SET state='refund',issue='Company closing; return buyer funds' WHERE company=? AND state='commission'",{b.id})
+ if S("SELECT id FROM frontier_market_specialty WHERE company=? AND state IN ('pay','goods','settle','refund','commission') LIMIT 1",{b.id}) then return false end
  local farm=GetResourceState('frontier_farming')
  if farm~='missing' and (farm~='started' or exports.frontier_farming:CompanyOrdersPending(b.id) or not exports.frontier_farming:DrainCompany(b.id)) then return false end
  if S("SELECT id FROM fb_retail WHERE seller_type='company' AND seller_id=? AND state IN ('reserve','payment','return') LIMIT 1",{b.id}) then return false end
