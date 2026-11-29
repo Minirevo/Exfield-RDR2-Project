@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS frontier_market_specialty_requests (
  region VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
  category ENUM('weapon','tool','horse') NOT NULL,
  slot_no INT UNSIGNED NOT NULL,
+ batch_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
  profile VARCHAR(48) NOT NULL,
  title VARCHAR(100) NOT NULL,
  min_quality INT UNSIGNED NOT NULL,
@@ -45,5 +46,5 @@ CREATE TABLE IF NOT EXISTS frontier_market_specialty_requests (
  amount INT UNSIGNED NOT NULL,
  expires_at DATETIME(6) NOT NULL,
  UNIQUE KEY ix_specialty_request_day(request_day,region,category,slot_no),
- KEY ix_specialty_request_board(region,expires_at)
+ KEY ix_specialty_request_board(region,expires_at),KEY ix_specialty_request_batch(batch_id)
 ) ENGINE=InnoDB;
