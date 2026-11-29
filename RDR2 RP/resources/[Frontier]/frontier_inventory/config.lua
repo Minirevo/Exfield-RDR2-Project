@@ -35,6 +35,8 @@ InventoryConfig = {
 		frontier_trade = true,
 	},
     Debug = false,
+    -- Apply 012_inventory_delta.sql before enabling. Disable for rollback.
+    DeltaCommits = true,
     Development = true,
     AdminAce = 'frontier.inventory.admin',
     TestStorage = {
