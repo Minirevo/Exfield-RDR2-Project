@@ -80,6 +80,9 @@ local function close(commit)
  end
  token,slots,selected=nil,nil,0;toolSlots=nil;consumables=nil;inventoryGuns=nil;entries={}
 end
+AddEventHandler('frontier_wheel:ledgerDocuments',function()
+ if not blocker() then requestDocuments('documents') end
+end)
 local function renderPage()
  if page=='main' then
   local guns=arms.decorate(inventoryGuns)
@@ -139,6 +142,7 @@ if type(RegisterRawKeymap)=='function' then
  rawAvailable=pcall(RegisterRawKeymap,'frontier_wheel_tab',down,up,0x09,true)
 end
 trace('raw TAB registered: '..tostring(rawAvailable))
+if GetConvarInt('frontier_dev_commands',0)==1 then
 RegisterCommand('frontierwheeltest',function()
  enabled=not enabled;close(false);waitRelease=false;rawHeld=false
  if not enabled then
@@ -147,7 +151,6 @@ RegisterCommand('frontierwheeltest',function()
  notice(enabled and ('Test ON: hold TAB. NUI ready='..tostring(ready)..', raw TAB='..tostring(rawAvailable))
   or 'Test OFF: native wheel restored.')
 end,false)
-RegisterCommand('frontierwheelcancel',function() close(false);waitRelease=true end,false)
 RegisterCommand('frontierwheeldebug',function()
  notice(('enabled=%s ready=%s raw=%s pressed=%d released=%d open=%s blocked=%s'):format(
   tostring(enabled),tostring(ready),tostring(rawAvailable),presses,releases,tostring(opened),blocker() or 'none'))
@@ -161,6 +164,8 @@ RegisterCommand('frontierwheelopen',function()
   enabled=true;manual=true;open()
  end)
 end,false)
+end
+RegisterCommand('frontierwheelcancel',function() close(false);waitRelease=true end,false)
 local function pressed(control)
  return IsControlPressed(0,control) or IsDisabledControlPressed(0,control)
 end
