@@ -101,11 +101,12 @@ end
 local cache,cacheUntil=nil,0
 local function counters()
  if cache and os.time()<cacheUntil then return cache end
- local rows=need(Q([[SELECT f.id AS fixture,f.owner_id AS company,p.item_id,p.price,SUM(s.quantity) AS stock
+ local rows=need(Q([[SELECT f.id AS fixture,f.owner_id AS company,p.item_id,p.price,SUM(s.quantity) AS stock,COALESCE(MAX(rep.rating),50) AS reputation
  FROM fb_prices p JOIN fb_fixtures f ON f.id=p.fixture_id AND f.kind='counter' AND f.owner_type='company'
  JOIN fb_companies b ON b.id=f.owner_id AND b.status='active'
  JOIN frontier_inventory_slots s ON s.container_id=CONCAT('s_business_',f.id) AND s.item_id=p.item_id AND s.instance_id IS NULL
  JOIN frontier_inventory_items i ON i.id=s.item_id AND i.max_stack>1
+ LEFT JOIN (SELECT company,GREATEST(0,LEAST(100,50+SUM(delta))) AS rating FROM frontier_market_commercial_contracts WHERE state='done' GROUP BY company) rep ON rep.company=f.owner_id
  WHERE p.price>0 AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.metadata,'$.medical_department')),'false')<>'true'
  AND NOT EXISTS(SELECT 1 FROM frontier_market_specialty m WHERE m.active_asset=SHA2(CONCAT(f.id,':',p.item_id),256))
  GROUP BY f.id,f.owner_id,p.item_id,p.price]],{}),'Counter catalogue unavailable')
@@ -120,7 +121,7 @@ local function counters()
     local reg=regionOf(info);local price=tonumber(o.price);local h=C.harbour.items[o.item_id]
     if reg and price<=math.ceil(math.max(p.base,h and h.ask*1.6 or 0)*1.5) then
      out[reg]=out[reg] or {};out[reg][o.item_id]=out[reg][o.item_id] or {}
-     table.insert(out[reg][o.item_id],{id=o.fixture..':'..o.item_id,fixture=o.fixture,company=o.company,bank=info.bank,stock=tonumber(o.stock),price=price,maxBatch=100,kind='counter',reputation=50})
+     table.insert(out[reg][o.item_id],{id=o.fixture..':'..o.item_id,fixture=o.fixture,company=o.company,bank=info.bank,stock=tonumber(o.stock),price=price,maxBatch=100,kind='counter',reputation=tonumber(o.reputation) or 50})
     end
    end
   end
@@ -151,6 +152,7 @@ local function population(reg,cycle,due)
   end
  end
  local tx={{query='INSERT INTO frontier_market_v3_demand(cycle_key,region) VALUES(?,?)',values={cycle,reg}}}
+ local baskets={}
  local keys=sorted(offers);local epoch=math.floor(due/900)
  for i=1,#keys do
   local item=keys[(i-1+epoch)%#keys+1];local p=C.products[item]
@@ -163,13 +165,23 @@ local function population(reg,cycle,due)
   for _,line in ipairs(allocation) do
    local o,n=line.offer,line.quantity;local amount=n*o.price
    if o.kind=='npc' then
-    tx[#tx+1]={query=[[INSERT INTO frontier_market_retail(id,cycle_key,site,merchant,payer_type,payer_id,payer_account,merchant_account,amount,`lines`)
-     VALUES(LOWER(UUID()),?, ?,?,'market_population',?,?,?,?,?)]],values={cycle..':'..o.site..':'..item,o.site,o.merchant,reg,wallet.id,o.bank,amount,json.encode({{id=item,quantity=n,unitMinor=o.price}})}}
+    local basket=baskets[o.site] or {merchant=o.merchant,bank=o.bank,lines={}}
+    baskets[o.site]=basket
+    basket.lines[#basket.lines+1]={id=item,quantity=n,unitMinor=o.price}
    else
     tx[#tx+1]={query=[[INSERT IGNORE INTO frontier_market_specialty(id,company,seller_bank,region,category,asset_id,item_id,fixture_id,asset_snapshot,quantity,amount,buyer_bank,profile,mode,state,matched_at)
      VALUES(LOWER(UUID()),?,?,?,'commodity',SHA2(?,256),?,?,'{}',?,?,?,'regional customer batch','counter','pay',UTC_TIMESTAMP())]],
      values={o.company,o.bank,reg,o.id,item,o.fixture,n,amount,wallet.id}}
    end
+  end
+ end
+ for _,site in ipairs(sorted(baskets)) do
+  local b=baskets[site]
+  for start=1,#b.lines,20 do
+   local lines,amount={},0
+   for j=start,math.min(start+19,#b.lines) do local l=b.lines[j];lines[#lines+1]=l;amount=amount+l.quantity*l.unitMinor end
+   tx[#tx+1]={query=[[INSERT INTO frontier_market_retail(id,cycle_key,site,merchant,payer_type,payer_id,payer_account,merchant_account,amount,`lines`)
+    VALUES(LOWER(UUID()),?,?,?,'market_population',?,?,?,?,?)]],values={cycle..':'..site..':'..start,site,b.merchant,reg,wallet.id,b.bank,amount,json.encode(lines)}}
   end
  end
  need(MySQL.transaction.await(tx),'Regional purchase batch failed')
