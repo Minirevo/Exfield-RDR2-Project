@@ -8,8 +8,8 @@ local function profile(src,id)
  local p=core:GetPlayer(src);assert(p and p.frontierCharacterId==id,'Character unavailable')
  local d=p.characterData or {};local out={name=p.name or 'Character',birth=d.dateOfBirth,gender=d.gender}
  if started('frontier_economy') then
-  local ok,a=exports.frontier_economy:GetCharacterAccounts(src)
-  if ok and a.characterId==id then out.cash=a.cash.balance_minor;out.bank=a.bank.balance_minor end
+  local ok,a=exports.frontier_economy:GetLedgerBalances(src)
+  if ok and a.characterId==id then out.cash=a.cash;out.bank=a.bank end
  end
  return out
 end
