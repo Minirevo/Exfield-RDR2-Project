@@ -260,7 +260,7 @@ local function everyday(now)
  local rows=need(Q([[SELECT f.id AS fixture_id,f.owner_id AS company,p.item_id,p.price,CONCAT(f.id,':',p.item_id) AS cursor_key
  FROM fb_prices p JOIN fb_fixtures f ON f.id=p.fixture_id JOIN fb_companies b ON b.id=f.owner_id AND b.status='active'
  WHERE f.kind='counter' AND f.owner_type='company' AND p.price>0
- ORDER BY (CONCAT(f.id,':',p.item_id)<=?),CONCAT(f.id,':',p.item_id) LIMIT 30]],{counterCursor}),'Counter offers unavailable')
+ ORDER BY (CONCAT(f.id,':',p.item_id)<=?),CONCAT(f.id,':',p.item_id) LIMIT ?]],{counterCursor,P.counterMatchBatch}),'Counter offers unavailable')
  for _,o in ipairs(rows) do
   counterCursor=o.cursor_key
   if P.items[o.item_id] and C.products[o.item_id] then
@@ -323,7 +323,7 @@ function MarketSpecialty.step(now,admin)
  local ok,e=pcall(function()
   if now>=nextRecovery then recover();nextRecovery=os.time()+P.recoverySeconds end
   if now>=nextMatch then
-   local rows=need(Q([[SELECT * FROM frontier_market_specialty WHERE state='open' ORDER BY (id<=?),id LIMIT 20]],{cursor}),'Listings unavailable')
+   local rows=need(Q([[SELECT * FROM frontier_market_specialty WHERE state='open' ORDER BY (id<=?),id LIMIT ?]],{cursor,P.specialtyMatchBatch}),'Listings unavailable')
    for _,o in ipairs(rows) do cursor=o.id;tryMatch(o) end
    generateBoard()
    everyday(now)
