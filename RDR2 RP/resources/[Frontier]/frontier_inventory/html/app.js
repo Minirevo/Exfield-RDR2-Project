@@ -156,6 +156,7 @@ function showContext(ev,side,slot,item){
  if(side!=='player')menu.append(makeButton('Return to satchel',()=>{hideContext();transfer({side,slot},'player',null,item.quantity)}));
  if(item.quantity>1&&side!=='belt')menu.append(makeButton('Split stack',()=>{hideContext();el('quantity').value=String(Math.floor(item.quantity/2));itemAction('split')}));
  if(side==='player'&&item.drop)menu.append(makeButton('Drop selected quantity',()=>{hideContext();itemAction('drop')}));
+ menu.style.left=Math.max(4,Math.min(ev.clientX,window.innerWidth-menu.offsetWidth-4))+'px';menu.style.top=Math.max(4,Math.min(ev.clientY,window.innerHeight-menu.offsetHeight-4))+'px';
 }
 function showSlots(side, box) {
     const list = el(side + '-slots');
