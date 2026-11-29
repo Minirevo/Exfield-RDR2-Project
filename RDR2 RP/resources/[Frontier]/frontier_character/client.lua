@@ -17,7 +17,7 @@ local actions={
  documents={resource='frontier_wheel',event='frontier_wheel:ledgerDocuments',closeRoute='docsClose'},
  medical={resource='frontier_medical',command='medical'},
  medicalbills={resource='frontier_medical',command='medicalbills',closeRoute='hospitalClose'},
- bank={resource='frontier_economy',command='frontier_bank'},
+ bank={resource='frontier_economy',command='frontier_bank',closeRoute='bankClose'},
 }
 local pages={character=true,inventory=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,settings=true}
 local function send(d)SendNUIMessage(d)end
@@ -99,6 +99,9 @@ RegisterNUICallback('launch',function(d,cb)
   end)
  end
  cb({ok=true})
+end)
+AddEventHandler(E..'dismiss',function(resource,t)
+ if handoff and handoff.resource==resource and handoff.token==t then cancelHandoff() end
 end)
 AddEventHandler(E..'return',function(resource,t)
  if not handoff or handoff.resource~=resource or handoff.token~=t then return end
