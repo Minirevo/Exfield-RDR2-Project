@@ -17,7 +17,7 @@ end
 function Inventory.Db(method, statement, args)
     local ok, value = pcall(MySQL[method].await, statement, args)
     if not ok then
-        Inventory.Log('ERROR', 'Inventory database operation failed', { method = method })
+        Inventory.Log('ERROR', 'Inventory database operation failed', { method = method, issue = tostring(value):sub(1,300) })
         return false, 'database_error'
     end
     return true, value
@@ -35,6 +35,8 @@ function Inventory.Ensure(id, kind, slots, grams)
     ]], { id, kind, slots, grams })
 end
 
+-- Weak-key original slot snapshots never escape this module or survive a load.
+local originals=setmetatable({}, {__mode='k'})
 function Inventory.Load(id)
     local ok, rows = Inventory.Db('query', [[
         SELECT c.id, c.kind, c.slot_limit, c.weight_limit, c.revision, c.label, c.access_ace,
@@ -56,6 +58,11 @@ function Inventory.Load(id)
                 metadata = row.metadata, instance = row.instance_id }
         end
     end
+    local before={}
+    for slot,r in pairs(container.slots) do
+        before[slot]={item=r.item,quantity=r.quantity,metadata=r.metadata,instance=r.instance}
+    end
+    originals[container]={revision=container.revision,slots=before}
     return true, container
 end
 
@@ -69,13 +76,27 @@ function Inventory.Replay(key, actor, fingerprint)
     return true, true
 end
 
+local function same(a,b)
+    return a and b and a.item==b.item and a.quantity==b.quantity and a.metadata==b.metadata and a.instance==b.instance
+end
 local function commitContainers(key, actor, fingerprint, routine, ...)
     local changes = {}
+    local delta=InventoryConfig.DeltaCommits~=false
+    for _,container in ipairs({...}) do
+        local before=originals[container]
+        if not before or before.revision~=container.revision then delta=false;break end
+    end
+    if delta then routine='CALL frontier_inventory_delta_v2(?, ?, ?, ?)' end
 
     for _, container in ipairs({ ... }) do
-        local entries = {}
-
+        local entries,removed = {},{}
+        local before=delta and originals[container].slots or nil
+        if before then
+            for slot,row in pairs(before) do if not same(row,container.slots[slot]) then removed[#removed+1]=slot end end
+            table.sort(removed)
+        end
         for slot, row in pairs(container.slots) do
+            if not before or not same(row,before[slot]) then
             entries[#entries + 1] = {
                 slot = slot,
                 item = row.item,
@@ -83,12 +104,15 @@ local function commitContainers(key, actor, fingerprint, routine, ...)
                 metadata = row.metadata,
                 instance = row.instance
             }
+            end
         end
+        table.sort(entries,function(a,b)return a.slot<b.slot end)
 
         changes[#changes + 1] = {
             id = container.id,
             revision = container.revision,
-            entries = entries
+            entries = entries,
+            removed = delta and removed or nil
         }
     end
 
@@ -98,9 +122,9 @@ local function commitContainers(key, actor, fingerprint, routine, ...)
 
     local payload = json.encode(changes)
 
-    Inventory.Log('WARN', 'Inventory commit diagnostic: sending SQL payload', {
+    Inventory.Log('DEBUG', 'Inventory commit diagnostic', {
         key = key,
-        payload = payload,
+        bytes = #payload,
         routine = routine,
         containers = #changes
     })
@@ -123,7 +147,7 @@ local function commitContainers(key, actor, fingerprint, routine, ...)
         return false, 'database_error'
     end
 
-    Inventory.Log('WARN', 'Inventory SQL procedure response', {
+    Inventory.Log('DEBUG', 'Inventory SQL procedure response', {
         code = row.code,
         replayed = row.replayed
     })
