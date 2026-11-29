@@ -61,6 +61,7 @@ function glyph(item){if(item.classification==='longgun')return '╾━';if(item.
 function stackCompatible(a,b){
  return Boolean(a&&b&&!a.instance&&!b.instance&&a.item===b.item&&a.metadata===b.metadata&&Number(a.maxStack)>1);
 }
+function stackLimit(box,item){return box?.commercial&&item?.bulkEligible?100000000:Number(item?.maxStack||1)}
 function targetFor(side,item,qty,skip,emptyOnly=false){
  const box=data[side];if(!box)return null;
  const entries=rows(box.slots);
@@ -69,7 +70,7 @@ function targetFor(side,item,qty,skip,emptyOnly=false){
   return allowed.find(i=>i!==skip&&(!itemAt(box,i)||(!emptyOnly&&stackCompatible(item,itemAt(box,i))&&itemAt(box,i).quantity<(box.ammoCapacity||30))))||null;
  }
  if(!emptyOnly){
-  const same=entries.find(e=>Number(e.slot)!==skip&&stackCompatible(item,e)&&e.quantity+qty<=Number(item.maxStack));
+  const same=entries.find(e=>Number(e.slot)!==skip&&stackCompatible(item,e)&&e.quantity<stackLimit(box,item));
   if(same)return Number(same.slot);
  }
  for(let i=1;i<=box.capacity;i++)if(i!==skip&&!itemAt(box,i))return i;
@@ -85,6 +86,7 @@ function transfer(from,to,target,qty,split=false){
  if(to==='belt'&&!item.beltEligible){el('message').textContent='Only tools can be placed on the belt.';return}
  if(action==='store'&&!item.store){el('message').textContent='This item cannot be stored.';return}
  if(!Number.isInteger(qty)||qty<1||qty>item.quantity){el('message').textContent=text.invalidQuantity;return}
+ if(from.side===to&&data[to]?.commercial&&item.bulkEligible&&(split||qty<item.quantity)){el('message').textContent='Commercial commodities remain consolidated.';return}
  const dest=target||targetFor(to,item,qty,from.side===to?from.slot:null,split);
  if(to==='equipment'&&dest){
   const cls=item.classification,expected=dest===1?'longgun':dest===2?'sidearm':'ammo';
@@ -96,9 +98,10 @@ function transfer(from,to,target,qty,split=false){
  const existing=itemAt(data[to],dest);
  if(existing){
   if(split||!stackCompatible(item,existing)){el('message').textContent='These items cannot be stacked.';return}
-  qty=Math.min(qty,Number(item.maxStack)-existing.quantity);
+  qty=Math.min(qty,stackLimit(data[to],item)-existing.quantity);
   if(qty<=0){el('message').textContent='Destination stack is already full.';return}
  }
+ if(!existing&&to!=='equipment'&&!item.instance)qty=Math.min(qty,stackLimit(data[to],item));
  submit(action,{slot:from.slot,target:dest,quantity:qty});
 }
 function choose(side,slot){
