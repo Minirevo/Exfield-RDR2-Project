@@ -85,29 +85,33 @@ function MarketCommercial.diagnostics()
  return out
 end
 
+local freightCursor={}
 function MarketCommercial.planFreight(merchant)
- if GetResourceState('frontier_logistics')~='started' then return true end
- local dest=C.depotPoints[merchant];if not dest then return true end
+ local logistics=GetResourceState('frontier_logistics')=='started'
+ local dest=C.depotPoints[merchant]
  local rows=Q([[SELECT d.id,d.quantity,r.item_id,r.bank_id,c.seller_id,s.supplier,cs.point_json,
-  g.grams FROM frontier_trade_deliveries d JOIN frontier_trade_contracts c ON c.id=d.contract_id
+  g.grams FROM frontier_market_delivery_queue q STRAIGHT_JOIN frontier_trade_deliveries d ON d.id=q.delivery_id JOIN frontier_trade_contracts c ON c.id=d.contract_id
   JOIN frontier_trade_requests r ON r.id=c.request_id JOIN frontier_market_procurement p ON p.request_id=r.id
   LEFT JOIN frontier_market_supply s ON s.delivery_id=d.id
   LEFT JOIN frontier_market_company_supply cs ON cs.delivery_id=d.id
   JOIN frontier_inventory_items g ON g.id=r.item_id
   LEFT JOIN frontier_market_freight f ON f.delivery_id=d.id
-  WHERE r.buyer_id=? AND d.state='complete' AND d.claimed_at IS NULL AND f.id IS NULL
-  AND (s.delivery_id IS NOT NULL OR cs.delivery_id IS NOT NULL) ORDER BY d.id LIMIT 20]],{merchant})
+  WHERE q.merchant=? AND r.buyer_id=q.merchant AND p.merchant=q.merchant AND d.state='complete' AND d.claimed_at IS NULL AND f.id IS NULL
+  ORDER BY (q.delivery_id<=?),q.delivery_id LIMIT 5]],{merchant,freightCursor[merchant] or ''})
  if not rows then return false end
  if #rows==0 then return true end
- local ok,counts=exports.frontier_inventory:MarketStock(merchant);if not ok then return false end
+ local counts={}
+ if logistics and dest then local ok,v=exports.frontier_inventory:MarketStock(merchant);if not ok then return false end;counts=v end
  local scheduled=0
  for _,r in ipairs(rows) do
+  freightCursor[merchant]=r.id
+  local routed=false
   local origin=r.point_json and json.decode(r.point_json) or C.depotPoints[r.supplier]
   local region=C.merchants[merchant].region
   local demand=math.max(1,math.floor(C.regions[region].population*C.products[r.item_id].demand/100))
   local critical=(counts[r.item_id] or 0)<=demand*C.stockPolicy.criticalTicks
   if C.supply.producers[merchant] then critical=(counts[r.item_id] or 0)<(C.supply.producers[merchant].inputs[r.item_id] and C.supply.producers[merchant].inputs[r.item_id].minOrder or 12) end
-  if origin and not critical then
+  if logistics and dest and origin and not critical then
    local distance=math.sqrt((origin.x-dest.x)^2+(origin.y-dest.y)^2+(origin.z-dest.z)^2)
    if distance>=C.commercial.freightMinDistance then
     local id=uuid();local n=tonumber(r.quantity);local reward=math.min(2500,200+math.floor(distance/5)+n*2)
@@ -119,10 +123,12 @@ function MarketCommercial.planFreight(merchant)
       VALUES(?,'market',?,?,?,?,?,?,'fund',?,?)]],values={id,merchant,r.bank_id,r.supplier or 'company_wholesale',merchant,reward,payload,os.time()+C.commercial.freightWait,os.time()}}
     })
     if not saved then print('[frontier_market/freight] Could not schedule '..r.id);return false end
-    scheduled=scheduled+1
-    if scheduled>=C.performance.freightPerPass then return false end
+    routed=true;scheduled=scheduled+1
    end
   end
+  if not routed then T:ClaimMarketDelivery(merchant,r.id) end
+  if scheduled>=C.performance.freightPerPass then break end
+  Wait(0)
  end
  return true
 end
