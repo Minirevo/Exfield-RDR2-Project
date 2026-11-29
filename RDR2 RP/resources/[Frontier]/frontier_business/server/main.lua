@@ -799,7 +799,7 @@ exports('MarketSpecialtySeller',function(id,category,fid)
  elseif category=='horse' then if not (licensed('agriculture') or licensed('commerce')) then return nil end
  elseif category=='commodity' then if not (licensed('commerce') or licensed('manufacturing') or licensed('agriculture')) then return nil end
  else return nil end
- if category=='horse' then return {bank=account(b),name=b.name} end
+ if category=='horse' or (fid=='' and category~='commodity') then return {bank=account(b),name=b.name} end
  local f=fixture(fid)
  if not f or f.owner_type~='company' or f.owner_id~=id or f.kind~=(category=='commodity' and 'counter' or 'storage') then return nil end
  local p=validFixture(f);if not p then return nil end
