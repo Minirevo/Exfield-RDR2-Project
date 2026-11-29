@@ -12,9 +12,13 @@ jobs:
       - name: Validate Lua and JavaScript
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
-          for resource in frontier_character frontier_ui frontier_wheel frontier_property frontier_skills frontier_economy frontier_medical frontier_jobs frontier_core frontier_business frontier_inventory frontier_hud frontier_production frontier_farming; do
+          for resource in frontier_character frontier_ui frontier_wheel frontier_property frontier_skills frontier_economy frontier_medical frontier_jobs frontier_core frontier_business frontier_inventory frontier_hud frontier_production frontier_farming frontier_market frontier_trade frontier_shops frontier_logistics; do
             find "$resource" -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
           done
+          (cd frontier_market && lua5.4 tests/v3.lua)
+          (cd frontier_inventory && lua5.4 tests/commodity_v3.lua)
+          node --check frontier_trade/html/app.js
+          node --check frontier_business/html/app.js
           node --check frontier_character/html/app.js
           node --check frontier_inventory/html/app.js
           node --check frontier_logistics/html/app.js
