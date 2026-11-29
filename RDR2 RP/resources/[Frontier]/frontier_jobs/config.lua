@@ -30,3 +30,11 @@ JobsConfig={
   gather_pickaxe_job={name='Loaned mining pickaxe',grams=2500}
  }
 }
+
+-- Delivery depots reuse existing town notice boards and the butcher employer.
+-- No new physical NPCs; routes and arrival checks use the existing locations.
+JobsConfig.marketDepots={
+ valentine_store='valentine',valentine_butcher='butcher',blackwater_store='blackwater',
+ valentine_baker='valentine',rhodes_mill='rhodes'
+}
+JobsConfig.marketBatch=10

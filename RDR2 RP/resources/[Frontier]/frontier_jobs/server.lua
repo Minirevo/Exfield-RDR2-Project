@@ -133,6 +133,36 @@ end
 local function publicPostings()
  return Q("SELECT j.id,j.kind,j.title,j.description,j.employer,j.town,j.reward,j.expires FROM frontier_jobs_contracts j JOIN fb_companies c ON c.id=j.company WHERE j.state='open' AND j.expires>? AND c.status='active' ORDER BY j.created DESC LIMIT 100",{now()})
 end
+local function marketLocation(merchant)
+ local id=C.marketDepots[merchant]
+ return id,id and (C.employers[id] or C.boards[id])
+end
+local function marketView(src,v,data)
+ data.marketWork={};data.marketHistory={}
+ if GetResourceState('frontier_trade')~='started' then return end
+ local ok,err=pcall(function()
+  if v.mode=='board' or v.mode=='employer' or v.mode=='personal' then
+   local rows=Q([[SELECT r.id,r.buyer_id AS merchant,m.name AS employer,r.item_id,r.quantity-r.settled_quantity AS remaining,COALESCE(r.quote_minor,r.price_minor) AS quote
+    FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id JOIN frontier_market_merchants m ON m.id=p.merchant
+    WHERE r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP() AND r.quantity>r.settled_quantity
+    ORDER BY r.expires_at,r.id LIMIT 100]])
+   local counts={};local pos=position(src)
+   for _,r in ipairs(rows or {}) do
+    local id,loc=marketLocation(r.merchant)
+    if loc and (v.mode~='employer' or id==v.place) then
+     if counts[r.item_id]==nil then local good,n=inv:GetItemCount(src,r.item_id);counts[r.item_id]=good and n or 0 end
+     r.depot=id;r.depotName=loc.name;r.near=R.near(pos,loc,C.employers[id] and C.employerReach or C.reach)
+     r.owned=counts[r.item_id];r.maxBatch=math.min(C.marketBatch,tonumber(r.remaining));data.marketWork[#data.marketWork+1]=r
+    end
+   end
+  end
+  data.marketHistory=Q([[SELECT j.delivery_id,j.merchant,m.name AS employer,j.item_id,j.quantity,j.unit_minor,d.state,d.claimed_at,
+   CAST(o.id AS CHAR) AS receipt FROM frontier_market_job_deliveries j JOIN frontier_trade_deliveries d ON d.id=j.delivery_id
+   JOIN frontier_market_merchants m ON m.id=j.merchant LEFT JOIN frontier_economy_operations o ON o.actor='trade:escrow' AND o.request_key=CONCAT(j.delivery_id,':delivery') AND o.completed=1
+   WHERE j.worker=? ORDER BY j.created_at DESC,j.delivery_id LIMIT 50]],{v.who}) or {}
+ end)
+ if not ok then data.marketIssue='Market work temporarily unavailable';print('[frontier_jobs/market] '..tostring(err)) end
+end
 local function view(src,v)
  if sessions[src]~=v or not validView(src,v) then sessions[src]=nil;TriggerClientEvent(E..'close',src);return end
  local data={ticket=v.ticket,mode=v.mode,place=v.place,boards=C.boards,employers=C.employers,jobs={},postings={},mine={},companyJobs={},applications={},canFund=false}
@@ -177,6 +207,7 @@ local function view(src,v)
   local online={};for _,pl in pairs(core:GetPlayers()) do online[pl.frontierCharacterId]=pl.source end
   for _,a in ipairs(data.applications) do a.online=online[a.character_id] end
  end
+ marketView(src,v,data)
  if sessions[src]==v and validView(src,v) then TriggerClientEvent(E..'view',src,data) end
 end
 local function run(src,fn)
@@ -237,6 +268,17 @@ local function action(src,v,op,d)
  if op=='acceptNpc' then return acceptNpc(src,v,d) end
  if op=='post' then return post(src,v,d) end
  if op=='refresh' then return 'Refreshed.' end
+ if op=='marketDeliver' then
+  need(v.mode~='manage' and R.uuid(d.id) and R.integer(d.quantity,1,C.marketBatch) and R.integer(d.quote,1,10000),'Invalid delivery.')
+  local r=need(S([[SELECT r.buyer_id,r.item_id FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
+   WHERE r.id=? AND r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP()]],{d.id}),'Order no longer available.')
+  local depot,loc=marketLocation(r.buyer_id)
+  need(loc and near(src,loc,C.employers[depot] and C.employerReach or C.reach),'Visit the delivery depot first.')
+  local ok,count=inv:GetItemCount(src,r.item_id);need(ok and count>=d.quantity,'Not enough goods in your satchel.')
+  need(validView(src,v) and cid(src)==v.who and near(src,loc,C.employers[depot] and C.employerReach or C.reach),'Session or location changed.')
+  local accepted,why=exports.frontier_trade:SubmitMarketJob(src,d.id,r.buyer_id,d.quantity,d.quote)
+  return accepted and 'Delivery queued. Bank payment follows stock verification; refresh Market work for status.' or ('Delivery not accepted: '..tostring(why))
+ end
  if op=='historyPage' then need(R.integer(d.page,1,1000000),'Invalid history page.');v.historyPage=d.page;return 'History updated.' end
  local j=need(row(d.id),'Posting or contract unavailable.')
  if op=='acceptTask' or op=='apply' then

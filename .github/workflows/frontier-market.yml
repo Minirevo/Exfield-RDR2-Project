@@ -32,3 +32,7 @@ jobs:
           node --check html/app.js
           cd ../frontier_production
           for f in *.lua server/*.lua; do luac5.4 -p "$f"; done
+          cd ../frontier_jobs
+          for f in *.lua; do luac5.4 -p "$f"; done
+          lua5.4 tests/rules.lua
+          node --check html/app.js

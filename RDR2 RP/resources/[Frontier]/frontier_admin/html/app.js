@@ -87,8 +87,8 @@ function retail(){
 function supply(){
  const v=data.supply?.data;
  $('supplyTime').textContent=v?'Last read: '+time(v.asOf)+(data.supply?.issue?' · stale':''):'Unavailable';
- const p=$('producerStock'),o=$('supplyOrders'),d=$('supplyDeliveries'),j=$('manufactureJournal');
- for(const parent of [p,o,d,j])parent.replaceChildren();
+ const p=$('producerStock'),o=$('supplyOrders'),d=$('supplyDeliveries'),j=$('manufactureJournal'),w=$('marketJobs');
+ for(const parent of [p,o,d,j,w])parent.replaceChildren();
  const name=id=>data.market?.merchants?.[id]?.name|| (id==='market_external'?'External imports':id);
  const goods=id=>data.market?.products?.[id]?.name||id;
  const counts=obj=>Object.entries(obj||{}).map(([id,n])=>goods(id)+' × '+number(n)).join(', ')||'Empty';
@@ -104,11 +104,12 @@ function supply(){
   row(d,[name(r.supplier),name(r.buyer_id),r.source_kind,goods(r.item_id)+' × '+number(r.quantity),money(Number(r.quantity)*Number(r.unit_minor)),state,[e?e.stage+': '+e.reason:'',retry].filter(Boolean).join(' · ')||'—',r.delivery_id])
  }
  $('deliveryWorker').textContent=v?.worker?(v.worker.issue?'Worker error: '+v.worker.issue:'Delivery worker last poll: '+time(v.worker.lastRun)+(Number.isFinite(v.databaseOffset)?' · DB offset '+number(v.databaseOffset/60)+' min':'')):'Delivery worker diagnostics unavailable';
+ for(const r of Array.isArray(v?.jobs)?v.jobs:[])row(w,[r.worker,name(r.merchant),goods(r.item_id)+' × '+number(r.quantity),money(Number(r.quantity)*Number(r.unit_minor)),r.claimed_at?'Received':r.state==='complete'?'Paid · awaiting collection':r.state,r.delivery_id]);
  for(const r of Array.isArray(v?.manufacture)?v.manufacture:[]){
   let input={};try{input=typeof r.inputs_json==='string'?JSON.parse(r.inputs_json):r.inputs_json||{}}catch{}
   row(j,[name(r.merchant),r.recipe,counts(input),goods(r.item_id)+' × '+number(r.quantity),number(r.batches),r.state])
  }
- for(const [parent,n,msg] of [[p,6,'Manufacturers unavailable.'],[o,6,'No outstanding procurement.'],[d,8,'No NPC deliveries yet.'],[j,6,'No production batches yet.']]){
+ for(const [parent,n,msg] of [[p,6,'Manufacturers unavailable.'],[o,6,'No outstanding procurement.'],[d,8,'No NPC deliveries yet.'],[j,6,'No production batches yet.'],[w,6,'No market employment deliveries yet.']]){
   if(!parent.children.length){const tr=el('tr'),td=el('td','empty',v?msg:'Supply data unavailable.');td.colSpan=n;tr.append(td);parent.append(tr)}
  }
 }

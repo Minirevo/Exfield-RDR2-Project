@@ -96,6 +96,8 @@ local function read()
  local clock=S([[SELECT TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),CURRENT_TIMESTAMP()) AS offset_seconds]])
  if clock then out.databaseOffset=tonumber(clock.offset_seconds) end
  local got,claims=T:MarketClaimDiagnostics();if got then out.claimErrors=claims end
+ out.jobs=need(Q([[SELECT j.worker,j.merchant,j.item_id,j.quantity,j.unit_minor,d.state,d.claimed_at,j.delivery_id FROM frontier_market_job_deliveries j
+ JOIN frontier_trade_deliveries d ON d.id=j.delivery_id ORDER BY j.created_at DESC,j.delivery_id LIMIT 40]]),'Market employment overview unavailable')
  out.manufacture=need(Q([[SELECT merchant,recipe,inputs_json,item_id,quantity,batches,state FROM frontier_market_manufacture ORDER BY created_at DESC,id LIMIT 30]]),'Manufacture overview unavailable')
  return out
 end

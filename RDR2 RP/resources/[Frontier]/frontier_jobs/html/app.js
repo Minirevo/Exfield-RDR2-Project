@@ -47,6 +47,29 @@ function board(p){
  if(data.mode==='board')for(const j of data.postings){const a=article(p,j.title,j.description,j.employer+' · '+data.boards[j.town]?.name+' · '+(j.kind==='task'?cash(j.reward)+' reserved':'Recruitment')),b=actions(a);waypoint(b,j.town);
  if(j.kind==='task')btn(b,'Accept task',()=>confirmDo('Accept this one-time task?', 'acceptTask',{id:j.id}));else{const msg=field(a,'Application message','textarea');btn(a,'Apply',()=>send('apply',{id:j.id,message:msg.value}))}}
 }
+function marketWork(p){
+ el('h2','Market delivery work',p);
+ el('p','Real funded orders. Bring up to 10 items to the delivery depot; no reservation until submission. Payment goes to your bank after verification. Agricultural goods require the existing license.',p);
+ if(data.marketIssue)el('p',data.marketIssue,p);
+ for(const r of data.marketWork||[]){
+  const a=article(p,r.employer+' — '+r.item_id,'Deliver to '+r.depotName+' · '+r.remaining+' units still requested',cash(r.quote)+' per unit · '+r.owned+' in satchel'),b=actions(a);
+  waypoint(b,r.depot);
+  const max=Math.min(Number(r.maxBatch),Number(r.owned)),n=field(a,'Delivery quantity','number');
+  n.min='1';n.max=String(Math.max(1,max));n.value=String(Math.max(1,max));
+  btn(b,'Submit delivery',()=>{
+   const quantity=Number(n.value);
+   if(!Number.isInteger(quantity)||quantity<1||quantity>max){$('status').textContent='Choose a valid quantity.';return}
+   send('marketDeliver',{id:r.id,quantity,quote:Number(r.quote)})
+  },!r.near||max<1);
+  if(!r.near)el('p','Travel to the marked depot to submit.',a);
+ }
+ if(!(data.marketWork||[]).length)el('p','No currently available market delivery work. Refresh to check.',p);
+ el('h2','Recent market deliveries',p);
+ for(const j of data.marketHistory||[]){
+  const state=j.state==='complete'?(j.claimed_at?'Received':'Paid · awaiting collection'):j.state==='stock'?'Stock verification':j.state==='payment'?'Payment pending':j.state;
+  article(p,j.employer+' — '+j.quantity+' × '+j.item_id,state+' · '+cash(Number(j.quantity)*Number(j.unit_minor))+' bank'+(j.receipt?' · Receipt '+j.receipt:''),'Delivery '+j.delivery_id);
+ }
+}
 function mine(p){for(const j of data.mine){const isDelivery=j.kind==='npc'&&['active','loaning'].includes(j.state);const a=isDelivery?delivery(p,j):article(p,j.title,j.description,(stateLabel[j.state]||j.state)+' · '+cash(j.reward)+' cash'+(j.receipt?' · Receipt '+j.receipt:'')),b=actions(a);
  if(j.kind==='npc'){if(!isDelivery)waypoint(b,j.employer);}
  else if(j.town)waypoint(b,j.town);
@@ -77,10 +100,10 @@ function manage(p){const a=article(p,'Create advertisement','Recruitment or a fu
 }
 function applications(p){for(const a of data.applications){const x=article(p,a.name+' — '+a.title,a.message,a.state+(a.online?' · Player ID '+a.online:' · Offline')),b=actions(x);if(a.state==='pending'){btn(b,'Mark contacted',()=>send('application',{id:a.posting,character:a.character_id,decision:'contacted'}));btn(b,'Decline',()=>send('application',{id:a.posting,character:a.character_id,decision:'declined'}))}}el('p','Use the existing Business employee invitation workflow to hire applicants.',p)}
 function render(){if(!data)return;const p=$('content'),n=$('tabs');p.replaceChildren();n.replaceChildren();$('title').textContent=data.mode==='manage'?data.company.name+' employment':data.mode==='board'?data.boards[data.place].name:data.mode==='employer'?data.employers[data.place].name:'My work contracts';
- const personal=[['mine','Active jobs ('+data.mine.length+')'],['history','Contract history']];
+ const personal=[['mine','Active jobs ('+data.mine.length+')'],['marketWork','Market work'],['history','Contract history']];
  const tabs=data.mode==='manage'?[['manage','Advertisements'],['applications','Applications'],...personal]:data.mode==='personal'?personal:[['board','Available work'],...personal];
  if(!tabs.some(t=>t[0]===tab))tab=tabs[0][0];for(const [id,t] of tabs){const b=btn(n,t,()=>{tab=id;render()});if(id===tab)b.className='active'}
- ({board,mine,history,manage,applications})[tab](p);if(!p.children.length)el('p',tab==='mine'?'You have no active jobs.':'No entries yet.',p)}
+ ({board,mine,marketWork,history,manage,applications})[tab](p);if(!p.children.length)el('p',tab==='mine'?'You have no active jobs.':'No entries yet.',p)}
 function close(){unlock();document.body.hidden=true;post('close').catch(()=>{})}
 $('close').onclick=close;$('refresh').onclick=()=>send('refresh');
 $('clearRoute').onclick=()=>post('clearRoute').then(r=>{$('status').textContent=r.ok?'Employment route cleared.':'Unable to clear route.'});

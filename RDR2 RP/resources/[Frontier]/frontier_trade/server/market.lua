@@ -53,3 +53,25 @@ exports('CloseMarketSupplyContracts',function()
  end
  return true
 end)
+
+-- Employment is another entry point into funded market procurement.
+exports('SubmitMarketJob',function(src,request,merchant,qty,quote)
+ if GetInvokingResource()~='frontier_jobs' then return false,'forbidden' end
+ if type(src)~='number' or type(request)~='string' or #request~=36 or not request:match('^[a-f0-9-]+$')
+ or type(merchant)~='string' or #merchant>48 or type(qty)~='number' or qty%1~=0 or qty<1 or qty>10
+ or type(quote)~='number' or quote%1~=0 or quote<1 or quote>10000 then return false,'invalid_request' end
+ local who=exports.frontier_core:GetPlayerCharacterId(src)
+ if not who then return false,'character_unavailable' end
+ local r=S([[SELECT r.item_id FROM frontier_trade_requests r JOIN frontier_market_procurement p ON p.request_id=r.id
+ WHERE r.id=? AND p.merchant=? AND r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP()]],{request,merchant})
+ if not r then return false,'order_unavailable' end
+ if TradeConfig.Agricultural[r.item_id] and (GetResourceState('frontier_business')~='started' or not exports.frontier_business:VerifyLicense('character',who,'agriculture')) then return false,'Agriculture license required' end
+ local ok,a=exports.frontier_economy:GetCharacterAccounts(src)
+ if not ok or a.characterId~=who then return false,'bank_unavailable' end
+ local contract,delivery=uuid(),uuid()
+ if not contract or not delivery or exports.frontier_core:GetPlayerCharacterId(src)~=who then return false,'character_changed' end
+ local out=Q('CALL frontier_market_job_dispatch(?,?,?,?,?,?,?,?)',{request,contract,delivery,who,a.bank.id,qty,quote,merchant})
+ local code=out and out[1] and out[1][1] and out[1][1].code
+ if code~='ok' then return false,code or 'dispatch_failed' end
+ return true,delivery
+end)

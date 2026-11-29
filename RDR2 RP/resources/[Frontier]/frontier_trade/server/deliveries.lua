@@ -173,6 +173,12 @@ local function step(row)
 end
 
 local function run()
+    -- Release the remaining wholesale order after a small employment delivery.
+    -- The same Trade cancellation procedure protects in-flight goods/payment.
+    local finishedJobs=db('query',[[SELECT c.id,c.seller_id FROM frontier_market_job_deliveries j
+     JOIN frontier_trade_deliveries d ON d.id=j.delivery_id JOIN frontier_trade_contracts c ON c.id=j.contract_id
+     WHERE d.state IN ('complete','rejected') AND c.state='active' AND c.active_delivery IS NULL LIMIT 30]])
+    if finishedJobs then for _,j in ipairs(finishedJobs) do procedure('cancel',j.id,nil,j.seller_id) end end
     local expired = db('query', [[
         SELECT id FROM frontier_trade_contracts WHERE state='active' AND due_at<=UTC_TIMESTAMP()
           AND active_delivery IS NULL ORDER BY due_at,id LIMIT 20
