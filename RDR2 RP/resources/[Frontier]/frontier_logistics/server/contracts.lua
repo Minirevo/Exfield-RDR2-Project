@@ -143,8 +143,17 @@ local function marketFreight(c,d)
   local ok,e=L.ECO:MarketFreightPayment(c.id,'refund');L.check(ok,e);update(c,c.state=='refund' and 'cancelled' or 'complete',c.issue)
  end
 end
+local marketCursor,playerCursor,nextMarket='','',0
 function L.contractTick()
- for _,c in ipairs(L.Q("SELECT * FROM fl_contracts WHERE state NOT IN ('complete','cancelled','failed','wreck') AND (state NOT IN ('open','pickup','in_transit') OR (state IN ('open','pickup') AND deadline<=UNIX_TIMESTAMP())) ORDER BY created_at,id LIMIT 100")) do
+ local due="state NOT IN ('complete','cancelled','failed','wreck') AND (state NOT IN ('open','pickup','in_transit') OR (state IN ('open','pickup') AND deadline<=UNIX_TIMESTAMP()))"
+ local rows=L.Q("SELECT * FROM fl_contracts WHERE customer_type<>'market' AND "..due.." ORDER BY (id<=?),id LIMIT 3",{playerCursor}) or {}
+ if L.now()>=nextMarket then
+  local market=L.Q("SELECT * FROM fl_contracts WHERE customer_type='market' AND "..due.." ORDER BY (id<=?),id LIMIT 2",{marketCursor})
+  nextMarket=L.now()+5
+  for _,c in ipairs(market or {}) do rows[#rows+1]=c end
+ end
+ for _,c in ipairs(rows) do
+  if c.customer_type=='market' then marketCursor=c.id else playerCursor=c.id end
   local ok,err=pcall(function()
    local d=json.decode(c.payload)
    if c.customer_type=='market' then marketFreight(c,d);return end
@@ -183,7 +192,7 @@ function L.contractTick()
     update(c,'cancelled',c.issue)
    end
   end)
-  if not ok then L.U('UPDATE fl_contracts SET issue=? WHERE id=?',{tostring(err):sub(1,255),c.id}) end
+  if not ok then local msg=tostring(err):sub(1,255);if msg~=c.issue then L.U('UPDATE fl_contracts SET issue=? WHERE id=?',{msg,c.id}) end end
  end
 end
 exports('StockBound',function(id)
