@@ -85,8 +85,8 @@ function MarketCommercial.diagnostics()
 end
 
 function MarketCommercial.planFreight(merchant)
- if GetResourceState('frontier_logistics')~='started' then return end
- local dest=C.depotPoints[merchant];if not dest then return end
+ if GetResourceState('frontier_logistics')~='started' then return true end
+ local dest=C.depotPoints[merchant];if not dest then return true end
  local rows=Q([[SELECT d.id,d.quantity,r.item_id,r.bank_id,c.seller_id,s.supplier,cs.point_json,
   g.grams FROM frontier_trade_deliveries d JOIN frontier_trade_contracts c ON c.id=d.contract_id
   JOIN frontier_trade_requests r ON r.id=c.request_id JOIN frontier_market_procurement p ON p.request_id=r.id
@@ -95,7 +95,8 @@ function MarketCommercial.planFreight(merchant)
   JOIN frontier_inventory_items g ON g.id=r.item_id
   LEFT JOIN frontier_market_freight f ON f.delivery_id=d.id
   WHERE r.buyer_id=? AND d.state='complete' AND d.claimed_at IS NULL AND f.id IS NULL
-  AND (s.delivery_id IS NOT NULL OR cs.delivery_id IS NOT NULL) ORDER BY d.id LIMIT 20]],{merchant}) or {}
+  AND (s.delivery_id IS NOT NULL OR cs.delivery_id IS NOT NULL) ORDER BY d.id LIMIT 20]],{merchant})
+ if not rows then return false end
  if #rows==0 then return true end
  local ok,counts=exports.frontier_inventory:MarketStock(merchant);if not ok then return false end
  local scheduled=0
@@ -122,4 +123,5 @@ function MarketCommercial.planFreight(merchant)
    end
   end
  end
+ return true
 end
