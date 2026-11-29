@@ -559,6 +559,11 @@ local function tradeMove(owner, delivery, character, item, quantity, taking)
     if not ok then return false,replay end
     if replay then return true,key end
     local boxId='trade_'..delivery;local stockId='p_'..character;local confiscate=false
+    if not taking then
+        local known,bulk=Inventory.Db('scalar','SELECT delivery_id FROM frontier_market_bulk_transit WHERE delivery_id=?',{delivery})
+        if not known then return false,bulk end
+        if bulk then boxId='mkt_transit_'..delivery end
+    end
     local wagonSource
     if not taking and character:match('^[a-z]+_[a-z0-9_]+$') and not character:match('^f_') and not character:match('^npc_') then
         local known,market=Inventory.Db('scalar',[[SELECT m.id FROM frontier_market_merchants m
