@@ -3,8 +3,8 @@ local core,eco,inv=exports.frontier_core,exports.frontier_economy,exports.fronti
 local Q,U,S=MySQL.query.await,MySQL.update.await,MySQL.single.await
 local ready,busy=false,false
 local sessions={}
-local specialtyWanted={}
-local fixtureAction,fixtureView,retailStep,fixtureInfo,receipt,tradeReceipts,tradeAction,tradeView,liquidate,stockView
+local specialtyWanted,sectionWanted={},{}
+local fixtureAction,fixtureView,retailStep,fixtureInfo,receipt,tradeReceipts,tradeAction,tradeView,liquidate,stockView,historyView
 local function now() return os.time() end
 local function uuid()
  -- Keep UUID() as text across oxmysql's MySQL driver; CHAR()/SPACE() in
@@ -250,16 +250,18 @@ local function view(src)
   local e=not b.owner and employee(who) or nil
   local rights=e and e.company_id==b.id and decode(e.rights) or {}
   b.rights={};for _,k in ipairs(C.permissions) do b.rights[k]=b.status=='active' and (b.owner or rights[k]==true) or false end
-  if b.owner or b.rights.trade then
+  local section=sectionWanted[src]
+  local selected=section and section.company==b.id and section.name or nil
+  if selected=='trade' and (b.owner or b.rights.trade) then
    tradeView(b,who)
    if specialtyWanted[src]==b.id and GetResourceState('frontier_market')=='started' then
     local ok,v=pcall(function()return exports.frontier_market:MarketSpecialtyView(src,b.id)end)
     if ok then b.specialty=v end
    end
   end
-  if b.owner or b.rights.stock then stockView(b,who) end
+  if selected=='stock' and (b.owner or b.rights.stock) then stockView(b,who) end
   if b.owner or b.rights.finance then local ok,v=eco:GetAccountBalance(account(b));if ok then b.balance=v.balance_minor end end
-  if b.owner or b.rights.logs then b.logs=Q('SELECT * FROM fb_logs WHERE company_id=? ORDER BY id DESC LIMIT 100',{b.id}) end
+  if selected=='history' and (b.owner or b.rights.logs) then historyView(b) end
  end
  local invites=Q('SELECT * FROM fb_invites WHERE target_id=? AND expires>?',{who,now()})
  local offers={};for _,v in ipairs(Q("SELECT * FROM fb_proposals WHERE kind='share' AND status='open' AND expires>?",{now()})) do if decode(v.payload).target==who then offers[#offers+1]=v end end
@@ -269,7 +271,7 @@ local function run(fn,src)
  if not ready or busy then if src then tell(src,'Business busy, retry shortly.') end;return end
  busy=true;local ok,e=pcall(fn);busy=false;if not ok then print('[frontier_business] '..tostring(e));if src then tell(src,tostring(e)) end end
 end
-RegisterNetEvent('frontier_business:open',function() local src=source;sessions[src]=nil;specialtyWanted[src]=nil;run(function() view(src) end,src) end)
+RegisterNetEvent('frontier_business:open',function() local src=source;sessions[src]=nil;specialtyWanted[src]=nil;sectionWanted[src]=nil;run(function() view(src) end,src) end)
 local function actionResult(src,request,action,ok,message)
  TriggerClientEvent('frontier_business:result',src,{request=request,action=action,ok=ok,message=message})
 end
@@ -282,15 +284,23 @@ RegisterNetEvent('frontier_business:action',function(a,d,request)
  if not ready or busy then actionResult(src,request,a,false,'Business is busy. Please try again.');return end
  busy=true
  local ok,message=pcall(function()
-  requireThat(not S('SELECT id FROM fb_jobs LIMIT 1'),'A financial transaction is pending. Try again shortly.')
+  if a=='ledgerSection' then
+   local b,who=company(d.company),cid(src)
+   local permission=({trade='trade',stock='stock',history='logs'})[d.section]
+   requireThat(b and who and permission and (isOwner(b.id,who) or allowed(b,who,permission)),'Permission required')
+   sectionWanted[src]={company=b.id,name=d.section}
+   if d.section~='trade' then specialtyWanted[src]=nil end
+   return 'Section loaded.'
+  end
   if a=='specialtyView' then
    requireThat(allowed(company(d.company),cid(src),'trade'),'Trade permission required')
    requireThat(GetResourceState('frontier_market')=='started','Market unavailable')
-   specialtyWanted[src]=d.company;return 'Specialty market requested.'
+   sectionWanted[src]={company=d.company,name='trade'};specialtyWanted[src]=d.company;return 'Specialty market requested.'
   end
+  requireThat(not S('SELECT id FROM fb_jobs LIMIT 1'),'A financial transaction is pending. Try again shortly.')
   if a=='specialty' then
    requireThat(GetResourceState('frontier_market')=='started','Market unavailable')
-   specialtyWanted[src]=d.company
+   sectionWanted[src]={company=d.company,name='trade'};specialtyWanted[src]=d.company
    local ok,e=exports.frontier_market:MarketSpecialtyAction(src,d.company,d.operation,d)
    requireThat(ok,e);return e
   end
@@ -541,8 +551,8 @@ retailStep=function(r)
   if inv:BusinessMoveStock(r.fixture_id,r.id,r.buyer,r.item_id,quantity,'return') then U("UPDATE fb_retail SET state='failed' WHERE id=?",{r.id}) end
  end
 end
-AddEventHandler('frontier:playerUnloaded',function(p) sessions[p.source]=nil;specialtyWanted[p.source]=nil;TriggerClientEvent('frontier_business:close',p.source) end)
-AddEventHandler('playerDropped',function() sessions[source]=nil;specialtyWanted[source]=nil end)
+AddEventHandler('frontier:playerUnloaded',function(p) sessions[p.source]=nil;specialtyWanted[p.source]=nil;sectionWanted[p.source]=nil;TriggerClientEvent('frontier_business:close',p.source) end)
+AddEventHandler('playerDropped',function() sessions[source]=nil;specialtyWanted[source]=nil;sectionWanted[source]=nil end)
 
 exports('AuthorizeTradeFixture',function(src,id,fid,perm,physical)
  if GetInvokingResource()~='frontier_trade' or not ready then return false end
@@ -669,9 +679,15 @@ stockView=function(b,who)
   local pos=exports.frontier_property:GetBusinessFixtureRecovery(f.property_id,f.id)
   b.stock[#b.stock+1]={id=f.id,name=f.name,kind=f.kind,position=pos,items=ok and v.slots or {},available=ok}
  end
- if b.owner or b.rights.logs then
-  b.storageAudit=Q([[SELECT a.*,f.name FROM fb_storage_audit a LEFT JOIN fb_fixtures f ON f.id=a.fixture_id
-    JOIN frontier_inventory_receipts r ON r.request_key=a.request_id AND r.actor=a.actor AND r.completed=1
+end
+historyView=function(b)
+ b.logs=Q('SELECT * FROM fb_logs WHERE company_id=? ORDER BY id DESC LIMIT 100',{b.id})
+ if b.owner or b.rights.stock then
+  -- Start with the selected company's recent audits, then lookup the receipt by
+  -- its ASCII primary key. Avoid casting the large receipt table's indexed key.
+  b.storageAudit=Q([[SELECT a.*,f.name FROM fb_storage_audit a
+    STRAIGHT_JOIN frontier_inventory_receipts r ON r.request_key=CONVERT(a.request_id USING ascii) COLLATE ascii_bin AND r.actor=a.actor AND r.completed=1
+    LEFT JOIN fb_fixtures f ON f.id=a.fixture_id
     WHERE a.company_id=? ORDER BY a.created DESC LIMIT 100]],{b.id})
   b.confiscations=Q("SELECT id,fixture_id,snapshot,status,created FROM fb_confiscations WHERE company_id=?",{b.id})
  end
