@@ -161,3 +161,12 @@ MarketConfig.specialty.commissions={
  premium={quality=75,condition=95,amount=6500,minRep=60},
  weaponProfiles={valentine='rancher',saint_denis='collector',blackwater='sheriff',rhodes='rancher',annesburg='citizen',strawberry='hunter',tumbleweed='citizen'}
 }
+
+-- Institutional batches reserve their full budget when accepted. Each delivered
+-- unit is independently inspected and paid; missing units expire separately.
+MarketConfig.specialty.commissions.institutional={
+ valentine={category='weapon',profile='sheriff',title='Sheriff supply contract',units=2,quality=65,condition=95,amount=3500,minRep=50},
+ blackwater={category='weapon',profile='sheriff',title='Sheriff supply contract',units=2,quality=65,condition=95,amount=3500,minRep=50},
+ saint_denis={category='weapon',profile='sheriff',title='Police supply contract',units=3,quality=70,condition=95,amount=4000,minRep=60},
+ annesburg={category='tool',profile='industrial',title='Mining company equipment contract',units=3,quality=65,condition=90,amount=1050,minRep=50}
+}
