@@ -114,6 +114,7 @@ local function sync(id, slot, token, provider)
         identifier = selected.identifier,
         license = selected.license,
         group = selected.group or 'user',
+        age = selected.age,
         job = selected.job,
         jobGrade = selected.jobGrade,
         jobLabel = selected.jobLabel,
