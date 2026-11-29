@@ -306,7 +306,11 @@ RegisterNetEvent('frontier_trade:marketSnapshot', function(view, market)
         FROM frontier_trade_price_history WHERE market_id=? ORDER BY id DESC LIMIT 25
     ]], { market })
     if core:GetPlayerCharacterId(player) ~= character or marketRequestAt[player] ~= now then return end
+    local exchange
+    if GetResourceState('frontier_market')=='started' then local called,ok,v=pcall(function()return exports.frontier_market:ExchangeSnapshot(player) end);if called and ok then exchange=v end end
+    if core:GetPlayerCharacterId(player)~=character or marketRequestAt[player]~=now then return end
     TriggerClientEvent('frontier_trade:marketSnapshot', player, view, {
+        exchange=exchange,
         market = market, markets = TradeConfig.Markets, products = TradeConfig.Products,
         requests = requests or {}, contracts = contracts or {}, deliveries = deliveries or {}, prices = prices or {}, offers = offers or {}, sales = sales or {},
         available = requests ~= nil and contracts ~= nil and deliveries ~= nil and prices ~= nil and offers ~= nil and sales ~= nil,
@@ -332,3 +336,11 @@ RegisterCommand('handelspruefung', function(source)
     for _, row in ipairs(rows) do report(('%s | %s | %s'):format(row.id,
         row.state == 'stock' and 'Warenprüfung' or 'Zahlung ausstehend', row.retry_at)) end
 end, false)
+
+command('frontierexchangeorder',function(src,character,args)
+ if GetResourceState('frontier_market')~='started' then return 'Exchange unavailable' end
+ local accountOk,a=economy:GetCharacterAccounts(src)
+ if not accountOk or a.characterId~=character then return 'Bank unavailable' end
+ local ok,result=exports.frontier_market:ExchangeOrder(src,args[1],args[2],args[3],tonumber(args[4]),tonumber(args[5]),args[6],a.bank.id)
+ return tostring(result)
+end)

@@ -88,6 +88,7 @@ end
 function L.wagonBusy(id)
  return L.V("SELECT id FROM fl_jobs WHERE wagon_id=? AND state IN ('loading','commit','wreck','purchase','assemble','repair') LIMIT 1",{id})~=nil
   or L.V("SELECT x.delivery_id FROM ft_wagon_deliveries x JOIN frontier_trade_deliveries d ON d.id=x.delivery_id WHERE x.wagon_id=? AND d.state='stock' LIMIT 1",{id})~=nil
+  or (GetResourceState('frontier_market')=='started' and L.exchangeReady and L.V("SELECT id FROM frontier_market_exchange_orders WHERE wagon_id=? AND state IN ('pay','goods') LIMIT 1",{id})~=nil)
 end
 
 function L.dealer(src)
@@ -138,3 +139,33 @@ function L.broadcastWagon(w)
  for _,c in ipairs(L.freight(w.id)) do if c.state=='in_transit' or c.state=='deliver' or c.state=='steal' then local ok,f=L.I:LogisticsRead(L.freightRoute(c.id));if ok then freight=freight+f.weight end end end
  Entity(e.vehicle).state:set('frontierWagon',{id=w.id,model=w.model,locked=tonumber(w.locked)==1,stolen=tonumber(w.stolen)==1,weight=box.weight+freight,limit=box.weightLimit,name=w.name},true)
 end
+
+-- Market exchange: legal owner/authorised company member only; no stolen or
+-- freight-reserved cargo. The Market validates its own depot coordinates.
+local function exchangeWagon(src,w,direction)
+ if not L.ready or not L.exchangeReady or L.busy or not w or w.state~='world' or not L.right(src,w,'trade')
+  or not L.right(src,w,direction=='buy' and 'deposit' or 'retrieve')
+  or not L.stationary(w) or not L.near(src,L.point(w),L.C.InteractionDistance)
+  or L.wagonBusy(w.id) or #L.freight(w.id)>0 then return nil end
+ local point=L.point(w);local account=L.account(src,w.owner_type,w.owner_id,'trade')
+ if not point or not account then return nil end
+ return {id=w.id,name=w.name,ownerType=w.owner_type,ownerId=w.owner_id,account=account,point=point}
+end
+exports('MarketExchangeWagons',function(src)
+ if GetInvokingResource()~='frontier_market' or not L.ready then return {} end
+ local out={}
+ for _,w in ipairs(L.ownerWagons(src)) do
+  local a=exchangeWagon(src,w,'buy') or exchangeWagon(src,w,'export')
+  if a then out[#out+1]={id=a.id,name=a.name,ownerType=a.ownerType} end
+ end
+ return out
+end)
+exports('AuthorizeMarketExchangeWagon',function(src,id,direction)
+ if GetInvokingResource()~='frontier_market' or not L.id(id) or (direction~='buy' and direction~='export') then return nil end
+ return exchangeWagon(src,L.wagon(id),direction)
+end)
+
+MySQL.ready(function()
+ local ok=pcall(L.V,"SELECT id FROM frontier_market_exchange_orders LIMIT 1")
+ L.exchangeReady=ok
+end)

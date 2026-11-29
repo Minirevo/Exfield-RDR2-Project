@@ -29,3 +29,35 @@ exports('MarketRetailPayment',function(id,phase)
  if GetInvokingResource()~='frontier_market' then return false,'forbidden' end
  return execute(id,phase)
 end)
+
+-- Dedicated commercial counter. Prices/quantity are immutable server intents.
+exports('MarketExchangePayment',function(id,phase)
+ if GetInvokingResource()~='frontier_market' or type(id)~='string' or #id~=36 or not id:match('^[a-f0-9-]+$') then return false,'forbidden' end
+ local ok,o=db('single',[[SELECT o.*,a.owner_id AS account_owner,a.owner_type AS account_owner_type,a.account_type,a.currency
+  FROM frontier_market_exchange_orders o JOIN frontier_economy_accounts a ON a.id=o.account_id WHERE o.id=?]],{id})
+ if not ok then return false,o end
+ if not o or o.state~=phase or o.account_owner~=o.owner_id or o.account_owner_type~=(o.owner_type=='company' and 'business' or 'character') or o.account_type~='bank' or o.currency~='USD' then return false,'forbidden' end
+ local amount,account,n,unit=tonumber(o.amount),tonumber(o.account_id),tonumber(o.quantity),tonumber(o.unit_minor)
+ if not Economy.PositiveInteger(n,500) or not Economy.PositiveInteger(unit,10000) or amount~=n*unit or not Economy.PositiveInteger(amount,250000) then return false,'invalid_amount' end
+ local key='market:retail:'..id..':exchange-'
+ if phase=='settle' then
+  local checked,receipt=db('scalar',[[SELECT request_key FROM frontier_inventory_receipts WHERE request_key=? AND actor='resource:frontier_market' AND completed=1]],{'market:exchange:'..id..':goods'})
+  if not checked or not receipt then return false,'missing_goods_receipt' end
+  if o.direction=='export' and o.merchant=='saint_denis_harbour' then
+   return Economy.Apply('market:commerce','credit',0,account,amount,{key=key..'export',reason='External commodity export',reference=id})
+  end
+ end
+ if o.direction~='buy' or (phase~='pay' and phase~='settle' and phase~='refund') then return false,'forbidden' end
+ local made,why=db('query','CALL frontier_economy_provision_market_retail_hold(?)',{id});if not made then return false,why end
+ local found,hold=db('scalar',[[SELECT id FROM frontier_economy_accounts WHERE owner_type='market_retail_hold' AND owner_id=? AND account_type='escrow' AND currency='USD']],{id})
+ if not found or not hold then return false,'database_error' end
+ hold=tonumber(hold)
+ if phase=='pay' then return Economy.Apply('market:commerce','transfer',account,hold,amount,{key=key..'pay',reason='Wholesale purchase reserved',reference=id}) end
+ local checked,receipt=db('scalar',[[SELECT id FROM frontier_economy_operations WHERE actor='market:commerce' AND request_key=? AND completed=1]],{key..'pay'})
+ if not checked or not receipt then return false,'missing_payment' end
+ if phase=='refund' then return Economy.Apply('market:commerce','transfer',hold,account,amount,{key=key..'refund',reason='Wholesale purchase refund',reference=id}) end
+ if o.merchant=='saint_denis_harbour' then return Economy.Apply('market:commerce','debit',hold,0,amount,{key=key..'import',reason='External commodity import',reference=id}) end
+ local got,merchant=db('scalar',[[SELECT id FROM frontier_economy_accounts WHERE owner_type='market_merchant' AND owner_id=? AND account_type='bank' AND currency='USD']],{o.merchant})
+ if not got or not merchant then return false,'merchant_wallet_unavailable' end
+ return Economy.Apply('market:commerce','transfer',hold,tonumber(merchant),amount,{key=key..'settle',reason='Domestic wholesale sale',reference=id})
+end)

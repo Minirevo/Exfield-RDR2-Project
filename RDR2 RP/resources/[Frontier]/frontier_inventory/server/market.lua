@@ -146,7 +146,7 @@ exports('ReserveMarketSupply',function(delivery)
  if r.source_kind=='import' and r.supplier=='market_external' then
   return Inventory.Change({key=key,actor=actor,fingerprint=fp},dest,true,r.item_id,n)
  end
- if r.source_kind~='local' then return false,'forbidden' end
+ if r.source_kind~='local' and not (r.source_kind=='import' and r.supplier=='saint_denis_harbour') then return false,'forbidden' end
  local src;ok,src=box(r.supplier);if not ok then return false,src end
  local left=n
  for slot=1,src.slot_limit do
@@ -160,4 +160,74 @@ exports('ReserveMarketSupply',function(delivery)
  end
  if left>0 then return false,'insufficient_stock' end
  return Inventory.Commit(key,actor,fp,src,dest)
+end)
+
+-- Primary production / port imports are capped, journalled and replay safe.
+exports('MarketSourceRun',function(run)
+ if not caller() or not uuid(run) then return false,'forbidden' end
+ local ok,r=Inventory.Db('single',"SELECT * FROM frontier_market_source_runs WHERE id=? AND state='pending'",{run})
+ if not ok or not r then return false,ok and 'invalid_request' or r end
+ local n,cap=tonumber(r.quantity),tonumber(r.stock_cap)
+ local d=Inventory.items[r.item_id]
+ if not d or not d.stackable or not d.transfer or not d.store or not Inventory.Int(n,100) or not Inventory.Int(cap,1000) then return false,'invalid_item' end
+ local key='market:source:'..run;local actor='resource:frontier_market';local fp=json.encode({r.merchant,r.item_id,n,cap})
+ local checked,replay=Inventory.Replay(key,actor,fp);if not checked then return false,replay end
+ if replay then return true,key end
+ local b;ok,b=box(r.merchant);if not ok then return false,b end
+ local count=0;for _,s in pairs(b.slots) do if s.item==r.item_id then count=count+s.quantity end end
+ if count+n>cap then return false,'stock_cap' end
+ return Inventory.Change({key=key,actor=actor,fingerprint=fp},b,true,r.item_id,n)
+end)
+exports('MarketExchangePosition',function(src)
+ if not caller() then return false,'forbidden' end
+ local who,p=Inventory.Session(src)
+ if not who then return false,p end
+ if GetResourceState('frontier_medical')=='started' and not exports.frontier_medical:CanAct(src) then return false,'restricted' end
+ return true,{character=who,x=p.x,y=p.y,z=p.z,bucket=p.bucket}
+end)
+exports('MarketExchangeGoods',function(order)
+ if not caller() or not uuid(order) then return false,'forbidden' end
+ local ok,r=Inventory.Db('single',"SELECT * FROM frontier_market_exchange_orders WHERE id=? AND state='goods'",{order})
+ if not ok or not r then return false,ok and 'invalid_request' or r end
+ local n=tonumber(r.quantity);local reserve=tonumber(r.reserve_qty)
+ local d=Inventory.items[r.item_id]
+ if not d or not d.stackable or not d.transfer or not d.store or not Inventory.Int(n,500) or not r.character_id:match('^f_[a-f0-9]+$') then return false,'invalid_item' end
+ local key='market:exchange:'..order..':goods';local actor='resource:frontier_market';local fp=json.encode({r.character_id,r.owner_type,r.owner_id,r.wagon_id,r.merchant,r.item_id,n,r.direction,reserve})
+ local checked,replay=Inventory.Replay(key,actor,fp);if not checked then return false,replay end
+ if replay then return true,key end
+ if r.direction=='buy' then
+  local paid,receipt=Inventory.Db('scalar',[[SELECT id FROM frontier_economy_operations WHERE actor='market:commerce' AND request_key=? AND completed=1]],{'market:retail:'..order..':exchange-pay'})
+  if not paid or not receipt then return false,'missing_payment' end
+ end
+ local route='p_'..r.character_id
+ if r.wagon_id~='' then
+  if #r.wagon_id~=32 or not r.wagon_id:match('^[a-f0-9]+$') then return false,'invalid_request' end
+  local known,w=Inventory.Db('single',[[SELECT owner_type,owner_id,state FROM fl_wagons WHERE id=?]],{r.wagon_id})
+  if not known then return false,w end
+  if not w or w.owner_type~=r.owner_type or w.owner_id~=r.owner_id or w.state~='world' then return false,'insufficient_stock' end
+  route='lg_w_'..r.wagon_id
+ elseif r.owner_type~='character' or r.owner_id~=r.character_id then return false,'forbidden' end
+ local player;ok,player=Inventory.Load(route);if not ok then return false,player end
+ if r.direction=='export' then
+  if r.merchant~='saint_denis_harbour' then return false,'forbidden' end
+  return Inventory.Change({key=key,actor=actor,fingerprint=fp},player,false,r.item_id,n)
+ end
+ if r.direction~='buy' then return false,'invalid_request' end
+ local src;ok,src=box(r.merchant);if not ok then return false,src end
+ local count=0;for _,s in pairs(src.slots) do if s.item==r.item_id and not Inventory.IsDepartmentSupply(s) then count=count+s.quantity end end
+ local known,pending=Inventory.Db('scalar',[[SELECT COALESCE(SUM(s.quantity),0) FROM frontier_market_supply s
+  JOIN frontier_trade_deliveries d ON d.id=s.delivery_id WHERE s.supplier=? AND s.item_id=? AND d.state='stock']],{r.merchant,r.item_id})
+ if not known then return false,pending end
+ if count-n<reserve+tonumber(pending or 0) then return false,'insufficient_stock' end
+ local left=n
+ for slot=1,src.slot_limit do
+  local s=src.slots[slot]
+  if s and s.item==r.item_id and not Inventory.IsDepartmentSupply(s) then
+   local chunk=math.min(left,s.quantity);local taken,v=Inventory.Take(src,slot,chunk);if not taken then return false,v end
+   local placed,e=Inventory.Place(player,v);if not placed then return false,e end
+   left=left-chunk;if left==0 then break end
+  end
+ end
+ if left>0 then return false,'insufficient_stock' end
+ return Inventory.Commit(key,actor,fp,src,player)
 end)

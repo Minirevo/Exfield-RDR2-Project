@@ -17,6 +17,7 @@ jobs:
           lua5.4 tests/clock.lua
           lua5.4 tests/retail.lua
           lua5.4 tests/supply.lua
+          lua5.4 tests/exchange.lua
           cd ../frontier_admin
           for f in *.lua client/*.lua server/*.lua; do luac5.4 -p "$f"; done
           node --check html/app.js

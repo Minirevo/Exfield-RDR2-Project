@@ -140,7 +140,7 @@ MySQL.ready(function()
     MarketFunding.step(active and {token=active.token,hour=math.floor(active.elapsed/3600)} or nil)
     local cycle=active and (testTick>0 and ('t:'..active.token..':'..testTick) or nil) or (not active and current and ('n:'..current.epoch) or nil)
     MarketRetail.step(cycle)
-    if MarketRetail.isReady() then MarketSupply.step(cycle) end
+    if MarketRetail.isReady() then MarketExchange.step(cycle);MarketSupply.step(cycle) end
    end
    local mode=testClock and testClock.token or 'normal'
    if os.time()>=nextLedger or lastLedgerMode~=mode then

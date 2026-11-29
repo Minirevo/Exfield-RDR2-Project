@@ -1,0 +1,186 @@
+
+local C,R=MarketConfig,MarketExchangeRules
+local I,E,B=exports.frontier_inventory,exports.frontier_economy,exports.frontier_business
+local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
+local busy=false;local lastCycle;local view;local nextRead=0;local issue
+local function need(ok,msg)if not ok then error(tostring(msg),0) end;return ok end
+local function uuid()return need(V('SELECT LOWER(UUID())'),'UUID unavailable') end
+local function stock(id)local ok,v=I:MarketStock(id);need(ok,v);return v end
+local function sources()
+ local out={}
+ for id,p in pairs(C.primary) do out[id]={point=p.point,items=p.items} end
+ out[C.harbour.id]={point=C.harbour.point,items=C.harbour.items}
+ for id,p in pairs(C.wholesaleManufacturers) do
+  local m=C.supply.producers[id];out[id]={point=p.point,items={[m.output]={ask=p.ask,cap=m.target,reserve=m.reserve,manufactured=true}}}
+ end
+ return out
+end
+local function reserved(id,item)
+ return tonumber(need(V([[SELECT COALESCE(SUM(s.quantity),0) FROM frontier_market_supply s JOIN frontier_trade_deliveries d ON d.id=s.delivery_id
+ WHERE s.supplier=? AND s.item_id=? AND d.state='stock']],{id,item}),'Pending supply unavailable')) or 0
+end
+MarketExchange={}
+function MarketExchange.available(id,item)
+ return R.available(stock(id)[item] or 0,reserved(id,item),0)
+end
+local function price(id,item,d,count)
+ local ask=R.ask(d.ask,count,d.cap,C.harbour.items[item] and C.harbour.items[item].bid)
+ if d.manufactured then
+  local p=C.supply.producers[id];local ok,recipe=exports.frontier_production:MarketRecipe(p.recipe)
+  if ok then
+   local cost=0;for input,n in pairs(recipe.inputs) do
+    local q=tonumber(V('SELECT wholesale_minor FROM frontier_market_prices WHERE merchant=? AND item_id=?',{id,input})) or p.inputs[input].wholesale
+    cost=cost+n*q
+   end
+   ask=math.max(ask,math.ceil(cost/recipe.quantity)+2)
+  end
+ end
+ return ask
+end
+local skip={stock_cap=true,slots=true,weight=true,invalid_item=true}
+local function recoverSources()
+ for _,r in ipairs(need(Q("SELECT id FROM frontier_market_source_runs WHERE state='pending' ORDER BY created_at LIMIT 100"),'Source journal unavailable')) do
+  local ok,e=I:MarketSourceRun(r.id)
+  if ok or skip[e] then U('UPDATE frontier_market_source_runs SET state=? WHERE id=? AND state=\'pending\'',{ok and 'done' or 'skipped',r.id})
+  else print('[frontier_market/source] '..r.id..' '..tostring(e)) end
+ end
+end
+local function produce(cycle)
+ for id,p in pairs(sources()) do
+  local counts=stock(id)
+  for item,d in pairs(p.items) do
+   if d.rate then
+    local n=R.stockRun(counts[item] or 0,d.rate,d.cap)
+    if n>0 then U([[INSERT IGNORE INTO frontier_market_source_runs(id,merchant,item_id,cycle_key,quantity,stock_cap) VALUES(?,?,?,?,?,?)]],{uuid(),id,item,cycle,n,d.cap}) end
+   end
+  end
+ end
+end
+local definite={insufficient_stock=true,quantity=true,slots=true,weight=true,invalid_item=true,not_found=true}
+local function advance(id)
+ for _=1,4 do
+  local o=S('SELECT * FROM frontier_market_exchange_orders WHERE id=?',{id})
+  if not o or o.state=='done' or o.state=='failed' then return o end
+  local ok,e;local nextState
+  if o.state=='goods' then
+   ok,e=I:MarketExchangeGoods(id)
+   if ok then nextState='settle' elseif definite[e] then nextState=o.direction=='buy' and 'refund' or 'failed' end
+  else
+   ok,e=E:MarketExchangePayment(id,o.state)
+   if ok then nextState=o.state=='pay' and 'goods' or (o.state=='refund' and 'failed' or 'done')
+   elseif o.state=='pay' and e=='insufficient_funds' then nextState='failed' end
+  end
+  if not nextState then U('UPDATE frontier_market_exchange_orders SET issue=? WHERE id=?',{tostring(e):sub(1,160),id});return o end
+  local receipt=ok and type(e)=='table' and e.operationId or ''
+  U([[UPDATE frontier_market_exchange_orders SET state=?,issue=?,receipt=COALESCE(NULLIF(?,''),receipt) WHERE id=? AND state=?]],{nextState,ok and (o.issue or '') or tostring(e),receipt,id,o.state})
+ end
+ return S('SELECT * FROM frontier_market_exchange_orders WHERE id=?',{id})
+end
+local function recoverOrders()
+ for _,o in ipairs(need(Q("SELECT id FROM frontier_market_exchange_orders WHERE state IN ('pay','goods','settle','refund') ORDER BY created_at LIMIT 30"),'Exchange recovery unavailable')) do
+  local ok,e=pcall(advance,o.id);if not ok then print('[frontier_market/exchange] '..tostring(e)) end
+ end
+end
+local function read()
+ local out={offers={},requests={},products=C.products,asOf=os.time()}
+ for id,p in pairs(sources()) do
+  local counts=stock(id)
+  for item,d in pairs(p.items) do
+   local count=counts[item] or 0
+   local n=R.available(count,reserved(id,item),d.reserve or 0)
+   local base={merchant=id,name=C.merchants[id].name,region=C.merchants[id].region,item=item,point=p.point}
+   out.offers[#out.offers+1]={merchant=base.merchant,name=base.name,region=base.region,item=item,point=base.point,kind='buy',price=price(id,item,d,count),quantity=n}
+   if id==C.harbour.id and d.bid then out.offers[#out.offers+1]={merchant=id,name=base.name,region=base.region,item=item,point=p.point,kind='export',price=d.bid} end
+  end
+ end
+ local depots={valentine_store={x=-311.3,y=805.4,z=118.98},valentine_baker={x=-311.3,y=805.4,z=118.98},valentine_butcher={x=-339,y=767.3,z=116.6},blackwater_store={x=-816.4,y=-1317.9,z=43.7},rhodes_mill={x=1340.3,y=-1375.1,z=80.5}}
+ local rows=need(Q([[SELECT r.id,r.item_id AS item,r.buyer_id AS merchant,m.name,m.region_id AS region,
+  r.quantity-r.settled_quantity AS quantity,COALESCE(r.quote_minor,r.price_minor) AS price
+  FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
+  JOIN frontier_market_merchants m ON m.id=p.merchant
+  WHERE r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP() ORDER BY r.quote_minor DESC,r.id LIMIT 300]]),'Procurement unavailable')
+ for _,r in ipairs(rows) do r.kind='request';r.point=depots[r.merchant];out.requests[#out.requests+1]=r end
+ return out
+end
+local function record(cycle,v)
+ U('INSERT IGNORE INTO frontier_market_exchange_history(cycle_key,payload) VALUES(?,?)',{cycle,json.encode({offers=v.offers,requests=v.requests})})
+ U([[DELETE FROM frontier_market_exchange_history WHERE recorded_at<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY)]])
+end
+function MarketExchange.step(cycle)
+ if busy then return end
+ local now=os.time();local changed=cycle and cycle~=lastCycle
+ if not changed and now<nextRead then return end
+ busy=true
+ local ok,e=pcall(function()
+  recoverSources();recoverOrders()
+  if changed then produce(cycle);recoverSources() end
+  view=read()
+  if changed then record(cycle,view);lastCycle=cycle end
+  nextRead=now+5
+ end)
+ busy=false
+ if ok then issue=nil else if issue~=tostring(e) then print('[frontier_market/exchange] '..tostring(e)) end;issue=tostring(e);nextRead=now+5 end
+end
+exports('ExchangeSnapshot',function(src)
+ if GetInvokingResource()~='frontier_trade' or not view then return false,'unavailable' end
+ local who=exports.frontier_core:GetPlayerCharacterId(src);if not who then return false,'character_unavailable' end
+ local result={offers=view.offers,requests=view.requests,products=view.products,asOf=view.asOf,issue=issue and 'Exchange update delayed' or nil}
+ local rows=Q([[SELECT cycle_key,TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',recorded_at) AS at,payload FROM frontier_market_exchange_history ORDER BY recorded_at DESC LIMIT 97]])
+ result.history={}
+ -- Summarize each product's best live ask/bid, excluding standing export bid from domestic price if better demand exists.
+ for i=#(rows or {}),1,-1 do
+  local row=rows[i];local v=json.decode(row.payload);local items={}
+  for _,o in ipairs(v.offers or {}) do
+   local a=items[o.item] or {};items[o.item]=a
+   if o.kind=='buy' and tonumber(o.quantity)>0 then a.ask=math.min(a.ask or math.huge,tonumber(o.price))
+   elseif o.kind=='export' then a.bid=math.max(a.bid or 0,tonumber(o.price)) end
+  end
+  for _,o in ipairs(v.requests or {}) do local a=items[o.item] or {};items[o.item]=a;a.bid=math.max(a.bid or 0,tonumber(o.price)) end
+  result.history[#result.history+1]={cycle=row.cycle_key,at=row.at,items=items}
+ end
+ result.orders=Q([[SELECT id,merchant,item_id,direction,quantity,unit_minor,amount,state,receipt,issue FROM frontier_market_exchange_orders WHERE character_id=? ORDER BY created_at DESC LIMIT 15]],{who}) or {}
+ result.licensed=GetResourceState('frontier_business')=='started' and B:VerifyLicense('character',who,'commerce')
+ result.wagons=GetResourceState('frontier_logistics')=='started' and exports.frontier_logistics:MarketExchangeWagons(src) or {}
+ return true,result
+end)
+exports('ExchangeOrder',function(src,kind,merchant,item,qty,quote,wagonId,personalBank)
+ if GetInvokingResource()~='frontier_trade' or busy or not R.validQuantity(qty,C.harbour.maxBatch) or not R.validQuantity(quote,10000) then return false,'Exchange busy or invalid order' end
+ if kind~='buy' and kind~='export' then return false,'Invalid order' end
+ busy=true
+ local ok,result=pcall(function()
+  local p=sources()[merchant];local d=p and p.items[item];need(d,'Unknown commodity or supplier')
+  local valid,pos=I:MarketExchangePosition(src);need(valid and R.near(pos,p.point,C.harbour.reach),'Approach the selected depot first')
+  local who=pos.character
+  local typ,owner,account,wagon='character',who,personalBank,''
+  if wagonId and wagonId~='' then
+   need(GetResourceState('frontier_logistics')=='started','Logistics unavailable')
+   local w=exports.frontier_logistics:AuthorizeMarketExchangeWagon(src,wagonId,kind)
+   need(w and R.near({x=w.point.x,y=w.point.y,z=w.point.z,bucket=0},p.point,C.harbour.reach),'Bring an authorised stationary wagon to the depot; no active freight')
+   typ,owner,account,wagon=w.ownerType,w.ownerId,w.account,w.id
+  end
+  if kind=='buy' then need(GetResourceState('frontier_business')=='started' and B:VerifyLicense(typ,owner,'commerce'),'Commerce licence required for the selected owner')
+  else need(merchant==C.harbour.id and d.bid,'Only harbour exports are supported') end
+  if kind=='export' and item:match('^farm_') then need(GetResourceState('frontier_business')=='started' and B:VerifyLicense(typ,owner,'agriculture'),'Agriculture licence required for the selected owner') end
+  local pending=V("SELECT COUNT(*) FROM frontier_market_exchange_orders WHERE character_id=? AND state IN ('pay','goods','settle','refund')",{who});need(tonumber(pending)==0,'Previous exchange order still pending')
+  local n=stock(merchant)[item] or 0
+  local priceNow=kind=='buy' and price(merchant,item,d,n) or d.bid
+  need(quote==priceNow,'Price changed — refresh the exchange')
+  local reserve=d.reserve or 0
+  if kind=='buy' then need(qty<=R.available(n,reserved(merchant,item),reserve),'Insufficient available wholesale stock') end
+  local bank=S([[SELECT id FROM frontier_economy_accounts WHERE id=? AND owner_id=? AND owner_type=? AND account_type='bank' AND currency='USD']],{account,owner,typ=='company' and 'business' or 'character'})
+  need(bank,'Bank unavailable')
+  local still,at=I:MarketExchangePosition(src);need(still and at.character==who and R.near(at,p.point,C.harbour.reach),'Location or character changed')
+  local id=uuid()
+  if wagon~='' then
+   local w=exports.frontier_logistics:AuthorizeMarketExchangeWagon(src,wagon,kind)
+   need(w and w.ownerType==typ and w.ownerId==owner and w.account==account and R.near({x=w.point.x,y=w.point.y,z=w.point.z,bucket=0},p.point,C.harbour.reach),'Wagon no longer available')
+  end
+  need(U([[INSERT INTO frontier_market_exchange_orders(id,character_id,owner_type,owner_id,wagon_id,account_id,merchant,item_id,direction,quantity,unit_minor,amount,reserve_qty,state)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)]],{id,who,typ,owner,wagon,account,merchant,item,kind,qty,priceNow,qty*priceNow,reserve,kind=='buy' and 'pay' or 'goods'})==1,'Order not saved')
+  local row=advance(id)
+  return 'Exchange order '..id..' — '..(row and row.state or 'pending')..(row and row.issue and row.issue~='' and (' · '..row.issue) or '')
+ end)
+ busy=false;nextRead=0
+ if not ok then return false,tostring(result) end
+ return true,result
+end)

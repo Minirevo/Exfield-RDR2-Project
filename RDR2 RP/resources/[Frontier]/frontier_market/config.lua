@@ -70,3 +70,38 @@ MarketConfig={
   tumbleweed_store={region='tumbleweed',name='Tumbleweed General Store',kind='retail',products={'bread','water','meat'}}
  }
 }
+
+-- Phase 6A. Actual source stock, not regional shadow inventory.
+-- Depot coordinates are configurable first-pass placement points.
+MarketConfig.primary={
+ heartlands_farm={point={x:1418.0,y:268.0,z:89.0},items={farm_wheat={rate=12,cap=480,ask=5},farm_milk={rate=3,cap=120,ask=9}}},
+ annesburg_mine={point={x:2789.5,y:1342.6,z:71.3},items={coal={rate=8,cap=320,ask=12},iron_ore={rate=6,cap=240,ask=15},gather_stone={rate=5,cap=200,ask=7}}},
+ strawberry_mill={point={x:-1789.66,y:-387.918,z:159.32},items={wood={rate=8,cap=320,ask=10}}},
+ rhodes_plantation={point={x:1340.3,y:-1375.1,z:80.5},items={farm_cotton={rate=5,cap=200,ask=12}}},
+ blackwater_fish={point={x:-733.6,y:-1232,z:43},items={gather_fish={rate=4,cap=160,ask=17}}},
+ valentine_waterworks={point={x:-311.3,y:805.4,z:118.98},items={water={rate=7,cap=240,ask=9}}}
+}
+MarketConfig.merchants.heartlands_farm={region='valentine',name='Heartlands Farm',kind='production',products={'farm_wheat','farm_milk'}}
+MarketConfig.merchants.rhodes_plantation={region='rhodes',name='Rhodes Plantation',kind='production',products={'farm_cotton'}}
+MarketConfig.merchants.valentine_waterworks={region='valentine',name='Valentine Waterworks',kind='production',products={'water'}}
+MarketConfig.merchants.annesburg_mine.products={'coal','iron_ore','gather_stone'}
+MarketConfig.harbour={id='saint_denis_harbour',point={x=2694.0,y=-1440.0,z=45.0},reach=25,maxBatch=500,items={
+ farm_wheat={rate=24,cap=350,ask=7,bid=4},bread={rate=20,cap=220,ask=22,bid=12},
+ water={rate=20,cap=220,ask=12,bid=6},flour={rate=16,cap=220,ask=16,bid=9},
+ meat={rate=12,cap=150,ask=24,bid=14},farm_milk={rate=6,cap=80,ask=13,bid=7},
+ farm_cotton={rate=10,cap=160,ask=16,bid=9},wood={rate=16,cap=200,ask=14,bid=8},
+ coal={rate=12,cap=180,ask=16,bid=9},iron_ore={rate=12,cap=180,ask=19,bid=11},
+ gather_stone={rate=8,cap=120,ask=10,bid=5},gather_fish={rate=8,cap=100,ask=21,bid=13},
+ wooden_planks={rate=8,cap=100,ask=26,bid=16},iron_ingot={rate=6,cap=100,ask=43,bid=27},
+ gather_pelt={rate=6,cap=80,ask=15,bid=8},prod_leather={rate=6,cap=80,ask=37,bid=23}
+}}
+MarketConfig.merchants.saint_denis_harbour={region='saint_denis',name='Saint Denis Import & Export',kind='wholesale',products={}}
+for item in pairs(MarketConfig.harbour.items) do table.insert(MarketConfig.merchants.saint_denis_harbour.products,item) end
+MarketConfig.wholesaleManufacturers={
+ rhodes_mill={point={x=1340.3,y=-1375.1,z=80.5},ask=14},
+ valentine_baker={point={x=-311.3,y=805.4,z=118.98},ask=20}
+}
+-- Player priority window is longer; critical coverage remains protected.
+MarketConfig.supply.localTicks=16
+MarketConfig.supply.rawImportTicks=32
+MarketConfig.supply.finishedImportTicks=48

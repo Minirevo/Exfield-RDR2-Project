@@ -32,6 +32,7 @@ function record(list, text) {
 }
 function render() {
     if (!state) return;
+    renderExchange();
     const filter = byId('filter').value;
     const offers = byId('offers'), sales = byId('sales');
     offers.replaceChildren(); sales.replaceChildren();
@@ -133,3 +134,51 @@ byId('propertyMarket').addEventListener('click',()=>nui('propertyMarket').catch(
 let tradePage='market';
 function showTradePage(page){tradePage=page;for(const panel of document.querySelectorAll('[data-page]'))panel.hidden=panel.dataset.page!==page;for(const b of document.querySelectorAll('[data-trade]'))b.setAttribute('aria-pressed',String(b.dataset.trade===page));document.querySelector('main').scrollTop=0}
 for(const b of document.querySelectorAll('[data-trade]'))b.addEventListener('click',()=>showTradePage(b.dataset.trade));showTradePage(tradePage);
+
+const dollars=n=>'$'+(Number(n)/100).toFixed(2);
+let exchangeItem='',exchangeWagon='';
+function renderExchange(){
+ const e=state.exchange,select=byId('exchangeProduct'),wagon=byId('exchangeWagon'),summary=byId('exchangeSummary'),buys=byId('exchangeBuys'),sells=byId('exchangeSells'),history=byId('exchangeHistory'),receipts=byId('exchangeReceipts');
+ for(const n of [select,wagon,summary,buys,sells,history,receipts])n.replaceChildren();
+ if(!e){record(summary,'Exchange not available.');return}
+ const wagons=rows(e.wagons);if(!wagons.some(w=>w.id===exchangeWagon))exchangeWagon='';
+ wagon.append(new Option('Personal satchel · personal bank','',false,!exchangeWagon));for(const w of wagons)wagon.append(new Option(w.name+' · '+w.ownerType+' bank',w.id,false,w.id===exchangeWagon));
+ const products=Object.entries(e.products||{}).sort((a,b)=>a[1].name.localeCompare(b[1].name));
+ if(!products.some(([id])=>id===exchangeItem))exchangeItem=products.find(([id])=>id==='bread')?.[0]||products[0]?.[0]||'';
+ for(const [id,p] of products)select.append(new Option(p.name,id,false,id===exchangeItem));
+ const offers=rows(e.offers).filter(o=>o.item===exchangeItem);
+ const sources=offers.filter(o=>o.kind==='buy').sort((a,b)=>a.price-b.price);
+ const buyers=[...offers.filter(o=>o.kind==='export'),...rows(e.requests).filter(o=>o.item===exchangeItem)].sort((a,b)=>b.price-a.price);
+ const best=sources.find(o=>Number(o.quantity)>0),bid=buyers[0];
+ record(summary,(e.issue||'Real available inventory and funded requests')+' · '+(exchangeWagon?'Selected wagon owner licence checked at checkout':e.licensed?'Commerce licensed':'Personal Commerce licence required for purchases')+(best&&bid?' · Best quoted gross spread: '+dollars(Number(bid.price)-Number(best.price))+' / unit (not reserved)':''));
+ function line(parent,o){
+  const n=record(parent,o.name+' · '+o.region+' | '+dollars(o.price)+' / unit | '+(o.kind==='export'?'Standing export offer':o.quantity+' units'));
+  if(o.point)n.append(button('Mark depot',()=>nui('exchangeWaypoint',o.point)));
+  if(o.kind==='buy'||o.kind==='export'){
+   if(o.kind==='buy'&&((!e.licensed&&!exchangeWagon)||Number(o.quantity)<1))return;
+   const qty=document.createElement('input');qty.type='number';qty.min='1';qty.max=String(o.kind==='export'?500:Math.min(500,Number(o.quantity)));qty.value='1';qty.setAttribute('aria-label','Quantity');
+   const total=document.createElement('span');const update=()=>{total.textContent=' '+dollars(Number(qty.value)*Number(o.price))};qty.oninput=update;update();
+   n.append(qty,total,button(o.kind==='buy'?'Buy at depot':'Export at harbour',()=>{if(qty.reportValidity())submit('exchangeOrder',[o.kind,o.merchant,o.item,qty.value,String(o.price),...(exchangeWagon?[exchangeWagon]:[])])}));
+  }else n.append(document.createTextNode(' · Funded demand; use existing Trade / Jobs. Commercial reservations not enabled here yet.'));
+ }
+ sources.forEach(o=>line(buys,o));buyers.forEach(o=>line(sells,o));
+ if(!sources.length)record(buys,'No wholesale sources.');if(!buyers.length)record(sells,'No known buyers.');
+ const points=rows(e.history).map(p=>({at:p.at,cycle:p.cycle,...p.items?.[exchangeItem]}));
+ const vals=points.flatMap(p=>[p.ask,p.bid]).filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);
+ if(vals.length){
+  const NS='http://www.w3.org/2000/svg',s=document.createElementNS(NS,'svg');s.setAttribute('viewBox','0 0 580 150');s.setAttribute('class','exchange-chart');const lo=Math.max(0,Math.min(...vals)-1),hi=Math.max(lo+1,Math.max(...vals)+1);
+  const x=i=>48+520*(points.length===1?.5:i/(points.length-1)),y=v=>12+112*(hi-v)/(hi-lo);
+  function node(tag,attrs,text){const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text!==undefined)n.textContent=text;s.append(n);return n}
+  for(let i=0;i<4;i++){const v=Math.round(lo+(hi-lo)*i/3);node('line',{x1:48,x2:568,y1:y(v),y2:y(v),stroke:'#555'});node('text',{x:42,y:y(v)+4,'text-anchor':'end',fill:'currentColor','font-size':11},dollars(v))}
+  for(const [key,color] of [['ask','#77b6d3'],['bid','#dfba77']]){
+   let seg=[];const flush=()=>{if(seg.length>1)node('polyline',{points:seg.join(' '),fill:'none',stroke:color,'stroke-width':2});seg=[]};
+   points.forEach((p,i)=>{if(p[key]==null){flush();return}seg.push(x(i)+','+y(p[key]));node('circle',{cx:x(i),cy:y(p[key]),r:2,fill:color})});flush()
+  }
+  history.append(s);record(history,'Blue: cheapest available wholesale source · Gold: highest funded domestic/export bid · '+points.length+' recorded ticks (persisted)');
+ }else record(history,'Waiting for recorded prices.');
+ for(const o of rows(e.orders))record(receipts,o.direction+' '+o.quantity+' × '+o.item_id+' | '+dollars(o.amount)+' | '+o.state+(o.receipt?' · receipt '+o.receipt:'')+(o.issue?' · '+o.issue:''));
+ if(!receipts.children.length)record(receipts,'No counter transactions.');
+}
+byId('exchangeProduct').onchange=()=>{exchangeItem=byId('exchangeProduct').value;if(state)renderExchange()};
+
+byId('exchangeWagon').onchange=()=>{exchangeWagon=byId('exchangeWagon').value;if(state)renderExchange()};

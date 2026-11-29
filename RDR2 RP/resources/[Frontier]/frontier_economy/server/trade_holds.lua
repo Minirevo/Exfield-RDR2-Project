@@ -156,7 +156,7 @@ tradeExport('PayTradeDelivery', function(reference, operation, character, bankId
         if not row or row.supplier~=character or tonumber(row.seller_bank)~=bankId
             or tonumber(row.quantity)*tonumber(row.unit_minor)~=amount then return false,'forbidden' end
         local loaded,hold=holdAccount(reference);if not loaded or not hold then return false,'database_error' end
-        if row.source_kind=='import' and character=='market_external' and bankId==tonumber(row.buyer_bank) then
+        if row.source_kind=='import' and (character=='market_external' or character=='saint_denis_harbour') and bankId==tonumber(row.buyer_bank) then
             return Economy.Apply('trade:escrow','debit',tonumber(hold),0,amount,{key=operation..':delivery',reason='Market external import cost',reference=reference})
         end
         if row.source_kind~='local' then return false,'forbidden' end

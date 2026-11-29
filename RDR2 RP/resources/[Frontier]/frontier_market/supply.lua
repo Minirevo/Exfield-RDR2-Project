@@ -37,7 +37,7 @@ local function demand(item,merchant)
 end
 local function manufacture(cycle,id,p,r)
  local counts=stock(id)
- local wanted=R.outputTarget(demand(r.output,id),p)
+ local wanted=math.max(R.outputTarget(demand(r.output,id),p),math.min(p.target,p.reserve+48))
  -- Input contracts also use the normal Trade system, including player priority.
  for item,d in pairs(p.inputs) do MarketRetail.procureInput(cycle,id,item,d) end
  if S('SELECT id FROM frontier_market_manufacture WHERE merchant=? AND cycle_key=?',{id,cycle}) then return end
@@ -68,8 +68,17 @@ local function dispatch(rows,cycle)
     end
    end
   end
-  if not supplier and C.supply.imports[v.item_id] and ticks>=importWait then
-   supplier='market_external';kind='import';quantity=math.min(remaining,C.supply.maxDelivery,ticks<normalImport and urgent or C.supply.maxDelivery)
+  if not supplier and ticks>=localWait then
+   for id,p in pairs(C.primary) do
+    if id~=v.buyer_id and p.items[v.item_id] then
+     local available=MarketExchange.available(id,v.item_id)
+     if available>0 then supplier=id;kind='local';quantity=math.min(remaining,available,C.supply.maxDelivery,ticks<normalLocal and urgent or C.supply.maxDelivery);break end
+    end
+   end
+  end
+  if not supplier and C.harbour.items[v.item_id] and ticks>=importWait then
+   local available=MarketExchange.available(C.harbour.id,v.item_id)
+   if available>0 then supplier=C.harbour.id;kind='import';quantity=math.min(remaining,available,C.supply.maxDelivery,ticks<normalImport and urgent or C.supply.maxDelivery) end
   end
   if supplier and quantity>0 then
    local wait=kind=='local' and localWait or importWait

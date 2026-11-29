@@ -48,14 +48,14 @@ RegisterNUICallback('refresh', function(data, cb)
     cb({ ok = allowed and true or false })
 end)
 
-local actions = { create = { 'handelsgesuch', 4, 5 }, accept = { 'handelannehmen', 2 },
+local actions = { exchangeOrder = { 'frontierexchangeorder', 5, 6 }, create = { 'handelsgesuch', 4, 5 }, accept = { 'handelannehmen', 2 },
     deliver = { 'handelliefern', 2 }, claim = { 'handelsabholung', 1 }, cancel = { 'handelsstorno', 1 }, cancelContract = { 'handelsvertragsstorno', 1 },
     sell = { 'handelsangebot', 4 }, buy = { 'handelskaufen', 2 },
     cancelOffer = { 'handelsangebotstorno', 1 }, claimSale = { 'handelskaufabholung', 1 } }
 RegisterNUICallback('action', function(data, cb)
     local spec = focused and type(data) == 'table' and actions[data.action]
     local args = spec and data.args
-    if type(args) ~= 'table' or #args ~= spec[2] and #args ~= spec[3] then cb({ ok = false }); return end
+    if not spec or type(args) ~= 'table' or #args ~= spec[2] and #args ~= spec[3] then cb({ ok = false }); return end
     for _, arg in ipairs(args) do
         if type(arg) ~= 'string' or #arg > 48 or not arg:match('^[a-z0-9_%-]+$') then cb({ ok = false }); return end
     end
@@ -69,4 +69,15 @@ end)
 RegisterNUICallback('propertyMarket',function(_,cb)
     if not focused or GetResourceState('frontier_property')~='started' then cb({ok=false});return end
     close(); ExecuteCommand('propertymarket'); cb({ok=true})
+end)
+
+RegisterNUICallback('exchangeWaypoint',function(d,cb)
+ if not focused or type(d)~='table' or type(d.x)~='number' or type(d.y)~='number' or type(d.z)~='number' then cb({ok=false});return end
+ local ok=pcall(function()
+  Citizen.InvokeNative(0x9E0AB9AAEE87CE28)
+  Citizen.InvokeNative(0x3D3D15AF7BCAAF83,joaat('COLOR_RED'),true,true)
+  Citizen.InvokeNative(0x64C59DD6834FA942,d.x+0.0,d.y+0.0,d.z+0.0,false)
+  Citizen.InvokeNative(0x4426D65E029A4DC0,true)
+ end)
+ cb({ok=ok})
 end)
