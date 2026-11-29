@@ -14,6 +14,7 @@ local W,H=0xAC4BD4F1,0xB238FE0B -- hold wheel, tap holster
 local X,Y=0xA987235F,0xD2047988
 local blocked={X,Y,0x07CE1E61,0xF84FA74F,0xD0842EDF,0xF78D7337,0x9CC7A1A4}
 local enabled,opened,ready=GetConvarInt('frontier_wheel_default',1)==1,false,false
+exports('IsWheelOpen',function() return opened or documents end)
 local sequence,started=0,0
 local token,slots,selected=nil,nil,0
 local x,y=0,0
