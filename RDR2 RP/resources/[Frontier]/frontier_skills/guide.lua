@@ -20,7 +20,8 @@ local function production(id,description,training,quality,note)
 end
 production('blacksmithing','Forge metal components and durable tools.','Work at a forge or anvil; craft metal parts or tools. The gathering workshop also supports tool crafting and repair.',true,'Quality applies to quality-enabled tools and components, not ordinary bulk goods. Gathering workshop forging or repair gives 25 XP; NPC work gives no XP.')
 guide.blacksmithing.xpSource='20 XP per manual production batch; 25 XP per gathering-workshop craft or repair.'
-production('gunsmithing','Manufacture firearms and custom components.','Complete manual gunsmith production orders.',true,'Quality applies to quality-enabled outputs. Existing designs and recipes determine weapon properties; no automatic recipe unlocks are tied to level.')
+production('gunsmithing','Manufacture firearms and custom components.','Complete manual gunsmith production orders.',true,'Quality applies to quality-enabled outputs. Firearms are manual-only. Existing designs and recipes determine weapon properties; no automatic recipe unlocks are tied to level.')
+guide.gunsmithing.effects={'window','quality'}
 production('carpentry','Process wood and build furniture, tools and wagon components.','Saw planks and manually craft at carpentry stations.',true)
 production('cooking','Prepare food, preserved fish and bread.','Complete manual stove or oven recipes.',false)
 production('metallurgy','Refine ores and precious metals into usable materials.','Manually smelt or refine materials at a smeltery.',false)
