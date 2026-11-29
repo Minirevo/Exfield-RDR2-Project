@@ -142,15 +142,17 @@ local function marketView(src,v,data)
  if GetResourceState('frontier_trade')~='started' then return end
  local ok,err=pcall(function()
   if v.mode=='board' or v.mode=='employer' or v.mode=='personal' then
-   local rows=Q([[SELECT r.id,r.buyer_id AS merchant,m.name AS employer,r.item_id,r.quantity-r.settled_quantity AS remaining,COALESCE(r.quote_minor,r.price_minor) AS quote
+   local rows=Q([[SELECT r.id,r.buyer_id AS merchant,m.name AS employer,m.region_id AS town,r.item_id,r.quantity-r.settled_quantity AS remaining,COALESCE(r.quote_minor,r.price_minor) AS quote
     FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id JOIN frontier_market_merchants m ON m.id=p.merchant
     WHERE r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP() AND r.quantity>r.settled_quantity
-    ORDER BY r.expires_at,r.id LIMIT 100]])
+    ORDER BY r.expires_at,r.id LIMIT 500]])
    local counts={};local pos=position(src)
    for _,r in ipairs(rows or {}) do
     local id,loc=marketLocation(r.merchant)
     if loc and (v.mode~='employer' or id==v.place) then
      if counts[r.item_id]==nil then local good,n=inv:GetItemCount(src,r.item_id);counts[r.item_id]=good and n or 0 end
+     local region=C.marketRegions[r.town]
+     r.townName=region and region.name or r.town;r.region=region and region.state or 'Other'
      r.depot=id;r.depotName=loc.name;r.near=R.near(pos,loc,C.employers[id] and C.employerReach or C.reach)
      r.owned=counts[r.item_id];r.maxBatch=math.min(C.marketBatch,tonumber(r.remaining));data.marketWork[#data.marketWork+1]=r
     end

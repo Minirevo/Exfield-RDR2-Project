@@ -38,3 +38,11 @@ JobsConfig.marketDepots={
  valentine_baker='valentine',rhodes_mill='rhodes'
 }
 JobsConfig.marketBatch=10
+
+-- Geographic filters are separate from the actual delivery depot.
+JobsConfig.marketRegions={
+ valentine={name='Valentine',state='New Hanover'},annesburg={name='Annesburg',state='New Hanover'},
+ rhodes={name='Rhodes',state='Lemoyne'},saint_denis={name='Saint Denis',state='Lemoyne'},
+ blackwater={name='Blackwater',state='West Elizabeth'},strawberry={name='Strawberry',state='West Elizabeth'},
+ tumbleweed={name='Tumbleweed',state='New Austin'}
+}

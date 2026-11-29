@@ -1,6 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id),cash=n=>'$'+(Number(n||0)/100).toFixed(2);
 let data=null,tab='',pending=false,timeout;
+let marketFilter={region:'',town:'',merchant:''},marketLabels={},marketHistoryOpen=false;
 function el(t,s,p){const n=document.createElement(t);if(s!==undefined)n.textContent=s;if(p)p.append(n);return n}
 function post(route,payload={}){return fetch('https://'+GetParentResourceName()+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).then(r=>r.json())}
 function unlock(){pending=false;clearTimeout(timeout)}
@@ -48,26 +49,55 @@ function board(p){
  if(j.kind==='task')btn(b,'Accept task',()=>confirmDo('Accept this one-time task?', 'acceptTask',{id:j.id}));else{const msg=field(a,'Application message','textarea');btn(a,'Apply',()=>send('apply',{id:j.id,message:msg.value}))}}
 }
 function marketWork(p){
+ const F=MarketWorkFilters,rows=data.marketWork||[];
  el('h2','Market delivery work',p);
- el('p','Real funded orders. Bring up to 10 items to the delivery depot; no reservation until submission. Payment goes to your bank after verification. Agricultural goods require the existing license.',p);
+ el('p','Funded orders · Deliver 1–10 items at a time. Payment goes to your bank after verification. Agricultural goods require a license.',p);
  if(data.marketIssue)el('p',data.marketIssue,p);
- for(const r of data.marketWork||[]){
-  const a=article(p,r.employer+' — '+r.item_id,'Deliver to '+r.depotName+' · '+r.remaining+' units still requested',cash(r.quote)+' per unit · '+r.owned+' in satchel'),b=actions(a);
-  waypoint(b,r.depot);
-  const max=Math.min(Number(r.maxBatch),Number(r.owned)),n=field(a,'Delivery quantity','number');
-  n.min='1';n.max=String(Math.max(1,max));n.value=String(Math.max(1,max));
-  btn(b,'Submit delivery',()=>{
-   const quantity=Number(n.value);
-   if(!Number.isInteger(quantity)||quantity<1||quantity>max){$('status').textContent='Choose a valid quantity.';return}
-   send('marketDeliver',{id:r.id,quantity,quote:Number(r.quote)})
-  },!r.near||max<1);
-  if(!r.near)el('p','Travel to the marked depot to submit.',a);
+ const filters=el('div',undefined,p);filters.className='market-filters';
+ function addFilter(key,title,opts){
+  const values=[...opts];
+  if(marketFilter[key]&&!values.some(x=>x[0]===marketFilter[key]))values.push([marketFilter[key],marketLabels[key]||marketFilter[key]]);
+  const input=select(filters,title,[['','All '+title.toLowerCase()+'s'],...values]);
+  input.value=marketFilter[key];input.onchange=()=>{
+   marketFilter[key]=input.value;marketLabels[key]=input.options[input.selectedIndex].text;
+   if(key==='region'){marketFilter.town='';marketFilter.merchant=''}
+   if(key==='town')marketFilter.merchant='';
+   render();
+  };
  }
- if(!(data.marketWork||[]).length)el('p','No currently available market delivery work. Refresh to check.',p);
- el('h2','Recent market deliveries',p);
+ addFilter('region','Region',F.options(rows,'region','region'));
+ addFilter('town','Town',F.options(F.matching(rows,{region:marketFilter.region}),'town','townName'));
+ addFilter('merchant','Employer',F.options(F.matching(rows,{region:marketFilter.region,town:marketFilter.town}),'merchant','employer'));
+ const filterActions=actions(p);btn(filterActions,'Clear filters',()=>{marketFilter={region:'',town:'',merchant:''};marketLabels={};render()});
+ const filtered=F.matching(rows,marketFilter),groups=F.groups(filtered);
+ el('p',groups.length+' employers · '+filtered.length+' open orders'+(filtered.length<rows.length?' ('+rows.length+' total)':''),p).className='meta';
+ for(const g of groups){
+  const a=article(p,g.employer,g.region+' · '+g.town,g.depotName+' · '+g.orders+' open '+(g.orders===1?'order':'orders'));
+  a.className='market-employer';
+  const top=actions(a);waypoint(top,g.depot);
+  if(!g.near)el('p','Travel to the marked depot to submit.',a).className='meta';
+  for(const item of g.items){
+   const section=el('div',undefined,a);section.className='market-product';
+   const name=item.item.replace(/^farm_/,'').replaceAll('_',' ');
+   el('h3',name.charAt(0).toUpperCase()+name.slice(1),section);
+   el('p',item.total+' units requested across '+item.rows.length+' '+(item.rows.length===1?'order':'orders')+' · '+cash(item.quote)+' per unit · '+item.owned+' in satchel',section).className='meta';
+   const max=F.maxBatch(item),controls=el('div',undefined,section);controls.className='market-delivery';
+   const n=field(controls,'Delivery quantity','number');n.min='1';n.max=String(Math.max(1,max));n.value=String(Math.max(1,max));n.disabled=max<1||!g.near||pending;
+   const submit=btn(controls,'Submit delivery',()=>{
+    const quantity=Number(n.value),r=F.choose(item,quantity);
+    if(!r){$('status').textContent='Choose a valid quantity within one open order.';return}
+    send('marketDeliver',{id:r.id,quantity,quote:Number(r.quote)})
+   },!g.near||max<1);
+   const payout=el('span',max>0?cash(Math.max(1,max)*item.quote)+' total':'No goods in satchel',controls);payout.className='meta';
+   n.oninput=()=>{const q=Number(n.value),valid=Number.isInteger(q)&&q>=1&&q<=max;submit.disabled=pending||!g.near||!valid;payout.textContent=valid?cash(q*item.quote)+' total':'Choose 1–'+max};
+  }
+ }
+ if(!filtered.length)el('p',rows.length?'No orders match your filters. Clear filters to see all work.':'No currently available market delivery work. Refresh to check.',p);
+ const history=el('details',undefined,p);history.className='market-history';history.open=marketHistoryOpen;history.ontoggle=()=>{marketHistoryOpen=history.open};
+ el('summary','Recent market deliveries ('+(data.marketHistory||[]).length+')',history);
  for(const j of data.marketHistory||[]){
   const state=j.state==='complete'?(j.claimed_at?'Received':'Paid · awaiting collection'):j.state==='stock'?'Stock verification':j.state==='payment'?'Payment pending':j.state;
-  article(p,j.employer+' — '+j.quantity+' × '+j.item_id,state+' · '+cash(Number(j.quantity)*Number(j.unit_minor))+' bank'+(j.receipt?' · Receipt '+j.receipt:''),'Delivery '+j.delivery_id);
+  article(history,j.employer+' — '+j.quantity+' × '+j.item_id,state+' · '+cash(Number(j.quantity)*Number(j.unit_minor))+' bank'+(j.receipt?' · Receipt '+j.receipt:''),'Delivery '+j.delivery_id);
  }
 }
 function mine(p){for(const j of data.mine){const isDelivery=j.kind==='npc'&&['active','loaning'].includes(j.state);const a=isDelivery?delivery(p,j):article(p,j.title,j.description,(stateLabel[j.state]||j.state)+' · '+cash(j.reward)+' cash'+(j.receipt?' · Receipt '+j.receipt:'')),b=actions(a);

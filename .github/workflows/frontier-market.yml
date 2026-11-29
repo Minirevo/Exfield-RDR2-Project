@@ -36,3 +36,5 @@ jobs:
           for f in *.lua; do luac5.4 -p "$f"; done
           lua5.4 tests/rules.lua
           node --check html/app.js
+          node --check html/market_filters.js
+          node tests/market_filters.js
