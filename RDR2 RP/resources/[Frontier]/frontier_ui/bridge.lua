@@ -16,3 +16,8 @@ RegisterNUICallback('frontierLedgerReturn',function(d,cb)
  TriggerEvent('frontier_character:return',resource,token)
  cb({ok=true})
 end)
+
+RegisterNUICallback('frontierLedgerDismiss',function(d,cb)
+ if type(d)=='table' and d.token==activeToken then local t=activeToken;activeToken=nil;TriggerEvent('frontier_character:dismiss',resource,t)end
+ cb({ok=true})
+end)
