@@ -193,6 +193,12 @@ local function step(row)
 end
 
 local function run()
+    local arrivals=db('query',[[SELECT d.id,r.buyer_id,r.item_id,d.quantity FROM frontier_market_bulk_transit t JOIN frontier_trade_deliveries d ON d.id=t.delivery_id JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id JOIN frontier_market_procurement p ON p.request_id=r.id WHERE d.state='complete' AND d.claimed_at IS NULL AND d.retry_at<=UTC_TIMESTAMP() ORDER BY d.retry_at,d.id LIMIT 8]])
+    for _,r in ipairs(arrivals or {}) do
+        local ok=inventory:ClaimTradeDelivery(r.id,r.buyer_id,r.item_id,tonumber(r.quantity))
+        if ok then db('update','UPDATE frontier_trade_deliveries SET claimed_at=UTC_TIMESTAMP() WHERE id=? AND claimed_at IS NULL',{r.id})
+        else db('update','UPDATE frontier_trade_deliveries SET retry_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 SECOND) WHERE id=?',{r.id}) end
+    end
     -- Release the remaining wholesale order after a small employment delivery.
     -- The same Trade cancellation procedure protects in-flight goods/payment.
     local finishedJobs=db('query',[[SELECT c.id,c.seller_id FROM frontier_market_job_deliveries j
