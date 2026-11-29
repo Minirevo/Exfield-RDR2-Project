@@ -1,0 +1,21 @@
+name: Frontier Character Ledger
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - name: Validate Lua and JavaScript
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]'
+          for resource in frontier_character frontier_ui frontier_wheel frontier_property frontier_skills frontier_economy frontier_medical frontier_jobs; do
+            find "$resource" -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          done
+          node --check frontier_character/html/app.js
+          node --check frontier_ui/return.js
+          (cd frontier_character && lua5.4 tests/server.lua)
+          (cd frontier_wheel && lua5.4 tests/layout.lua)
