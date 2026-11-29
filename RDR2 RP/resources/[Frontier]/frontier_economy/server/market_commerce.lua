@@ -71,7 +71,7 @@ exports('MarketSpecialtyPayment',function(id,phase)
   FROM frontier_market_specialty j JOIN frontier_economy_accounts p ON p.id=j.buyer_bank
   JOIN frontier_economy_accounts b ON b.id=j.seller_bank WHERE j.id=?]],{id})
  if not ok then return false,o end
- if not o or o.state~=phase or o.payer_owner~=o.region or o.payer_type~='market_population' or o.payer_kind~='bank' or o.payer_currency~='USD'
+ if not o or o.state~=phase or o.payer_owner~=(o.category=='commodity' and o.region or 'specialty_'..o.region) or o.payer_type~='market_population' or o.payer_kind~='bank' or o.payer_currency~='USD'
   or o.seller_owner~=o.company or o.seller_type~='business' or o.seller_kind~='bank' or o.seller_currency~='USD' then return false,'forbidden' end
  local amount=tonumber(o.amount);if not Economy.PositiveInteger(amount,250000) then return false,'invalid_amount' end
  local prefix='market:retail:'..id..':specialty-'
