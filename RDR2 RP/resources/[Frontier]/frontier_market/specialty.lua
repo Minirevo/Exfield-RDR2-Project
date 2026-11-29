@@ -2,7 +2,8 @@
 local C,R=MarketConfig,MarketSpecialtyRules
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
 local E,B,I=exports.frontier_economy,exports.frontier_business,exports.frontier_inventory
-local nextMatch,nextRead,cursor,overview,lastError=0,0,'',nil,nil
+local nextMatch,nextRead,nextRecovery,cursor,overview,lastError=0,0,0,'',nil,nil
+local P=C.performance
 local busy=false
 local anchors={
  valentine={-325,804},saint_denis={2511,-1457},blackwater={-876,-1365},rhodes={1433,-1295},
@@ -294,7 +295,7 @@ end
 local recoveryCursor=''
 local function recover()
  U([[UPDATE frontier_market_specialty SET state='refund',issue='Commission expired; NPC funds returning',reputation_delta=-5 WHERE state='commission' AND deadline<=UTC_TIMESTAMP()]])
- for _,o in ipairs(Q([[SELECT * FROM frontier_market_specialty WHERE state IN ('pay','goods','settle','refund') ORDER BY (id<=?),id LIMIT 30]],{recoveryCursor}) or {}) do
+ for _,o in ipairs(Q([[SELECT * FROM frontier_market_specialty WHERE state IN ('pay','goods','settle','refund') ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch}) or {}) do
   recoveryCursor=o.id
   if o.state=='goods' then
    local ok,e
@@ -316,22 +317,28 @@ local function recover()
  end
 end
 MarketSpecialty={}
-function MarketSpecialty.step(now)
- if busy or now<nextRead then return end
- nextRead=now+5;busy=true
+function MarketSpecialty.step(now,admin)
+ if busy or (now<nextRecovery and now<nextMatch and (not admin or now<nextRead)) then return end
+ busy=true
  local ok,e=pcall(function()
-  recover()
+  if now>=nextRecovery then recover();nextRecovery=os.time()+P.recoverySeconds end
   if now>=nextMatch then
-   nextMatch=now+C.specialty.pollSeconds
    local rows=need(Q([[SELECT * FROM frontier_market_specialty WHERE state='open' ORDER BY (id<=?),id LIMIT 20]],{cursor}),'Listings unavailable')
    for _,o in ipairs(rows) do cursor=o.id;tryMatch(o) end
    generateBoard()
    everyday(now)
+   nextMatch=os.time()+C.specialty.pollSeconds
   end
-  overview={asOf=now,orders=need(Q([[SELECT id,company,region,category,item_id,quantity,amount,profile,mode,state,issue,reputation_delta FROM frontier_market_specialty ORDER BY created_at DESC LIMIT 50]]),'Specialty overview unavailable'),
-   usage=need(Q([[SELECT region,category,SUM(quantity) AS units,SUM(amount) AS spend FROM frontier_market_specialty WHERE matched_at>=UTC_DATE() AND state IN ('pay','commission','goods','settle','done') GROUP BY region,category]]),'Specialty demand unavailable'),caps=C.specialty.caps}
  end)
  busy=false
+ if ok and (not overview or (admin and now>=nextRead)) then
+  ok,e=pcall(function()
+  overview={asOf=now,orders=need(Q([[SELECT id,company,region,category,item_id,quantity,amount,profile,mode,state,issue,reputation_delta FROM frontier_market_specialty ORDER BY created_at DESC LIMIT 50]]),'Specialty overview unavailable'),
+   usage=need(Q([[SELECT region,category,SUM(quantity) AS units,SUM(amount) AS spend FROM frontier_market_specialty WHERE matched_at>=UTC_DATE() AND state IN ('pay','commission','goods','settle','done') GROUP BY region,category]]),'Specialty demand unavailable'),caps=C.specialty.caps}
+  end)
+  nextRead=os.time()+P.adminOverviewSeconds
+ end
+ if not ok then nextRecovery=os.time()+P.recoverySeconds;nextMatch=os.time()+C.specialty.pollSeconds;nextRead=os.time()+P.adminOverviewSeconds end
  if ok then lastError=nil else local msg=tostring(e);if msg~=lastError then print('[frontier_market/specialty] '..msg) end;lastError=msg end
 end
 function MarketSpecialty.overview()return {data=overview,issue=lastError and 'Specialty market delayed; check server console' or nil} end
