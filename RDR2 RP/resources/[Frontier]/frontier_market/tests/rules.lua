@@ -6,7 +6,7 @@ local n,p,m=0,0,0
 for _ in pairs(a.regions) do n=n+1 end
 for _ in pairs(a.products) do p=p+1 end
 for _ in pairs(a.merchants) do m=m+1 end
-assert(n==7 and p==16 and m==13)
+assert(n==7 and p==16 and m==17)
 assert(R.epoch(900,C)==1)
 local v=a.regions.valentine.items.bread
 local b=R.project(C,a,{valentine={bread={offers=1000}}},9999)
