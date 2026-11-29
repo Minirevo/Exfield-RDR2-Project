@@ -56,3 +56,12 @@ TradeConfig.Markets.vanhorn='Van Horn'
 TradeConfig.Markets.emerald_ranch='Emerald Ranch'
 TradeConfig.Products.farm_water='Farm water'
 for _,id in ipairs({'bandage','splint','tonic','weapon_oil','maintenance_parts','gather_bait'}) do TradeConfig.Products[id]=id:gsub('_',' ') end
+
+-- Finite-stock gunsmith commodities are also valid procurement products.
+TradeConfig.Products.ammo_revolver='Revolver cartridges'
+TradeConfig.Products.ammo_repeater='Repeater cartridges'
+TradeConfig.Products.ammo_pistol='Pistol cartridges'
+TradeConfig.Products.ammo_rifle='Rifle cartridges'
+TradeConfig.Products.ammo_22='.22 cartridges'
+TradeConfig.Products.ammo_rifle_elephant='Elephant rifle cartridges'
+TradeConfig.Products.ammo_shotgun='Shotgun shells'
