@@ -360,6 +360,13 @@ exports('MarketSpecialtyView',function(src,company)
  if GetInvokingResource()~='frontier_business' then return nil end
  local who=permission(src,company,false)
  local out={reputation=reputation(company),items={},horses={},board={},orders={}}
+ -- View-scoped only: all mutations still perform fresh authorization.
+ local auth={}
+ local function authorized(category,fixture)
+  local key=category..':'..fixture
+  if auth[key]==nil then auth[key]=seller(company,category,fixture) or false end
+  return auth[key] or nil
+ end
  local rows=Q([[SELECT s.id,s.asset_id,s.item_id,s.category,s.region,s.amount,s.state,s.issue,s.mode,s.profile,s.quantity,r.min_quality,r.min_condition,TIMESTAMPDIFF(HOUR,UTC_TIMESTAMP(),s.deadline) AS hours_left
  FROM frontier_market_specialty s LEFT JOIN frontier_market_specialty_requests r ON r.id=s.id WHERE s.company=? ORDER BY (s.state IN ('open','pay','commission','goods','settle','refund')) DESC,s.created_at DESC LIMIT 80]],{company})
  out.orders=rows or {}
@@ -367,13 +374,13 @@ exports('MarketSpecialtyView',function(src,company)
  for _,o in ipairs(out.orders) do if o.state=='open' or o.state=='pay' or o.state=='goods' or o.state=='settle' or o.state=='refund' then active[o.asset_id]=true end end
  if B:HasCompanyPermission(company,who,'stock') and B:HasCompanyPermission(company,who,'retrieve') then
   for _,f in ipairs(Q("SELECT id FROM fb_fixtures WHERE owner_type='company' AND owner_id=? AND kind='storage' ORDER BY id LIMIT 20",{company}) or {}) do
-   local info=stockOwner(company,f.id)
+   local info=authorized('weapon',f.id) or authorized('tool',f.id)
    if info then
     local reg=region(info)
     local ok,items=I:MarketSpecialtyStock(f.id)
     if ok then for _,r in ipairs(items) do
      local m=jsonObject(r.metadata);local cat=m and R.category(r.item,m)
-     if cat and not active[r.instance] and seller(company,cat,f.id) and #out.items<60 then
+     if cat and not active[r.instance] and authorized(cat,f.id) and #out.items<60 then
       local quote,profile=R.quote(cat,r.item,m,reg)
       out.items[#out.items+1]={name=m.customName or r.item,item=r.item,slot=r.slot,fixture=f.id,region=reg,category=cat,quality=m.quality,quote=quote,profile=profile}
      end
@@ -381,7 +388,7 @@ exports('MarketSpecialtyView',function(src,company)
    end
   end
  end
- if seller(company,'horse','') and GetResourceState('frontier_horses')=='started' then
+ if authorized('horse','') and GetResourceState('frontier_horses')=='started' then
   for _,h in ipairs(Q("SELECT id,name FROM frontier_horses WHERE owner_type='company' AND owner_id=? AND status='stored' ORDER BY name LIMIT 25",{company}) or {}) do
    if not active[h.id] then
     local ok,r=exports.frontier_horses:MarketSpecialtyHorse(company,h.id)
@@ -395,7 +402,7 @@ exports('MarketSpecialtyView',function(src,company)
  local seen={}
  for _,r in ipairs(Q([[SELECT r.*,IF(r.batch_id='',1,(SELECT COUNT(*) FROM frontier_market_specialty_requests b WHERE b.batch_id=r.batch_id)) AS units,TIMESTAMPDIFF(HOUR,UTC_TIMESTAMP(),r.expires_at) AS hours_left
  FROM frontier_market_specialty_requests r LEFT JOIN frontier_market_specialty s ON s.id=r.id WHERE r.expires_at>UTC_TIMESTAMP() AND s.id IS NULL ORDER BY r.request_day DESC,r.region,r.category,r.slot_no LIMIT 150]]) or {}) do
-  if (r.batch_id=='' or not seen[r.batch_id]) and seller(company,r.category,'') then
+  if (r.batch_id=='' or not seen[r.batch_id]) and authorized(r.category,'') then
    seen[r.batch_id]=true;out.board[#out.board+1]=r
   end
  end
