@@ -1,0 +1,14 @@
+# Phase 7 — NPC player commerce
+
+## Install
+Stop the server, back up the database and apply `sql/011_specialty.sql` after migration 010. Deploy all changed resources together (market, business, inventory, economy, horses, admin), then restart the server. No new ensure line is necessary.
+
+## Test
+1. Create a normal company sale offer against a funded open NPC procurement request. Check Admin > Market > Player offer matching. The independent matching pass is every 30 seconds (bounded batch); existing demand simulation remains unchanged.
+2. Put bread/water in a registered, publicly priced company sales counter. Use a competitive price; the NPC purchase cap is based on the configured product price. Confirm a small sale, exact quantity removal, company bank credit and receipt. Repeat offline. Daily regional demand and wallet funds are finite.
+3. Craft a custom weapon or quality tool and store it in licensed company stock. Business Ledger > Trade > NPC specialty: choose the item, enter a price near/below the NPC estimate, list it, then refresh. Confirm done state, exact item removal (not a different instance), and one bank credit. For horses use a company-owned adult boarded horse without gear, saddlebags or active assignment.
+4. Accept a commission in the desired region; wait until state is commission (funded) before crafting or delivering. Use an appropriate item from the requested region, meeting quality, condition and profile requirements. Try the wrong item and verify rejection. Fulfil each institutional deliverable separately. Confirm payment, receipt and reputation gain. Cancelling a funded commission or allowing expiry refunds the NPC and reduces reputation.
+5. Cancel an unmatched listing: stock must remain. Remove or alter a listed asset before matching: buyer reservation must refund if asset is unavailable. Restart during a pending settlement and check no duplicate payment or asset removal. Test closure with pending sales before production deployment.
+
+## Design and limitations
+NPC customers are simulated, not physically walking into shops. Public counter prices are the opt-in for everyday purchases; specialty listings are individually opted in. Ordinary counter goods currently cover bread, water, meat, flour, fish and milk. Specialties cover weapons, tools and horses only. All valuation, demand, budgets, commission deadlines and reputation tuning are initial balancing values in config.lua and specialty_rules.lua. Separate specialty population wallets are seeded with $100 and capped at $200 per region, with real-hour funding; the ordinary grocery wallet is unaffected. Specialty and counter saturation uses UTC real days; no instant unlimited sale. Institutional orders reserve budget per deliverable and allow partial completion. The menu shows current snapshots; refresh to see state changes. Command fallbacks are defined in specialty.lua. No live RedM or database migration test is implied by the unit tests.
