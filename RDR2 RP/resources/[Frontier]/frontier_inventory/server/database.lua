@@ -68,6 +68,12 @@ function Inventory.Load(id)
     if not ok then return false, rows end
     local container = rows[1]
     if not container then return false, 'not_found' end
+    container.commercial=id:sub(1,5)=='lg_w_' or id:sub(1,5)=='lg_f_' or id:sub(1,5)=='prod_' or id:sub(1,6)=='trade_'
+    if id:sub(1,11)=='s_business_' then
+        local ok,owner=Inventory.Db('scalar',"SELECT owner_type FROM fb_fixtures WHERE id=?",{id:sub(12)})
+        if not ok then return false,owner end
+        container.commercial=owner=='company'
+    end
     container.revision = tonumber(container.revision)
     container.slot_limit = tonumber(container.slot_limit)
     container.weight_limit = tonumber(container.weight_limit)
@@ -101,15 +107,15 @@ local function same(a,b)
 end
 local function commitContainers(key, actor, fingerprint, routine, ...)
     local changes = {}
-    local bulk=false
-    for _,c in ipairs({...}) do if c.bulk then bulk=true end end
-    if bulk and select('#',...)>2 then return false,'invalid_request' end
-    local delta=not bulk and InventoryConfig.DeltaCommits~=false
+    local v3=false
+    for _,c in ipairs({...}) do if c.bulk or c.commercial then v3=true end end
+    local delta=v3 or InventoryConfig.DeltaCommits~=false
     for _,container in ipairs({...}) do
         local before=originals[container]
         if not before or before.revision~=container.revision then delta=false;break end
     end
-    if bulk then routine='CALL frontier_stock_commit_v3(?,?,?,?)' elseif delta then routine='CALL frontier_inventory_delta_v2(?, ?, ?, ?)' end
+    if v3 and not delta then return false,'conflict' end
+    if v3 then routine='CALL frontier_stock_commit_v3(?,?,?,?)' elseif delta then routine='CALL frontier_inventory_delta_v2(?, ?, ?, ?)' end
 
     for _, container in ipairs({ ... }) do
         local entries,removed = {},{}
