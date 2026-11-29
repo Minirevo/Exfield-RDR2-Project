@@ -2,7 +2,24 @@ local ready,enabled=false,true
 local balances=nil
 local seq,requested=0,0
 local showVorp=true
-local function truth(v) return v==true or v==1 end
+local menuHidden=false
+local restoreRadar=false
+local lastMenu=0
+local truth
+local function menuOpen()
+ if truth(IsNuiFocused()) then return true end
+ if GetResourceState('frontier_wheel')=='started' then
+  local ok,v=pcall(function()return exports.frontier_wheel:IsWheelOpen()end)
+  if ok and v then return true end
+ end
+ return false
+end
+local function restore()
+ if restoreRadar and type(DisplayRadar)=='function' then DisplayRadar(true) end
+ restoreRadar=false;menuHidden=false
+end
+
+truth=function(v) return v==true or v==1 end
 local function playing() return LocalPlayer.state.IsInSession==true end
 local function active() return ready and enabled and playing() end
 exports('IsReplacingHud',active)
@@ -25,6 +42,25 @@ local function needs()
  local ok,data=pcall(function() return exports.frontier_needs:GetState() end)
  return ok and type(data)=='table' and data or {}
 end
+-- Focus is shared across all NUI resources. The wheel is intentionally unfocused.
+-- Do not toggle the player's HUD preference or medical feedback.
+CreateThread(function()
+ while true do
+  local now=GetGameTimer()
+  if playing() and menuOpen() then
+   lastMenu=now
+   if not menuHidden then
+    menuHidden=true
+    restoreRadar=not truth(IsRadarHidden()) and type(DisplayRadar)=='function'
+    if restoreRadar then DisplayRadar(false) end
+    SendNUIMessage({type='hide'})
+   end
+  elseif menuHidden and (not playing() or now-lastMenu>=200) then
+   restore()
+  end
+  Wait(50)
+ end
+end)
 RegisterNUICallback('ready',function(_,cb) ready=true;cb({ok=true}) end)
 RegisterNetEvent('frontier_hud:balance',function(sequence,value)
  if source==65535 and sequence==requested and playing() and type(value)=='table' then balances=value end
@@ -40,7 +76,7 @@ CreateThread(function()
  while true do
   Wait(250)
   if not playing() then balances=nil;requested=0;nextBalance=0 end
-  if active() then
+  if active() and not menuHidden and not menuOpen() then
    local now=GetGameTimer()
    if now>=nextBalance then seq=seq%2147483646+1;requested=seq;TriggerServerEvent('frontier_hud:balance',seq);nextBalance=now+5000 end
    local p=PlayerPedId()
@@ -55,5 +91,5 @@ CreateThread(function()
  end
 end)
 AddEventHandler('onClientResourceStop',function(r)
- if r==GetCurrentResourceName() then TriggerEvent('vorp:showUi',true) end
+ if r==GetCurrentResourceName() then restore();TriggerEvent('vorp:showUi',true) end
 end)
