@@ -129,7 +129,9 @@ function MarketSupply.step(cycle)
     ORDER BY a.ticks DESC,r.expires_at,r.id LIMIT 30]]),'Eligible contracts unavailable')
    dispatch(rows,cycle);lastCycle=cycle
   end
+  MarketCommercial.step(cycle,now)
   snapshot=read()
+  snapshot.companyMatching=MarketCommercial.diagnostics()
  end)
  if ok then issue=nil else local msg=tostring(e);if msg~=issue then print('[frontier_market/supply] '..msg) end;issue=msg end
 end
