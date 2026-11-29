@@ -95,7 +95,7 @@ function buildDesign(r){
  node('p','Each choice is saved with the individual weapon. Cosmetic visibility and additional performance modifiers require in-game verification.',box);
 }
 function preview(){
- const r=recipe();if(!r)return;buildDesign(r);$('st-selected').textContent=r.name;
+ const r=recipe();if(!r){stopGunPreview();$('st-design').hidden=true;$('st-selected').textContent='No recipes available';$('st-preview').replaceChildren();$('st-start').disabled=true;return}buildDesign(r);$('st-selected').textContent=r.name;
  if(r.manualOnly){$('st-mode').value='manual';$('st-batches').value=1}
  const npc=$('st-mode').value==='npc', n=Number($('st-batches').value);
  $('st-batches').disabled=waiting||!!retry||!!r.manualOnly;$('st-mode').disabled=waiting||!!r.manualOnly;$('st-input').disabled=npc||waiting;$('st-output').disabled=npc||waiting;
@@ -104,11 +104,11 @@ function preview(){
  const inputs={...r.inputs};if(r.manualOnly){for(const id of Object.values(design.materials)){const item=r.designMaterials[id].item;inputs[item]=(inputs[item]||0)+1}for(const [k,v] of Object.entries(design.cosmetics)){const name=r.cosmetics[k]?.find(o=>o.hash===v)?.label;const item=name==='Gold'?'prod_gold':name==='Copper'||name==='Brass'?'prod_copper':null;if(item)inputs[item]=(inputs[item]||0)+1}}
  const p=$('st-preview');p.replaceChildren();node('h3','Materials required',p);const metrics=node('div',null,p);metrics.className='st-metrics';const metric=(title,value)=>{const c=node('div',null,metrics);c.className='st-metric';node('small',title,c);node('strong',value,c)};
  for(const [id,count] of Object.entries(inputs)){const have=Number(counts?.[id]||0),row=node('div',null,p);row.className='materialRow';node('span',label(id),row);const value=node('strong',have+' / '+count*n,row);value.className=have>=count*n?'available':'missing'}
- const timing=[3.6,3.3,3.1,2.6,2.2,2.05,1.9],duration=npc?r.npc:r.manualOnly?70:r.rounds*timing[r.rounds-1];
+ const timing=[3.6,3.3,3.1,2.6,2.2,2.05,1.9],duration=npc?r.npc:r.manualOnly?70:r.rounds*(timing[r.rounds-1]||3);
  metric('Output',r.quantity*n+' × '+label(r.output));metric('Est. duration',sec(Math.ceil(duration*n)));metric(npc?'Worker wage':'Difficulty',npc?money(Math.ceil(r.npc*n*state.wage/state.wageInterval)):(r.difficulty||'Basic'));if(!npc)metric('Work stages',r.rounds*n);metric('Quality',r.quality?'Skill & workmanship':'Fixed recipe');
  if(r.manualOnly)updateGunStats(r);
  const valid=Object.entries(inputs).every(([id,count])=>Number(counts?.[id]||0)>=count*n);
- $('st-start').textContent=valid?'Begin craftsmanship':'Materials missing';$('st-start').disabled=waiting||!!retry||!valid||!Number.isInteger(n)||n<1||n>state.maxBatches||(npc&&!state.canNpc);
+ $('st-start').textContent=!Number.isInteger(n)||n<1||n>state.maxBatches?'Choose valid batch count':!valid?'Materials missing':npc&&!state.canNpc?'Worker unavailable':'Begin craftsmanship';$('st-start').disabled=waiting||!!retry||!valid||!Number.isInteger(n)||n<1||n>state.maxBatches||(npc&&!state.canNpc);
 }
 function render(){
  if(!state)return;
