@@ -7,15 +7,27 @@ local function box(merchant)
  local ok,m=Inventory.Db('scalar','SELECT id FROM frontier_market_merchants WHERE id=?',{merchant})
  if not ok then return false,m end
  if m~=merchant then return false,'forbidden' end
+ local loaded,b=Inventory.Load('mkt_'..merchant)
+ if loaded or b~='not_found' then return loaded,b end
  local ready,e=Inventory.Ensure('mkt_'..merchant,'storage',200,100000000)
  if not ready then return false,e end
  return Inventory.Load('mkt_'..merchant)
 end
 exports('MarketStock',function(merchant)
  if not caller() then return false,'forbidden' end
- local ok,b=box(merchant);if not ok then return false,b end
- local out={}
- for _,s in pairs(b.slots) do out[s.item]=(out[s.item] or 0)+s.quantity end
+ if not id(merchant) then return false,'invalid_request' end
+ -- A stock overview never creates or locks an existing container.
+ local ok,rows=Inventory.Db('query',[[SELECT m.id,c.id AS container,s.item_id,SUM(s.quantity) AS quantity
+ FROM frontier_market_merchants m LEFT JOIN frontier_inventory_containers c ON c.id=CONCAT('mkt_',m.id)
+ LEFT JOIN frontier_inventory_slots s ON s.container_id=c.id
+ WHERE m.id=? GROUP BY m.id,c.id,s.item_id]],{merchant})
+ if not ok then return false,rows end
+ if not rows[1] then return false,'forbidden' end
+ if not rows[1].container then
+  local loaded,b=box(merchant);if not loaded then return false,b end
+  local out={};for _,s in pairs(b.slots) do out[s.item]=(out[s.item] or 0)+s.quantity end;return true,out
+ end
+ local out={};for _,r in ipairs(rows) do if r.item_id then out[r.item_id]=tonumber(r.quantity) end end
  return true,out
 end)
 exports('MarketSeed',function(merchant,item,n)
