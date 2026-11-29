@@ -38,6 +38,26 @@ end
 -- Weak-key original slot snapshots never escape this module or survive a load.
 local originals=setmetatable({}, {__mode='k'})
 function Inventory.Load(id)
+    if id:sub(1,4)=='mkt_' then
+        local ok,rows=Inventory.Db('query',[[SELECT c.id,c.kind,c.revision,c.weight_limit,c.label,s.item_id,s.quantity,s.reserved
+          FROM frontier_inventory_containers c LEFT JOIN frontier_stock_quantities s ON s.container_id=c.id
+          WHERE c.id=? ORDER BY s.item_id]],{id})
+        if not ok then return false,rows end
+        local b=rows[1];if not b then return false,'not_found' end
+        b.bulk=true;b.revision=tonumber(b.revision);b.weight_limit=tonumber(b.weight_limit)
+        b.slot_limit=math.max(200,#rows+32);b.slots={}
+        local before={}
+        for _,r in ipairs(rows) do
+            if r.item_id then
+                local d=Inventory.items[r.item_id];if not d then return false,'invalid_item' end
+                local n=tonumber(r.quantity)
+                b.slots[#b.slots+1]={item=r.item_id,quantity=n,metadata=d.metadata,reserved=tonumber(r.reserved)}
+                before[r.item_id]=n
+            end
+        end
+        originals[b]={revision=b.revision,bulk=before}
+        return true,b
+    end
     local ok, rows = Inventory.Db('query', [[
         SELECT c.id, c.kind, c.slot_limit, c.weight_limit, c.revision, c.label, c.access_ace,
                c.x, c.y, c.z, c.bucket, c.distance_limit, s.slot, s.item_id, s.quantity, s.metadata, s.instance_id
@@ -81,16 +101,35 @@ local function same(a,b)
 end
 local function commitContainers(key, actor, fingerprint, routine, ...)
     local changes = {}
-    local delta=InventoryConfig.DeltaCommits~=false
+    local bulk=false
+    for _,c in ipairs({...}) do if c.bulk then bulk=true end end
+    if bulk and select('#',...)>2 then return false,'invalid_request' end
+    local delta=not bulk and InventoryConfig.DeltaCommits~=false
     for _,container in ipairs({...}) do
         local before=originals[container]
         if not before or before.revision~=container.revision then delta=false;break end
     end
-    if delta then routine='CALL frontier_inventory_delta_v2(?, ?, ?, ?)' end
+    if bulk then routine='CALL frontier_stock_commit_v3(?,?,?,?)' elseif delta then routine='CALL frontier_inventory_delta_v2(?, ?, ?, ?)' end
 
     for _, container in ipairs({ ... }) do
         local entries,removed = {},{}
         local before=delta and originals[container].slots or nil
+        if container.bulk then
+            local original=originals[container]
+            if not original or not original.bulk or original.revision~=container.revision then return false,'conflict' end
+            local current={}
+            for _,row in pairs(container.slots) do
+                if current[row.item] then return false,'invalid_item' end
+                current[row.item]=row.quantity
+            end
+            for item,n in pairs(original.bulk) do
+                if not current[item] then entries[#entries+1]={slot=1,item=item,quantity=0,metadata=Inventory.items[item].metadata} end
+            end
+            for item,n in pairs(current) do
+                if original.bulk[item]~=n then entries[#entries+1]={slot=1,item=item,quantity=n,metadata=Inventory.items[item].metadata} end
+            end
+            table.sort(entries,function(a,b)return a.item<b.item end)
+        else
         if before then
             for slot,row in pairs(before) do if not same(row,container.slots[slot]) then removed[#removed+1]=slot end end
             table.sort(removed)
@@ -107,6 +146,7 @@ local function commitContainers(key, actor, fingerprint, routine, ...)
             end
         end
         table.sort(entries,function(a,b)return a.slot<b.slot end)
+        end
 
         changes[#changes + 1] = {
             id = container.id,
