@@ -56,6 +56,15 @@ local function cycle(test)
   end
  end
  recover()
+ -- One-time working capital for the enlarged supply chain, never a periodic bailout.
+ for id,amount in pairs(C.funding.capitalV1 or {}) do
+  local key='market:capital:v1:'..id
+  if not S('SELECT request_key FROM frontier_market_funding WHERE request_key=?',{key}) then
+   local w=account('market_merchant',id)
+   plan('market_merchant',id,0,R.grant(w.balance,amount,400000),400000,w,key)
+  end
+ end
+ recover()
 end
 local function read()
  local accounts=Q([[SELECT owner_type,owner_id,balance_minor FROM frontier_economy_accounts

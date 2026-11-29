@@ -92,7 +92,7 @@ function supply(){
  const name=id=>data.market?.merchants?.[id]?.name|| (id==='market_external'?'External imports':id);
  const goods=id=>data.market?.products?.[id]?.name||id;
  const counts=obj=>Object.entries(obj||{}).map(([id,n])=>goods(id)+' × '+number(n)).join(', ')||'Empty';
- for(const [,m] of entries(v?.producers))row(p,[m.name,m.recipe,goods(m.output),counts(m.stock)]);
+ for(const [,m] of entries(v?.producers))row(p,[m.name,m.recipe,goods(m.output),number(m.capacity)+' / h',number(m.reserve)+' / '+number(m.target),counts(m.stock)]);
  for(const r of Array.isArray(v?.orders)?v.orders:[]){
   const min=Number(r.ticks||0)*15,age=Math.floor(min/60)+'h '+(min%60)+'m';
   row(o,[name(r.buyer_id),goods(r.item_id),number(r.remaining),age,procurementStatus(r),r.id])
@@ -108,7 +108,7 @@ function supply(){
   let input={};try{input=typeof r.inputs_json==='string'?JSON.parse(r.inputs_json):r.inputs_json||{}}catch{}
   row(j,[name(r.merchant),r.recipe,counts(input),goods(r.item_id)+' × '+number(r.quantity),number(r.batches),r.state])
  }
- for(const [parent,n,msg] of [[p,4,'Manufacturers unavailable.'],[o,6,'No outstanding procurement.'],[d,8,'No NPC deliveries yet.'],[j,6,'No production batches yet.']]){
+ for(const [parent,n,msg] of [[p,6,'Manufacturers unavailable.'],[o,6,'No outstanding procurement.'],[d,8,'No NPC deliveries yet.'],[j,6,'No production batches yet.']]){
   if(!parent.children.length){const tr=el('tr'),td=el('td','empty',v?msg:'Supply data unavailable.');td.colSpan=n;tr.append(td);parent.append(tr)}
  }
 }

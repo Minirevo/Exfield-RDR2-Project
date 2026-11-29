@@ -20,7 +20,7 @@ local function policy(site,p,item,d)
   local target,minimum,minOrder=R.stockPolicy(demand,C.stockPolicy)
   return target,minimum,minOrder,C.stockPolicy.maxOpenOrders,demand
  end
- return d.target,d.minimum,1,1,nil
+ return d.target,d.minimum,d.minOrder or 1,d.maxOpenOrders or 1,nil
 end
 local function inbound(merchant,item)
  local row=S([[SELECT
@@ -35,7 +35,10 @@ local function inbound(merchant,item)
  return (tonumber(row.ordered) or 0)+(tonumber(row.unclaimed) or 0),tonumber(row.open_orders) or 0
 end
 local function bootstrap()
- for site,p in pairs(C.pilot) do
+ local sites={}
+ for site,p in pairs(C.pilot) do sites[site]=p end
+ for id,p in pairs(C.supply.producers) do sites[id]={merchant=id,items=p.inputs} end
+ for site,p in pairs(sites) do
   local counts=stock(p.merchant)
   for item,d in pairs(p.items) do
    local row=S('SELECT quantity,state FROM frontier_market_stock_buffer WHERE merchant=? AND item_id=?',{p.merchant,item})
@@ -157,7 +160,7 @@ local function procure(cycle,site,p,item,d)
  local reserved=tonumber(V("SELECT COALESCE(SUM(budget_minor),0) FROM frontier_trade_requests WHERE buyer_id=? AND state='funding'",{p.merchant}))
  need(reserved~=nil,'Pending budget unavailable')
  local cap=math.ceil(d.wholesale*C.supply.importPremium)
- local qty=R.orderQuantity(n,incoming,open,m.balance,reserved,cap,target,minimum,minOrder,maxOrders,(demand or 1)*4)
+ local qty=R.orderQuantity(n,incoming,open,m.balance,reserved,cap,target,minimum,minOrder,maxOrders,demand and demand*4 or minOrder)
  if qty<1 then return end
  local id=uuid();local region=C.merchants[p.merchant].region
  local ok=MySQL.transaction.await({

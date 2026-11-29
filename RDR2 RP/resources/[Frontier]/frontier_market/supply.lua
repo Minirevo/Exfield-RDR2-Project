@@ -37,12 +37,11 @@ local function demand(item,merchant)
 end
 local function manufacture(cycle,id,p,r)
  local counts=stock(id)
- local wanted=math.min(p.target,demand(r.output,id))
- if wanted<=0 then return end
+ local wanted=R.outputTarget(demand(r.output,id),p)
  -- Input contracts also use the normal Trade system, including player priority.
  for item,d in pairs(p.inputs) do MarketRetail.procureInput(cycle,id,item,d) end
  if S('SELECT id FROM frontier_market_manufacture WHERE merchant=? AND cycle_key=?',{id,cycle}) then return end
- local batches=R.batches(counts,r,wanted-(counts[r.output] or 0),math.min(p.maxBatches,math.floor(C.tickSeconds/r.seconds)))
+ local batches=R.batches(counts,r,wanted-(counts[r.output] or 0),R.capacity(C.tickSeconds,r,p))
  if batches<1 then return end
  local inputs={}
  for item,n in pairs(r.inputs) do inputs[item]=n*batches end
@@ -76,7 +75,8 @@ end
 local function read()
  local out={asOf=os.time(),producers={},deliveries={},orders={}}
  for id,p in pairs(C.supply.producers) do
-  local counts=stock(id);out.producers[id]={name=C.merchants[id].name,recipe=p.recipe,output=p.output,stock=counts}
+  local counts=stock(id);local ok,r=exports.frontier_production:MarketRecipe(p.recipe)
+  out.producers[id]={name=C.merchants[id].name,recipe=p.recipe,output=p.output,stock=counts,inputs=p.inputs,reserve=p.reserve,target=p.target,lines=p.lines,capacity=ok and R.capacity(C.tickSeconds,r,p)*r.quantity*3600/C.tickSeconds or nil}
  end
  out.deliveries=need(Q([[SELECT s.*,d.state,d.claimed_at,r.buyer_id, c.state AS contract_state, GREATEST(0,TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),d.retry_at)) AS retry_seconds FROM frontier_market_supply s
  JOIN frontier_trade_deliveries d ON d.id=s.delivery_id JOIN frontier_trade_requests r ON r.id=s.request_id

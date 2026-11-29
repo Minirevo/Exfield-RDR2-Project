@@ -8,16 +8,17 @@ MarketConfig={
  -- Retail reserve: 10h demand + 25% player margin; reorder after 7h + margin.
  stockPolicy={targetTicks=40,reorderTicks=28,playerBuffer=1.25,minOrderTicks=4,maxOpenOrders=4},
  -- All waiting periods are processed market ticks (15 simulated minutes).
- supply={localTicks=8,rawImportTicks=16,finishedImportTicks=24,importPremium=1.20,maxDelivery=24,
+ supply={localTicks=8,rawImportTicks=16,finishedImportTicks=24,importPremium=1.20,maxDelivery=60,
   producers={
-   rhodes_mill={recipe='mill_wheat',output='flour',target=24,maxBatches=3,inputs={farm_wheat={seed=12,target=36,minimum=12,wholesale=6}}},
-   valentine_baker={recipe='bake',output='bread',target=24,maxBatches=3,inputs={flour={seed=6,target=24,minimum=8,wholesale=12},water={seed=4,target=16,minimum=6,wholesale=8}}}
+   rhodes_mill={recipe='mill_wheat',output='flour',target=144,reserve=48,lines=2,maxBatches=6,inputs={farm_wheat={seed=12,target=600,minimum=510,wholesale=6,minOrder=72,maxOpenOrders=4}}},
+   valentine_baker={recipe='bake',output='bread',target=144,reserve=48,lines=2,maxBatches=6,inputs={flour={seed=6,target=400,minimum=340,wholesale=14,minOrder=48,maxOpenOrders=4},water={seed=4,target=200,minimum=170,wholesale=8,minOrder=24,maxOpenOrders=4}}}
   },
   imports={farm_wheat=true,water=true,meat=true,flour=true,bread=true}
  },
  tickSeconds=900,pollMs=15000,targetTicks=8,historyLimit=672,
  -- Phase 2: protected real USD wallets; no commerce yet.
- funding={enabled=true,hourlyPer100=200,capHours=4,seed={retail=1500,production=2500,wholesale=2000}},
+ funding={enabled=true,hourlyPer100=200,capHours=4,seed={retail=1500,production=2500,wholesale=2000},
+  capitalV1={valentine_store=8500,blackwater_store=13000,valentine_butcher=2000,valentine_baker=9000,rhodes_mill=7000}},
  initialStock=.8,priceFloor=.6,priceCeiling=2.5,priceStep=.08,priceSmoothing=.35,
  regions={
   valentine={name='Valentine',population=300,focus='Livestock and agriculture',supply={meat=1.25,farm_wheat=1.15,farm_milk=1.15}},
@@ -50,7 +51,7 @@ MarketConfig={
  -- Registry profiles have protected wallets in Phase 2; real commerce remains disabled.
  merchants={
   valentine_store={region='valentine',name='Valentine General Store',kind='retail',products={'bread','water'}},
-  valentine_baker={region='valentine',name='Valentine Bakery',kind='production',inputs={'flour'},products={'bread'}},
+  valentine_baker={region='valentine',name='Valentine Bakery',kind='production',inputs={'flour','water'},products={'bread'}},
   valentine_butcher={region='valentine',name='Valentine Butcher',kind='retail',products={'meat','gather_pelt'}},
   saint_denis_foundry={region='saint_denis',name='Saint Denis Foundry',kind='production',inputs={'iron_ore','coal'},products={'iron_ingot'}},
   saint_denis_store={region='saint_denis',name='Saint Denis General Store',kind='retail',products={'bread','water','prod_leather'}},

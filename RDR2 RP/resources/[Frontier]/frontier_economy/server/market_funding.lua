@@ -1,5 +1,6 @@
 -- Dedicated server-only interface. Do NOT add frontier_market to generic trusted resources.
 local busy=false
+local capitalV1={valentine_store=8500,blackwater_store=13000,valentine_butcher=2000,valentine_baker=9000,rhodes_mill=7000}
 local function caller() return GetInvokingResource()=='frontier_market' end
 local function owner(value)
  return type(value)=='string' and #value<=48 and value:match('^[a-z0-9_]+$')
@@ -40,7 +41,10 @@ local function fund(key)
    -- original amount and reserve cap still apply. New intents are gated in Market.
   end
  else
-  if key~='market:seed:'..j.owner_id or tonumber(j.hour_epoch)~=0 then return false,'invalid_intent' end
+  if tonumber(j.hour_epoch)~=0 then return false,'invalid_intent' end
+  if key~='market:seed:'..j.owner_id then
+   if key~='market:capital:v1:'..j.owner_id or not capitalV1[j.owner_id] or amount>capitalV1[j.owner_id] then return false,'invalid_intent' end
+  end
  end
  -- If the ledger already committed, replay the identical request even when
  -- the resulting balance is now at cap. No second mint on lost acknowledgement.
@@ -51,7 +55,7 @@ local function fund(key)
   if j.state~='pending' then return false,'missing_receipt' end
   if tonumber(j.balance_minor)+amount>cap then return false,'funding_cap' end
  end
- return Economy.Apply('market:funding','credit',0,id,amount,{key=key,reason=key:match('^market:test:') and 'Market TEST population budget funding' or (j.owner_type=='market_population' and 'Market population budget funding' or 'Market NPC starter capital'),reference=j.owner_id})
+ return Economy.Apply('market:funding','credit',0,id,amount,{key=key,reason=key:match('^market:test:') and 'Market TEST population budget funding' or (j.owner_type=='market_population' and 'Market population budget funding' or (key:match('^market:capital:v1:') and 'Market NPC working capital adjustment V1' or 'Market NPC starter capital')),reference=j.owner_id})
 end
 exports('FundMarketIntent',function(key)
  if not caller() then return false,'forbidden' end

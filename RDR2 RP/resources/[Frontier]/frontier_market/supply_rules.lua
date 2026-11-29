@@ -12,3 +12,10 @@ end
 function R.eligible(age,c,kind,item,producers)
  return age>=(kind=='local' and c.localTicks or R.importDelay(item,producers,c))
 end
+
+function R.capacity(tickSeconds,recipe,producer)
+ return math.min(producer.maxBatches,math.floor(tickSeconds/recipe.seconds)*(producer.lines or 1))
+end
+function R.outputTarget(demand,producer)
+ return math.min(producer.target,math.max(producer.reserve or 0,demand))
+end
