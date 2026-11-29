@@ -171,3 +171,11 @@ function Inventory.CommitJobDelivery(key,actor,fingerprint,...)
     if actor~='resource:frontier_jobs' or select('#',...)~=3 then return false,'invalid_request' end
     return commitContainers(key,actor,fingerprint,'CALL frontier_inventory_logistics_commit_v1(?, ?, ?, ?)',...)
 end
+
+-- Existing wider logistics adapter keeps its actor/key/fingerprint contract.
+function Inventory.CommitLogistics(key,fingerprint,...)
+    local count=select('#',...)
+    if count<1 or count>3 then return false,'invalid_request' end
+    local ok,reason=commitContainers(key,'resource:frontier_logistics',fingerprint,'CALL frontier_inventory_logistics_commit_v1(?,?,?,?)',...)
+    return ok,ok and 'ok' or reason
+end
