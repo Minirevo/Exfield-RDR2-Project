@@ -175,7 +175,7 @@ MarketConfig.specialty.commissions.institutional={
 -- Slow SQL must not cause the worker to immediately repeat a heavy pass.
 MarketConfig.performance={
  recoverySeconds=10, recoveryBatch=5, reviewSeconds=60,
- freightSeconds=30, overviewSeconds=60, adminOverviewSeconds=15,
+ freightSeconds=10, overviewSeconds=60, adminOverviewSeconds=15,
  adminLeaseSeconds=30, fundingOverviewSeconds=120, ledgerSeconds=120,
  testMinTickSeconds=15, freightPerPass=3,
  companyMatchBatch=10, specialtyMatchBatch=10, counterMatchBatch=12
