@@ -123,21 +123,21 @@ local function read()
  return out
 end
 MarketFunding={}
-function MarketFunding.step(test)
+function MarketFunding.step(test,admin)
  local now=os.time()
  local mode=test and test.token or 'normal'
  local cycleKey=test and (mode..':'..test.hour) or mode
  if not nextRun or now>=nextRun or (lastCycle~=cycleKey and not issue) then
   nextRun=now+(test and 5 or 60);lastCycle=cycleKey
   local ok,e=pcall(cycle,test)
-  if ok then issue=nil;nextRun=now+60 else
+  if ok then issue=nil;nextRun=os.time()+60 else
    local msg=tostring(e)
    if issue~=msg then print('[frontier_market/funding] '..msg) end
    issue=msg
   end
  end
- if not nextRead or now>=nextRead or lastReadMode~=mode then
-  lastReadMode=mode;nextRead=now+(test and 5 or 60)
+ if not snapshot or (admin and (not nextRead or now>=nextRead or lastReadMode~=mode)) then
+  lastReadMode=mode;nextRead=now+C.performance.fundingOverviewSeconds
   local ok,data=pcall(read)
   if ok then snapshot=data else
    if not issue then print('[frontier_market/funding] '..tostring(data));issue=tostring(data) end
