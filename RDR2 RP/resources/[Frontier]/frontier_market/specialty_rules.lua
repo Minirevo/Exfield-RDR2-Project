@@ -32,6 +32,7 @@ local regional={
  strawberry={weapon={'hunter','rancher'},tool={'craftsman','worker'},horse={'traveller','rancher'}},
  tumbleweed={weapon={'citizen','rancher'},tool={'worker','craftsman'},horse={'rancher','traveller'}}
 }
+regional.armadillo=regional.tumbleweed;regional.vanhorn=regional.blackwater;regional.emerald_ranch=regional.valentine
 function R.quote(category,item,m,region)
  local list=regional[region] and regional[region][category]
  if not list or type(m)~='table' then return nil,'Unsupported category or region' end
