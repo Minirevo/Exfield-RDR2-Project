@@ -19,7 +19,7 @@ async function request(action,payload={},again=false){
 function box(id){return rows(data.inventories).find(x=>x.id===id)}
 function outgoing(id,slot){return plan.filter(x=>x.from===id&&x.slot===slot).reduce((a,x)=>a+x.quantity,0)}
 function add(from,to,slot,quantity){
- if(pending||retry)return;
+ if(pending||retry||plan.length>=80)return;
  const a=box(from),b=box(to),s=rows(a?.box.slots).find(x=>x.slot===slot);
  if(!a||!b||!a.retrieve||!b.deposit||!s||from===to)return;
  const n=Math.min(s.quantity-outgoing(from,slot),Math.floor(Number(quantity)));
@@ -180,6 +180,7 @@ function bench(){
 function render(){
  if(!data)return;
  $('title').textContent=data.mode==='cargo'?(data.wagon?.name||'Recovery crate'):data.mode==='bench'?'Wagon construction':data.mode==='locked'?'Locked wagon':'Freight registry';
+ panel.classList.toggle('cargo-mode',data.mode==='cargo'&&cargoTab==='cargo');
  content.replaceChildren();
  if(data.mode==='cargo')cargo();else if(data.mode==='bench')bench();else if(data.mode==='locked'){
   content.append(el('p','Cargo is locked. Legal registration: '+data.wagon.id));if(data.manage)content.append(btn('Unlock cargo',()=>request('lock')));else content.append(btn('Pick cargo lock',()=>request('pick')));
@@ -188,15 +189,15 @@ function render(){
 }
 $('close').onclick=()=>post('close');$('refresh').onclick=()=>request('refresh');$('retry').onclick=()=>{if(retry)request(retry.action,retry.data,true)};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&data)post('close')});
-function hide(){data=null;plan=[];pending=false;retry=null;panel.hidden=true;$('activity').hidden=true;document.body.hidden=true;cancelAnimationFrame(frame)}
+function hide(){cargoTab='cargo';cargoChoice=null;cargoSearch='';data=null;plan=[];pending=false;retry=null;panel.hidden=true;$('activity').hidden=true;document.body.hidden=true;cancelAnimationFrame(frame)}
 function activity(d,lock){
  hide();document.body.hidden=false;$('activity').hidden=false;$('activity-title').textContent=lock?'Pick cargo lock':d.label;$('activity-note').textContent=lock?'Press SPACE in the green zone':'Backspace to cancel';
  $('target').hidden=!lock;$('marker').hidden=!lock;$('progress').hidden=lock;$('target').style.left=((d.target||0)-.1)*100+'%';$('target').style.width='20%';
  const start=performance.now();const tick=t=>{const e=t-start;if(lock)$('marker').style.left=(e%2000)/20+'%';else $('progress').style.width=Math.min(100,e/d.ms*100)+'%';if(e<d.ms)frame=requestAnimationFrame(tick);else $('activity-note').textContent='Waiting for confirmation…'};frame=requestAnimationFrame(tick);
 }
 window.addEventListener('message',({data:d})=>{
- if(d.type==='open'){data=d.data;plan=[];pending=false;retry=null;document.body.hidden=false;panel.hidden=false;status('');render()}
- else if(d.type==='result'&&data){pending=false;retry=d.retry&&lastRequest?{...lastRequest,retry:true,seq:d.seq}:null;if(d.snapshot){data=d.snapshot;if(!d.retry)plan=[]}status(d.message);render()}
+ if(d.type==='open'){cargoTab='cargo';cargoChoice=null;cargoSearch='';data=d.data;plan=[];pending=false;retry=null;document.body.hidden=false;panel.hidden=false;status('');render()}
+ else if(d.type==='result'&&data){pending=false;retry=d.retry&&lastRequest?{...lastRequest,retry:true,seq:d.seq}:null;if(d.snapshot){data=d.snapshot;if(!d.retry){plan=[];cargoChoice=null}}status(d.message);render()}
  else if(d.type==='notice'&&data)status(d.message);
  else if(d.type==='close'||d.type==='activityEnd')hide();
  else if(d.type==='activity')activity(d,false);else if(d.type==='lockpick')activity(d,true);
