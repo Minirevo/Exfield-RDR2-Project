@@ -313,7 +313,7 @@ exports('MarketSpecialtyTake',function(id)
  local loaded,b=Inventory.Load('s_business_'..o.fixture_id);if not loaded then return false,b end
  if o.category=='commodity' then
   local def=Inventory.items[o.item_id];local left=tonumber(o.quantity)
-  if not def or not def.stackable or not def.transfer or not def.store or not Inventory.Int(left,10) then return false,'unavailable' end
+  if not def or not def.stackable or not def.transfer or not def.store or not Inventory.Int(left,100) then return false,'unavailable' end
   for slot=1,b.slot_limit do
    local r=b.slots[slot]
    if r and r.item==o.item_id and not r.instance and not Inventory.IsDepartmentSupply(r) then
