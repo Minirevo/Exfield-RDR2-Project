@@ -145,9 +145,47 @@ local function tryMatch(o)
  if tonumber(o.amount)>price then return note(o,('NPC valuation $%.2f; asking price too high'):format(price/100)) end
  local used=need(usage(o),'Demand unavailable')
  if not R.available(o.category,tonumber(used.used),tonumber(used.identical),tonumber(used.spend),tonumber(o.amount),C.specialty.caps) then return note(o,'Regional daily demand or spending limit reached') end
- local wallet=S([[SELECT id,balance_minor FROM frontier_economy_accounts WHERE owner_type='market_population' AND owner_id=? AND account_type='bank' AND currency='USD']],{o.region})
+ local wallet=S([[SELECT id,balance_minor FROM frontier_economy_accounts WHERE owner_type='market_population' AND owner_id=? AND account_type='bank' AND currency='USD']],{'specialty_'..o.region})
  if not wallet or tonumber(wallet.balance_minor)<tonumber(o.amount) then return note(o,'NPC population budget insufficient') end
  U([[UPDATE frontier_market_specialty SET state='pay',buyer_bank=?,profile=?,matched_at=UTC_TIMESTAMP(),issue=NULL WHERE id=? AND state='open']],{wallet.id,profile,o.id})
+end
+local counterCursor=''
+local function everyday(now)
+ local P=C.specialty.everyday
+ local rows=need(Q([[SELECT f.id AS fixture_id,f.owner_id AS company,p.item_id,p.price,CONCAT(f.id,':',p.item_id) AS cursor_key
+ FROM fb_prices p JOIN fb_fixtures f ON f.id=p.fixture_id JOIN fb_companies b ON b.id=f.owner_id AND b.status='active'
+ WHERE f.kind='counter' AND f.owner_type='company' AND p.price>0
+ ORDER BY (CONCAT(f.id,':',p.item_id)<=?),CONCAT(f.id,':',p.item_id) LIMIT 30]],{counterCursor}),'Counter offers unavailable')
+ for _,o in ipairs(rows) do
+  counterCursor=o.cursor_key
+  if P.items[o.item_id] and C.products[o.item_id] then
+   local info=seller(o.company,'commodity',o.fixture_id)
+   if info then
+    local reg=region(info);local price=tonumber(o.price);local p=C.products[o.item_id];local h=C.harbour.items[o.item_id]
+    local ceiling=math.ceil(math.max(p.base,h and h.bid*1.12*1.65 or 0)*P.pricePremium)
+    if price<=ceiling then
+     local used=need(S([[SELECT COALESCE(SUM(quantity),0) AS used,COALESCE(SUM(matched_at>DATE_SUB(UTC_TIMESTAMP(),INTERVAL ? SECOND)),0) AS recent
+     FROM frontier_market_specialty WHERE region=? AND category='commodity' AND item_id=? AND matched_at>=UTC_DATE() AND state IN ('pay','goods','settle','done')]],{P.interval,reg,o.item_id}),'Counter demand unavailable')
+     local cap=math.max(P.minDaily,math.floor(C.regions[reg].population*P.unitsPer100/100))
+     if tonumber(used.recent)==0 and tonumber(used.used)<cap then
+      local ok,n=I:MarketCounterStock(o.fixture_id,o.item_id)
+      local wallet=S([[SELECT id,balance_minor FROM frontier_economy_accounts WHERE owner_type='market_population' AND owner_id=? AND account_type='bank' AND currency='USD']],{reg})
+      if ok and wallet then
+       local quantity=math.min(n,P.maxBatch,cap-tonumber(used.used),math.floor(tonumber(wallet.balance_minor)/price))
+       if quantity>=P.minBatch or quantity>0 and n<P.minBatch then
+        local asset=need(V('SELECT SHA2(?,256)',{o.cursor_key}),'Counter ID unavailable')
+        if not S('SELECT id FROM frontier_market_specialty WHERE active_asset=?',{asset}) then
+         local id=need(V('SELECT LOWER(UUID())'),'ID unavailable')
+         U([[INSERT INTO frontier_market_specialty(id,company,seller_bank,region,category,asset_id,item_id,fixture_id,asset_snapshot,quantity,amount,buyer_bank,profile,state,matched_at)
+         VALUES(?,?,?,?,'commodity',?,?,?,'{}',?,?,?,'everyday customer','pay',UTC_TIMESTAMP())]],{id,o.company,info.bank,reg,asset,o.item_id,o.fixture_id,quantity,price*quantity,wallet.id})
+        end
+       end
+      end
+     end
+    end
+   end
+  end
+ end
 end
 local function recover()
  for _,o in ipairs(Q([[SELECT * FROM frontier_market_specialty WHERE state IN ('pay','goods','settle','refund') ORDER BY matched_at,id LIMIT 30]]) or {}) do
@@ -180,9 +218,10 @@ function MarketSpecialty.step(now)
    nextMatch=now+C.specialty.pollSeconds
    local rows=need(Q([[SELECT * FROM frontier_market_specialty WHERE state='open' ORDER BY (id<=?),id LIMIT 20]],{cursor}),'Listings unavailable')
    for _,o in ipairs(rows) do cursor=o.id;tryMatch(o) end
+   everyday(now)
   end
-  overview={asOf=now,orders=need(Q([[SELECT id,company,region,category,item_id,amount,profile,state,issue FROM frontier_market_specialty ORDER BY created_at DESC LIMIT 50]]),'Specialty overview unavailable'),
-   usage=need(Q([[SELECT region,category,COUNT(*) AS units,SUM(amount) AS spend FROM frontier_market_specialty WHERE matched_at>=UTC_DATE() AND state IN ('pay','goods','settle','done') GROUP BY region,category]]),'Specialty demand unavailable'),caps=C.specialty.caps}
+  overview={asOf=now,orders=need(Q([[SELECT id,company,region,category,item_id,quantity,amount,profile,state,issue FROM frontier_market_specialty ORDER BY created_at DESC LIMIT 50]]),'Specialty overview unavailable'),
+   usage=need(Q([[SELECT region,category,SUM(quantity) AS units,SUM(amount) AS spend FROM frontier_market_specialty WHERE matched_at>=UTC_DATE() AND state IN ('pay','goods','settle','done') GROUP BY region,category]]),'Specialty demand unavailable'),caps=C.specialty.caps}
  end)
  busy=false
  if ok then lastError=nil else local msg=tostring(e);if msg~=lastError then print('[frontier_market/specialty] '..msg) end;lastError=msg end
