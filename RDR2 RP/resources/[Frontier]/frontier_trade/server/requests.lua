@@ -127,8 +127,10 @@ local function step(row)
     end
 end
 
+local nextQuoteReview=0
 local function tick()
-    if config.EscalationPercent > 0 then
+    if config.EscalationPercent > 0 and os.time()>=nextQuoteReview then
+        nextQuoteReview=os.time()+60
         local due, quotes = db('query', [[
             SELECT id,market_id,item_id,quote_minor,
                 (SELECT COALESCE(SUM(o.available),0) FROM frontier_trade_offers o
