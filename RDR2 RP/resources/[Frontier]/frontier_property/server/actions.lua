@@ -272,3 +272,11 @@ exports('FarmBuilding',function(sid,bid,who)
     if not s or s.status~='active' or s.listing or not b or not b.complete or not e or not e.farm then return end
     return {id=bid,plot=sid,x=b.x,y=b.y,z=b.z,heading=b.heading,kind=e.farm,size=e.size,width=e.width,length=e.length,personalOwner=s.primary,owned=owner(s,who)==true}
 end)
+
+-- Read-only ledger projection scoped to the caller's loaded character.
+exports('LedgerOwnedPlots',function(src)
+ if GetInvokingResource()~='frontier_character' or not ready then error('Property registry unavailable') end
+ local who=exports.frontier_core:GetPlayerCharacterId(src);if not who then error('Character unavailable') end
+ local out={};for _,p in pairs(S.settlements) do if owner(p,who) then out[#out+1]={name=p.name,radius=p.radius,status=p.status} end end
+ table.sort(out,function(a,b)return tostring(a.name)<tostring(b.name)end);return out
+end)
