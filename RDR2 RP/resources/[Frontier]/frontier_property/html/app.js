@@ -25,7 +25,12 @@ function render(){
  $('title').textContent=s?.name||({shop:'General store',market:'Global settlement market'}[state.kind]||'Frontier Property');
  button(root,'Refresh',refresh);
  if(state.kind==='shop'){node('p','Purchases are paid from your bank and delivered to your inventory.',root);for(const item of vals(state.shop)){const r=node('article',item.name+' · '+money(item.price)+' · '+item.grams/1000+' kg',root);const b=button(r,'Buy',()=>{b.disabled=true;$('status').textContent='Submitting purchase…';act('buyItem',{item:item.id});setTimeout(()=>{b.disabled=false},2500)})}return}
- if(state.kind==='market'){for(const offer of vals(state.market)){const r=node('article',offer.name+' · '+offer.radius+'m · '+offer.buildings+' buildings · '+money(offer.price),root);confirmInline(r,'Buy entire settlement',()=>act('buySettlement',{sid:offer.id,price:offer.price}))}return}
+ if(state.kind==='market'){
+  const offers=vals(state.market);node('h2','Available settlements',root);
+  const search=input(root,'search','','Find a settlement…');const cards=node('div',undefined,root);cards.className='property-cards';
+  const renderOffers=()=>{cards.replaceChildren();const visible=offers.filter(o=>String(o.name).toLowerCase().includes(search.value.trim().toLowerCase()));for(const offer of visible){const r=node('article',undefined,cards);node('h3',offer.name,r);node('p',offer.radius+'m territory · '+offer.buildings+' buildings',r);node('strong',money(offer.price),r);confirmInline(r,'Buy entire settlement',()=>act('buySettlement',{sid:offer.id,price:offer.price}))}if(!visible.length)node('p','No matching settlements.',cards)};
+  search.oninput=renderOffers;renderOffers();return
+ }
  if(!s)return;
  if(state.kind==='site'&&b){
   const stage=Array.isArray(b.stages)?b.stages[b.stage-1]:b.stages[b.stage];if(!stage||b.complete){node('p','Construction finished.',root);return}
@@ -60,11 +65,10 @@ function render(){
   for(const [id,r] of entries(s.members)){const row=node('article',id+' · '+entries(r).filter(([,v])=>v).map(([k])=>k).join(', '),sec);button(row,'Edit permissions',()=>{for(const [k,v] of entries(rights))v.checked=r[k]===true;button(row,'Save selected permissions',()=>act('member',args({character:id,rights:Object.fromEntries(entries(rights).map(([k,v])=>[k,v.checked]))})));});button(row,'Remove',()=>act('member',args({character:id,remove:true})))};
  }
  if(s.rights.build){const sec=section(p.Construction,'Construction catalogue');
-  const cats=[...new Set(vals(state.catalogue).map(e=>e.category))].sort();const cat=select(sec,cats.map(c=>[c,c]));const ext=select(sec,[]);const detail=node('p','',sec);
-  function update(){const e=state.catalogue[ext.value];if(e)detail.textContent='Materials: '+materials(e.materials)+' | Physical building'}
-  function populate(){ext.replaceChildren();for(const [key,e] of entries(state.catalogue))if(e.category===cat.value){const o=node('option',e.label,ext);o.value=key}update()}
-  cat.onchange=populate;ext.onchange=update;populate();
-  button(sec,'Place building preview',()=>act('plan',args({exterior:ext.value})));
+  const cats=[...new Set(vals(state.catalogue).map(e=>e.category))].sort();const cat=select(sec,cats.map(c=>[c,c]));const search=input(sec,'search','','Find a building…');const ext=select(sec,[]);const detail=node('p','',sec);
+  function update(){const e=state.catalogue[ext.value];detail.textContent=e?'Materials: '+materials(e.materials)+' | Physical building':'No matching buildings';place.disabled=!e}
+  function populate(){ext.replaceChildren();for(const [key,e] of entries(state.catalogue))if(e.category===cat.value&&String(e.label).toLowerCase().includes(search.value.trim().toLowerCase())){const o=node('option',e.label,ext);o.value=key}update()}
+  const place=button(sec,'Place building preview',()=>act('plan',args({exterior:ext.value})));cat.onchange=populate;search.oninput=populate;ext.onchange=update;populate();
  }
  const sec=section(p.Buildings,'Buildings');
  for(const v of vals(state.buildings)){const e=state.catalogue[v.exterior];const r=node('article',e.label+' · '+(v.complete?'Complete':'Stage '+v.stage)+' · '+v.capacity+' slots',sec);const a={sid:s.id,bid:v.id};
