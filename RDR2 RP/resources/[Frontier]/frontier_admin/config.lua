@@ -6,6 +6,11 @@ FrontierAdminConfig = {
     TeleportAce = 'frontier.admin.teleport',
     MenuCommand = 'frontieradmin',
     MenuAce = 'frontier.admin.menu',
+    TestAce = 'frontier.admin.testing',
+    GodCommand = 'frontier_god',
+    MarkerCommand = 'frontier_tpm',
+    MaxMoneyMinor = 10000000, -- $100,000 per explicit adjustment
+    MaxItemQuantity = 10000,
 
     CoordinateLimits = {
         x = 10000.0,

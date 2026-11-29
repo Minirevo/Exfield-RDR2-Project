@@ -1,4 +1,5 @@
 RegisterNetEvent('frontier_admin:client:teleport', function(x, y, z)
+    if source~=65535 then return end
     local ped = PlayerPedId()
     if not ped or ped == 0 or not DoesEntityExist(ped) then
         TriggerEvent('frontier_admin:client:notify', 'Teleport fehlgeschlagen: Kein Spielercharakter gefunden.')

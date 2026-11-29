@@ -31,6 +31,11 @@ local function db(method,sql,args)
  return v
 end
 local function cid(src) return core:GetPlayerCharacterId(src) end
+local function adminGod(src,id)
+ if GetResourceState('frontier_admin')~='started' then return false end
+ local ok,v=pcall(function()return exports.frontier_admin:IsTestImmortal(src,id) end)
+ return ok and v==true
+end
 local function legacy()
  local x=GetResourceState('vorp_medic')
  return (x=='started' or x=='starting') and GetResourceMetadata('vorp_medic','frontier_retired',0)~='medical-v1'
@@ -125,13 +130,16 @@ RegisterNetEvent(E..'damageBatch',function(token,seq,hits,drowning)
    if seq<=last then TriggerClientEvent(E..'damageAck',src,token,seq);return end
    if seq~=last+1 or s.dead or death(src) then return end
    local timestamp=os.time()
-   for _,hit in ipairs(hits) do if not s.dead then M.applyRaw(s,hit.region,hit.kind,hit.raw,timestamp) end end
-   if drowning and not s.dead then M.drown(s,timestamp) end
+   local protected=adminGod(src,q.id)
+   if not protected then
+    for _,hit in ipairs(hits) do if not s.dead then M.applyRaw(s,hit.region,hit.kind,hit.raw,timestamp) end end
+    if drowning and not s.dead then M.drown(s,timestamp) end
+   end
    s.reportToken=q.token;s.reportSeq=seq
    if write(q.id,s,rev) then
     if reports[src]==q and cid(src)==q.id then
      publish(src,q.id,s,rev+1);TriggerClientEvent(E..'damageAck',src,token,seq)
-     if not s.dead and not s.down then
+     if not protected and not s.dead and not s.down then
       local message=M.hitDescription(hits,drowning)
       if message then TriggerClientEvent(E..'injuryFeedback',src,q.token,message) end
      end
@@ -147,6 +155,7 @@ end)
 exports('ApplyDeprivation',function(src,id,pct)
  if GetInvokingResource()~='frontier_needs' or not ready or legacy() or cid(src)~=id or death(src) then return false end
  if type(pct)~='number' or pct%1~=0 or pct<1 or pct>5 then return false end
+ if adminGod(src,id) then return true end
  for i=1,5 do
   local s,rev=read(id);if not s or cid(src)~=id or s.dead then return false end
   if not M.deprive(s,pct,os.time()) then return false end
@@ -516,7 +525,7 @@ local function tick(p)
  local providerDead=death(src)
  local wasDead=s.dead
  s=M.reconcileProvider(s,providerDead)
- if not wasDead and not s.dead then
+ if not wasDead and not s.dead and not adminGod(src,id) then
   local n=db('single','SELECT hunger,thirst FROM frontier_needs_state WHERE character_id=?',{id})
   M.tick(s,os.time(),n and tonumber(n.hunger)>100 and tonumber(n.thirst)>100)
  end

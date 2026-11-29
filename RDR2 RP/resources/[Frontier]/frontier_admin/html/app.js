@@ -135,7 +135,7 @@ function markets(){
  if(!m){const tr=el('tr'),td=el('td','empty','Registry unavailable.');td.colSpan=8;tr.append(td);mt.append(tr)}
 }
 
-const pages={overview:['Economic overview','Real money, stock and supply at a glance.'],shops:['Shops & prices','Physical inventory, current prices and procurement.'],supply:['Supply & employment','Manufacturing, delivery progress and player work.'],money:['Money & funding','Ledger movements and protected wallet balances.'],business:['NPC businesses','Registry, balances and lifetime cash flows.'],regions:['Regional projections','Indicative regional simulation, not physical stock or actual shop prices.']};
+const pages={testing:['Testing tools','Self-only character, teleport, money and inventory controls.'],overview:['Economic overview','Real money, stock and supply at a glance.'],shops:['Shops & prices','Physical inventory, current prices and procurement.'],supply:['Supply & employment','Manufacturing, delivery progress and player work.'],money:['Money & funding','Ledger movements and protected wallet balances.'],business:['NPC businesses','Registry, balances and lifetime cash flows.'],regions:['Regional projections','Indicative regional simulation, not physical stock or actual shop prices.']};
 let page='overview',trendProduct='';
 const list=v=>Array.isArray(v)?v:[];
 const finite=v=>v!==null&&v!==undefined&&Number.isFinite(Number(v));
@@ -216,15 +216,17 @@ function clock(){
 }
 function render(){
  const issue=[data.marketIssue,data.ledgerIssue,data.funding?.issue,data.retail?.issue,data.supply?.issue].filter(Boolean).join(' · ');$('issue').hidden=!issue;$('issue').textContent=issue;
- ledger();funding();retail();supply();markets();clock();summary();
+ renderTesting();
+ try{ledger();funding();retail();supply();markets();clock();summary()}catch(err){console.error('[frontier_admin] Market rendering failed',err);$('issue').hidden=false;$('issue').textContent='Market display unavailable; testing tools remain accessible.'}
 }
 window.addEventListener('message',e=>{
  if(e.data?.type==='overview'){
   try{data=e.data.data||{};render();setVisible(true)}
   catch(err){console.error('[frontier_admin] Render failed:',err);setVisible(false);data=null;post('close')}
  }
- if(e.data?.type==='close'){setVisible(false);data=null;speedPending=false;clearTimeout(speedTimeout);$('clockMessage').textContent=''}
+ if(e.data?.type==='close'){testPending=false;clearTimeout(testTimer);setVisible(false);data=null;speedPending=false;clearTimeout(speedTimeout);$('clockMessage').textContent=''}
  if(e.data?.type==='speedResult'&&visible){speedPending=false;clearTimeout(speedTimeout);$('clockMessage').textContent=e.data.message;if(data)clock()}
+ if(e.data?.type==='testResult'&&visible){testPending=false;clearTimeout(testTimer);$('testingResult').textContent=e.data.message;renderTesting()}
  if(e.data?.type==='issue'&&visible){$('issue').hidden=false;$('issue').textContent=e.data.message}
 });
 for(const b of document.querySelectorAll('[data-page]'))b.onclick=()=>showPage(b.dataset.page);
@@ -239,3 +241,38 @@ for(const b of document.querySelectorAll('[data-speed]'))b.onclick=()=>{
  post('marketSpeed',{rate});speedTimeout=setTimeout(()=>{speedPending=false;if(visible&&data){$('clockMessage').textContent='No clock response. Refresh and retry.';clock()}},8000)
 };
 setInterval(()=>{if(visible&&(data?.clock?.rate>1||++refreshCycles>=6)){refreshCycles=0;post('refresh')}},5000);
+
+let testPending=false,testTimer=null,selectedItem='';
+function renderItems(){
+ const items=Object.values(data?.testing?.items||{}),search=$('itemSearch').value.trim().toLowerCase(),select=$('testItem');
+ const old=select.value||selectedItem;select.replaceChildren();
+ const matched=items.filter(i=>[i.id,i.name,i.category].some(v=>String(v||'').toLowerCase().includes(search)));
+ for(const i of matched)select.append(new Option(i.name+' · '+i.id,i.id));
+ if(matched.some(i=>i.id===old))select.value=old;
+ selectedItem=select.value;$('itemCount').textContent=matched.length+' / '+items.length;
+ $('giveItem').disabled=testPending||!data?.testing?.allowed||!select.value;
+}
+function renderTesting(){
+ const v=data?.testing||{};
+ $('testingPermission').textContent=v.allowed?'Testing permission active. All grants are logged.':'Testing requires frontier.admin.testing ACE.';
+ $('teleportPermission').textContent=v.teleport?'Authorised':'Requires teleport ACE';
+ $('godState').textContent=v.god?'Enabled':'Disabled';
+ $('testCash').textContent=money(v.balances?.cash);$('testBank').textContent=money(v.balances?.bank);
+ $('godOn').disabled=testPending||!v.allowed||v.god===true;$('godOff').disabled=testPending||!v.allowed||v.god!==true;
+ for(const id of ['giveMoney','removeMoney'])$(id).disabled=testPending||!v.allowed||!v.balances;
+ for(const id of ['tpCoords','tpMarker'])$(id).disabled=testPending||!v.teleport;
+ renderItems();
+}
+function testAction(action,payload={}){
+ if(testPending||!visible)return;
+ testPending=true;$('testingResult').textContent='Submitting…';renderTesting();
+ post('testAction',{action,...payload});
+ testTimer=setTimeout(()=>{testPending=false;if(visible){$('testingResult').textContent='No confirmation. Check chat and balance before retrying.';renderTesting();post('refresh')}},8000)
+}
+$('godOn').onclick=()=>testAction('god',{enabled:true});$('godOff').onclick=()=>testAction('god',{enabled:false});
+$('teleportForm').onsubmit=e=>{e.preventDefault();testAction('coords',{x:$('tpX').value,y:$('tpY').value,z:$('tpZ').value})};
+$('tpMarker').onclick=()=>testAction('marker');
+function adjust(kind){if($('testAmount').reportValidity())testAction('money',{kind,account:$('testAccount').value,amount:$('testAmount').value})}
+$('giveMoney').onclick=()=>adjust('credit');$('removeMoney').onclick=()=>adjust('debit');
+$('itemSearch').oninput=renderItems;$('testItem').onchange=()=>{selectedItem=$('testItem').value};
+$('giveItem').onclick=()=>{if($('testQuantity').reportValidity())testAction('item',{item:$('testItem').value,quantity:$('testQuantity').value})};

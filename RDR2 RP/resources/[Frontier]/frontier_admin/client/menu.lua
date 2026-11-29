@@ -47,3 +47,20 @@ RegisterNetEvent(E..'speedResult',function(ok,message)
  SendNUIMessage({type='speedResult',ok=ok==true,message=tostring(message)})
  SetTimeout(1200,function()if open then request() end end)
 end)
+
+RegisterNUICallback('testAction',function(d,cb)
+ if not open or type(d)~='table' then cb({ok=false});return end
+ if d.action=='marker' then
+  local ok=FrontierAdminReadMarker()
+  if ok then close() end
+  cb({ok=ok});return
+ end
+ TriggerServerEvent('frontier_admin:test:action',d.action,d)
+ if d.action=='coords' then close() end
+ cb({ok=true})
+end)
+RegisterNetEvent('frontier_admin:test:result',function(ok,msg)
+ if source~=65535 then return end
+ TriggerEvent('frontier_admin:client:notify',msg)
+ if open then SendNUIMessage({type='testResult',ok=ok,message=msg});SetTimeout(1100,function()if open then request() end end) end
+end)

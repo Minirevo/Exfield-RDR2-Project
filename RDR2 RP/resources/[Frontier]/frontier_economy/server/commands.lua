@@ -105,3 +105,31 @@ RegisterCommand(EconomyConfig.AdminCreditCommand, function(playerSource, args)
         result.replayed and 'war bereits verbucht' or 'wurde verbucht', result.operationId
     ))
 end, false)
+
+-- Narrow self-only admin tool; no generic resource trust grant.
+local function testingAllowed(src)
+ return GetInvokingResource()=='frontier_admin' and type(src)=='number' and src>0 and IsPlayerAceAllowed(src,'frontier.admin.testing')
+end
+exports('AdminSelfBalances',function(src)
+ if not testingAllowed(src) then return false,'forbidden' end
+ local ok,a=Economy.GetCharacterAccounts(src)
+ if not ok then return false,a end
+ if not IsPlayerAceAllowed(src,'frontier.admin.testing') then return false,'forbidden' end
+ return true,{cash=a.cash.balance_minor,bank=a.bank.balance_minor}
+end)
+exports('AdminSelfMoney',function(src,kind,account,amount)
+ if not testingAllowed(src) or (kind~='credit' and kind~='debit') or (account~='cash' and account~='bank')
+ or not Economy.PositiveInteger(amount,10000000) then return false,'invalid_request' end
+ local license=GetPlayerIdentifierByType(src,'license')
+ if not license then return false,'identity_unavailable' end
+ local ok,a=Economy.GetCharacterAccounts(src);if not ok then return false,a end
+ local got,key=Economy.Db('scalar','SELECT LOWER(UUID())')
+ if not got or not key then return false,'database_error' end
+ if not IsPlayerAceAllowed(src,'frontier.admin.testing') or not Economy.IsCurrentCharacter(src,a.characterId)
+ or GetPlayerIdentifierByType(src,'license')~=license then return false,'character_changed' end
+ local id=a[account].id
+ local applied,result=Economy.Apply('admin:testing',kind,kind=='debit' and id or 0,kind=='credit' and id or 0,amount,{
+  key='admin:test:'..key,reason='Admin self-test '..kind,reference=a.characterId,metadataJson=json.encode({admin=license,account=account})})
+ FrontierLib.Log(applied and 'INFO' or 'WARN',Economy.Resource,'Admin self-test money',{source=src,character=a.characterId,amountMinor=amount,kind=kind,account=account,operationId=applied and result.operationId or nil,issue=not applied and result or nil})
+ return applied,result
+end)

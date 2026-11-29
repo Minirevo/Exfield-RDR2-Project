@@ -21,6 +21,9 @@ jobs:
           cd ../frontier_admin
           for f in *.lua client/*.lua server/*.lua; do luac5.4 -p "$f"; done
           node --check html/app.js
+          lua5.4 tests/testing.lua
+          cd ../frontier_medical
+          luac5.4 -p server.lua
           cd ../frontier_economy
           for f in *.lua server/*.lua; do luac5.4 -p "$f"; done
           lua5.4 tests/market_job_cash.lua

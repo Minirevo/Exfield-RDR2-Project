@@ -1882,3 +1882,26 @@ trusted('MaintenanceService',function(owner,src,station,instance,key)
  end,250)
 end)
 AddEventHandler('playerDropped',function()maintenanceLast[source]=nil end)
+
+-- Dedicated self-only admin catalog/grant. Use normal item metadata and limits.
+local function adminTesting(src)
+ return GetInvokingResource()=='frontier_admin' and Inventory.ready and type(src)=='number' and src>0 and IsPlayerAceAllowed(src,'frontier.admin.testing')
+end
+exports('AdminSelfItemCatalog',function(src)
+ if not adminTesting(src) then return false,'forbidden' end
+ local out={}
+ for id,d in pairs(Inventory.items) do out[#out+1]={id=id,name=d.name,category=d.category or 'Other',grams=d.grams} end
+ table.sort(out,function(a,b)return a.id<b.id end)
+ return true,out
+end)
+exports('AdminSelfItem',function(src,item,n)
+ if not adminTesting(src) or not Inventory.Id(item,48) or not Inventory.Int(n,10000) then return false,'invalid_request' end
+ if not Inventory.items[item] then return false,'invalid_item' end
+ local who,why=Inventory.Session(src);if not who then return false,why end
+ local key=Inventory.Uuid()
+ if not key then return false,'database_error' end
+ if not IsPlayerAceAllowed(src,'frontier.admin.testing') or Inventory.Session(src)~=who then return false,'character_changed' end
+ local ok,e=change('frontier_admin',src,false,true,item,n,nil,'admin:'..key)
+ Inventory.Log(ok and 'INFO' or 'WARN','Admin self-test item grant',{source=src,character=who,item=item,quantity=n,result=e})
+ return ok,e
+end)
