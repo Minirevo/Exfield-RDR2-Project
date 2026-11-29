@@ -1,0 +1,118 @@
+local E='frontier_character:'
+local opened,ready=false,false
+local page='character'
+local seq,token=0,0
+local pending,handoff
+local actions={
+ inventory={resource='frontier_inventory',command='inventar'},
+ trade={resource='frontier_trade',command='handel'},
+ business={resource='frontier_business',command='business'},
+ freight={resource='frontier_logistics',command='freight'},
+ employment={resource='frontier_jobs',command='myjobs'},
+ property={resource='frontier_property',command='propertymenu'},
+ propertyMarket={resource='frontier_property',command='propertymarket'},
+ stable={resource='frontier_horses',command='stable'},
+ horsecall={resource='frontier_horses',command='horsecall',instant=true},
+ logistics={resource='frontier_logistics',command='logistics'},
+ documents={resource='frontier_wheel',event='frontier_wheel:ledgerDocuments',closeRoute='docsClose'},
+ medical={resource='frontier_medical',command='medical'},
+ medicalbills={resource='frontier_medical',command='medicalbills',closeRoute='hospitalClose'},
+ bank={resource='frontier_economy',command='frontier_bank'},
+}
+local pages={character=true,inventory=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,settings=true}
+local function send(d)SendNUIMessage(d)end
+local function playing()
+ local p=PlayerPedId()
+ return LocalPlayer.state.IsInSession==true and p~=0 and not IsEntityDead(p) and not IsPauseMenuActive()
+end
+local function cancelHandoff()
+ if handoff then TriggerEvent('frontier_ui:cancelHandoff',handoff.token);handoff=nil end
+end
+local function close()
+ pending=nil
+ if opened then opened=false;SetNuiFocus(false,false);SetNuiFocusKeepInput(false);send({type='close'}) end
+end
+local function available()
+ local t={}
+ for k,a in pairs(actions)do t[k]=GetResourceState(a.resource)=='started' end
+ return t
+end
+local function localState()
+ local p=PlayerPedId();local max=GetEntityMaxHealth(p)
+ local out={}
+ if GetResourceState('frontier_medical')~='started' and max and max>0 then out.health=math.max(0,math.min(100,100*GetEntityHealth(p)/max)) end
+ if GetResourceState('frontier_needs')=='started' then
+  local ok,n=pcall(function()return exports.frontier_needs:GetState()end)
+  if ok and n then for _,k in ipairs({'hunger','thirst','energy','stamina'})do out[k]=n[k]/10 end end
+ end
+ return out
+end
+local function request(target)
+ if not opened or not pages[target] then return end
+ page=target;pending=nil
+ send({type='loading',page=page,available=available()})
+ if target=='settings' then send({type='page',page=page,data={}});return end
+ seq=seq%2147483646+1;local s=seq
+ pending={seq=s,page=page}
+ TriggerServerEvent(E..'request',s,page)
+ SetTimeout(10000,function()if opened and pending and pending.seq==s then pending=nil;send({type='error',page=target,message='The registry did not respond. Refresh to retry.'}) end end)
+end
+local function open(target)
+ if not ready or opened or not playing() or IsNuiFocused() then return false end
+ cancelHandoff()
+ opened=true;SetNuiFocus(true,true);SetNuiFocusKeepInput(false)
+ send({type='open',available=available(),page=pages[target] and target or 'character'})
+ request(pages[target] and target or 'character')
+ return true
+end
+RegisterCommand('frontier_character',function()if opened then close()else open('character')end end,false)
+AddEventHandler(E..'open',function()open('character')end)
+RegisterNUICallback('ready',function(_,cb)ready=true;cb({ok=true})end)
+RegisterNUICallback('close',function(_,cb)close();cancelHandoff();cb({ok=true})end)
+RegisterNUICallback('page',function(d,cb)if opened and type(d)=='table' and pages[d.page] then request(d.page);cb({ok=true})else cb({ok=false})end end)
+RegisterNetEvent(E..'response',function(s,target,ok,data)
+ if source~=65535 or not opened or not pending or pending.seq~=s or pending.page~=target then return end
+ pending=nil
+ if ok and type(data)=='table' then
+  if target=='character' then data.needs=localState() end
+  send({type='page',page=target,data=data})
+ else send({type='error',page=target,message=type(data)=='string' and data or 'Section unavailable.'}) end
+end)
+RegisterNUICallback('launch',function(d,cb)
+ local a=opened and type(d)=='table' and actions[d.action]
+ if not a or not playing() or GetResourceState(a.resource)~='started' then cb({ok=false});return end
+ local from=page
+ close();cancelHandoff()
+ if not a.instant then
+  token=token%2147483646+1
+  handoff={resource=a.resource,token=token,page=from}
+  TriggerEvent('frontier_ui:handoff',a.resource,token,a.closeRoute or 'close')
+ end
+ SetTimeout(100,function()
+  if not playing() or IsNuiFocused() then cancelHandoff();return end
+  if a.event then TriggerEvent(a.event)else ExecuteCommand(a.command)end
+ end)
+ if handoff then
+  local t=handoff.token
+  SetTimeout(12000,function()
+   if handoff and handoff.token==t and not IsNuiFocused() then cancelHandoff();open(from);send({type='notice',message='The interface could not open. Check its location requirements and try again.'})end
+  end)
+ end
+ cb({ok=true})
+end)
+AddEventHandler(E..'return',function(resource,t)
+ if not handoff or handoff.resource~=resource or handoff.token~=t then return end
+ local target=handoff.page;handoff=nil
+ SetTimeout(100,function()open(target)end)
+end)
+RegisterNetEvent('vorp:SelectedCharacter',function()close();cancelHandoff()end)
+AddEventHandler('onClientResourceStop',function(r)
+ if r==GetCurrentResourceName() then close();cancelHandoff()
+ elseif handoff and handoff.resource==r then cancelHandoff()end
+end)
+CreateThread(function()
+ while true do
+  if opened and not playing() then close();cancelHandoff()end
+  Wait(250)
+ end
+end)
