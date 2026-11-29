@@ -64,8 +64,12 @@ RegisterNUICallback('gunPreview',function(d,cb)
  stopPreview();local version=previewVersion;cb({ok=true})
  CreateThread(function()
   local ok,err=pcall(function()
-   local ped=PlayerPedId();local p=GetOffsetFromEntityInWorldCoords(ped,0.0,1.5,0.9)
-   local c=GetOffsetFromEntityInWorldCoords(ped,1.65,1.5,1.2)
+   local ped=PlayerPedId()
+   -- Ped origin is already elevated above the floor; use a low display position
+   -- and lower the camera with it instead of putting the weapon overhead.
+   local displayHeight=0.20
+   local p=GetOffsetFromEntityInWorldCoords(ped,0.0,1.5,displayHeight)
+   local c=GetOffsetFromEntityInWorldCoords(ped,1.65,1.5,displayHeight+0.30)
    local hash=joaat(r.model)
    -- Unlike the old VORP preview, the player need not already own/equip this model.
    previewAsset=hash
@@ -93,7 +97,7 @@ RegisterNUICallback('gunPreview',function(d,cb)
    if not previewCam or previewCam==0 then previewCam=nil;error('Preview camera unavailable') end
    -- Aim to the right of the display object so it occupies the open left-hand view.
    -- The right panel uses the rightmost third of the screen.
-   local aim=GetOffsetFromEntityInWorldCoords(ped,0.0,2.10,0.9)
+   local aim=GetOffsetFromEntityInWorldCoords(ped,0.0,2.10,displayHeight)
    PointCamAtCoord(previewCam,aim.x,aim.y,aim.z)
    SetCamActive(previewCam,true);RenderScriptCams(true,false,0,true,true,0)
   end)
