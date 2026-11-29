@@ -21,6 +21,7 @@ local function loadSnapshot()
  state.created=tonumber(row.created);return state
 end
 local function init()
+ MarketV3.configure()
  local statements={{query='UPDATE frontier_market_merchants SET enabled=0',values={}}}
  for id,m in pairs(C.merchants) do
   assert(C.regions[m.region],'Unknown merchant region: '..id)
@@ -31,7 +32,7 @@ local function init()
  end
  assert(MySQL.transaction.await(statements),'Merchant registry initialization failed')
  current=loadSnapshot();ready=true
- print('[frontier_market] Ready - Phase 2 funding; market prices and goods remain observational')
+ print('[frontier_market] Ready - Economy V3; real stock, scheduled demand and auctions')
 end
 local function signals()
  local requests=Q([[SELECT market_id,item_id,SUM(quantity-settled_quantity) AS amount
@@ -77,7 +78,7 @@ local function tick()
  local now=tonumber(MySQL.scalar.await('SELECT UNIX_TIMESTAMP()'))
  assert(now,'Database clock unavailable')
  local epoch=R.epoch(now,C)
- if current and current.epoch>=epoch then lastError=nil;return end
+ if current and current.epoch>=epoch-3 then lastError=nil;return end
  local snapshot=R.project(C,current,signals(),epoch)
  local saved=U('INSERT IGNORE INTO frontier_market_snapshots(epoch,created_at,payload) VALUES(?,UTC_TIMESTAMP(6),?)',{epoch,json.encode(snapshot)})
  assert(saved~=nil,'Snapshot write failed')
@@ -143,7 +144,7 @@ MySQL.ready(function()
     MarketFunding.step(active and {token=active.token,hour=math.floor(active.elapsed/3600)} or nil,admin)
     local cycle=active and (testTick>0 and ('t:'..active.token..':'..testTick) or nil) or (not active and current and ('n:'..current.epoch) or nil)
     MarketRetail.step(cycle,admin)
-    if MarketRetail.isReady() then MarketExchange.step(cycle);MarketSupply.step(cycle,admin) end
+    if MarketRetail.isReady() then MarketExchange.step(cycle);MarketSupply.step(cycle,admin);MarketV3.step() end
     MarketSpecialty.step(os.time(),admin)
    end
    local mode=testClock and testClock.token or 'normal'
@@ -161,6 +162,6 @@ exports('GetAdminOverview',function()
  if GetInvokingResource()~='frontier_admin' then return false,'forbidden' end
  adminUntil=os.time()+C.performance.adminLeaseSeconds
  return true,{mode='commerce',ready=ready,market=testSnapshot or current,ledger=overview,funding=MarketFunding.overview(),clock=clockView(),retail=MarketRetail.overview(),supply=MarketSupply.overview(),specialty=MarketSpecialty.overview(),
-  marketIssue=lastError and 'Market simulation delayed; see server console' or (not current and 'Waiting for first snapshot' or nil),
+  performance=MarketV3.overview(),marketIssue=lastError and 'Market simulation delayed; see server console' or (not current and 'Waiting for first snapshot' or nil),
   ledgerIssue=lastLedgerError or (not overview and 'Waiting for ledger snapshot' or nil),tickSeconds=C.tickSeconds,serverTime=os.time()}
 end)
