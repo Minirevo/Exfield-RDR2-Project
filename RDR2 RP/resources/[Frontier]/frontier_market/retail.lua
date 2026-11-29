@@ -217,9 +217,10 @@ local function consume(cycle,site,p,item,d)
  local n=R.consume(counts[item] or 0,demand,w.balance,price)
  if n>0 then create(uuid(),key,site,p,'market_population',region,w,m,{{id=item,quantity=n,unitMinor=price}},n*price) end
 end
-local function procure(cycle,site,p,item,d)
- local counts=stock(p.merchant);local n=counts[item] or 0
+local function procure(cycle,site,p,item,d,counts)
+ counts=counts or stock(p.merchant);local n=counts[item] or 0
  local target,minimum,minOrder,maxOrders,demand=policy(site,p,item,d)
+ if n>minimum then return end
  local incoming,open,committed,available,emergency=inbound(p.merchant,item)
  if not demand and (n+incoming>minimum or open>=maxOrders) then return end
  if demand and n>minimum and n+incoming>minimum then return end
@@ -237,9 +238,10 @@ local function procure(cycle,site,p,item,d)
  end
  if qty<1 or S('SELECT request_id FROM frontier_market_procurement WHERE cycle_key=?',{key}) then return end
  local id=uuid();local region=C.merchants[p.merchant].region
+ local urgency=n<=minimum*.25 and 5 or n<=minimum*.6 and 15 or 30
  local ok=MySQL.transaction.await({
-  {query=[[INSERT INTO frontier_trade_requests(id,buyer_id,bank_id,market_id,item_id,quantity,price_minor,budget_minor,state,expires_at,retry_at,base_quote_minor,quote_minor)
-   VALUES(?,?,?,?,?,?,?,?,'funding',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR),UTC_TIMESTAMP(),?,?)]],values={id,p.merchant,m.id,region,item,qty,cap,qty*cap,current.wholesale,current.wholesale}},
+  {query=[[INSERT INTO frontier_trade_requests(id,buyer_id,bank_id,market_id,item_id,quantity,price_minor,budget_minor,state,expires_at,retry_at,base_quote_minor,quote_minor,next_quote_at)
+   VALUES(?,?,?,?,?,?,?,?,'funding',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 24 HOUR),UTC_TIMESTAMP(),?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? MINUTE))]],values={id,p.merchant,m.id,region,item,qty,cap,qty*cap,cap,cap,urgency}},
   {query='INSERT INTO frontier_market_procurement(request_id,merchant,item_id,cycle_key) VALUES(?,?,?,?)',values={id,p.merchant,item,key}}
  })
  need(ok,'Procurement transaction failed')
@@ -343,8 +345,8 @@ function MarketRetail.step(cycle,admin)
   if not nextRecovery or now>=nextRecovery then recover();nextRecovery=os.time()+P.recoverySeconds end
   if not nextFreight or now>=nextFreight then freight();nextFreight=os.time()+P.freightSeconds end
   local changed=cycle and cycle~=lastCycle
-  if changed then updatePrices(cycle);simulate(cycle);lastCycle=cycle end
-  if not nextReview or now>=nextReview then reviewStock(os.time());nextReview=os.time()+P.reviewSeconds end
+  if changed then lastCycle=cycle end
+  -- Restock and consumption are scheduled by MarketV3.
   -- Read-only statistics must not hold the player checkout lock.
   if changed or not snapshot or (admin and (not nextRead or now>=nextRead)) then
    snapshot=read();nextRead=os.time()+P.adminOverviewSeconds
@@ -353,5 +355,14 @@ function MarketRetail.step(cycle,admin)
  end)
  nextPoll=os.time()+(ok and 2 or P.recoverySeconds)
  if ok then issue=nil else local msg=tostring(e);if issue~=msg then print('[frontier_market/retail] '..msg) end;issue=msg end
+end
+function MarketRetail.reviewSite(site,cycle)
+ local p=C.pilot[site];if not p then return end
+ local counts=stock(p.merchant)
+ for item,d in pairs(p.items) do procure(cycle,site,p,item,d,counts) end
+end
+function MarketRetail.refreshPrices(cycle) updatePrices(cycle) end
+function MarketRetail.price(site,item)
+ local p=C.pilot[site];local d=p and p.items[item];return d and priceFor(p.merchant,item,d).retail
 end
 function MarketRetail.overview()return {data=snapshot,history=trendHistory,issue=issue and 'Retail delayed; see server console' or (not snapshot and 'Waiting for real shop stock' or nil)} end
