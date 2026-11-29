@@ -264,3 +264,8 @@ AddEventHandler('onClientResourceStop',function(r)
   if prompt then UiPromptDelete(prompt) end
  end
 end)
+
+exports('LedgerCondition',function()
+ if not playing() or not state or GetGameTimer()-received>10000 then return nil end
+ return {down=state.down==true,dead=state.dead==true,injured=type(state.symptoms)=='table' and #state.symptoms>0}
+end)
