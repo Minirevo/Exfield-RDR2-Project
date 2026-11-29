@@ -40,46 +40,75 @@ function projected(id){
  }
  return {weight,slots:stacks.filter(x=>x.quantity>0).length};
 }
+let cargoTab='cargo',cargoSearch='',cargoChoice=null;
+function cargoIcon(s){const id=s.item||'';if(s.classification==='longgun')return '╾━';if(s.classification==='sidearm')return '⌐';if(s.classification==='ammo')return '▮▮';if(/wood|plank/.test(id))return '▤';if(/ore|stone|clay|coal/.test(id))return '◆';if(/water/.test(id))return '◒';if(/axe|pickaxe|tool|shovel/.test(id))return '⚒';if(/gold/.test(id))return '◈';if(/seed|herb|crop/.test(id))return '♧';return '◉'}
 function pane(parent,a,target){
- const p=el('div',null,'pane drop');parent.append(p);p.append(el('h3',a.name));
+ const p=el('section',null,'pane cargo-pane frontier-leather');parent.append(p);
+ p.append(el('h3',a.name));
  const pr=projected(a.id),extra=a.id===data.route?Number(data.freightWeight||0):0,extraSlots=a.id===data.route?Number(data.freightSlots||0):0;
- p.append(el('p',kg(pr.weight+extra)+' / '+kg(a.box.weightLimit)+' · '+(pr.slots+extraSlots)+' / '+a.box.capacity+' slots'));
- const bar=el('div',null,'weight'),fill=el('span');fill.style.width=Math.min(100,(pr.weight+extra)/a.box.weightLimit*100)+'%';bar.append(fill);p.append(bar);
- p.ondragover=e=>{if(drag&&drag.from!==a.id){e.preventDefault();p.classList.add('dragover')}};
- p.ondragleave=()=>p.classList.remove('dragover');p.ondrop=e=>{e.preventDefault();p.classList.remove('dragover');if(drag)add(drag.from,a.id,drag.slot,drag.qty);drag=null};
- for(const s of rows(a.box.slots)){
-  const available=s.quantity-outgoing(a.id,s.slot);
-  const r=el('div',null,'stack');p.append(r);
-  const desc=el('span',s.name+' × '+available);try{const m=JSON.parse(s.metadata);if(m.quality!=null)desc.append(el('small',' · Q'+m.quality))}catch{}r.append(desc);
-  const qty=number(Math.max(1,available),1,Math.max(1,available));qty.disabled=available<=0;r.append(qty);
-  r.append(btn(a.id===data.route?'Unload →':'← Load',()=>add(a.id,target,s.slot,qty.value),available<=0||!a.retrieve||!box(target)?.deposit));
-  r.draggable=available>0&&a.retrieve;r.ondragstart=()=>{drag={from:a.id,slot:s.slot,qty:Number(qty.value)}};r.ondragend=()=>{drag=null};
+ const overloaded=pr.weight+extra>a.box.weightLimit||pr.slots+extraSlots>a.box.capacity;
+ p.append(el('p',kg(pr.weight+extra)+' / '+kg(a.box.weightLimit)+' · '+(pr.slots+extraSlots)+' / '+a.box.capacity+' slots',overloaded?'danger':'muted'));
+ const bar=el('div',null,'weight'),fill=el('span');fill.style.width=Math.min(100,(pr.weight+extra)/a.box.weightLimit*100)+'%';if(overloaded)fill.className='overweight';bar.append(fill);p.append(bar);
+ if(extra||extraSlots)p.append(el('p','Sealed freight: '+kg(extra)+' · '+extraSlots+' slots','muted'));
+ const grid=el('div',null,'cargo-grid drop');p.append(grid);
+ grid.ondragover=e=>{if(drag&&drag.from!==a.id&&a.deposit){e.preventDefault();grid.classList.add('dragover')}};
+ grid.ondragleave=e=>{if(!grid.contains(e.relatedTarget))grid.classList.remove('dragover')};
+ grid.ondrop=e=>{e.preventDefault();grid.classList.remove('dragover');if(drag)add(drag.from,a.id,drag.slot,drag.qty);drag=null};
+ const q=cargoSearch.trim().toLowerCase(),items=rows(a.box.slots),bySlot=new Map(items.map(s=>[Number(s.slot),s]));
+ for(let i=1;i<=a.box.capacity;i++){
+  const s=bySlot.get(i);if(q&&(!s||!(s.name+' '+s.item).toLowerCase().includes(q)))continue;
+  const available=s?s.quantity-outgoing(a.id,s.slot):0;
+  const tile=el('button',null,'cargo-slot '+(s?'filled':'empty'));tile.type='button';
+  tile.append(el('small',String(i),'slot-number'));tile.disabled=pending||!!retry||!s||available<=0||!a.retrieve||!box(target)?.deposit;
+  if(s){
+   tile.append(el('span',cargoIcon(s),'cargo-icon'),el('span',s.name,'cargo-name'),el('small','×'+available,'cargo-count'));
+   tile.title=s.name+' · '+kg(s.grams*available);
+   if(cargoChoice?.from===a.id&&cargoChoice.slot===s.slot)tile.classList.add('chosen');
+   tile.onclick=e=>{if(e.shiftKey||e.ctrlKey){add(a.id,target,s.slot,e.ctrlKey?1:available);return}cargoChoice={from:a.id,to:target,slot:s.slot,qty:available};render()};
+   tile.draggable=!tile.disabled;tile.ondragstart=e=>{drag={from:a.id,slot:s.slot,qty:cargoChoice?.from===a.id&&cargoChoice.slot===s.slot?cargoChoice.qty:available};e.dataTransfer.setData('text/plain',s.name);e.dataTransfer.effectAllowed='move'};tile.ondragend=()=>{drag=null};
+  }
+  grid.append(tile);
  }
- const incoming=plan.filter(x=>x.to===a.id);
- if(incoming.length)p.append(el('p',incoming.length+' staged incoming transfer(s)','muted'));
- if(!rows(a.box.slots).length)p.append(el('p','Empty','muted'));
+ const incoming=plan.filter(x=>x.to===a.id);p.append(el('small',incoming.length?incoming.length+' staged incoming transfer(s)':'Drag stacks here or select an item to choose quantity.','muted'));
+}
+function stageAll(from,to){
+ const a=box(from),b=box(to);if(!a?.retrieve||!b?.deposit||pending||retry)return;
+ for(const x of rows(a.box.slots)){const n=x.quantity-outgoing(from,x.slot);if(n>0&&plan.length<80)plan.push({from,to,slot:x.slot,quantity:n})}cargoChoice=null;render();
 }
 function cargo(){
  const a=box(data.route),others=rows(data.inventories).filter(x=>x.id!==data.route);
  if(!a||!others.length)return content.append(el('p','No other inventory accessible.'));
  if(!others.some(x=>x.id===selected))selected=others[0].id;
- const s=select(others,selected);label(content,'Nearby inventory',s);s.onchange=()=>{selected=s.value;render()};
- const cols=el('div',null,'cols');content.append(cols);pane(cols,a,selected);pane(cols,box(selected),data.route);
- const controls=el('div',null,'buttons');controls.append(btn('Load all from selected',()=>{for(const x of rows(box(selected).box.slots)){const n=x.quantity-outgoing(selected,x.slot);if(n>0)plan.push({from:selected,to:data.route,slot:x.slot,quantity:n})}render()},!box(selected).retrieve||!a.deposit),btn('Unload all to selected',()=>{for(const x of rows(a.box.slots)){const n=x.quantity-outgoing(a.id,x.slot);if(n>0)plan.push({from:a.id,to:selected,slot:x.slot,quantity:n})}render()},!box(selected).deposit));content.append(controls);
- heading(content,'Planned transfers');
- let grams=0,units=0;
- plan.forEach((p,i)=>{const s=rows(box(p.from)?.box.slots).find(x=>x.slot===p.slot);if(!s)return;grams+=s.grams*p.quantity;units+=p.quantity;
-  const r=el('div',null,'plan');r.append(el('span',p.quantity+' × '+s.name+' · '+box(p.from).name+' → '+box(p.to).name),btn('Undo',()=>{plan.splice(i,1);render()}));content.append(r)});
- const projectedWagon=projected(data.route),bad=rows(data.inventories).some(x=>{const p=projected(x.id);return p.weight+(x.id===data.route?Number(data.freightWeight||0):0)>x.box.weightLimit||p.slots+(x.id===data.route?Number(data.freightSlots||0):0)>x.box.capacity});
- content.append(el('p',units+' items · '+kg(grams)+' handled · '+(units?Math.max(3,Math.min(120,Math.ceil(2+grams/1000*.06+units*.015))):0)+'s before skill bonus',bad?'danger':'muted'));
- const submit=el('div',null,'buttons');submit.append(btn('Fertig — Confirm cargo',()=>request('load',{lines:plan,revisions:Object.fromEntries(rows(data.inventories).map(x=>[x.id,x.box.revision]))}),!plan.length||plan.length>80||bad),btn('Clear plan',()=>{plan=[];render()},!plan.length));content.append(submit);
- if(data.wagon){
-  heading(content,'Wagon registration');
-  content.append(el('p',data.wagon.id+' · condition '+data.wagon.condition_value+'% · quality '+data.wagon.quality+'%'+(Number(data.wagon.stolen)?' · REPORTED STOLEN':'')));
-  if(data.manage)content.append(btn(Number(data.wagon.locked)?'Unlock cargo':'Lock cargo',()=>request('lock')),btn('Store empty wagon at yard',()=>request('store')));
-  tradeContracts();
-  contracts();
+ const tabs=el('nav',null,'cargo-tabs');
+ for(const [id,name] of [['cargo','Cargo'],['registration','Wagon registration'],['contracts','Contracts']]){
+  if(id!=='cargo'&&!data.wagon)continue;
+  const t=btn(name,()=>{cargoTab=id;render()});t.setAttribute('aria-pressed',String(cargoTab===id));tabs.append(t);
  }
+ content.append(tabs);
+ if(cargoTab==='registration'&&data.wagon){
+  const card=el('section',null,'card frontier-paper registry-card');content.append(card);heading(card,'Wagon registration');
+  card.append(el('p',data.wagon.id+' · condition '+data.wagon.condition_value+'% · quality '+data.wagon.quality+'%'+(Number(data.wagon.stolen)?' · REPORTED STOLEN':'')));
+  if(data.manage)card.append(btn(Number(data.wagon.locked)?'Unlock cargo':'Lock cargo',()=>request('lock'),plan.length>0),btn('Store empty wagon at yard',()=>request('store'),plan.length>0));return;
+ }
+ if(cargoTab==='contracts'&&data.wagon){tradeContracts();contracts();return}
+ const toolbar=el('div',null,'cargo-toolbar');content.append(toolbar);const sel=select(others,selected);label(toolbar,'Nearby inventory',sel);sel.disabled=pending||!!retry;sel.onchange=()=>{selected=sel.value;cargoChoice=null;render()};
+ const search=el('input');search.type='search';search.placeholder='Find cargo…';search.value=cargoSearch;search.oninput=()=>{cargoSearch=search.value;const pos=search.selectionStart;render();const n=document.getElementById('cargo-search');n?.focus();try{n?.setSelectionRange(pos,pos)}catch{}};search.id='cargo-search';toolbar.append(search);
+ const cols=el('div',null,'cargo-workspace');content.append(cols);pane(cols,box(selected),data.route);pane(cols,a,selected);
+ const dock=el('aside',null,'cargo-dock frontier-paper');cols.append(dock);heading(dock,'Transfer ledger');
+ const picked=cargoChoice&&rows(box(cargoChoice.from)?.box.slots).find(x=>x.slot===cargoChoice.slot);
+ if(picked){const available=picked.quantity-outgoing(cargoChoice.from,picked.slot);if(available>0){
+  const c=el('div',null,'picked');c.append(el('strong',picked.name),el('p',box(cargoChoice.from).name+' → '+box(cargoChoice.to).name,'muted'));
+  const qty=number(Math.min(cargoChoice.qty,available),1,available);qty.oninput=()=>{cargoChoice.qty=Number(qty.value)};label(c,'Quantity',qty);
+  c.append(btn('Stage transfer',()=>{const chosen=cargoChoice;cargoChoice=null;add(chosen.from,chosen.to,chosen.slot,qty.value)}));dock.append(c);
+ }}
+ const controls=el('div',null,'buttons');controls.append(btn('Load all →',()=>stageAll(selected,data.route),!box(selected).retrieve||!a.deposit),btn('← Unload all',()=>stageAll(data.route,selected),!a.retrieve||!box(selected).deposit));dock.append(controls);
+ const list=el('div',null,'transfer-list');dock.append(list);let grams=0,units=0;
+ plan.forEach((p,i)=>{const s=rows(box(p.from)?.box.slots).find(x=>x.slot===p.slot);if(!s)return;grams+=s.grams*p.quantity;units+=p.quantity;const r=el('div',null,'plan');const desc=el('span',p.quantity+' × '+s.name);desc.append(el('small',box(p.from).name+' → '+box(p.to).name));r.append(desc,btn('Undo',()=>{plan.splice(i,1);cargoChoice=null;render()}));list.append(r)});
+ if(!plan.length)list.append(el('p','No staged transfers.','muted'));
+ const bad=rows(data.inventories).some(x=>{const p=projected(x.id);return p.weight+(x.id===data.route?Number(data.freightWeight||0):0)>x.box.weightLimit||p.slots+(x.id===data.route?Number(data.freightSlots||0):0)>x.box.capacity});
+ dock.append(el('p',units+' items · '+kg(grams)+' · '+(units?Math.max(3,Math.min(120,Math.ceil(2+grams/1000*.06+units*.015))):0)+'s estimated handling',bad?'danger':'muted'));
+ if(bad)dock.append(el('p','Capacity exceeded. Adjust your plan.','danger'));
+ dock.append(btn('Confirm cargo transfers',()=>request('load',{lines:plan,revisions:Object.fromEntries(rows(data.inventories).map(x=>[x.id,x.box.revision]))}),!plan.length||plan.length>80||bad),btn('Clear plan',()=>{plan=[];cargoChoice=null;render()},!plan.length));
 }
 function tradeContracts(){
  if(data.wagon?.owner_type!=='company'||!data.manage)return;
