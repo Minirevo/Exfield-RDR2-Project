@@ -134,3 +134,7 @@ for id,p in pairs(MarketConfig.primary) do MarketConfig.depotPoints[id]=p.point 
 for id,p in pairs(MarketConfig.wholesaleManufacturers) do MarketConfig.depotPoints[id]=p.point end
 MarketConfig.depotPoints[MarketConfig.harbour.id]=MarketConfig.harbour.point
 MarketConfig.commercial={matchTicks=1,maxQuantity=250,freightWait=900,freightPickup=43200,freightTransit=43200,freightMinDistance=250}
+
+-- Phase 7: wall-clock company matching; simulation ages remain unchanged.
+MarketConfig.commercial.pollSeconds=30
+MarketConfig.commercial.matchBatch=30
