@@ -49,7 +49,7 @@ RegisterNUICallback('refresh', function(data, cb)
     cb({ ok = allowed and true or false })
 end)
 
-local actions = { exchangeOrder = { 'frontierexchangeorder', 5, 6 }, create = { 'handelsgesuch', 4, 5 }, accept = { 'handelannehmen', 2 },
+local actions = { exchangeOrder = { 'frontierexchangeorder', 5, 6 }, create = { 'handelsgesuch', 6 }, accept = { 'handelannehmen', 2 },
     deliver = { 'handelliefern', 2 }, claim = { 'handelsabholung', 1 }, cancel = { 'handelsstorno', 1 }, cancelContract = { 'handelsvertragsstorno', 1 },
     sell = { 'handelsangebot', 4 }, buy = { 'handelskaufen', 2 },
     cancelOffer = { 'handelsangebotstorno', 1 }, claimSale = { 'handelskaufabholung', 1 } }
