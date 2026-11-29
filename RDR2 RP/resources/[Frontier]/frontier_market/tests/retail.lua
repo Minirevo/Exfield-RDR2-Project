@@ -60,3 +60,34 @@ assert(not R.total(p,{{id='bread',quantity=1,unitMinor=1}},pc))
 assert(not R.total(p,{{id='bread',quantity=1,unitMinor=99}},pc))
 assert(not R.total(p,{{id='bread',quantity=1,unitMinor=30},{id='water',quantity=1}},pc))
 print('Dynamic price bounds, smoothing and frozen baskets passed')
+
+local pattern={knots={.35,.55,1.65,1.25,.95,1.65,1.20,.40},offsets={valentine=0,blackwater=12}}
+assert(R.tickIndex('n:1234')==1234)
+assert(R.tickIndex('t:abcd:1')==0)
+assert(R.tickIndex('t:abcd:25')==24)
+local low=R.demandProfile('n:0','valentine',3,pattern)
+local high=R.demandProfile('n:24','valentine',3,pattern)
+assert(math.abs(low-.35)<1e-9 and math.abs(high-1.65)<1e-9)
+for _,region in ipairs({'valentine','blackwater'}) do
+ for _,base in ipairs({1,3,5,6}) do
+  local total=0
+  for tick=0,95 do local _,n=R.demandProfile('n:'..tick,region,base,pattern);assert(n>=0);total=total+n end
+  assert(total==base*96)
+ end
+end
+assert(R.demandProfile('n:12','valentine',3,pattern)==R.demandProfile('n:0','blackwater',3,pattern))
+local quiet,peak={},{}
+for _=1,20 do quiet=R.prices(bread,105,150,quiet,pc,1.2,low);peak=R.prices(bread,105,150,peak,pc,1.2,high) end
+assert(quiet.retail==26 and peak.retail>=34 and peak.retail<=42)
+assert(quiet.retail>=quiet.cap+2 and peak.retail>=peak.cap+2)
+assert(peak.wholesale>quiet.wholesale)
+assert(quiet.ratio==.7 and peak.ratio==.7)
+local v,min,max={},100,0
+for tick=0,95 do
+ local f=R.demandProfile('n:'..tick,'valentine',3,pattern)
+ v=R.prices(bread,105,150,v,pc,1.2,f)
+ min=math.min(min,v.retail);max=math.max(max,v.retail)
+ assert(v.retail>=26 and v.retail<=42 and v.retail>=v.cap+2)
+end
+assert(max-min>=7)
+print(('Daily demand and price cycle passed; steady 105 bread: %d–%d cents'):format(min,max))

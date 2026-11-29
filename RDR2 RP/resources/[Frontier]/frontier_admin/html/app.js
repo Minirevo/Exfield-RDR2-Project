@@ -76,14 +76,14 @@ function retail(){
  for(const r of Array.isArray(v?.inputPrices)?v.inputPrices:[])row(inputs,[r.merchant,r.item,money(r.base),money(r.quote),money(r.cap),r.ratio==null?'—':(Number(r.ratio)*100).toFixed(0)+'%']);
  if(!inputs.children.length){const tr=el('tr'),td=el('td','empty','Input prices unavailable.');td.colSpan=6;tr.append(td);inputs.append(tr)}
  const names={};
- for(const [,shop] of entries(v?.shops)){names[shop.merchant]=shop.name;for(const [,item] of entries(shop.items))row(stock,[shop.name,item.name,number(item.stock)+' / '+number(item.target),number(item.incoming)+' / '+number(item.committed),item.demand?((Number(item.stock)/Number(item.demand)/4).toFixed(1)+'h'+(item.urgent?' · CRITICAL':'')).replace('0.0h','0h'):'—',number(item.minimum),money(item.price)+' (base '+money(item.priceBase)+')',money(item.wholesale)+' / '+money(item.importCap)])}
+ for(const [,shop] of entries(v?.shops)){names[shop.merchant]=shop.name;for(const [,item] of entries(shop.items))row(stock,[shop.name,item.name,number(item.stock)+' / '+number(item.target),number(item.incoming)+' / '+number(item.committed),item.demand?((Number(item.stock)/Number(item.demand)/4).toFixed(1)+'h'+(item.urgent?' · CRITICAL':'')).replace('0.0h','0h'):'—',number(item.minimum),item.demandFactor==null?'—':Math.round(Number(item.demandFactor)*100)+'% · '+number(item.plannedDemand)+'/tick',money(item.price)+' (base '+money(item.priceBase)+')',money(item.wholesale)+' / '+money(item.importCap)])}
  for(const o of Array.isArray(v?.orders)?v.orders:[]){
   let lines=[];try{lines=typeof o.lines==='string'?JSON.parse(o.lines):o.lines||[]}catch{}
   row(orders,[names[o.merchant]||o.merchant,o.payer_type+(String(o.cycle_key||'').startsWith('t:')?' · TEST':''),lines.map(l=>l.quantity+' × '+l.id+(l.unitMinor!==undefined?' @ '+money(l.unitMinor):'')).join(', '),money(o.amount),o.state,o.receipt||'—'])
  }
  for(const o of Array.isArray(v?.requests)?v.requests:[])row(req,[names[o.merchant]||o.merchant,o.item_id,number(o.settled_quantity)+' / '+number(o.quantity),money(o.quote_minor??o.price_minor)+' / '+money(o.price_minor),procurementStatus(o),o.id]);
  for(const [p,msg] of [[stock,'Real stock unavailable.'],[orders,v?'No retail purchases yet.':'Retail unavailable.'],[req,v?'No procurement requests yet.':'Procurement unavailable.']]){
-  if(!p.children.length){const tr=el('tr'),td=el('td','empty',msg);td.colSpan=p===stock?8:6;tr.append(td);p.append(tr)}
+  if(!p.children.length){const tr=el('tr'),td=el('td','empty',msg);td.colSpan=p===stock?9:6;tr.append(td);p.append(tr)}
  }
 }
 function supply(){

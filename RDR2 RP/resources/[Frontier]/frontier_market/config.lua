@@ -9,6 +9,9 @@ MarketConfig={
  stockPolicy={targetTicks=40,reorderTicks=28,playerBuffer=1.25,minOrderTicks=4,maxOpenOrders=4,criticalTicks=8,emergencyTargetTicks=12,emergencyWaitTicks=4},
  -- Real market prices; regional observation prices stay separate.
  pricing={normalRatio=.70,retailFloor=.85,retailCeiling=1.40,wholesaleFloor=.85,wholesaleCeiling=1.25,step=.05,minMargin=2},
+ -- Daily NPC demand curve, sampled every 15 simulated minutes. Eight
+ -- equally spaced 3h knots; their mean is 1. No additional money is issued.
+ demandPattern={knots={.35,.55,1.65,1.25,.95,1.65,1.20,.40},offsets={valentine=0,blackwater=12,rhodes=4}},
  -- All waiting periods are processed market ticks (15 simulated minutes).
  supply={localTicks=8,rawImportTicks=16,finishedImportTicks=24,importPremium=1.20,maxDelivery=60,
   producers={

@@ -48,7 +48,9 @@ local function updatePrices(cycle)
    local old=priceFor(p.merchant,item,d)
    if old.cycle~=cycle then
     local target=policy(site,p,item,d)
-    local v=R.prices(d,counts[item] or 0,target,old,C.pricing,C.supply.importPremium)
+    local region=C.merchants[p.merchant].region
+    local intensity=d.retail and R.demandProfile(cycle,region,1,C.demandPattern) or 1
+    local v=R.prices(d,counts[item] or 0,target,old,C.pricing,C.supply.importPremium,intensity)
     need(U([[INSERT INTO frontier_market_prices(merchant,item_id,retail_minor,wholesale_minor,cap_minor,cycle_key,stock_ratio,updated_at)
      VALUES(?,?,NULLIF(?,0),?,?,?,?,UTC_TIMESTAMP(6))
      ON DUPLICATE KEY UPDATE
@@ -193,7 +195,8 @@ local function consume(cycle,site,p,item,d)
  local w=wallet('market_population',region);local m=wallet('market_merchant',p.merchant)
  if not w or not m then return end
  local counts=stock(p.merchant)
- local demand=R.demand(C.regions[region].population,C.products[item].demand)
+ local base=R.demand(C.regions[region].population,C.products[item].demand)
+ local _,demand=R.demandProfile(cycle,region,base,C.demandPattern)
  local price=priceFor(p.merchant,item,d).retail
  local n=R.consume(counts[item] or 0,demand,w.balance,price)
  if n>0 then create(uuid(),key,site,p,'market_population',region,w,m,{{id=item,quantity=n,unitMinor=price}},n*price) end
@@ -233,8 +236,16 @@ local function recover()
  for id in pairs(C.supply.producers) do local ok,e=T:ClaimMarketDeliveries(id);need(ok,e) end
 end
 local function simulate(cycle)
+ local tasks={}
  for site,p in pairs(C.pilot) do
-  for item,d in pairs(p.items) do consume(cycle,site,p,item,d) end
+  for item,d in pairs(p.items) do tasks[#tasks+1]={site=site,p=p,item=item,d=d,key=site..':'..item} end
+ end
+ table.sort(tasks,function(a,b)return a.key<b.key end)
+ -- Rotate first access to the shared population wallet so one product does not
+ -- always exhaust it before another can be purchased.
+ local offset=R.tickIndex(cycle)%math.max(1,#tasks)
+ for i=1,#tasks do
+  local t=tasks[(i-1+offset)%#tasks+1];consume(cycle,t.site,t.p,t.item,t.d)
  end
 end
 local function reviewStock(now)
@@ -258,7 +269,9 @@ local function read()
   for item,d in pairs(p.items) do
    local target,minimum,_,_,demand=policy(site,p,item,d)
    local incoming,open,committed=inbound(p.merchant,item)
-   v.items[item]={name=C.products[item].name,stock=counts[item] or 0,target=target,minimum=minimum,price=priceFor(p.merchant,item,d).retail,wholesale=priceFor(p.merchant,item,d).wholesale,priceBase=d.retail,wholesaleBase=d.wholesale,importCap=priceFor(p.merchant,item,d).cap,incoming=incoming,openOrders=open,demand=demand,committed=committed,urgent=R.urgentNeed(counts[item] or 0,committed,demand,C.stockPolicy)>0}
+   local current=priceFor(p.merchant,item,d)
+   local intensity,planned,phase=R.demandProfile(current.cycle,C.merchants[p.merchant].region,demand,C.demandPattern)
+   v.items[item]={name=C.products[item].name,stock=counts[item] or 0,target=target,minimum=minimum,price=priceFor(p.merchant,item,d).retail,wholesale=priceFor(p.merchant,item,d).wholesale,priceBase=d.retail,wholesaleBase=d.wholesale,importCap=priceFor(p.merchant,item,d).cap,incoming=incoming,openOrders=open,demand=demand,committed=committed,demandFactor=intensity,plannedDemand=planned,demandHour=phase/4,urgent=R.urgentNeed(counts[item] or 0,committed,demand,C.stockPolicy)>0}
   end
   out.shops[site]=v
  end

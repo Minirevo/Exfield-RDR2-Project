@@ -66,9 +66,12 @@ local function move(old,wanted,base,step)
  local delta=math.max(1,round(base*step))
  return clamp(wanted,old-delta,old+delta)
 end
-function MarketRetailRules.prices(d,stock,target,previous,c,premium)
+function MarketRetailRules.prices(d,stock,target,previous,c,premium,demandFactor)
  local ratio=math.max(0,stock/math.max(1,target))
- local wholesale=move(previous.wholesale or d.wholesale,desired(d.wholesale,ratio,c.normalRatio,c.wholesaleFloor,c.wholesaleCeiling),d.wholesale,c.step)
+ -- Forecast coverage at the current demand intensity; preserve the actual
+ -- physical stock ratio for diagnostics and the unchanged safety-stock policy.
+ local coverage=ratio/math.max(.1,demandFactor or 1)
+ local wholesale=move(previous.wholesale or d.wholesale,desired(d.wholesale,coverage,c.normalRatio,c.wholesaleFloor,c.wholesaleCeiling),d.wholesale,c.step)
  wholesale=clamp(wholesale,math.max(1,round(d.wholesale*c.wholesaleFloor)),round(d.wholesale*c.wholesaleCeiling))
  local cap=math.ceil(wholesale*premium)
  local retail
@@ -77,10 +80,36 @@ function MarketRetailRules.prices(d,stock,target,previous,c,premium)
   -- Keep the *new* import reserve affordable relative to the current retail
   -- price. If necessary, constrain the bid, not the customer's price jump.
   local floor=math.max(1,round(d.retail*c.retailFloor))
-  retail=clamp(move(previous.retail or d.retail,desired(d.retail,ratio,c.normalRatio,c.retailFloor,c.retailCeiling),d.retail,c.step),floor,high)
+  retail=clamp(move(previous.retail or d.retail,desired(d.retail,coverage,c.normalRatio,c.retailFloor,c.retailCeiling),d.retail,c.step),floor,high)
   local maxBid=math.floor((retail-c.minMargin)/premium)
   wholesale=math.max(1,math.min(wholesale,maxBid))
   cap=math.ceil(wholesale*premium)
  end
  return {wholesale=wholesale,cap=cap,retail=retail,ratio=ratio}
+end
+
+-- Simulation clock: 96 15-minute ticks per day. Normal clock uses UTC,
+-- accelerated sessions start at synthetic midnight; region offsets stagger peaks.
+function MarketRetailRules.tickIndex(cycle)
+ if type(cycle)~='string' then return 0 end
+ local normal=cycle:match('^n:(%d+)$')
+ if normal then return tonumber(normal) end
+ local accelerated=cycle:match('^t:[a-f0-9]+:(%d+)$')
+ return accelerated and math.max(0,tonumber(accelerated)-1) or 0
+end
+local function factorAt(t,pattern)
+ local segment=math.floor(t/12)
+ local fraction=(t%12)/12
+ local a,b=pattern.knots[segment+1],pattern.knots[(segment+1)%8+1]
+ return a+(b-a)*fraction
+end
+function MarketRetailRules.demandProfile(cycle,region,base,pattern)
+ local t=(MarketRetailRules.tickIndex(cycle)+(pattern.offsets[region] or 0))%96
+ local sum=0
+ for i=0,t-1 do sum=sum+factorAt(i,pattern) end
+ local factor=factorAt(t,pattern)
+ -- Carry fractional demand deterministically within each day so small towns
+ -- can have quiet ticks without permanently losing fractional purchases.
+ local quantity=math.floor((sum+factor)*base+1e-8)-math.floor(sum*base+1e-8)
+ return factor,math.max(0,quantity),t
 end
