@@ -82,6 +82,7 @@ exports('SubmitMarketJob',function(src,request,merchant,qty,quote)
  if type(src)~='number' or type(request)~='string' or #request~=36 or not request:match('^[a-f0-9-]+$')
  or type(merchant)~='string' or #merchant>48 or type(qty)~='number' or qty%1~=0 or qty<1 or qty>10
  or type(quote)~='number' or quote%1~=0 or quote<1 or quote>10000 then return false,'invalid_request' end
+ if S("SELECT request_id FROM frontier_market_auctions WHERE request_id=?",{request}) then return false,'Submit a bid through Trade instead of taking an auction instantly' end
  local who=exports.frontier_core:GetPlayerCharacterId(src)
  if not who then return false,'character_unavailable' end
  local r=S([[SELECT r.item_id FROM frontier_trade_requests r JOIN frontier_market_procurement p ON p.request_id=r.id
