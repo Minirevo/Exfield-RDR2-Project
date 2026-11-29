@@ -37,3 +37,7 @@ server_scripts {
     'server/commands.lua',
     'server/banking.lua',
 }
+
+-- Shared ledger navigation bridge.
+dependency 'frontier_ui'
+client_script '@frontier_ui/bridge.lua'
