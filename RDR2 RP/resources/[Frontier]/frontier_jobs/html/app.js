@@ -87,6 +87,18 @@ function marketWork(p){
  const F=MarketWorkFilters,rows=F.list(data.marketWork);
  el('h2','Market delivery work',p);
  el('p','Funded orders · Deliver 1–10 items at a time. Payment goes to your bank after verification. Agricultural goods require a license.',p);
+ if(data.marketBank!==undefined&&data.marketBank!==null)el('p','Current Frontier bank balance: '+cash(data.marketBank),p).className='meta';
+ const recent=F.list(data.marketHistory)[0];
+ if(recent){
+  const error=data.marketErrors?.[recent.delivery_id];
+  const paid=recent.receipt&&Number(recent.paid_minor)>0;
+  const status=paid?'Bank credit confirmed: '+cash(recent.paid_minor)+' · Receipt '+recent.receipt:recent.state==='rejected'?'Rejected — no payment':recent.state==='complete'?'Completed but bank credit not verified':'Awaiting '+(recent.state==='stock'?'stock verification':'payment');
+  const latest=article(p,'Latest market delivery',recent.quantity+' × '+recent.item_id+' — '+recent.employer,status);
+  if(paid)el('p','Bank balance after payment: '+cash(recent.bank_after),latest);
+  if(error)el('p',error.stage+': '+error.reason,latest);
+  if(!paid&&Number(recent.retry_seconds)>0&&['stock','payment'].includes(recent.state))el('p','Next retry in '+recent.retry_seconds+' seconds',latest);
+  btn(actions(latest),'Refresh payment status',()=>send('refresh'));
+ }
  if(data.marketIssue)el('p',data.marketIssue,p);
  const filters=el('div',undefined,p);filters.className='market-filters';
  function addFilter(key,title,opts){
@@ -131,8 +143,10 @@ function marketWork(p){
  const history=el('details',undefined,p);history.className='market-history';history.open=marketHistoryOpen;history.ontoggle=()=>{marketHistoryOpen=history.open};
  el('summary','Recent market deliveries ('+(data.marketHistory||[]).length+')',history);
  for(const j of data.marketHistory||[]){
-  const state=j.state==='complete'?(j.claimed_at?'Received':'Paid · awaiting collection'):j.state==='stock'?'Stock verification':j.state==='payment'?'Payment pending':j.state;
-  article(history,j.employer+' — '+j.quantity+' × '+j.item_id,state+' · '+cash(Number(j.quantity)*Number(j.unit_minor))+' bank'+(j.receipt?' · Receipt '+j.receipt:''),'Delivery '+j.delivery_id);
+  const paid=j.receipt&&Number(j.paid_minor)>0,error=data.marketErrors?.[j.delivery_id];
+  const state=paid?'Bank credit confirmed'+(j.claimed_at?' · Received':''):j.state==='complete'?'Completed · bank credit unverified':j.state==='stock'?'Stock verification':j.state==='payment'?'Payment pending':j.state;
+  const a=article(history,j.employer+' — '+j.quantity+' × '+j.item_id,state+' · '+(paid?cash(j.paid_minor)+' credited to bank':cash(Number(j.quantity)*Number(j.unit_minor))+' expected')+(j.receipt?' · Receipt '+j.receipt:''),'Delivery '+j.delivery_id);
+  if(error)el('p',error.stage+': '+error.reason,a);
  }
 }
 function mine(p){for(const j of data.mine){const isDelivery=j.kind==='npc'&&['active','loaning'].includes(j.state);const a=isDelivery?delivery(p,j):article(p,j.title,j.description,(stateLabel[j.state]||j.state)+' · '+cash(j.reward)+' cash'+(j.receipt?' · Receipt '+j.receipt:'')),b=actions(a);

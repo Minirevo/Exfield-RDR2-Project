@@ -137,7 +137,7 @@ end)
 
 local reject = { insufficient_stock = true, not_found = true, weight = true, slots = true, invalid_item = true }
 local function diagnostic(row,stage,reason)
-    if not row.market_supply then return end
+    if not row.market_supply and not row.market_job then return end
     local message=tostring(reason or 'unknown_error'):sub(1,200)
     local old=marketErrors[row.id]
     if not old or old.stage~=stage or old.reason~=message then
@@ -169,6 +169,19 @@ local function step(row)
     if not ok then return false,'payment',reason end
     if not procedure('complete', row.id) then return false,'contract completion','procedure failed or unavailable' end
     marketErrors[row.id]=nil
+    if row.market_job then
+        -- Notify only after the actual transfer and contract completion.
+        -- Durable ledger history is authoritative even if the worker is offline.
+        pcall(function()
+            for _,player in pairs(core:GetPlayers()) do
+                if player.frontierCharacterId==row.seller_id and core:GetPlayerCharacterId(player.source)==row.seller_id then
+                    local amount=tonumber(row.quantity)*tonumber(row.price_minor)
+                    TriggerClientEvent('frontier_jobs:notice',player.source,('Market delivery paid: $%.2f credited to your bank for %d x %s.'):format(amount/100,tonumber(row.quantity),row.item_id))
+                    break
+                end
+            end
+        end)
+    end
     return true
 end
 
@@ -186,10 +199,11 @@ local function run()
     if expired then for _, row in ipairs(expired) do procedure('expire', row.id) end end
     -- Detect NPC routing by its persisted dispatch row, not by a name heuristic.
     local rows = db('query', [[
-        SELECT d.id,d.state,d.quantity,c.seller_id,c.seller_bank,r.id AS request_id,r.item_id,c.unit_minor AS price_minor,s.delivery_id AS market_supply
+        SELECT d.id,d.state,d.quantity,c.seller_id,c.seller_bank,r.id AS request_id,r.item_id,c.unit_minor AS price_minor,s.delivery_id AS market_supply,j.delivery_id AS market_job
         FROM frontier_trade_deliveries d JOIN frontier_trade_contracts c ON c.id=d.contract_id
         JOIN frontier_trade_requests r ON r.id=c.request_id
         LEFT JOIN frontier_market_supply s ON s.delivery_id=d.id
+        LEFT JOIN frontier_market_job_deliveries j ON j.delivery_id=d.id
         WHERE d.state IN ('stock','payment') AND d.retry_at<=UTC_TIMESTAMP()
         ORDER BY d.retry_at,d.id LIMIT 40
     ]])
@@ -200,9 +214,9 @@ local function run()
         if not ran or not ok then
             if not ran then reason=ok;stage='worker exception' end
             diagnostic(row,stage,reason)
-            if not row.market_supply then FrontierLib.Log('WARN',GetCurrentResourceName(),'Delivery will be retried',{id=row.id,stage=stage,issue=tostring(reason)}) end
+            if not row.market_supply and not row.market_job then FrontierLib.Log('WARN',GetCurrentResourceName(),'Delivery will be retried',{id=row.id,stage=stage,issue=tostring(reason)}) end
             db('update', [[UPDATE frontier_trade_deliveries SET retry_at=DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? SECOND)
-             WHERE id=? AND state=?]], {row.market_supply and 5 or 30,row.id,row.state})
+             WHERE id=? AND state=?]], {(row.market_supply or row.market_job) and 5 or 30,row.id,row.state})
         end
     end
     for id,e in pairs(marketErrors) do if os.time()-e.at>3600 then marketErrors[id]=nil end end
@@ -211,6 +225,18 @@ end
 exports('MarketDeliveryDiagnostics',function()
     if GetInvokingResource()~='frontier_market' then return false,'forbidden' end
     return true,{lastRun=marketWorker.lastRun,issue=marketWorker.issue,deliveries=marketErrors}
+end)
+
+exports('MarketJobDiagnostics',function(worker)
+    if GetInvokingResource()~='frontier_jobs' or type(worker)~='string' then return false,'forbidden' end
+    local rows=db('query',[[SELECT j.delivery_id FROM frontier_market_job_deliveries j
+        JOIN frontier_trade_deliveries d ON d.id=j.delivery_id
+        WHERE j.worker=? AND d.state IN ('stock','payment','rejected')
+        ORDER BY j.created_at DESC LIMIT 50]],{worker})
+    if not rows then return false,'database_error' end
+    local result={}
+    for _,r in ipairs(rows) do if marketErrors[r.delivery_id] then result[r.delivery_id]=marketErrors[r.delivery_id] end end
+    return true,result
 end)
 
 MySQL.ready(function()

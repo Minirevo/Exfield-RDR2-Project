@@ -138,7 +138,7 @@ local function marketLocation(merchant)
  return id,id and (C.employers[id] or C.boards[id])
 end
 local function marketView(src,v,data)
- data.marketWork={};data.marketHistory={}
+ data.marketWork={};data.marketHistory={};data.marketErrors={}
  if GetResourceState('frontier_trade')~='started' then data.marketIssue='Trade service is unavailable';return end
  local ok,err=pcall(function()
   if v.mode=='board' or v.mode=='employer' or v.mode=='personal' then
@@ -159,10 +159,22 @@ local function marketView(src,v,data)
     end
    end
   end
+  local accountOk,accounts=eco:GetCharacterAccounts(src)
+  if accountOk and accounts.characterId==v.who then data.marketBank=accounts.bank.balance_minor end
   data.marketHistory=Q([[SELECT j.delivery_id,j.merchant,m.name AS employer,j.item_id,j.quantity,j.unit_minor,d.state,d.claimed_at,
-   CAST(o.id AS CHAR) AS receipt FROM frontier_market_job_deliveries j JOIN frontier_trade_deliveries d ON d.id=j.delivery_id
+   CASE WHEN a.id IS NOT NULL AND l.amount_minor=j.quantity*j.unit_minor THEN CAST(o.id AS CHAR) ELSE NULL END AS receipt,
+   CASE WHEN a.id IS NOT NULL AND l.amount_minor=j.quantity*j.unit_minor THEN l.amount_minor ELSE NULL END AS paid_minor,
+   CASE WHEN a.id IS NOT NULL AND l.amount_minor=j.quantity*j.unit_minor THEN l.balance_after ELSE NULL END AS bank_after,
+   GREATEST(0,TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),d.retry_at)) AS retry_seconds
+   FROM frontier_market_job_deliveries j JOIN frontier_trade_deliveries d ON d.id=j.delivery_id
+   JOIN frontier_trade_contracts c ON c.id=j.contract_id
    JOIN frontier_market_merchants m ON m.id=j.merchant LEFT JOIN frontier_economy_operations o ON o.actor='trade:escrow' AND o.request_key=CONCAT(j.delivery_id,':delivery') AND o.completed=1
-   WHERE j.worker=? ORDER BY j.created_at DESC,j.delivery_id LIMIT 50]],{v.who}) or {}
+   LEFT JOIN frontier_economy_ledger l ON l.operation_id=o.id AND l.entry_type='credit' AND l.account_id=c.seller_bank
+   LEFT JOIN frontier_economy_accounts a ON a.id=l.account_id AND a.owner_type='character' AND a.owner_id=j.worker AND a.account_type='bank'
+   WHERE j.worker=? ORDER BY j.created_at DESC,j.delivery_id LIMIT 50]],{v.who})
+  need(type(data.marketHistory)=='table','Market delivery history unavailable')
+  local got,errors=exports.frontier_trade:MarketJobDiagnostics(v.who)
+  if got then data.marketErrors=errors end
  end)
  if not ok then data.marketIssue='Market work temporarily unavailable';print('[frontier_jobs/market] '..tostring(err)) end
 end

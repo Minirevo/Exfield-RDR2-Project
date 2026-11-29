@@ -42,3 +42,6 @@ Market work now supports state/region, town and employer filters. Selections sur
 
 ### Market menu rendering hotfix
 Bundle the filter helper into app.js, normalize empty and numerically keyed Lua tables before rendering, avoid replaceAll, and report display errors with a reset/refresh control. The server now reports unavailable Trade or query failure instead of silently showing zero orders. No SQL change. Restart frontier_jobs and reopen the menu (reconnect if cached NUI persists). Tests exercise empty/object payloads as well as grouping. In-game confirmation required.
+
+### Market delivery payment visibility
+Market work shows the actual Frontier bank balance and latest delivery without expanding history. A payout is marked confirmed only when a completed Trade ledger operation credited the exact worker bank and expected amount. Pending or rejected deliveries show worker diagnostics when available. The Trade worker sends an online payment notice after completing the delivery and retries failed market job stages every five seconds. Existing receipt keys, bank destination and balances are unchanged; no manual re-payment or mint. Restart Trade and Jobs; no SQL migration. Refresh the Jobs menu to verify past payments and compare the bank balance. Runtime verification remains necessary.
