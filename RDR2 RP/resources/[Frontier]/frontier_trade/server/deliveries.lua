@@ -58,10 +58,9 @@ command('handelannehmen', function(source, character, args)
     if quote < 0 or quote > 10000 or quote ~= math.floor(quote) then return 'Ungültiger Preis.' end
     local item=db('scalar','SELECT item_id FROM frontier_trade_requests WHERE id=?',{args[1]})
     if not item or not farmSaleAllowed('character',character,item) then return 'Agriculture license required or request unavailable.' end
-    if procedure('accept', id, args[1], character, accounts.bank.id, quote) then
-        return 'Vertrag angenommen. Vertrags-ID: ' .. id
-    end
-    return 'Annahme nicht bestätigt. Prüfe deine Verträge. Vorgangs-ID: ' .. id
+    if quote<1 then return 'Enter your bid in cents per unit.' end
+    local out=db('query','CALL frontier_auction_bid(?,?,?,?,?)',{args[1],character,accounts.bank.id,'character',quote})
+    return out and out[1] and out[1][1] and out[1][1].code=='ok' and 'Bid recorded. The lowest valid bid wins at the deadline.' or 'Bid unavailable or above maximum price.'
 end)
 
 command('handelliefern', function(source, character, args)
@@ -271,11 +270,13 @@ RegisterNetEvent('frontier_trade:marketSnapshot', function(view, market)
     if last and now >= last and now - last < 500 then return end
     marketRequestAt[player] = now
     local requests = db('query', [[
-        SELECT id,item_id,quantity-settled_quantity AS remaining,COALESCE(quote_minor,price_minor) AS price_minor,
-            IF(active_contract IS NULL AND buyer_id<>?,1,0) AS available,
+        SELECT r.id,r.item_id,r.quantity-r.settled_quantity AS remaining,r.price_minor,
+            DATE_FORMAT(a.close_at,'%Y-%m-%d %H:%i:%s') AS bid_deadline,a.stage AS auction_stage,
+            (SELECT MIN(b.price) FROM frontier_market_bids b WHERE b.request_id=r.id) AS best_bid,
+            IF(active_contract IS NULL AND buyer_id<>? AND a.stage IN ('prepare','open') AND a.close_at>UTC_TIMESTAMP(),1,0) AS available,
             IF(buyer_id=? AND active_contract IS NULL,1,0) AS cancellable
-        FROM frontier_trade_requests WHERE state='open' AND market_id=? AND expires_at>UTC_TIMESTAMP()
-        ORDER BY expires_at,id LIMIT 40
+        FROM frontier_trade_requests r LEFT JOIN frontier_market_auctions a ON a.request_id=r.id WHERE r.state='open' AND r.market_id=? AND r.expires_at>UTC_TIMESTAMP()
+        ORDER BY r.expires_at,r.id LIMIT 40
     ]], { character, character, market })
     local contracts = db('query', [[
         SELECT c.id,c.state,DATE_FORMAT(c.due_at,'%Y-%m-%d %H:%i') AS due_at,
