@@ -1,0 +1,11 @@
+/* Shared Frontier materials; scoped to ledger and opt-in components. */
+:root {--fw-walnut:#29190f;--fw-leather:#493024;--fw-brass:#b39153;--fw-gold:#e2c48b;--fw-paper:#ddc79e;--fw-ink:#3c2a1a;--fw-moss:#657347;--fw-red:#873f35}
+.frontier-wood{background:repeating-linear-gradient(3deg,transparent 0 10px,#0d06032c 11px,#b88c5220 12px,transparent 14px 20px),linear-gradient(100deg,#50301d,#29190f 42%,#45291b 70%,#21140e)}
+.frontier-leather{background:radial-gradient(ellipse at 15% 10%,#60432f80,transparent 65%),repeating-linear-gradient(135deg,#ffffff05 0 1px,transparent 1px 4px),linear-gradient(135deg,#3b281d,#211811);border:1px solid #8b6a40}
+.frontier-paper{background:radial-gradient(ellipse at 30% 20%,#f7e6c5,#dac39a 70%,#c5a97d);color:var(--fw-ink);border:1px solid #a17b45}
+.frontier-button,.frontier-return{font:600 14px Georgia,serif;color:#f1d8a7;background:linear-gradient(#62432b,#37261b);border:1px solid #a9844c;border-radius:3px;padding:10px 15px;cursor:pointer;box-shadow:inset 0 0 0 2px #23160f55;letter-spacing:.3px}
+.frontier-button:hover:not(:disabled),.frontier-return:hover{background:linear-gradient(#805b38,#51361f);border-color:#eed4a1}
+.frontier-button:focus-visible,.frontier-return:focus-visible{outline:2px solid #f0cf94;outline-offset:2px}
+.frontier-button:disabled{opacity:.45;cursor:not-allowed}
+.frontier-return{position:fixed!important;right:22px;bottom:22px;z-index:2147483647}
+.frontier-return[hidden]{display:none!important}
