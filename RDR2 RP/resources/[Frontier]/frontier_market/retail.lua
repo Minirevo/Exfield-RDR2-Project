@@ -2,7 +2,8 @@ local C,R=MarketConfig,MarketRetailRules
 local I,E,T=exports.frontier_inventory,exports.frontier_economy,exports.frontier_trade
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
 local busy,ready=false,false
-local snapshot,issue,lastCycle,nextPoll,nextRead
+local snapshot,issue,lastCycle,nextPoll,nextRead,nextReview,nextFreight,nextRecovery
+local P=C.performance
 local prices={}
 local trendHistory={}
 local trendCycle
@@ -134,7 +135,7 @@ local function transition(id,old,new,why,receipt)
  return U([[UPDATE frontier_market_retail SET state=?,issue=?,receipt=COALESCE(NULLIF(?,''),receipt) WHERE id=? AND state=?]],{new,why or '',receipt or '',id,old})
 end
 local definite={insufficient_stock=true,weight=true,slots=true,invalid_item=true,invalid_request=true,forbidden=true,quantity=true}
-local function advance(id)
+local function advanceInner(id)
  for _=1,5 do
   local o=S('SELECT * FROM frontier_market_retail WHERE id=?',{id})
   if not o or o.state=='done' or o.state=='failed' then return o end
@@ -153,6 +154,15 @@ local function advance(id)
   end
  end
  return S('SELECT * FROM frontier_market_retail WHERE id=?',{id})
+end
+local advancing={}
+local function advance(id)
+ if advancing[id] then return S('SELECT * FROM frontier_market_retail WHERE id=?',{id}) end
+ advancing[id]=true
+ local ok,result=pcall(advanceInner,id)
+ advancing[id]=nil
+ if not ok then error(result,0) end
+ return result
 end
 local function create(id,cycle,site,p,typ,owner,w,merchant,lines,amount)
  local payload=json.encode(lines)
@@ -234,10 +244,13 @@ local function procure(cycle,site,p,item,d)
  })
  need(ok,'Procurement transaction failed')
 end
+local recoveryCursor=''
 local function recover()
- local rows=Q("SELECT id FROM frontier_market_retail WHERE state IN ('pay','goods','settle','refund') ORDER BY created_at LIMIT 50")
+ local rows=Q([[SELECT id FROM frontier_market_retail WHERE state IN ('pay','goods','settle','refund') ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch})
  need(rows,'Retail recovery unavailable')
- for _,o in ipairs(rows) do advance(o.id) end
+ for _,o in ipairs(rows) do recoveryCursor=o.id;advance(o.id);Wait(0) end
+end
+local function freight()
  for _,p in pairs(C.pilot) do MarketCommercial.planFreight(p.merchant);local ok,e=T:ClaimMarketDeliveries(p.merchant);need(ok,e) end
  for id in pairs(C.supply.producers) do MarketCommercial.planFreight(id);local ok,e=T:ClaimMarketDeliveries(id);need(ok,e) end
 end
@@ -257,9 +270,9 @@ end
 local function reviewStock(now)
  -- Replenishment review uses a real-time bucket solely for deduplication;
  -- population consumption and priority ages still use simulation ticks.
- local key='r:'..math.floor(now/5)
+ local key='r:'..math.floor(now/P.reviewSeconds)
  for site,p in pairs(C.pilot) do
-  for item,d in pairs(p.items) do procure(key,site,p,item,d) end
+  for item,d in pairs(p.items) do procure(key,site,p,item,d);Wait(0) end
  end
 end
 local function recordTrend(cycle,data)
@@ -311,23 +324,27 @@ end
 function MarketRetail.procureInput(cycle,id,item,d)
  return procure(cycle,id,{merchant=id},item,d)
 end
-function MarketRetail.step(cycle)
- if busy then return end
+function MarketRetail.step(cycle,admin)
  local now=os.time()
  if nextPoll and now<nextPoll and (not cycle or cycle==lastCycle) then return end
- nextPoll=now+5;busy=true
  local ok,e=pcall(function()
-  if not ready then seed() end
-  recover()
+  if not ready then
+   if busy then return end
+   busy=true;local seeded,err=pcall(seed);busy=false
+   if not seeded then error(err,0) end
+  end
+  if not nextRecovery or now>=nextRecovery then recover();nextRecovery=os.time()+P.recoverySeconds end
+  if not nextFreight or now>=nextFreight then freight();nextFreight=os.time()+P.freightSeconds end
   local changed=cycle and cycle~=lastCycle
   if changed then updatePrices(cycle);simulate(cycle);lastCycle=cycle end
-  reviewStock(now)
-  if changed or not nextRead or now>=nextRead or (lastCycle and trendCycle~=lastCycle) then
-   snapshot=read();nextRead=now+5
+  if not nextReview or now>=nextReview then reviewStock(os.time());nextReview=os.time()+P.reviewSeconds end
+  -- Read-only statistics must not hold the player checkout lock.
+  if changed or not snapshot or (admin and (not nextRead or now>=nextRead)) then
+   snapshot=read();nextRead=os.time()+P.adminOverviewSeconds
    recordTrend(lastCycle,snapshot)
   end
  end)
- busy=false
+ nextPoll=os.time()+2
  if ok then issue=nil else local msg=tostring(e);if issue~=msg then print('[frontier_market/retail] '..msg) end;issue=msg end
 end
 function MarketRetail.overview()return {data=snapshot,history=trendHistory,issue=issue and 'Retail delayed; see server console' or (not snapshot and 'Waiting for real shop stock' or nil)} end
