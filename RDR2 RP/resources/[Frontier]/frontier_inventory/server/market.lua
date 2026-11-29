@@ -268,3 +268,44 @@ exports('MarketFreightMove',function(id,phase)
  end
  return Inventory.Commit(key,actor,fp,from,to)
 end)
+
+-- Specialty sales use the exact immutable inventory instance, not a fungible item count.
+exports('MarketSpecialtyStock',function(fixture)
+ if not caller() or type(fixture)~='string' or not fixture:match('^[a-f0-9]+$') or #fixture>39 then return false,'forbidden' end
+ local ok,b=Inventory.Load('s_business_'..fixture);if not ok then return false,b end
+ local out={}
+ for slot,r in pairs(b.slots) do
+  local d=Inventory.items[r.item]
+  if r.instance and r.quantity==1 and d and d.transfer and d.store and not Inventory.IsDepartmentSupply(r) then
+   out[#out+1]={slot=slot,item=r.item,instance=r.instance,metadata=r.metadata}
+  end
+ end
+ return true,out
+end)
+exports('MarketSpecialtyTake',function(id)
+ if not caller() or not uuid(id) then return false,'forbidden' end
+ local ok,o=Inventory.Db('single',[[SELECT * FROM frontier_market_specialty WHERE id=? AND state IN ('goods','settle','done') AND category IN ('weapon','tool')]],{id})
+ if not ok then return false,o end
+ if not o then return false,'invalid_request' end
+ local key='market:specialty:'..id..':goods'
+ local actor='resource:frontier_market'
+ local fp=json.encode({id,o.company,o.fixture_id,o.asset_id,o.item_id,o.asset_snapshot})
+ local read,replay=Inventory.Replay(key,actor,fp);if not read then return false,replay end
+ if replay then return true,key end
+ local paid,receipt=Inventory.Db('scalar',[[SELECT id FROM frontier_economy_operations WHERE actor='market:commerce' AND request_key=? AND completed=1]],{'market:retail:'..id..':specialty-pay'})
+ if not paid then return false,receipt end
+ if not receipt then return false,'missing_payment' end
+ local f,owner=Inventory.Db('scalar',[[SELECT id FROM fb_fixtures WHERE id=? AND owner_type='company' AND owner_id=? AND kind='storage']],{o.fixture_id,o.company})
+ if not f then return false,owner end
+ if not owner then return false,'unavailable' end
+ local loaded,b=Inventory.Load('s_business_'..o.fixture_id);if not loaded then return false,b end
+ for slot,r in pairs(b.slots) do
+  if r.instance==o.asset_id and r.item==o.item_id then
+   if r.quantity~=1 or r.metadata~=o.asset_snapshot or Inventory.IsDepartmentSupply(r) then return false,'unavailable' end
+   local d=Inventory.items[r.item];if not d or not d.transfer or not d.store then return false,'unavailable' end
+   local taken,why=Inventory.Take(b,slot,1);if not taken then return false,why end
+   return Inventory.Commit(key,actor,fp,b)
+  end
+ end
+ return false,'unavailable'
+end)
