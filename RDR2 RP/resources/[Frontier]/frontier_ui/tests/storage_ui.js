@@ -29,7 +29,7 @@ function test(kind, html, source, viewport={width:1600,height:900}) {
  new Function('document','window','Option','fetch','GetParentResourceName','AbortController','setTimeout','clearTimeout','cancelAnimationFrame',source)(document,window,Option,fetch,()=>kind,AbortController,()=>0,()=>{},()=>{});
  const emit=d=>listeners.message({data:d});
  const item={slot:1,item:'wood',name:'Wood',quantity:5,grams:100,metadata:'{}',maxStack:100,store:true,transfer:true,category:'Materials'};
- const gun={slot:2,item:'rifle',name:'Rifle',quantity:1,grams:500,metadata:'{}',maxStack:1,classification:'longgun',instance:'gun'};
+ const gun={slot:2,item:'rifle',name:'Rifle',quantity:1,grams:500,metadata:JSON.stringify({crafted:true,quality:87,condition:92,dirt:12,loaded:5,craftStats:{durability:125,reload:105,handling:96,service:110,weight:108},materials:{body:'steel'},cosmetics:{barrel:'Gold'},stageQuality:{'Design inspection':80},manufacturer:'Workshop',shotsFired:20,serviceCount:3}),maxStack:1,classification:'longgun',instance:'gun'};
  const box=(slots,capacity=12)=>({slots,capacity,available:capacity-slots.length,weight:500,weightLimit:100000,revision:7});
  if(kind==='inventory'){
   emit({type:'open',data:{player:box([item,gun]),belt:box([],6),equipment:box([],4),storage:box([],100),chestHeader:{name:'Chest',owner:'Personal storage',options:[{id:'company',name:'Company'}]}}});
@@ -50,6 +50,14 @@ function test(kind, html, source, viewport={width:1600,height:900}) {
   assert.equal(ids.get('chest-header').hidden,false);
   ids.get('player-slots').children[1].handlers.click.forEach(f=>f({}));
   assert.equal(ids.get('item').textContent,'Rifle');
+  const values=ids.get('details').querySelectorAll('.weapon-metric');
+  assert.equal(values.length,4);assert.equal(values[0].children[1].textContent,'87/100');
+  const extra=ids.get('weapon-extra');
+  assert.equal(extra.hidden,false);
+  assert.equal(extra.querySelectorAll('.weapon-stat').length,5);
+  assert(extra.querySelectorAll('.weapon-group').some(x=>x.children[0].textContent==='Appearance'));
+  assert(extra.querySelectorAll('.weapon-group').some(x=>x.children[0].textContent==='Workmanship'));
+  assert.equal(actions.find(x=>x.dataset.action==='weaponClean').hidden,false);
   assert(ids.get('player-slots').children[1].children.some(n=>n.src?.endsWith('/longgun.svg')),'rifle uses SVG illustration');
   assert.equal(actions.find(x=>x.dataset.action==='equipmentStore').hidden,false);
   actions.find(x=>x.dataset.action==='equipmentStore').handlers.click[0]();
