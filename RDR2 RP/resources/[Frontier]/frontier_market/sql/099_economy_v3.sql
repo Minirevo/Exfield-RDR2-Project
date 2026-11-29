@@ -188,8 +188,7 @@ operation: BEGIN
  IF v_req IS NULL THEN ROLLBACK;SELECT 'unavailable' AS code;LEAVE operation;END IF;
  IF NOT EXISTS(SELECT 1 FROM frontier_economy_operations o JOIN frontier_economy_ledger l ON l.operation_id=o.id WHERE o.actor='trade:escrow' AND o.request_key=CONCAT(p_id,':fund') AND o.completed=1 AND l.account_id=v_bank AND l.entry_type='debit' AND l.amount_minor=v_deposit)
  OR NOT EXISTS(SELECT 1 FROM fb_companies WHERE id=v_company AND status='active') THEN ROLLBACK;SELECT 'unavailable' AS code;LEAVE operation;END IF;
- UPDATE frontier_trade_requests r LEFT JOIN frontier_market_auctions a ON a.request_id=r.id
- SET r.active_contract=p_id WHERE r.id=v_req AND (a.request_id IS NULL OR (a.stage='award' AND a.award_id=p_id)) AND r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP()
+ UPDATE frontier_trade_requests r SET r.active_contract=p_id WHERE r.id=v_req AND (NOT EXISTS(SELECT 1 FROM frontier_market_auctions WHERE request_id=v_req) OR EXISTS(SELECT 1 FROM frontier_market_auctions WHERE request_id=v_req AND stage='award' AND award_id=p_id)) AND r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP()
  AND r.buyer_id<>v_company AND r.quantity-r.settled_quantity=v_qty AND COALESCE(r.quote_minor,r.price_minor)=v_quote;
  IF ROW_COUNT()<>1 THEN ROLLBACK;SELECT 'unavailable' AS code;LEAVE operation;END IF;
  SELECT LEAST(expires_at,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 12 HOUR)) INTO v_due FROM frontier_trade_requests WHERE id=v_req;
@@ -199,4 +198,74 @@ operation: BEGIN
  COMMIT;SELECT 'ok' AS code;
 END//
 
+DELIMITER ;
+
+-- Reserve inputs before a production completion is scheduled.
+ALTER TABLE frontier_market_manufacture ADD COLUMN IF NOT EXISTS v3_reserved BOOLEAN NOT NULL DEFAULT FALSE,
+ ADD COLUMN IF NOT EXISTS issue VARCHAR(128) NULL;
+DROP PROCEDURE IF EXISTS frontier_market_plan_v3;
+DROP PROCEDURE IF EXISTS frontier_market_finish_v3;
+DELIMITER //
+CREATE PROCEDURE frontier_market_plan_v3(IN p_id CHAR(36),IN p_merchant VARCHAR(48),IN p_cycle VARCHAR(96),
+ IN p_recipe VARCHAR(48),IN p_inputs TEXT,IN p_item VARCHAR(48),IN p_qty INT UNSIGNED,IN p_batches INT UNSIGNED,IN p_delay INT UNSIGNED)
+proc: BEGIN
+ DECLARE v_keys TEXT;DECLARE v_item VARCHAR(48);DECLARE v_count INT;DECLARE v_i INT DEFAULT 0;DECLARE v_rev INT;
+ DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK;RESIGNAL;END;
+ IF NOT JSON_VALID(p_inputs) OR JSON_TYPE(p_inputs)<>'OBJECT' OR p_qty<1 OR p_qty>10000 OR p_batches<1 OR p_delay<1 THEN SELECT 'invalid_request' AS code;LEAVE proc;END IF;
+ START TRANSACTION;
+ SELECT revision INTO v_rev FROM frontier_inventory_containers WHERE id=CONCAT('mkt_',p_merchant) FOR UPDATE;
+ IF v_rev IS NULL OR EXISTS(SELECT 1 FROM frontier_market_manufacture WHERE merchant=p_merchant AND (cycle_key=p_cycle OR state='pending')) THEN ROLLBACK;SELECT 'unavailable' AS code;LEAVE proc;END IF;
+ SET v_keys=JSON_KEYS(p_inputs);
+ WHILE v_i<JSON_LENGTH(v_keys) DO
+  SET v_item=JSON_UNQUOTE(JSON_EXTRACT(v_keys,CONCAT('$[',v_i,']')));
+  SET v_count=JSON_EXTRACT(p_inputs,CONCAT('$."',v_item,'"'));
+  IF v_count IS NULL OR v_count<1 OR v_count>10000 OR v_item=p_item THEN ROLLBACK;SELECT 'invalid_request' AS code;LEAVE proc;END IF;
+  UPDATE frontier_stock_quantities SET reserved=reserved+v_count
+   WHERE container_id=CONCAT('mkt_',p_merchant) AND item_id=v_item AND quantity-reserved>=v_count;
+  IF ROW_COUNT()<>1 THEN ROLLBACK;SELECT 'insufficient_stock' AS code;LEAVE proc;END IF;
+  SET v_i=v_i+1;
+ END WHILE;
+ INSERT INTO frontier_market_manufacture(id,merchant,cycle_key,recipe,inputs_json,item_id,quantity,batches,due_at,v3_reserved)
+  VALUES(p_id,p_merchant,p_cycle,p_recipe,p_inputs,p_item,p_qty,p_batches,DATE_ADD(UTC_TIMESTAMP(),INTERVAL p_delay SECOND),TRUE);
+ UPDATE frontier_inventory_containers SET revision=revision+1 WHERE id=CONCAT('mkt_',p_merchant);
+ COMMIT;SELECT 'ok' AS code;
+END//
+CREATE PROCEDURE frontier_market_finish_v3(IN p_id CHAR(36))
+proc: BEGIN
+ DECLARE v_merchant VARCHAR(48);DECLARE v_inputs TEXT;DECLARE v_item VARCHAR(48);DECLARE v_output VARCHAR(48);DECLARE v_qty INT;
+ DECLARE v_keys TEXT;DECLARE v_count INT;DECLARE v_i INT DEFAULT 0;DECLARE v_weight BIGINT;DECLARE v_limit BIGINT;DECLARE v_grams INT;DECLARE v_consumed BIGINT DEFAULT 0;
+ DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN ROLLBACK;RESIGNAL;END;
+ START TRANSACTION;
+ SELECT merchant,inputs_json,item_id,quantity INTO v_merchant,v_inputs,v_output,v_qty FROM frontier_market_manufacture
+  WHERE id=p_id AND state='pending' AND v3_reserved=TRUE AND due_at<=UTC_TIMESTAMP() FOR UPDATE;
+ IF v_merchant IS NULL THEN ROLLBACK;SELECT 'unavailable' AS code;LEAVE proc;END IF;
+ SELECT weight_limit INTO v_limit FROM frontier_inventory_containers WHERE id=CONCAT('mkt_',v_merchant) FOR UPDATE;
+ SELECT COALESCE(SUM(s.quantity*i.grams),0) INTO v_weight FROM frontier_stock_quantities s JOIN frontier_inventory_items i ON i.id=s.item_id WHERE s.container_id=CONCAT('mkt_',v_merchant);
+ SELECT grams INTO v_grams FROM frontier_inventory_items WHERE id=v_output AND max_stack>1;
+ SET v_keys=JSON_KEYS(v_inputs);
+ WHILE v_i<JSON_LENGTH(v_keys) DO
+  SET v_item=JSON_UNQUOTE(JSON_EXTRACT(v_keys,CONCAT('$[',v_i,']')));
+  SET v_count=JSON_EXTRACT(v_inputs,CONCAT('$."',v_item,'"'));
+  SET v_consumed=v_consumed+v_count*(SELECT grams FROM frontier_inventory_items WHERE id=v_item);
+  SET v_i=v_i+1;
+ END WHILE;
+ IF v_grams IS NULL OR v_limit IS NULL OR v_weight-v_consumed+v_qty*v_grams>v_limit THEN
+  -- Keep the reservation and retry only this completion, not every recipe.
+  UPDATE frontier_market_manufacture SET due_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 300 SECOND),issue='Output capacity unavailable' WHERE id=p_id;
+  COMMIT;SELECT 'deferred' AS code;LEAVE proc;
+ END IF;
+ SET v_i=0;
+ WHILE v_i<JSON_LENGTH(v_keys) DO
+  SET v_item=JSON_UNQUOTE(JSON_EXTRACT(v_keys,CONCAT('$[',v_i,']')));
+  SET v_count=JSON_EXTRACT(v_inputs,CONCAT('$."',v_item,'"'));
+  UPDATE frontier_stock_quantities SET quantity=quantity-v_count,reserved=reserved-v_count WHERE container_id=CONCAT('mkt_',v_merchant) AND item_id=v_item AND reserved>=v_count AND quantity>=v_count;
+  IF ROW_COUNT()<>1 THEN ROLLBACK;SELECT 'reservation_mismatch' AS code;LEAVE proc;END IF;
+  SET v_i=v_i+1;
+ END WHILE;
+ INSERT INTO frontier_stock_quantities(container_id,item_id,quantity) VALUES(CONCAT('mkt_',v_merchant),v_output,v_qty)
+ ON DUPLICATE KEY UPDATE quantity=quantity+VALUES(quantity);
+ UPDATE frontier_inventory_containers SET revision=revision+1 WHERE id=CONCAT('mkt_',v_merchant);
+ UPDATE frontier_market_manufacture SET state='done',issue=NULL WHERE id=p_id;
+ COMMIT;SELECT 'ok' AS code;
+END//
 DELIMITER ;
