@@ -17,5 +17,8 @@ jobs:
           done
           node --check frontier_character/html/app.js
           node --check frontier_ui/return.js
+          node --check frontier_ui/professions.js
+          node --check frontier_skills/html/app.js
+          (cd frontier_skills && lua5.4 tests/guide.lua)
           (cd frontier_character && lua5.4 tests/server.lua)
           (cd frontier_wheel && lua5.4 tests/layout.lua)
