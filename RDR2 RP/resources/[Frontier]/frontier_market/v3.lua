@@ -101,14 +101,17 @@ end
 local cache,cacheUntil=nil,0
 local function counters()
  if cache and os.time()<cacheUntil then return cache end
+ -- Inventory and specialty keys are ascii_bin; business IDs and SHA2 output
+ -- inherit database/connection collations. Normalize the lookup expressions,
+ -- not the indexed stock or active_asset columns.
  local rows=need(Q([[SELECT f.id AS fixture,f.owner_id AS company,p.item_id,p.price,SUM(s.quantity) AS stock,COALESCE(MAX(rep.rating),50) AS reputation
  FROM fb_prices p JOIN fb_fixtures f ON f.id=p.fixture_id AND f.kind='counter' AND f.owner_type='company'
  JOIN fb_companies b ON b.id=f.owner_id AND b.status='active'
- JOIN frontier_inventory_slots s ON s.container_id=CONCAT('s_business_',f.id) AND s.item_id=p.item_id AND s.instance_id IS NULL
+ JOIN frontier_inventory_slots s ON s.container_id=CONVERT(CONCAT('s_business_',f.id) USING ascii) COLLATE ascii_bin AND s.item_id=CONVERT(p.item_id USING ascii) COLLATE ascii_bin AND s.instance_id IS NULL
  JOIN frontier_inventory_items i ON i.id=s.item_id AND i.max_stack>1
- LEFT JOIN (SELECT company,GREATEST(0,LEAST(100,50+SUM(delta))) AS rating FROM frontier_market_commercial_contracts WHERE state='done' GROUP BY company) rep ON rep.company=f.owner_id
+ LEFT JOIN (SELECT company,GREATEST(0,LEAST(100,50+SUM(delta))) AS rating FROM frontier_market_commercial_contracts WHERE state='done' GROUP BY company) rep ON rep.company=CONVERT(f.owner_id USING ascii) COLLATE ascii_bin
  WHERE p.price>0 AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(s.metadata,'$.medical_department')),'false')<>'true'
- AND NOT EXISTS(SELECT 1 FROM frontier_market_specialty m WHERE m.active_asset=SHA2(CONCAT(f.id,':',p.item_id),256))
+ AND NOT EXISTS(SELECT 1 FROM frontier_market_specialty m WHERE m.active_asset=CONVERT(SHA2(CONCAT(f.id,':',p.item_id),256) USING ascii) COLLATE ascii_bin)
  GROUP BY f.id,f.owner_id,p.item_id,p.price]],{}),'Counter catalogue unavailable')
  local out,owners,agri={}, {},{}
  for _,o in ipairs(rows) do
@@ -140,7 +143,7 @@ local function population(reg,cycle,due)
   offers[item]={};for _,o in ipairs(rows) do offers[item][#offers[item]+1]=o end
  end
  local stockRows=need(Q([[SELECT m.id AS merchant,q.item_id,q.quantity-q.reserved AS stock,a.id AS bank
- FROM frontier_market_merchants m JOIN frontier_stock_quantities q ON q.container_id=CONCAT('mkt_',m.id)
+ FROM frontier_market_merchants m JOIN frontier_stock_quantities q ON q.container_id=CONVERT(CONCAT('mkt_',m.id) USING ascii) COLLATE ascii_bin
  JOIN frontier_economy_accounts a ON a.owner_type='market_merchant' AND a.owner_id=m.id AND a.currency='USD' AND a.account_type='bank'
  WHERE m.region_id=? AND m.kind='retail' AND m.enabled=1 AND q.quantity>q.reserved]],{reg}),'Retail stock index unavailable')
  local siteByMerchant={};for site,p in pairs(C.pilot) do siteByMerchant[p.merchant]=site end
