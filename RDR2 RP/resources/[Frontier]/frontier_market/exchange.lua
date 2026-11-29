@@ -47,8 +47,9 @@ local function recoverSources()
   else print('[frontier_market/source] '..r.id..' '..tostring(e)) end
  end
 end
-local function produce(cycle)
+local function produce(cycle,only)
  for id,p in pairs(sources()) do
+  if id==only then
   local counts=stock(id)
   for item,d in pairs(p.items) do
    if d.rate then
@@ -56,8 +57,10 @@ local function produce(cycle)
     if n>0 then U([[INSERT IGNORE INTO frontier_market_source_runs(id,merchant,item_id,cycle_key,quantity,stock_cap) VALUES(?,?,?,?,?,?)]],{uuid(),id,item,cycle,n,d.cap}) end
    end
   end
+  end
  end
 end
+function MarketExchange.planSource(id,cycle) produce(cycle,id) end
 local definite={insufficient_stock=true,quantity=true,slots=true,weight=true,invalid_item=true,not_found=true}
 local function advance(id)
  for _=1,4 do
@@ -123,7 +126,7 @@ function MarketExchange.step(cycle)
    busy=true
    local ran,err=pcall(function()
     recoverSources();recoverOrders()
-    if changed then produce(cycle);recoverSources() end
+    -- Primary source runs are scheduled by MarketV3.
    end)
    busy=false;nextRecover=os.time()+P.recoverySeconds
    if not ran then error(err,0) end
