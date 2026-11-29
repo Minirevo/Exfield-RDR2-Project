@@ -22,6 +22,8 @@ jobs:
         run: |
           cd 'RDR2 RP/resources/[Frontier]/frontier_inventory'
           python3 tests/delta_commit.py mariadb --skip-ssl -h 127.0.0.1 -P 3306 -u root -pfrontier_test
+          cd ../frontier_market
+          python3 tests/delivery_queue.py mariadb --skip-ssl -h 127.0.0.1 -P 3306 -u root -pfrontier_test
       - name: Parse all affected Lua and JS
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
