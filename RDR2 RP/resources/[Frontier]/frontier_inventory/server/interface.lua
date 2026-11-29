@@ -23,6 +23,8 @@ local messages = {
     database_error = 'Das Ergebnis ist unklar. Wiederhole denselben Auftrag oder aktualisiere das Inventar.',
     already_clean='This weapon is already clean.', insufficient_stock='Required maintenance supplies are missing.',
     input_error = 'Gib eine gültige Menge und einen gültigen Zielplatz ein.',
+    chest_not_empty = 'Empty the chest before linking it to a company.',
+    chest_bound = 'Unlink this chest from farming, production or active contracts first.',
 }
 
 local function message(code)
@@ -81,7 +83,7 @@ local function nearby(source, position)
     return result
 end
 
-local function snapshot(source, id, storageId)
+local function snapshot(source, id, storageId, includeHeader)
     local ok, player = Inventory.Player(source, id)
     if not ok then return false, player end
     local loaded,belt=Inventory.Belt(source,id)
@@ -98,6 +100,10 @@ local function snapshot(source, id, storageId)
         local loaded, storage = Inventory.Storage(source, storageId)
         if not loaded then return false, storage end
         state.storage = Inventory.Present(storage, true)
+        if includeHeader and storageId:match('^business_') and GetResourceState('frontier_business')=='started' then
+            local success,header=pcall(function() return exports.frontier_business:GetChestHeader(source,storageId) end)
+            state.chestHeader=success and header or false
+        end
     end
     local position = Inventory.Position(source)
     if Inventory.Session(source) ~= id or not position then return false, 'character' end
@@ -122,7 +128,7 @@ local function open(source, viewId, storageId)
     views[source] = view
     view.ticket = Inventory.Uuid()
     if not view.ticket then return false, 'database_error' end
-    local ok, data = snapshot(source, id, storageId)
+    local ok, data = snapshot(source, id, storageId, true)
     if views[source] ~= view or Inventory.Session(source) ~= id then return false, 'character' end
     if not ok then views[source] = nil; return false, data end
     TriggerClientEvent(events .. 'open', source, viewId, view.ticket, data)
@@ -186,9 +192,18 @@ RegisterNetEvent(events .. 'request', function(ticket, seq, action, payload)
     local ok, err = admit(source, last, function()
         if Inventory.Session(source) ~= view.id then return false, 'character' end
         if action == 'refresh' then
-            local found, data = snapshot(source, view.id, view.storage)
+            local found, data = snapshot(source, view.id, view.storage, true)
             if found then observed = data end
             return found, data
+        end
+        if action=='linkChest' then
+            if not view.storage or not view.storage:match('^business_') or type(payload)~='table' or type(payload.company)~='string' or not revision(payload.storageRevision) or GetResourceState('frontier_business')~='started' then return false,'invalid_request' end
+            local found,box=Inventory.Storage(source,view.storage)
+            if not found then return false,box end
+            if views[source]~=view or Inventory.Session(source)~=view.id then return false,'character' end
+            local applied,issue=exports.frontier_business:LinkChest(source,view.storage,payload.company,payload.storageRevision)
+            local refreshed,updated=snapshot(source,view.id,view.storage,true);if refreshed then observed=updated end
+            return applied,issue
         end
         if action=='equip' then
             if type(payload)~='table' or (payload.side~='player' and payload.side~='belt') or not Inventory.Int(payload.slot,200) or not revision(payload.revision) or not revision(payload.beltRevision) then return false,'invalid_request' end
@@ -386,6 +401,7 @@ end)
 trusted('CreateStorage', function(_, data) return Inventory.CreateStorage(data) end)
 trusted('OpenStorage', function(_, source, storage)
     if not Inventory.Id(storage, 48) then return false, 'invalid_request' end
+    if inFlight[source] then return false,'busy' end
     return open(source, 0, storage)
 end)
 trusted('GetStorageContents', function(_, storage)
