@@ -29,16 +29,18 @@ function add(from,to,slot,quantity){
 function projected(id){
  const a=box(id);if(!a)return {weight:0,slots:0};
  const stacks=rows(a.box.slots).map(s=>({...s}));
- let weight=a.box.weight;
+ let weight=a.box.weight,overflow=0;
  for(const p of plan){
   const s=rows(box(p.from)?.box.slots).find(x=>x.slot===p.slot);if(!s)continue;
   if(p.from===id){weight-=s.grams*p.quantity;const x=stacks.find(x=>x.slot===s.slot);if(x)x.quantity-=p.quantity}
   if(p.to===id){weight+=s.grams*p.quantity;let left=p.quantity;
    if(!s.instance)for(const x of stacks){if(x.quantity>0&&x.item===s.item&&x.metadata===s.metadata&&!x.instance){const n=Math.max(0,Math.min(left,(a.box.commercial&&s.bulkEligible?100000000:x.maxStack)-x.quantity));x.quantity+=n;left-=n;if(!left)break}}
-   while(left>0){const n=Math.min(left,a.box.commercial&&s.bulkEligible?100000000:s.maxStack||1);stacks.push({...s,slot:-1,quantity:n});left-=n}
+   const limit=a.box.commercial&&s.bulkEligible?100000000:s.maxStack||1;
+   while(left>0&&stacks.length<=a.box.capacity){const n=Math.min(left,limit);stacks.push({...s,slot:-1,quantity:n,maxStack:limit});left-=n}
+   if(left>0)overflow+=Math.ceil(left/limit);
   }
  }
- return {weight,slots:stacks.filter(x=>x.quantity>0).length};
+ return {weight,slots:stacks.filter(x=>x.quantity>0).length+overflow};
 }
 let cargoTab='cargo',cargoSearch='',cargoChoice=null;
 const cargoPages=new Map();
