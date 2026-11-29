@@ -1,7 +1,7 @@
 local C,R=MarketConfig,MarketSupplyRules
 local I,T=exports.frontier_inventory,exports.frontier_trade
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
-local lastCycle,nextRead,snapshot,issue,nextRecovery
+local lastCycle,nextRead,snapshot,issue,nextRecovery,retryAt
 local P=C.performance
 local function need(ok,msg)if not ok then error(tostring(msg),0) end;return ok end
 local function uuid()return need(V('SELECT LOWER(UUID())'),'UUID unavailable') end
@@ -118,6 +118,7 @@ end
 MarketSupply={}
 function MarketSupply.step(cycle,admin)
  local now=os.time()
+ if retryAt and now<retryAt then return end
  local ok,e=pcall(function()
   if not nextRecovery or now>=nextRecovery then recovery();nextRecovery=os.time()+P.recoverySeconds end
   local changed=cycle and cycle~=lastCycle
@@ -137,6 +138,6 @@ function MarketSupply.step(cycle,admin)
   end
   if snapshot then snapshot.companyMatching=MarketCommercial.diagnostics() end
  end)
- if ok then issue=nil else local msg=tostring(e);if msg~=issue then print('[frontier_market/supply] '..msg) end;issue=msg end
+ if ok then issue=nil;retryAt=nil else retryAt=os.time()+P.recoverySeconds;local msg=tostring(e);if msg~=issue then print('[frontier_market/supply] '..msg) end;issue=msg end
 end
 function MarketSupply.overview()return {data=snapshot,issue=issue and 'Supply delayed; see server console' or (not snapshot and 'Waiting for supply data' or nil)} end
