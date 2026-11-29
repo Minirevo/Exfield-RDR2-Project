@@ -21,7 +21,7 @@ jobs:
       - name: Test real inventory procedures against the user's MariaDB version
         run: |
           cd 'RDR2 RP/resources/[Frontier]/frontier_inventory'
-          python3 tests/delta_commit.py mariadb -h 127.0.0.1 -P 3306 -u root -pfrontier_test
+          python3 tests/delta_commit.py mariadb --skip-ssl -h 127.0.0.1 -P 3306 -u root -pfrontier_test
       - name: Parse all affected Lua and JS
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
@@ -31,3 +31,4 @@ jobs:
           node --check frontier_business/html/app.js
           cd frontier_market
           lua5.4 tests/fast_matching.lua
+          lua5.4 tests/specialty_worker.lua
