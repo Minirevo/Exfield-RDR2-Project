@@ -46,6 +46,20 @@ local function cycle(test)
    plan('market_population',id,hour,R.grant(w.balance,hourly,cap),cap,w,key)
   end
  end end
+ -- Specialty wallets use real UTC hours even during accelerated tests.
+ local realHour=tonumber(MySQL.scalar.await('SELECT FLOOR(UNIX_TIMESTAMP()/3600)'))
+ assert(realHour,'Specialty funding clock unavailable')
+ local policy=C.specialty.wallet
+ for id,region in pairs(C.regions) do
+  local owner='specialty_'..id;local key=R.key('market_population',owner,realHour)
+  if not S('SELECT request_key FROM frontier_market_funding WHERE request_key=?',{key}) then
+   local w=account('market_population',owner)
+   local prior=S('SELECT request_key FROM frontier_market_funding WHERE owner_type=\'market_population\' AND owner_id=? LIMIT 1',{owner})
+   local hourly=math.max(policy.minimumHourly,math.floor(region.population*policy.hourlyPer100/100))
+   local grant=R.grant(w.balance,prior and hourly or policy.initial,policy.cap)
+   plan('market_population',owner,realHour,grant,policy.cap,w,key)
+  end
+ end
  for id,m in pairs(C.merchants) do
   local key=R.key('market_merchant',id,0)
   if not S('SELECT request_key FROM frontier_market_funding WHERE request_key=?',{key}) then
@@ -94,7 +108,9 @@ local function read()
  for id,r in pairs(C.regions) do
   local v=indexed['market_population:'..id] or {}
   local hourly,cap=R.budget(r.population,C.funding)
-  v.name=r.name;v.hourly=hourly;v.cap=cap;out.regions[id]=v;out.hourly=out.hourly+hourly;out.cap=out.cap+cap
+  local policy=C.specialty.wallet;local special=indexed['market_population:specialty_'..id] or {}
+  special.name=r.name..' specialty reserve';special.hourly=math.max(policy.minimumHourly,math.floor(r.population*policy.hourlyPer100/100));special.cap=policy.cap
+  v.name=r.name;v.hourly=hourly;v.cap=cap;out.regions[id]=v;out.regions['specialty_'..id]=special;out.hourly=out.hourly+hourly+special.hourly;out.cap=out.cap+cap+special.cap
  end
  for id,m in pairs(C.merchants) do
   local v=indexed['market_merchant:'..id] or {}
