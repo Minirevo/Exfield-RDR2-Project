@@ -93,6 +93,10 @@ function supply(){
  for(const parent of [p,o,d,j,w])parent.replaceChildren();
  const name=id=>data.market?.merchants?.[id]?.name|| (id==='market_external'?'External imports':id);
  const goods=id=>data.market?.products?.[id]?.name||id;
+ const specialty=data.specialty?.data,st=$('specialtyOrders');st.replaceChildren();
+ $('specialtyStatus').textContent=data.specialty?.issue|| (specialty?list(specialty.usage).map(r=>r.region+' '+r.category+': '+r.units+'/'+(specialty.caps?.[r.category]?.units||'?')+' purchases, '+money(r.spend)).join(' · ')||'No regional specialty demand used today.':'Specialty data unavailable');
+ for(const r of list(specialty?.orders))row(st,[r.company,r.region,r.item_id,money(r.amount),r.profile||'—',r.state,r.issue||'—']);
+ if(!st.children.length){const tr=el('tr'),td=el('td','empty','No specialty listings yet.');td.colSpan=7;tr.append(td);st.append(tr)}
  const matching=$('companyMatching');matching.replaceChildren();
  for(const r of list(v?.companyMatching))row(matching,[name(r.buyer),goods(r.item),number(r.remaining),r.reason||'Unknown',time(r.at),r.id]);
  if(!matching.children.length){const tr=el('tr'),td=el('td','empty','No player matching attempts yet.');td.colSpan=6;tr.append(td);matching.append(tr)}
