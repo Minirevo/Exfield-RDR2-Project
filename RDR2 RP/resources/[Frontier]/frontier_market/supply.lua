@@ -1,7 +1,8 @@
 local C,R=MarketConfig,MarketSupplyRules
 local I,T=exports.frontier_inventory,exports.frontier_trade
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
-local lastCycle,nextRead,snapshot,issue
+local lastCycle,nextRead,snapshot,issue,nextRecovery
+local P=C.performance
 local function need(ok,msg)if not ok then error(tostring(msg),0) end;return ok end
 local function uuid()return need(V('SELECT LOWER(UUID())'),'UUID unavailable') end
 local function stock(id)local ok,v=I:MarketStock(id);need(ok,v);return v end
@@ -15,9 +16,11 @@ local function recipes()
  end
  return out
 end
+local recoveryCursor=''
 local function recovery()
- local rows=need(Q("SELECT id FROM frontier_market_manufacture WHERE state='pending' ORDER BY created_at LIMIT 30"),'Manufacture journal unavailable')
+ local rows=need(Q([[SELECT id FROM frontier_market_manufacture WHERE state='pending' ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch}),'Manufacture journal unavailable')
  for _,v in ipairs(rows) do
+  recoveryCursor=v.id
   local ok,e=I:MarketManufacture(v.id);need(ok,e)
   need(U("UPDATE frontier_market_manufacture SET state='done' WHERE id=? AND state='pending'",{v.id})~=nil,'Manufacture confirmation failed')
  end
@@ -113,12 +116,11 @@ local function read()
  return out
 end
 MarketSupply={}
-function MarketSupply.step(cycle)
+function MarketSupply.step(cycle,admin)
  local now=os.time()
- if nextRead and now<nextRead and (not cycle or cycle==lastCycle) then return end
- nextRead=now+5
  local ok,e=pcall(function()
-  recovery()
+  if not nextRecovery or now>=nextRecovery then recovery();nextRecovery=os.time()+P.recoverySeconds end
+  local changed=cycle and cycle~=lastCycle
   if cycle and cycle~=lastCycle then
    local rec=recipes();age(cycle)
    for id,p in pairs(C.supply.producers) do manufacture(cycle,id,p,rec[id]) end
@@ -130,8 +132,10 @@ function MarketSupply.step(cycle)
    dispatch(rows,cycle);lastCycle=cycle
   end
   MarketCommercial.step(cycle,now)
-  snapshot=read()
-  snapshot.companyMatching=MarketCommercial.diagnostics()
+  if changed or not snapshot or (admin and (not nextRead or now>=nextRead)) then
+   snapshot=read();nextRead=os.time()+P.adminOverviewSeconds
+  end
+  if snapshot then snapshot.companyMatching=MarketCommercial.diagnostics() end
  end)
  if ok then issue=nil else local msg=tostring(e);if msg~=issue then print('[frontier_market/supply] '..msg) end;issue=msg end
 end
