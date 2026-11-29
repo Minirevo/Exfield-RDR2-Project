@@ -3,6 +3,7 @@ local core,eco,inv=exports.frontier_core,exports.frontier_economy,exports.fronti
 local Q,U,S=MySQL.query.await,MySQL.update.await,MySQL.single.await
 local ready,busy=false,false
 local sessions={}
+local specialtyWanted={}
 local fixtureAction,fixtureView,retailStep,fixtureInfo,receipt,tradeReceipts,tradeAction,tradeView,liquidate,stockView
 local function now() return os.time() end
 local function uuid()
@@ -251,7 +252,7 @@ local function view(src)
   b.rights={};for _,k in ipairs(C.permissions) do b.rights[k]=b.status=='active' and (b.owner or rights[k]==true) or false end
   if b.owner or b.rights.trade then
    tradeView(b,who)
-   if GetResourceState('frontier_market')=='started' then
+   if specialtyWanted[src]==b.id and GetResourceState('frontier_market')=='started' then
     local ok,v=pcall(function()return exports.frontier_market:MarketSpecialtyView(src,b.id)end)
     if ok then b.specialty=v end
    end
@@ -268,7 +269,7 @@ local function run(fn,src)
  if not ready or busy then if src then tell(src,'Business busy, retry shortly.') end;return end
  busy=true;local ok,e=pcall(fn);busy=false;if not ok then print('[frontier_business] '..tostring(e));if src then tell(src,tostring(e)) end end
 end
-RegisterNetEvent('frontier_business:open',function() local src=source;sessions[src]=nil;run(function() view(src) end,src) end)
+RegisterNetEvent('frontier_business:open',function() local src=source;sessions[src]=nil;specialtyWanted[src]=nil;run(function() view(src) end,src) end)
 local function actionResult(src,request,action,ok,message)
  TriggerClientEvent('frontier_business:result',src,{request=request,action=action,ok=ok,message=message})
 end
@@ -282,8 +283,14 @@ RegisterNetEvent('frontier_business:action',function(a,d,request)
  busy=true
  local ok,message=pcall(function()
   requireThat(not S('SELECT id FROM fb_jobs LIMIT 1'),'A financial transaction is pending. Try again shortly.')
+  if a=='specialtyView' then
+   requireThat(allowed(company(d.company),cid(src),'trade'),'Trade permission required')
+   requireThat(GetResourceState('frontier_market')=='started','Market unavailable')
+   specialtyWanted[src]=d.company;return 'Specialty market requested.'
+  end
   if a=='specialty' then
    requireThat(GetResourceState('frontier_market')=='started','Market unavailable')
+   specialtyWanted[src]=d.company
    local ok,e=exports.frontier_market:MarketSpecialtyAction(src,d.company,d.operation,d)
    requireThat(ok,e);return e
   end
@@ -534,8 +541,8 @@ retailStep=function(r)
   if inv:BusinessMoveStock(r.fixture_id,r.id,r.buyer,r.item_id,quantity,'return') then U("UPDATE fb_retail SET state='failed' WHERE id=?",{r.id}) end
  end
 end
-AddEventHandler('frontier:playerUnloaded',function(p) sessions[p.source]=nil;TriggerClientEvent('frontier_business:close',p.source) end)
-AddEventHandler('playerDropped',function() sessions[source]=nil end)
+AddEventHandler('frontier:playerUnloaded',function(p) sessions[p.source]=nil;specialtyWanted[p.source]=nil;TriggerClientEvent('frontier_business:close',p.source) end)
+AddEventHandler('playerDropped',function() sessions[source]=nil;specialtyWanted[source]=nil end)
 
 exports('AuthorizeTradeFixture',function(src,id,fid,perm,physical)
  if GetInvokingResource()~='frontier_trade' or not ready then return false end
