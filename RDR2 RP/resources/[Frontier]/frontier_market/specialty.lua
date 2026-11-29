@@ -256,28 +256,28 @@ register('specialtyfulfillhorse',function(src,args)return guarded(src,function()
 end)end,false)
 local counterCursor=''
 local function everyday(now)
- local P=C.specialty.everyday
+ local policy=C.specialty.everyday
  local rows=need(Q([[SELECT f.id AS fixture_id,f.owner_id AS company,p.item_id,p.price,CONCAT(f.id,':',p.item_id) AS cursor_key
  FROM fb_prices p JOIN fb_fixtures f ON f.id=p.fixture_id JOIN fb_companies b ON b.id=f.owner_id AND b.status='active'
  WHERE f.kind='counter' AND f.owner_type='company' AND p.price>0
- ORDER BY (CONCAT(f.id,':',p.item_id)<=?),CONCAT(f.id,':',p.item_id) LIMIT ?]],{counterCursor,P.counterMatchBatch}),'Counter offers unavailable')
+ ORDER BY (CONCAT(f.id,':',p.item_id)<=?),CONCAT(f.id,':',p.item_id) LIMIT ?]],{counterCursor,math.max(1,math.min(50,math.floor(tonumber(P.counterMatchBatch) or 12)))}),'Counter offers unavailable')
  for _,o in ipairs(rows) do
   counterCursor=o.cursor_key
-  if P.items[o.item_id] and C.products[o.item_id] then
+  if policy.items[o.item_id] and C.products[o.item_id] then
    local info=seller(o.company,'commodity',o.fixture_id)
    if info and (not o.item_id:match('^farm_') or B:VerifyLicense('company',o.company,'agriculture')) then
     local reg=region(info);local price=tonumber(o.price);local p=C.products[o.item_id];local h=C.harbour.items[o.item_id]
-    local ceiling=math.ceil(math.max(p.base,h and h.bid*1.12*1.65 or 0)*P.pricePremium)
+    local ceiling=math.ceil(math.max(p.base,h and h.bid*1.12*1.65 or 0)*policy.pricePremium)
     if price<=ceiling then
      local used=need(S([[SELECT COALESCE(SUM(quantity),0) AS used,COALESCE(SUM(matched_at>DATE_SUB(UTC_TIMESTAMP(),INTERVAL ? SECOND)),0) AS recent
-     FROM frontier_market_specialty WHERE region=? AND category='commodity' AND item_id=? AND matched_at>=UTC_DATE() AND state IN ('pay','commission','goods','settle','done')]],{P.interval,reg,o.item_id}),'Counter demand unavailable')
-     local cap=math.max(P.minDaily,math.floor(C.regions[reg].population*P.unitsPer100/100))
+     FROM frontier_market_specialty WHERE region=? AND category='commodity' AND item_id=? AND matched_at>=UTC_DATE() AND state IN ('pay','commission','goods','settle','done')]],{policy.interval,reg,o.item_id}),'Counter demand unavailable')
+     local cap=math.max(policy.minDaily,math.floor(C.regions[reg].population*policy.unitsPer100/100))
      if tonumber(used.recent)==0 and tonumber(used.used)<cap then
       local ok,n=I:MarketCounterStock(o.fixture_id,o.item_id)
       local wallet=S([[SELECT id,balance_minor FROM frontier_economy_accounts WHERE owner_type='market_population' AND owner_id=? AND account_type='bank' AND currency='USD']],{reg})
       if ok and wallet then
-       local quantity=math.min(n,P.maxBatch,cap-tonumber(used.used),math.floor(availableMoney(wallet)/price))
-       if quantity>=P.minBatch or quantity>0 and n<P.minBatch then
+       local quantity=math.min(n,policy.maxBatch,cap-tonumber(used.used),math.floor(availableMoney(wallet)/price))
+       if quantity>=policy.minBatch or quantity>0 and n<policy.minBatch then
         local asset=need(V('SELECT SHA2(?,256)',{o.cursor_key}),'Counter ID unavailable')
         if not S('SELECT id FROM frontier_market_specialty WHERE active_asset=?',{asset}) then
          local id=need(V('SELECT LOWER(UUID())'),'ID unavailable')
