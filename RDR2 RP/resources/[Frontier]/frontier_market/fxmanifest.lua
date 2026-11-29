@@ -5,7 +5,7 @@ lua54 'yes'
 name 'frontier_market'
 description 'Economy V2 regional market and NPC commerce'
 version '0.4.0'
-server_scripts {'@oxmysql/lib/MySQL.lua','config.lua','rules.lua','funding_rules.lua','clock.lua','funding.lua','retail_rules.lua','retail.lua','supply_rules.lua','supply.lua','exchange_rules.lua','exchange.lua','commercial.lua','server.lua'}
+server_scripts {'@oxmysql/lib/MySQL.lua','config.lua','rules.lua','funding_rules.lua','clock.lua','funding.lua','retail_rules.lua','retail.lua','supply_rules.lua','supply.lua','exchange_rules.lua','exchange.lua','commercial.lua','specialty_rules.lua','specialty.lua','server.lua'}
 dependencies {'oxmysql','frontier_economy','frontier_trade','frontier_inventory','frontier_production'}
 
 client_script 'depots_client.lua'
