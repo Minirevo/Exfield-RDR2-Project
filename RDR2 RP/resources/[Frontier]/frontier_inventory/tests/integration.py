@@ -94,6 +94,7 @@ def main(client, *options):
     sql(f"CREATE DATABASE {schema}", with_schema=False)
     try:
         sql((root / "sql/migrations/001_inventory.sql").read_text(encoding="utf-8"))
+        sql((root / "sql/migrations/012_inventory_delta.sql").read_text(encoding="utf-8"))
         os.chdir(root)
         lua.execute((root / "tests/service.lua").read_text(encoding="utf-8"))
         sql("""
