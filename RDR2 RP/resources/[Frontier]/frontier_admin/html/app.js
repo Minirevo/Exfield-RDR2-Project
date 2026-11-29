@@ -74,7 +74,7 @@ function retail(){
  const stock=$('realStock'),orders=$('retailOrders'),req=$('procurement');
  stock.replaceChildren();orders.replaceChildren();req.replaceChildren();
  const names={};
- for(const [,shop] of entries(v?.shops)){names[shop.merchant]=shop.name;for(const [,item] of entries(shop.items))row(stock,[shop.name,item.name,number(item.stock)+' / '+number(item.target),number(item.incoming),item.demand?((Number(item.stock)/Number(item.demand)/4).toFixed(1)+'h'):'—',number(item.minimum),money(item.price),money(item.wholesale)])}
+ for(const [,shop] of entries(v?.shops)){names[shop.merchant]=shop.name;for(const [,item] of entries(shop.items))row(stock,[shop.name,item.name,number(item.stock)+' / '+number(item.target),number(item.incoming)+' / '+number(item.committed),item.demand?((Number(item.stock)/Number(item.demand)/4).toFixed(1)+'h'+(item.urgent?' · CRITICAL':'')).replace('0.0h','0h'):'—',number(item.minimum),money(item.price),money(item.wholesale)])}
  for(const o of Array.isArray(v?.orders)?v.orders:[]){
   let lines=[];try{lines=typeof o.lines==='string'?JSON.parse(o.lines):o.lines||[]}catch{}
   row(orders,[names[o.merchant]||o.merchant,o.payer_type+(String(o.cycle_key||'').startsWith('t:')?' · TEST':''),lines.map(l=>l.quantity+' × '+l.id).join(', '),money(o.amount),o.state,o.receipt||'—'])

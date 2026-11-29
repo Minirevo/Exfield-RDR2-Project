@@ -28,11 +28,17 @@ local function inbound(merchant,item)
  JOIN frontier_trade_requests r ON r.id=p.request_id WHERE p.merchant=? AND p.item_id=? AND r.state IN ('funding','open')) AS ordered,
  (SELECT COUNT(*) FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
  WHERE p.merchant=? AND p.item_id=? AND r.state IN ('funding','open')) AS open_orders,
+ (SELECT COUNT(*) FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
+ WHERE p.merchant=? AND p.item_id=? AND (r.state='funding' OR (r.state='open' AND r.active_contract IS NULL))) AS available_orders,
+ (SELECT COUNT(*) FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
+ WHERE p.merchant=? AND p.item_id=? AND r.state IN ('funding','open') AND p.cycle_key LIKE 'e:%') AS emergency_orders,
+ (SELECT COALESCE(SUM(d.quantity),0) FROM frontier_market_procurement p JOIN frontier_trade_contracts c ON c.request_id=p.request_id
+ JOIN frontier_trade_deliveries d ON d.contract_id=c.id WHERE p.merchant=? AND p.item_id=? AND (d.state IN ('stock','payment') OR (d.state='complete' AND d.claimed_at IS NULL))) AS committed,
  (SELECT COALESCE(SUM(d.quantity),0) FROM frontier_market_procurement p JOIN frontier_trade_contracts c ON c.request_id=p.request_id
  JOIN frontier_trade_deliveries d ON d.contract_id=c.id WHERE p.merchant=? AND p.item_id=? AND d.state='complete' AND d.claimed_at IS NULL) AS unclaimed]],
- {merchant,item,merchant,item,merchant,item})
+ {merchant,item,merchant,item,merchant,item,merchant,item,merchant,item,merchant,item})
  need(row,'Incoming stock unavailable')
- return (tonumber(row.ordered) or 0)+(tonumber(row.unclaimed) or 0),tonumber(row.open_orders) or 0
+ return (tonumber(row.ordered) or 0)+(tonumber(row.unclaimed) or 0),tonumber(row.open_orders) or 0,tonumber(row.committed) or 0,tonumber(row.available_orders) or 0,tonumber(row.emergency_orders) or 0
 end
 local function bootstrap()
  local sites={}
@@ -152,16 +158,21 @@ end
 local function procure(cycle,site,p,item,d)
  local counts=stock(p.merchant);local n=counts[item] or 0
  local target,minimum,minOrder,maxOrders,demand=policy(site,p,item,d)
- local incoming,open=inbound(p.merchant,item)
- if n+incoming>minimum or open>=maxOrders then return end
+ local incoming,open,committed,available,emergency=inbound(p.merchant,item)
+ if not demand and (n+incoming>minimum or open>=maxOrders) then return end
+ if demand and n>minimum and n+incoming>minimum then return end
  local m=wallet('market_merchant',p.merchant);if not m then return end
  local key=cycle..':'..site..':'..item
  if S('SELECT request_id FROM frontier_market_procurement WHERE cycle_key=?',{key}) then return end
  local reserved=tonumber(V("SELECT COALESCE(SUM(budget_minor),0) FROM frontier_trade_requests WHERE buyer_id=? AND state='funding'",{p.merchant}))
  need(reserved~=nil,'Pending budget unavailable')
  local cap=math.ceil(d.wholesale*C.supply.importPremium)
- local qty=R.orderQuantity(n,incoming,open,m.balance,reserved,cap,target,minimum,minOrder,maxOrders,demand and demand*4 or minOrder)
- if qty<1 then return end
+ local qty=R.orderQuantity(n,incoming,open,m.balance,reserved,cap,target,minimum,minOrder,maxOrders,demand and demand*4 or minOrder,demand~=nil)
+ if qty<1 and demand then
+  qty=R.extraEmergency(n,committed,demand,C.stockPolicy,open,available,emergency,m.balance,reserved,cap)
+  if qty>0 then key='e:'..key end
+ end
+ if qty<1 or S('SELECT request_id FROM frontier_market_procurement WHERE cycle_key=?',{key}) then return end
  local id=uuid();local region=C.merchants[p.merchant].region
  local ok=MySQL.transaction.await({
   {query=[[INSERT INTO frontier_trade_requests(id,buyer_id,bank_id,market_id,item_id,quantity,price_minor,budget_minor,state,expires_at,retry_at,base_quote_minor,quote_minor)
@@ -179,7 +190,15 @@ local function recover()
 end
 local function simulate(cycle)
  for site,p in pairs(C.pilot) do
-  for item,d in pairs(p.items) do consume(cycle,site,p,item,d);procure(cycle,site,p,item,d) end
+  for item,d in pairs(p.items) do consume(cycle,site,p,item,d) end
+ end
+end
+local function reviewStock(now)
+ -- Replenishment review uses a real-time bucket solely for deduplication;
+ -- population consumption and priority ages still use simulation ticks.
+ local key='r:'..math.floor(now/5)
+ for site,p in pairs(C.pilot) do
+  for item,d in pairs(p.items) do procure(key,site,p,item,d) end
  end
 end
 local function read()
@@ -188,8 +207,8 @@ local function read()
   local counts=stock(p.merchant);local v={name=C.merchants[p.merchant].name,region=C.merchants[p.merchant].region,merchant=p.merchant,items={}}
   for item,d in pairs(p.items) do
    local target,minimum,_,_,demand=policy(site,p,item,d)
-   local incoming,open=inbound(p.merchant,item)
-   v.items[item]={name=C.products[item].name,stock=counts[item] or 0,target=target,minimum=minimum,price=d.retail,wholesale=d.wholesale,incoming=incoming,openOrders=open,demand=demand}
+   local incoming,open,committed=inbound(p.merchant,item)
+   v.items[item]={name=C.products[item].name,stock=counts[item] or 0,target=target,minimum=minimum,price=d.retail,wholesale=d.wholesale,incoming=incoming,openOrders=open,demand=demand,committed=committed,urgent=R.urgentNeed(counts[item] or 0,committed,demand,C.stockPolicy)>0}
   end
   out.shops[site]=v
  end
@@ -201,6 +220,16 @@ local function read()
 end
 MarketRetail={}
 function MarketRetail.isReady()return ready end
+function MarketRetail.urgentNeed(merchant,item)
+ for site,p in pairs(C.pilot) do
+  if p.merchant==merchant and p.items[item] then
+   local _,_,_,_,demand=policy(site,p,item,p.items[item])
+   local _,_,committed=inbound(merchant,item)
+   return R.urgentNeed(stock(merchant)[item] or 0,committed,demand,C.stockPolicy)
+  end
+ end
+ return 0
+end
 function MarketRetail.procureInput(cycle,id,item,d)
  return procure(cycle,id,{merchant=id},item,d)
 end
@@ -213,6 +242,7 @@ function MarketRetail.step(cycle)
   if not ready then seed() end
   recover()
   if cycle and cycle~=lastCycle then simulate(cycle);lastCycle=cycle end
+  reviewStock(now)
   if not nextRead or now>=nextRead or cycle~=lastCycle then snapshot=read();nextRead=now+5 end
  end)
  busy=false

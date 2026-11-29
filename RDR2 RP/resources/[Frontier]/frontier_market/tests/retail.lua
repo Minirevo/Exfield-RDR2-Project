@@ -24,3 +24,17 @@ assert(R.orderQuantity(100,0,0,100,0,27,target,minimum,minOrder,4,20)==0)
 assert(R.orderQuantity(10,0,0,100,0,27,target,minimum,minOrder,4,20)==3)
 assert(R.orderQuantity(10,0,0,100,100,27,target,minimum,minOrder,4,20)==0)
 print('Retail stock policy tests passed')
+
+-- Player shock: 105 on hand, 45 on order, then a sale of 30.
+assert(R.orderQuantity(75,45,1,10000,0,27,150,105,12,4,12,true)==30)
+assert(R.orderQuantity(75,75,2,10000,0,27,150,105,12,4,12,true)==0)
+assert(R.orderQuantity(74,75,2,10000,0,27,150,105,12,4,12,true)==0)
+local risk={criticalTicks=8,emergencyTargetTicks=12,maxOpenOrders=4}
+assert(R.urgentNeed(75,0,3,risk)==0)
+assert(R.urgentNeed(20,0,3,risk)==16)
+assert(R.urgentNeed(20,16,3,risk)==0)
+assert(R.extraEmergency(20,0,3,risk,4,0,0,10000,0,27)==16)
+assert(R.extraEmergency(20,0,3,risk,4,1,0,10000,0,27)==0)
+assert(R.extraEmergency(20,0,3,risk,5,0,1,10000,0,27)==0)
+assert(R.extraEmergency(20,0,3,risk,4,0,0,0,0,27)==0)
+print('Player shock and emergency stock rules passed')

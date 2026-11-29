@@ -52,22 +52,27 @@ local function dispatch(rows,cycle)
  for _,v in ipairs(rows) do
   local remaining=tonumber(v.remaining);local ticks=tonumber(v.ticks)
   local supplier,kind,quantity
-  if R.eligible(ticks,C.supply,'local',v.item_id,C.supply.producers) then
+  local urgent=MarketRetail.urgentNeed(v.buyer_id,v.item_id)
+  local normalLocal=C.supply.localTicks
+  local normalImport=R.importDelay(v.item_id,C.supply.producers,C.supply)
+  local localWait=urgent>0 and math.min(normalLocal,C.stockPolicy.emergencyWaitTicks) or normalLocal
+  local importWait=urgent>0 and math.min(normalImport,C.stockPolicy.emergencyWaitTicks) or normalImport
+  if ticks>=localWait then
    for id,p in pairs(C.supply.producers) do
     if id~=v.buyer_id and p.output==v.item_id then
      local available=stock(id)[v.item_id] or 0
      -- Subtract stock already assigned to deliveries still waiting for reserve.
      local reserved=tonumber(V([[SELECT COALESCE(SUM(s.quantity),0) FROM frontier_market_supply s
       JOIN frontier_trade_deliveries d ON d.id=s.delivery_id WHERE s.supplier=? AND s.item_id=? AND d.state='stock']],{id,v.item_id})) or 0
-     if available>reserved then supplier=id;kind='local';quantity=math.min(remaining,available-reserved,C.supply.maxDelivery);break end
+     if available>reserved then supplier=id;kind='local';quantity=math.min(remaining,available-reserved,C.supply.maxDelivery,ticks<normalLocal and urgent or C.supply.maxDelivery);break end
     end
    end
   end
-  if not supplier and C.supply.imports[v.item_id] and R.eligible(ticks,C.supply,'import',v.item_id,C.supply.producers) then
-   supplier='market_external';kind='import';quantity=math.min(remaining,C.supply.maxDelivery)
+  if not supplier and C.supply.imports[v.item_id] and ticks>=importWait then
+   supplier='market_external';kind='import';quantity=math.min(remaining,C.supply.maxDelivery,ticks<normalImport and urgent or C.supply.maxDelivery)
   end
   if supplier and quantity>0 then
-   local wait=kind=='local' and C.supply.localTicks or R.importDelay(v.item_id,C.supply.producers,C.supply)
+   local wait=kind=='local' and localWait or importWait
    local ok,e=T:DispatchMarketSupply(v.id,supplier,kind,quantity,wait,cycle);need(ok,e)
   end
  end

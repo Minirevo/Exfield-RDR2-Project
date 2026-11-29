@@ -23,10 +23,21 @@ function MarketRetailRules.stockPolicy(demand,c)
  return math.ceil(demand*c.targetTicks*c.playerBuffer),
   math.ceil(demand*c.reorderTicks*c.playerBuffer),math.max(1,demand*c.minOrderTicks)
 end
-function MarketRetailRules.orderQuantity(stock,incoming,open,balance,reserved,price,target,minimum,minOrder,maxOrders,critical)
+function MarketRetailRules.orderQuantity(stock,incoming,open,balance,reserved,price,target,minimum,minOrder,maxOrders,critical,physicalTrigger)
  local position=stock+incoming
- if position>minimum or open>=maxOrders then return 0 end
+ if (position>minimum and (not physicalTrigger or stock>minimum)) or open>=maxOrders then return 0 end
  local n=MarketRetailRules.procure(position,target,balance,reserved,price)
  if n<minOrder and stock>critical then return 0 end
  return n
+end
+
+-- Critical coverage only includes actual stock and goods already in delivery,
+-- not a promise from an unassigned or player-held procurement request.
+function MarketRetailRules.urgentNeed(stock,committed,demand,c)
+ if stock+committed>demand*c.criticalTicks then return 0 end
+ return math.max(0,demand*c.emergencyTargetTicks-stock-committed)
+end
+function MarketRetailRules.extraEmergency(stock,committed,demand,c,open,available,emergency,balance,reserved,price)
+ if open<1 or open>c.maxOpenOrders or available>0 or emergency>0 or committed>0 then return 0 end
+ return math.min(MarketRetailRules.urgentNeed(stock,committed,demand,c),math.floor(math.max(0,balance-reserved)/price))
 end
