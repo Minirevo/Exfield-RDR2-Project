@@ -149,3 +149,38 @@ body[data-frontier-ui="gathering"] #target{background:#81945f}
 @media(max-width:950px){body[data-frontier-ui="business"] .layout{grid-template-columns:165px minmax(0,1fr)}body[data-frontier-ui="business"] #content{padding:12px}body[data-frontier-ui="shops"] .workspace{grid-template-columns:minmax(0,1fr) 235px}body[data-frontier-ui="medical"] #chart .layout{grid-template-columns:205px minmax(0,1fr)}body[data-frontier-ui="shops"] #products{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}.trade-exchange-columns{grid-template-columns:1fr}}
 @media(max-width:700px){body[data-frontier-ui="medical"] #chart .layout{grid-template-columns:145px minmax(0,1fr)}body[data-frontier-ui="shops"] .workspace{grid-template-columns:minmax(0,1fr) 190px}body[data-frontier-ui="business"] .layout{grid-template-columns:130px minmax(0,1fr)}body[data-frontier-ui] main button{padding:5px 7px;font-size:12px}}
 @media(max-height:740px){body[data-frontier-ui]:not(.showroom) main>header{padding:6px 10px}body[data-frontier-ui] main>header h1{font-size:22px}body[data-frontier-ui] main>nav{padding:3px 0 6px}body[data-frontier-ui] main button{padding:6px 8px}body[data-frontier-ui="medical"] #chart .layout>section{padding:8px}body[data-frontier-ui="shops"] .product .image{height:58px}body[data-frontier-ui="shops"] .product .image img{height:50px}}
+
+/* Component-level layouts for the redesigned views. */
+.ledger-nav-group{display:flex;flex-direction:column;gap:3px;margin:0 0 8px}.ledger-nav-group small{font-size:10px;text-transform:uppercase;letter-spacing:1.4px;color:#c1a16e;padding:4px 4px 2px}.ledger-nav-group button{width:100%}
+body[data-frontier-ui="business"] #content{--paper:#49321e;--muted:#725638;--line:#ad8b5977;--gold:#805b30;--green:#456231;--red:#873f35}
+body[data-frontier-ui="business"] #content .check input{accent-color:#806039}
+body[data-frontier-ui="business"] #content .subnav button.active{color:#ffe6b2}
+body[data-frontier-ui="business"] #content .check span{color:#50351e}
+body[data-frontier-ui="business"] #context select{color:#f0dcb4}
+.exchange-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;padding:8px 0}
+.exchange-metric{border:1px solid #a98b58;border-radius:3px;padding:11px;background:#f7e7c345;min-width:0}
+.exchange-metric small{display:block;font-size:11px;color:#725638}
+.exchange-metric strong{display:block;font:600 20px Georgia;color:#50351e;margin-top:6px}
+body[data-frontier-ui="trade"] .trade-pages #exchangeBuys article,body[data-frontier-ui="trade"] .trade-pages #exchangeSells article{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+body[data-frontier-ui="trade"] .trade-pages #exchangeBuys input,body[data-frontier-ui="trade"] .trade-pages #exchangeSells input{width:70px}
+body[data-frontier-ui="property"] #content input[type=search]{min-width:180px;width:min(350px,90%);margin:6px 0 12px}
+body[data-frontier-ui="property"] .property-cards strong{display:block;font:600 23px Georgia;margin:8px 0}
+body[data-frontier-ui="horses"] .horse-ratings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:8px 0}
+body[data-frontier-ui="horses"] .horse-rating-label{display:flex;justify-content:space-between;gap:4px;margin:0 0 5px;font-size:11px}
+body[data-frontier-ui="horses"] .horse-rating meter{display:block;width:100%;height:8px;appearance:none}
+body[data-frontier-ui="horses"] .horse-rating meter::-webkit-meter-bar{background:#b59a70;border:0;border-radius:3px}
+body[data-frontier-ui="horses"] .horse-rating meter::-webkit-meter-optimum-value{background:#74824c;border-radius:3px}
+body[data-frontier-ui="horses"] #content details{font-size:12px;color:#6f5130;margin:8px 0;overflow-wrap:anywhere}
+body[data-frontier-ui="horses"] #content summary{cursor:pointer}
+body[data-frontier-ui="jobs"] #content .market-delivery .meta{color:#755739}
+body[data-frontier-ui="medical"] #hospital-content .hospital-entry p{color:#725638}
+body[data-frontier-ui="medical"] #chart .work-panel .procedure-group h3{color:#745838}
+body[data-frontier-ui="medical"] #chart .work-panel #billing-debt{color:#873f35}
+body[data-frontier-ui="medical"] #chart .work-panel #progress{color:#6c522f}
+body[data-frontier-ui="medical"] #hospital-content input{background:#f4e3c0;color:#49321e;border:1px solid #ac8b58}
+body[data-frontier-ui="economy"] #payment label,body[data-frontier-ui="economy"] #history label{color:#6b5030}
+body[data-frontier-ui="shops"] aside .farmField{color:#725638}
+body[data-frontier-ui="shops"] aside .primary{background:#795533;color:#ffe4b1;border-color:#b18d53}
+body[data-frontier-ui="shops"] aside .quiet{background:#4f3827;color:#f3dcb1}
+body[data-frontier-ui="shops"] #products .product h3{overflow-wrap:anywhere}
+body[data-frontier-ui="wheel"] #docs .frontier-return{pointer-events:auto}
