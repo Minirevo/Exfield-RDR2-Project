@@ -37,10 +37,10 @@ function test(kind, html, source, viewport={width:1600,height:900}) {
   const pageSize=(viewport.width<900?4:viewport.width<1200?5:6)*(viewport.height<650?4:viewport.height<800?5:7);
   assert.equal(ids.get('storage-slots').children.length,pageSize);
   assert.equal(ids.get('storage-pages').children[1].textContent,'Page 1 / '+Math.ceil(100/pageSize));
-  ids.get('player-slots').children[0].handlers.click[0]({});
+  ids.get('player-slots').children[0].handlers.click.forEach(f=>f({}));
   ids.get('storage-pages').children[2].handlers.click[0]();
   assert.equal(ids.get('storage-slots').children[0].dataset.slot,String(pageSize+1));
-  ids.get('storage-slots').children[0].handlers.click[0]({});
+  ids.get('storage-slots').children[0].handlers.click.forEach(f=>f({}));
   const storeOrder=requests.at(-1).data;
   assert.equal(storeOrder.action,'store');assert.equal(storeOrder.data.slot,1);assert.equal(storeOrder.data.target,pageSize+1);assert.equal(storeOrder.data.storageRevision,7);
   emit({type:'result',sequence:storeOrder.sequence,ok:true});
