@@ -29,6 +29,7 @@ jobs:
           cd ../frontier_economy
           for f in *.lua server/*.lua; do luac5.4 -p "$f"; done
           lua5.4 tests/market_job_cash.lua
+          lua5.4 tests/commercial_settlement.lua
           cd ../frontier_inventory
           for f in *.lua server/*.lua; do luac5.4 -p "$f"; done
           cd ../frontier_trade

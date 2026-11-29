@@ -6,6 +6,7 @@ local delivery='22222222-2222-2222-2222-222222222222'
 Economy={MaxId=1000000,MaxMinor=1000000}
 function Economy.PositiveInteger(v,max)return type(v)=='number' and v%1==0 and v>0 and v<=max end
 function Economy.Export(name,fn)handlers[name]=fn end
+function exports(name,fn)handlers[name]=fn end
 function Economy.Db(method,sql,args)
  if sql:find('FROM frontier_market_job_deliveries j',1,true) then
   assert(args[1]==delivery and args[2]==request)
