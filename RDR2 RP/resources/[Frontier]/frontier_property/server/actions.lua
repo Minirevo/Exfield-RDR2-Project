@@ -19,9 +19,9 @@ function request(src,action,d)
     if action=='site' then
         if b and s.status=='active' and close(src,b,C.InteractionDistance) and (allowed(s,id,'work') or allowed(s,id,'deliver')) then view(src,'site',s,b) end; return
     end
-    if action=='fixture' then
+    if action=='fixture' or action=='storageFixture' then
         local f=s and s.furniture and s.furniture[d.bid]
-        if s and s.status=='active' and f and (f.item=='property_storage' or f.item=='property_counter') and close(src,f,C.InteractionDistance) and GetResourceState('frontier_business')=='started' then
+        if s and s.status=='active' and f and (f.item=='property_storage' or action=='fixture' and f.item=='property_counter') and close(src,f,C.InteractionDistance) and GetResourceState('frontier_business')=='started' then
             TriggerEvent('frontier_business:fixture',src,s.id,d.bid)
         end
         return
