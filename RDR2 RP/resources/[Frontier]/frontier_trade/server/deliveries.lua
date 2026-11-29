@@ -214,7 +214,7 @@ local function run()
         LEFT JOIN frontier_market_job_deliveries j ON j.delivery_id=d.id
         LEFT JOIN frontier_market_company_supply cs ON cs.delivery_id=d.id
         WHERE d.state IN ('stock','payment') AND d.retry_at<=UTC_TIMESTAMP()
-        ORDER BY d.retry_at,d.id LIMIT 40
+        ORDER BY d.retry_at,d.id LIMIT 8
     ]])
     if not rows then return end
     marketWorker.lastRun=os.time();marketWorker.issue=nil
@@ -225,7 +225,7 @@ local function run()
             diagnostic(row,stage,reason)
             if not row.market_supply and not row.market_job then FrontierLib.Log('WARN',GetCurrentResourceName(),'Delivery will be retried',{id=row.id,stage=stage,issue=tostring(reason)}) end
             db('update', [[UPDATE frontier_trade_deliveries SET retry_at=DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? SECOND)
-             WHERE id=? AND state=?]], {(row.market_supply or row.market_job) and 5 or 30,row.id,row.state})
+             WHERE id=? AND state=?]], {(row.market_supply or row.market_job or row.company_supply) and 15 or 30,row.id,row.state})
         end
     end
     for id,e in pairs(marketErrors) do if os.time()-e.at>3600 then marketErrors[id]=nil end end
