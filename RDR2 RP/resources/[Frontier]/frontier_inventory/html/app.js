@@ -190,6 +190,26 @@ function showSlots(side, box) {
     }
 }
 
+let chestConfirm=null;
+function renderChest(disabled){
+    const h=data.chestHeader,show=Boolean(data.storage&&h);
+    el('chest-header').hidden=!show;
+    const options=show?rows(h.options):[];
+    const canLink=show&&!h.linked&&options.length>0;
+    if(!show){el('chest-confirm').hidden=true;chestConfirm=null;return}
+    el('storage-label').textContent=h.name||'Storage chest';
+    el('chest-owner').textContent=h.linked?'Company: '+h.owner:'Personal storage';
+    el('chest-link').hidden=!canLink;
+    const select=el('chest-company'),previous=select.value;
+    select.replaceChildren(...options.map(c=>new Option(c.name,c.id)));
+    if(options.some(c=>c.id===previous))select.value=previous;
+    const empty=rows(data.storage.slots).length===0;
+    el('chest-link-button').disabled=disabled||!empty||!canLink;
+    el('chest-link-button').title=empty?'Link this chest to a company':'Empty the chest first';
+    select.disabled=disabled||!canLink;
+    if(!canLink||!empty||disabled)chestConfirm=null;
+    el('chest-confirm').hidden=!chestConfirm;
+}
 function render() {
     if (!data) return;
     const disabled = Boolean(waiting || retry);
@@ -199,7 +219,8 @@ function render() {
     el('pending-ammo').hidden=!data.pendingAmmo;
     el('pending-ammo').textContent=data.pendingAmmo?data.pendingAmmo+' returned rounds waiting for space · /frontierclaimammo':'';
     const previous=el('category').value;const cats=[...new Set(labels.flatMap(side=>rows(data[side]?.slots).map(i=>i.category).filter(Boolean)))].sort();el('category').replaceChildren(new Option('All categories',''),...cats.map(c=>new Option(c,c)));if(cats.includes(previous))el('category').value=previous;
-    if (data.storage) el('storage-label').textContent = data.storage.label || 'Lager';
+    if (data.storage) el('storage-label').textContent = data.storage.label || 'Storage';
+    renderChest(disabled);
     for (const side of labels) if (data[side]) showSlots(side, data[side]);
 
     renderSelection();
@@ -312,6 +333,7 @@ function close() {
 window.addEventListener('message', ({ data: event }) => {
     if (event?.type === 'open') {
         data = event.data;
+        chestConfirm=null;
         clearDrag();suppressClick=false;selection = waiting = retry = null;hideContext();el('search').value='';el('category').value='';
         el('message').textContent = '';
         document.body.hidden = false;
@@ -319,18 +341,27 @@ window.addEventListener('message', ({ data: event }) => {
         el('close').focus();
     } else if (event?.type === 'close') {
         document.body.hidden = true;
+        chestConfirm=null;
         clearDrag();suppressClick=false;data = selection = waiting = retry = null;hideContext();
         for (const side of labels) el(side + '-slots').replaceChildren();
     } else if (event?.type === 'result' && waiting && event.sequence === waiting.sequence) {
         retry = event.retry ? waiting : null;
         waiting = null;
-        if (event.snapshot) data = event.snapshot;
+        if (event.snapshot) {
+            const header=data?.chestHeader;
+            data=event.snapshot;
+            if(data.storage&&data.chestHeader===undefined)data.chestHeader=header;
+        }
         if (event.ok) selection = null;
         el('message').textContent = event.message || '';
         render();
     }
 });
 
+el('chest-link-button').onclick=()=>{if(waiting||retry||!data?.storage||rows(data.storage.slots).length)return;chestConfirm=el('chest-company').value||null;el('chest-confirm').hidden=!chestConfirm};
+el('chest-confirm-no').onclick=()=>{chestConfirm=null;el('chest-confirm').hidden=true};
+el('chest-confirm-yes').onclick=()=>{const company=chestConfirm;chestConfirm=null;el('chest-confirm').hidden=true;if(company)submit('linkChest',{company})};
+el('chest-company').onchange=()=>{chestConfirm=null;el('chest-confirm').hidden=true};
 el('close').addEventListener('click', close);
 el('search').addEventListener('input',render);el('category').addEventListener('change',render);
 for(const [id,fn] of [['one',()=>1],['half',n=>Math.max(1,Math.floor(n/2))],['all',n=>n]])el(id).onclick=()=>{const item=selection&&itemAt(data[selection.side],selection.slot);if(item)el('quantity').value=fn(item.quantity)};
