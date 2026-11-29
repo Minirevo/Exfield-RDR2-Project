@@ -2,6 +2,8 @@
 const $=id=>document.getElementById(id);
 let data=null,selected=null,workToken=null,workFrame=0;
 const rememberedTabs=new Map();
+function farmTheme(kind,title,sub){const main=document.querySelector('main');main.dataset.facility=kind;$('farm-title').textContent=title;$('farm-subtitle').textContent=sub}
+function human(v){return String(v||'').replaceAll('_',' ').replace(/^./,c=>c.toUpperCase())}
 function send(action,extra={}){fetch('https://'+GetParentResourceName()+'/farmAction',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,data:{id:selected,...extra}})}).catch(()=>{$('notice').textContent='Request failed'})}
 function el(tag,text,parent){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(parent)parent.append(n);return n}
 function button(parent,text,action,extra){const b=el('button',text,parent);b.onclick=()=>send(action,typeof extra==='function'?extra():extra)}
@@ -89,21 +91,31 @@ function breeding(parent,v,b){
 function render(){
  const list=data.facilities||[];const tabs=$('tabs'),root=$('content');tabs.hidden=false;tabs.replaceChildren();root.replaceChildren();$('pages').replaceChildren();$('pages').hidden=true;
  if(!list.some(v=>v.building.id===selected))selected=list[0]?.building.id;
- for(const f of list){const b=el('button',f.building.size+' '+f.building.kind,tabs);b.onclick=()=>{selected=f.building.id;render()};if(f.building.id===selected)b.style.borderColor='#ddd0a0'}
+ for(const f of list){const b=el('button',f.building.size+' '+f.building.kind,tabs);b.onclick=()=>{selected=f.building.id;render()};b.setAttribute('aria-pressed',String(f.building.id===selected))}
  const f=list.find(v=>v.building.id===selected);if(!f){el('p','No authorized completed farm facilities nearby.',root);return}
- const b=f.building;el('h2',b.size+' '+b.kind,root);
+ const b=f.building;farmTheme(b.kind,b.kind==='field'?'Field ledger':b.kind==='well'?'Water supply':'Livestock ledger',human(b.size)+' '+human(b.kind)+' · nearby facility');el('h2',human(b.size)+' '+human(b.kind),root);
  if(f.unbound){button(root,'Register personally','bind');el('label','Or company ID with farm grant',root);const i=el('input',null,root);button(root,'Register company','bind',()=>({company:i.value.trim()}));return}
- el('small',f.ownerType+' · '+f.owner,root);el('p','Facility ID: '+b.id,root);
+ const ownerLine=el('small',human(f.ownerType)+' · '+f.owner,root);ownerLine.className='farm-ref';const ref=el('small',' · Facility '+b.id,root);ref.className='farm-ref';
  const v=f.state;const field=b.kind==='field',animals=b.kind==='livestock'||b.kind==='chicken',horse=v.species==='horse';
  const labels=field?['Overview','Cultivation','Supplies','Harvest','Settings']:animals?['Overview','Animals','Supplies','Breeding','Production',...(horse?['Training','Sales']:[]),'Settings']:['Overview','Work','Settings'];
  const pgs=pages(root,b.id,labels);const overview=pgs.Overview,settings=pgs.Settings;
  const storage=el('section',null,settings);el('h2','Linked storage',storage);const s=select(storage,(f.stocks||[]).map(v=>[v.id,v.name]));s.value=f.storage||'';button(storage,'Link chest','link',()=>({storage:s.value}));if(f.storage)button(storage,'Unlink chest','unlink');el('p',(f.stocks||[]).find(x=>x.id===f.storage)?.name||f.storage||'No chest linked',storage);el('small','Tools go in personal inventory. Supplies and harvested goods use this chest.',storage);
  if(f.pending){$('notice').textContent='Pending transaction recovery. Actions disabled.';button(overview,'Refresh snapshot','open');return}
  let work=pgs.Work||pgs.Cultivation||pgs.Animals;
+ const banner=el('div',null,overview);banner.className='farm-summary';const summary=el('div',null,banner);
+ el('h3',field?(v.crop?human(v.crop):'Empty field'):animals?(v.species?human(v.species):'Empty enclosure'):'Water well',summary);
+ const stockName=(f.stocks||[]).find(x=>x.id===f.storage)?.name||'No linked chest';el('small',stockName,summary);
+ const stateLabel=field?(v.dead?'Crop lost':!v.crop?'Ready to plant':v.growth>=1?'Ready to harvest':v.water<=0?'Needs water':'Growing'):animals?(v.female+v.male+v.young===0?'Empty':v.health<50?'Needs attention':'Active'):'Available';
+ el('span',stateLabel,banner).className='farm-state';
  const stats=el('div',null,overview);stats.className='metrics';
- if(field){metric(stats,'Crop',v.crop||'Empty');metric(stats,'Soil',Math.round(v.soil)+'%',v.soil/100);metric(stats,'Growth',Math.round(v.growth*100)+'%',v.growth);metric(stats,'Water reserve',(v.water/3600).toFixed(1)+'h',v.water/172800)}
- if(animals){const n=v.female+v.male+v.young;const cap=data.species[v.species]?.capacity[b.size]||0;metric(stats,'Population',n+(cap?' / '+cap:''),cap?n/cap:0);metric(stats,'Health',Math.round(v.health)+'%',v.health/100);metric(stats,'Food reserve',(n?v.feed/n/3600:0).toFixed(1)+'h',n?v.feed/n/172800:0);metric(stats,'Water reserve',(n?v.water/n/3600:0).toFixed(1)+'h',n?v.water/n/172800:0);breeding(pgs.Breeding,v,b)}
+ if(field){metric(stats,'Crop',v.crop||'Empty');metric(stats,'Soil',Math.round(v.soil)+'%',v.soil/100);metric(stats,'Growth',Math.round(v.growth*100)+'%',v.growth);metric(stats,'Water reserve',(v.water/3600).toFixed(1)+'h',v.water/172800);metric(stats,'Fertilizer',v.fertilized?'Applied':'Not applied')}
+ if(animals){const n=v.female+v.male+v.young;const cap=data.species[v.species]?.capacity[b.size]||0;metric(stats,'Population',n+(cap?' / '+cap:''),cap?n/cap:0);metric(stats,'Health',Math.round(v.health)+'%',v.health/100);metric(stats,'Food reserve',(n?v.feed/n/3600:0).toFixed(1)+'h',n?v.feed/n/172800:0);metric(stats,'Water reserve',(n?v.water/n/3600:0).toFixed(1)+'h',n?v.water/n/172800:0);metric(stats,'Females',v.female);metric(stats,'Males',v.male);metric(stats,'Young',v.young);metric(stats,'Products ready',v.products);metric(stats,'Manure ready',Math.floor(v.manure));breeding(pgs.Breeding,v,b)}
  if(!field&&!animals)el('p','Use the Work tab to fill water.',overview);
+ const attention=el('div',null,overview);attention.className='farm-attention';
+ const shortcut=(title,sub,page,kind)=>{const b=el('button',null,attention);b.className=kind||'';el('strong',title,b);el('small',sub,b);b.onclick=()=>{const idx=labels.indexOf(page);if(idx>=0)$('pages').children[idx].click()}};
+ if(!f.stockAvailable)shortcut('Link storage','Required for supplies and products','Settings','alert');
+ if(field){if(!v.crop||v.dead)shortcut(v.dead?'Clear field':'Plant crop','Prepare cultivation','Cultivation','ready');else if(v.growth>=1)shortcut('Harvest ready','Collect mature crop','Harvest','ready');else{shortcut('Water & fertilizer',(v.water/3600).toFixed(1)+'h water remaining','Supplies',v.water<=0?'alert':'');}}
+ if(animals){if(v.female+v.male+v.young>0)shortcut('Feed & water','Check supply reserves','Supplies',v.feed<=0||v.water<=0?'alert':'');if(v.products>0||v.manure>=1)shortcut('Collect products','Goods ready in enclosure','Production','ready');shortcut('Breeding','Review breeding requirements','Breeding','');}
  button(overview,'Refresh snapshot','open');
 
  if(b.kind==='field'){
@@ -201,7 +213,7 @@ window.addEventListener('message',e=>{const d=e.data;if(d.type==='workRound')wor
 window.addEventListener('message',e=>{
  if(e.data.type!=='shop')return;
  document.body.hidden=false;document.querySelector('main').hidden=false;$('tabs').hidden=true;$('tabs').replaceChildren();$('pages').hidden=true;const root=$('content');root.replaceChildren();
- el('h2','Agricultural supplier',root);const d=e.data.data;
+ farmTheme('shop','Agricultural supplier','Seeds, livestock, tools & supplies');el('h2','Agricultural supplier',root);const d=e.data.data;
  const shop=pages(root,'supplier',['Shop','Orders']),buy=shop.Shop;
  const category=id=>id.startsWith('farm_seed_')?'Seeds':/_(female|male)$/.test(id)?'Animals':/^farm_(hoe|sickle|watering_can|bucket|pitchfork|milking_kit|shears|knife)$/.test(id)?'Tools':'Supplies';
  el('label','Product category',buy);const cats=select(buy,[['All','All goods'],...['Seeds','Animals','Tools','Supplies'].map(k=>[k,k])]);
@@ -221,7 +233,7 @@ window.addEventListener('message',e=>{if(e.data.type==='slaughter'){cancelAnimat
 window.addEventListener('message',e=>{
  if(e.data.type!=='horseMarket')return;
  document.body.hidden=false;document.querySelector('main').hidden=false;$('tabs').hidden=true;$('tabs').replaceChildren();$('pages').hidden=true;const root=$('content');root.replaceChildren();
- el('h2','Horse certificates · Trade market',root);
+ farmTheme('market','Horse market','Registered animals & certificates');el('h2','Horse certificates · Trade market',root);
  const d=e.data.data;const dest=select(root,(d.destinations||[]).map(v=>[v.id,v.name+' · '+v.id]));
  if(!dest.options.length)el('p','Approach your registered empty or horse enclosure to buy.',root);
  for(const v of d.listings||[]){const h=v.horse;const box=el('section',null,root);el('p',h.breed+' · '+h.sex+' · $'+(v.price/100).toFixed(2),box);el('p','Speed '+h.genes.speed+' / Stamina '+h.genes.stamina+' / Health '+h.genes.health+' · Care '+Math.round(h.care)+'% · Training '+h.training,box);el('small',h.id,box);if(dest.options.length)button(box,'Buy certificate and horse','buyHorse',()=>({source:v.facility,dest:dest.value,horse:h.id,price:v.price}))}
