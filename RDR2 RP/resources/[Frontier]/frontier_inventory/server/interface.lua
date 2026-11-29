@@ -1567,17 +1567,9 @@ trusted('LogisticsRead',function(resource,id)
  local ok,box=logisticsLoad(id);return ok,ok and Inventory.Present(box) or box
 end)
 local function logisticsCommit(key,fingerprint,boxes)
- local changes={}
- for _,box in pairs(boxes) do
-  local entries={}
-  for slot,r in pairs(box.slots) do entries[#entries+1]={slot=slot,item=r.item,quantity=r.quantity,metadata=r.metadata,instance=r.instance} end
-  changes[#changes+1]={id=box.id,revision=box.revision,entries=entries}
- end
- table.sort(changes,function(a,b)return a.id<b.id end)
- local ok,result=Inventory.Db('query','CALL frontier_inventory_logistics_commit_v1(?,?,?,?)',{key,'resource:frontier_logistics',fingerprint,json.encode(changes)})
- local row=ok and result and type(result[1])=='table' and result[1][1]
- if not row then return false,'database_error' end
- return row.code=='ok',row.code
+ local list={}
+ for _,box in pairs(boxes) do list[#list+1]=box end
+ return Inventory.CommitLogistics(key,fingerprint,table.unpack(list))
 end
 local function lgReplay(key,fingerprint)
  return Inventory.Replay(key,'resource:frontier_logistics',fingerprint)
