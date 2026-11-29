@@ -236,6 +236,7 @@ local function procure(cycle,site,p,item,d,counts)
   qty=R.extraEmergency(n,committed,demand,C.stockPolicy,open,available,emergency,m.balance,reserved,cap)
   if qty>0 then key='e:'..key end
  end
+ qty=math.min(qty,60)
  if qty<1 or S('SELECT request_id FROM frontier_market_procurement WHERE cycle_key=?',{key}) then return end
  local id=uuid();local region=C.merchants[p.merchant].region
  local urgency=n<=minimum*.25 and 5 or n<=minimum*.6 and 15 or 30
