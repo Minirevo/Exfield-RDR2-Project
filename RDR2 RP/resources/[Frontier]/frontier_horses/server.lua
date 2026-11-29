@@ -387,7 +387,8 @@ exports('MarketSpecialtyHorseTake',function(id)
   local paid=V("SELECT id FROM frontier_economy_operations WHERE actor='market:commerce' AND request_key=? AND completed=1",{'market:retail:'..id..':specialty-pay'})
   if not paid then return false,'missing_payment' end
   local h=horse(j.asset_id)
-  if not specialtyEligible(h,j.company) or h.record~=j.asset_snapshot or tonumber(h.updated)~=tonumber(j.horse_updated) then return false,'unavailable' end
+  local region=h and (h.stable=='saintdenis' and 'saint_denis' or h.stable=='wapiti' and 'valentine' or h.stable)
+  if not specialtyEligible(h,j.company) or region~=j.region or h.record~=j.asset_snapshot or tonumber(h.updated)~=tonumber(j.horse_updated) then return false,'unavailable' end
   local changed=U([[UPDATE frontier_horses h JOIN frontier_market_specialty j ON j.asset_id=h.id
    SET h.owner_type='market',h.owner_id=j.region,h.status='sold',j.goods_taken=1
    WHERE j.id=? AND j.state='goods' AND j.goods_taken=0 AND h.owner_type='company' AND h.owner_id=j.company
