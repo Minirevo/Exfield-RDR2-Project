@@ -41,3 +41,13 @@ RegisterNetEvent('frontier_skills:open',function()
  TriggerClientEvent('frontier_skills:view',src,out)
 end)
 AddEventHandler('playerDropped',function()last[source]=nil end)
+
+exports('LedgerSkills',function(src)
+ if GetInvokingResource()~='frontier_character' then error('Forbidden') end
+ local id=character(src);if not valid(id) then error('Character unavailable') end
+ local rows=MySQL.query.await('SELECT skill,SUM(xp) AS xp FROM frontier_skill_events WHERE character_id=? GROUP BY skill',{id})
+ assert(type(rows)=='table' and character(src)==id,'Skills unavailable')
+ local xp={};for _,row in ipairs(rows)do xp[row.skill]=tonumber(row.xp)end
+ local out={};for k,label in pairs(R.names)do local s=R.stats(xp[k]);s.name=label;s.id=k;out[#out+1]=s end
+ table.sort(out,function(a,b)return a.name<b.name end);return out
+end)
