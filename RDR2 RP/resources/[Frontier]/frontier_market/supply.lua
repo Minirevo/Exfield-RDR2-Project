@@ -18,7 +18,7 @@ local function recipes()
 end
 local recoveryCursor=''
 local function recovery()
- local rows=need(Q([[SELECT id FROM frontier_market_manufacture WHERE state='pending' ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch}),'Manufacture journal unavailable')
+ local rows=need(Q([[SELECT id FROM frontier_market_manufacture WHERE state='pending' AND due_at<=UTC_TIMESTAMP() ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch}),'Manufacture journal unavailable')
  for _,v in ipairs(rows) do
   recoveryCursor=v.id
   local ok,e=I:MarketManufacture(v.id);need(ok,e)
@@ -43,13 +43,13 @@ local function manufacture(cycle,id,p,r)
  local wanted=math.max(R.outputTarget(demand(r.output,id),p),math.min(p.target,p.reserve+240))
  -- Input contracts also use the normal Trade system, including player priority.
  for item,d in pairs(p.inputs) do MarketRetail.procureInput(cycle,id,item,d) end
- if S('SELECT id FROM frontier_market_manufacture WHERE merchant=? AND cycle_key=?',{id,cycle}) then return end
+ if S("SELECT id FROM frontier_market_manufacture WHERE merchant=? AND (cycle_key=? OR state='pending') LIMIT 1",{id,cycle}) then return end
  local batches=R.batches(counts,r,wanted-(counts[r.output] or 0),R.capacity(C.tickSeconds,r,p))
  if batches<1 then return end
  local inputs={}
  for item,n in pairs(r.inputs) do inputs[item]=n*batches end
- need(U([[INSERT INTO frontier_market_manufacture(id,merchant,cycle_key,recipe,inputs_json,item_id,quantity,batches)
- VALUES(?,?,?,?,?,?,?,?)]],{uuid(),id,cycle,p.recipe,json.encode(inputs),r.output,r.quantity*batches,batches})~=nil,'Manufacture plan failed')
+ need(U([[INSERT INTO frontier_market_manufacture(id,merchant,cycle_key,recipe,inputs_json,item_id,quantity,batches,due_at)
+ VALUES(?,?,?,?,?,?,?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? SECOND))]],{uuid(),id,cycle,p.recipe,json.encode(inputs),r.output,r.quantity*batches,batches,math.max(1,math.ceil(batches/(p.lines or 1))*r.seconds)})~=nil,'Manufacture plan failed')
 end
 local function dispatch(rows,cycle)
  for _,v in ipairs(rows) do
@@ -123,21 +123,18 @@ function MarketSupply.step(cycle,admin)
   if not nextRecovery or now>=nextRecovery then recovery();nextRecovery=os.time()+P.recoverySeconds end
   local changed=cycle and cycle~=lastCycle
   if cycle and cycle~=lastCycle then
-   local rec=recipes();age(cycle)
-   for id,p in pairs(C.supply.producers) do manufacture(cycle,id,p,rec[id]) end
-   recovery()
-   local rows=need(Q([[SELECT r.id,r.buyer_id,r.item_id,r.quantity-r.settled_quantity AS remaining,a.ticks
-    FROM frontier_trade_requests r JOIN frontier_market_supply_age a ON a.request_id=r.id
-    WHERE r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP()
-    ORDER BY a.ticks DESC,r.expires_at,r.id LIMIT 30]]),'Eligible contracts unavailable')
-   dispatch(rows,cycle);lastCycle=cycle
+   lastCycle=cycle
   end
-  MarketCommercial.step(cycle,now)
+  -- Auctions replace automatic offer matching.
   if changed or not snapshot or (admin and (not nextRead or now>=nextRead)) then
    snapshot=read();nextRead=os.time()+P.adminOverviewSeconds
   end
   if snapshot then snapshot.companyMatching=MarketCommercial.diagnostics() end
  end)
  if ok then issue=nil;retryAt=nil else retryAt=os.time()+P.recoverySeconds;local msg=tostring(e);if msg~=issue then print('[frontier_market/supply] '..msg) end;issue=msg end
+end
+function MarketSupply.plan(id,cycle)
+ local p=C.supply.producers[id];if not p then return end
+ local ok,r=exports.frontier_production:MarketRecipe(p.recipe);need(ok,r);manufacture(cycle,id,p,r)
 end
 function MarketSupply.overview()return {data=snapshot,issue=issue and 'Supply delayed; see server console' or (not snapshot and 'Waiting for supply data' or nil)} end
