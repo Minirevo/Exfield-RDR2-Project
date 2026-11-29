@@ -32,8 +32,9 @@ function MarketCommercial.match(v,cycle)
  local r=S([[SELECT COALESCE(quote_minor,price_minor) AS quote,market_id FROM frontier_trade_requests WHERE id=? AND state='open' AND active_contract IS NULL]],{v.id})
  if not r then return false,'Request is no longer available' end
  local options={}
+ local found=candidates(v.item_id,tonumber(r.quote),v.buyer_id)
  local dest=C.depotPoints[v.buyer_id]
- for _,o in ipairs(candidates(v.item_id,tonumber(r.quote),v.buyer_id)) do
+ for _,o in ipairs(found) do
   local p=eligible(o)
   if p then
    local dist=dest and math.sqrt((p.x-dest.x)^2+(p.y-dest.y)^2+(p.z-dest.z)^2) or 0
@@ -51,7 +52,7 @@ function MarketCommercial.match(v,cycle)
  if #options>0 then return false,'Offer or request changed during dispatch' end
  local n=tonumber(V([[SELECT COUNT(*) FROM frontier_trade_offers o JOIN fb_companies b ON b.id=o.seller_id AND b.status='active' WHERE o.item_id=? AND o.state='open' AND o.available>0 AND o.expires_at>UTC_TIMESTAMP() AND o.seller_id<>?]],{v.item_id,v.buyer_id})) or 0
  if n==0 then return false,'No player offer' end
- if #candidates(v.item_id,tonumber(r.quote),v.buyer_id)==0 then return false,'Above buyer quote, busy or no trade route' end
+ if #found==0 then return false,'Above buyer quote, busy or no trade route' end
  return false,'No eligible licensed storage location'
 end
 
@@ -86,7 +87,6 @@ end
 function MarketCommercial.planFreight(merchant)
  if GetResourceState('frontier_logistics')~='started' then return end
  local dest=C.depotPoints[merchant];if not dest then return end
- local ok,counts=exports.frontier_inventory:MarketStock(merchant);if not ok then return end
  local rows=Q([[SELECT d.id,d.quantity,r.item_id,r.bank_id,c.seller_id,s.supplier,cs.point_json,
   g.grams FROM frontier_trade_deliveries d JOIN frontier_trade_contracts c ON c.id=d.contract_id
   JOIN frontier_trade_requests r ON r.id=c.request_id JOIN frontier_market_procurement p ON p.request_id=r.id
@@ -96,6 +96,9 @@ function MarketCommercial.planFreight(merchant)
   LEFT JOIN frontier_market_freight f ON f.delivery_id=d.id
   WHERE r.buyer_id=? AND d.state='complete' AND d.claimed_at IS NULL AND f.id IS NULL
   AND (s.delivery_id IS NOT NULL OR cs.delivery_id IS NOT NULL) ORDER BY d.id LIMIT 20]],{merchant}) or {}
+ if #rows==0 then return true end
+ local ok,counts=exports.frontier_inventory:MarketStock(merchant);if not ok then return false end
+ local scheduled=0
  for _,r in ipairs(rows) do
   local origin=r.point_json and json.decode(r.point_json) or C.depotPoints[r.supplier]
   local region=C.merchants[merchant].region
@@ -113,7 +116,9 @@ function MarketCommercial.planFreight(merchant)
      {query=[[INSERT INTO fl_contracts(id,customer_type,customer_id,customer_bank,origin_id,destination_id,reward,payload,state,deadline,created_at)
       VALUES(?,'market',?,?,?,?,?,?,'fund',?,?)]],values={id,merchant,r.bank_id,r.supplier or 'company_wholesale',merchant,reward,payload,os.time()+C.commercial.freightWait,os.time()}}
     })
-    if not saved then print('[frontier_market/freight] Could not schedule '..r.id) end
+    if not saved then print('[frontier_market/freight] Could not schedule '..r.id);return false end
+    scheduled=scheduled+1
+    if scheduled>=C.performance.freightPerPass then return false end
    end
   end
  end
