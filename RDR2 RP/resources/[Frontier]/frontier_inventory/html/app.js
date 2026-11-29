@@ -9,8 +9,11 @@ const weight = (grams) => kg.format(grams / 1000) + ' kg';
 let data, selection, waiting, retry;
 let counter = 0;
 const slotPages={player:0,storage:0};
+let pageHover=null;
+function cancelPageHover(){if(pageHover!==null){clearTimeout(pageHover);pageHover=null}}
 function pageShape(side){const w=window.innerWidth,h=window.innerHeight;const cols=w<900?4:w<1200?5:6;const rows=h<650?4:h<800?5:side==='storage'?7:5;return {cols,size:cols*rows}}
-function pageNav(side,total,size){const nav=el(side+'-pages');const count=Math.max(1,Math.ceil(total/size));slotPages[side]=Math.max(0,Math.min(slotPages[side],count-1));const page=slotPages[side];const go=n=>{if(waiting||retry)return;slotPages[side]=n;hideContext();render()};const prev=makeButton('‹ Prev',()=>go(page-1),page===0||Boolean(waiting||retry)),next=makeButton('Next ›',()=>go(page+1),page===count-1||Boolean(waiting||retry));const info=document.createElement('span');info.textContent='Page '+(page+1)+' / '+count;nav.replaceChildren(prev,info,next);nav.hidden=count<=1;return page}
+function pageNav(side,total,size){const nav=el(side+'-pages');const count=Math.max(1,Math.ceil(total/size));slotPages[side]=Math.max(0,Math.min(slotPages[side],count-1));const page=slotPages[side];const go=n=>{if(waiting||retry)return;slotPages[side]=n;hideContext();render()};const prev=makeButton('‹ Prev',()=>go(page-1),page===0||Boolean(waiting||retry)),next=makeButton('Next ›',()=>go(page+1),page===count-1||Boolean(waiting||retry));const info=document.createElement('span');info.textContent='Page '+(page+1)+' / '+count;for(const [button,destination] of [[prev,page-1],[next,page+1]]){button.addEventListener('mouseenter',()=>{if(!drag?.active||button.disabled)return;cancelPageHover();pageHover=setTimeout(()=>{pageHover=null;if(drag?.active)go(destination)},500)});button.addEventListener('mouseleave',cancelPageHover)}
+nav.replaceChildren(prev,info,next);nav.hidden=count<=1;return page}
 function weaponIcon(item){const type=item?.classification;return ['longgun','sidearm','ammo'].includes(type)?'https://cfx-nui-frontier_ui/icons/'+type+'.svg':null}
 function itemIcon(item){const src=weaponIcon(item);const n=document.createElement(src?'img':'span');n.className='item-icon'+(src?' weapon-icon':'');if(src){n.src=src;n.alt='';n.draggable=false}else n.textContent=glyph(item);return n}
 
@@ -116,6 +119,7 @@ function slotClick(ev,side,slot,item){
  else {selection=null;render();}
 }
 function clearDrag(){
+ cancelPageHover();
  if(drag?.ghost)drag.ghost.remove();
  drag=null;
  document.querySelectorAll('.over,.drag-source').forEach(e=>e.classList.remove('over','drag-source'));
@@ -384,7 +388,7 @@ el('chest-confirm-no').onclick=()=>{chestConfirm=null;el('chest-confirm').hidden
 el('chest-confirm-yes').onclick=()=>{const company=chestConfirm;chestConfirm=null;el('chest-confirm').hidden=true;if(company)submit('linkChest',{company})};
 el('chest-company').onchange=()=>{chestConfirm=null;el('chest-confirm').hidden=true};
 el('close').addEventListener('click', close);
-function resetPages(){slotPages.player=slotPages.storage=0;render()}
+function resetPages(){clearDrag();slotPages.player=slotPages.storage=0;render()}
 el('search').addEventListener('input',resetPages);el('category').addEventListener('change',resetPages);
 window.addEventListener('resize',()=>{if(data&&!document.body.hidden&&!drag)render()});
 for(const [id,fn] of [['one',()=>1],['half',n=>Math.max(1,Math.floor(n/2))],['all',n=>n]])el(id).onclick=()=>{const item=selection&&itemAt(data[selection.side],selection.slot);if(item)el('quantity').value=fn(item.quantity)};
