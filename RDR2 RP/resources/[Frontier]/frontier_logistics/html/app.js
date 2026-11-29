@@ -41,7 +41,7 @@ function projected(id){
  return {weight,slots:stacks.filter(x=>x.quantity>0).length};
 }
 let cargoTab='cargo',cargoSearch='',cargoChoice=null;
-function cargoIcon(s){const id=s.item||'';if(s.classification==='longgun')return '╾━';if(s.classification==='sidearm')return '⌐';if(s.classification==='ammo')return '▮▮';if(/wood|plank/.test(id))return '▤';if(/ore|stone|clay|coal/.test(id))return '◆';if(/water/.test(id))return '◒';if(/axe|pickaxe|tool|shovel/.test(id))return '⚒';if(/gold/.test(id))return '◈';if(/seed|herb|crop/.test(id))return '♧';return '◉'}
+function cargoIcon(item){if(item.classification==='longgun')return '╾━';if(item.classification==='sidearm')return '⌐';if(item.classification==='ammo')return '▮▮';const id=item.item||'',s=(item.category||'').toLowerCase();const freightIcons={logistics_frame:'▤',logistics_wheel:'☸',logistics_axle:'↔',logistics_fittings:'⚙',logistics_harness:'♧',logistics_lockpick:'⚿',property_wagon_bench:'▥'};if(freightIcons[id])return freightIcons[id];if(item.beltEligible)return /pickaxe/.test(id)?'⛏':/axe/.test(id)?'🪓':/knife/.test(id)?'🔪':'⚒';if(/wood|plank/.test(id))return '🪵';if(/ore|coal|stone|clay|sand/.test(id))return '◆';if(/gold/.test(id))return '◈';if(/bread|meat|food|nahrung/.test(id+' '+s))return '🍞';if(/water|getränke/.test(id+' '+s))return '💧';if(/seed|herb|crop/.test(id))return '🌿';return '◉'}
 function pane(parent,a,target){
  const p=el('section',null,'pane cargo-pane frontier-leather');parent.append(p);
  p.append(el('h3',a.name));
@@ -50,7 +50,7 @@ function pane(parent,a,target){
  p.append(el('p',kg(pr.weight+extra)+' / '+kg(a.box.weightLimit)+' · '+(pr.slots+extraSlots)+' / '+a.box.capacity+' slots',overloaded?'danger':'muted'));
  const bar=el('div',null,'weight'),fill=el('span');fill.style.width=Math.min(100,(pr.weight+extra)/a.box.weightLimit*100)+'%';if(overloaded)fill.className='overweight';bar.append(fill);p.append(bar);
  if(extra||extraSlots)p.append(el('p','Sealed freight: '+kg(extra)+' · '+extraSlots+' slots','muted'));
- const grid=el('div',null,'cargo-grid drop');p.append(grid);
+ const grid=el('div',null,'cargo-grid drop');grid.dataset.inventory=a.id;p.append(grid);
  grid.ondragover=e=>{if(drag&&drag.from!==a.id&&a.deposit){e.preventDefault();grid.classList.add('dragover')}};
  grid.ondragleave=e=>{if(!grid.contains(e.relatedTarget))grid.classList.remove('dragover')};
  grid.ondrop=e=>{e.preventDefault();grid.classList.remove('dragover');if(drag)add(drag.from,a.id,drag.slot,drag.qty);drag=null};
@@ -82,7 +82,7 @@ function cargo(){
  const tabs=el('nav',null,'cargo-tabs');
  for(const [id,name] of [['cargo','Cargo'],['registration','Wagon registration'],['contracts','Contracts']]){
   if(id!=='cargo'&&!data.wagon)continue;
-  const t=btn(name,()=>{cargoTab=id;render()});t.setAttribute('aria-pressed',String(cargoTab===id));tabs.append(t);
+  const t=btn(name,()=>{cargoTab=id;render()},id!=='cargo'&&plan.length>0);t.setAttribute('aria-pressed',String(cargoTab===id));tabs.append(t);
  }
  content.append(tabs);
  if(cargoTab==='registration'&&data.wagon){
@@ -180,11 +180,13 @@ function bench(){
 function render(){
  if(!data)return;
  $('title').textContent=data.mode==='cargo'?(data.wagon?.name||'Recovery crate'):data.mode==='bench'?'Wagon construction':data.mode==='locked'?'Locked wagon':'Freight registry';
+ const offsets=new Map([...content.querySelectorAll('.cargo-grid')].map(g=>[g.dataset.inventory,g.scrollTop]));
  panel.classList.toggle('cargo-mode',data.mode==='cargo'&&cargoTab==='cargo');
  content.replaceChildren();
  if(data.mode==='cargo')cargo();else if(data.mode==='bench')bench();else if(data.mode==='locked'){
   content.append(el('p','Cargo is locked. Legal registration: '+data.wagon.id));if(data.manage)content.append(btn('Unlock cargo',()=>request('lock')));else content.append(btn('Pick cargo lock',()=>request('pick')));
  }else registry();
+ for(const g of content.querySelectorAll('.cargo-grid'))g.scrollTop=offsets.get(g.dataset.inventory)||0;
  $('refresh').disabled=pending||!!retry;$('retry').hidden=!retry;$('retry').disabled=pending;
 }
 $('close').onclick=()=>post('close');$('refresh').onclick=()=>request('refresh');$('retry').onclick=()=>{if(retry)request(retry.action,retry.data,true)};
@@ -196,7 +198,7 @@ function activity(d,lock){
  const start=performance.now();const tick=t=>{const e=t-start;if(lock)$('marker').style.left=(e%2000)/20+'%';else $('progress').style.width=Math.min(100,e/d.ms*100)+'%';if(e<d.ms)frame=requestAnimationFrame(tick);else $('activity-note').textContent='Waiting for confirmation…'};frame=requestAnimationFrame(tick);
 }
 window.addEventListener('message',({data:d})=>{
- if(d.type==='open'){cargoTab='cargo';cargoChoice=null;cargoSearch='';data=d.data;plan=[];pending=false;retry=null;document.body.hidden=false;panel.hidden=false;status('');render()}
+ if(d.type==='open'){content.replaceChildren();cargoTab='cargo';cargoChoice=null;cargoSearch='';data=d.data;plan=[];pending=false;retry=null;document.body.hidden=false;panel.hidden=false;status('');render()}
  else if(d.type==='result'&&data){pending=false;retry=d.retry&&lastRequest?{...lastRequest,retry:true,seq:d.seq}:null;if(d.snapshot){data=d.snapshot;if(!d.retry){plan=[];cargoChoice=null}}status(d.message);render()}
  else if(d.type==='notice'&&data)status(d.message);
  else if(d.type==='close'||d.type==='activityEnd')hide();
