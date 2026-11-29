@@ -19,7 +19,7 @@ local actions={
  medicalbills={resource='frontier_medical',command='medicalbills',closeRoute='hospitalClose'},
  bank={resource='frontier_economy',command='frontier_bank',closeRoute='bankClose'},
 }
-local pages={character=true,inventory=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,settings=true}
+local pages={character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,settings=true}
 local function send(d)SendNUIMessage(d)end
 local function playing()
  local p=PlayerPedId()
