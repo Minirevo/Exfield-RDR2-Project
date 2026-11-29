@@ -245,14 +245,21 @@ local function procure(cycle,site,p,item,d)
  need(ok,'Procurement transaction failed')
 end
 local recoveryCursor=''
+local freightCursor=0
 local function recover()
  local rows=Q([[SELECT id FROM frontier_market_retail WHERE state IN ('pay','goods','settle','refund') ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch})
  need(rows,'Retail recovery unavailable')
  for _,o in ipairs(rows) do recoveryCursor=o.id;advance(o.id);Wait(0) end
 end
 local function freight()
- for _,p in pairs(C.pilot) do if MarketCommercial.planFreight(p.merchant) then local ok,e=T:ClaimMarketDeliveries(p.merchant);need(ok,e) end;Wait(0) end
- for id in pairs(C.supply.producers) do if MarketCommercial.planFreight(id) then local ok,e=T:ClaimMarketDeliveries(id);need(ok,e) end;Wait(0) end
+ local merchants={}
+ for _,p in pairs(C.pilot) do merchants[#merchants+1]=p.merchant end
+ for id in pairs(C.supply.producers) do merchants[#merchants+1]=id end
+ table.sort(merchants)
+ if #merchants==0 then return end
+ freightCursor=freightCursor%#merchants+1
+ local id=merchants[freightCursor]
+ if MarketCommercial.planFreight(id) then local ok,e=T:ClaimMarketDeliveries(id);need(ok,e) end
 end
 local function simulate(cycle)
  local tasks={}
@@ -344,7 +351,7 @@ function MarketRetail.step(cycle,admin)
    recordTrend(lastCycle,snapshot)
   end
  end)
- nextPoll=os.time()+2
+ nextPoll=os.time()+(ok and 2 or P.recoverySeconds)
  if ok then issue=nil else local msg=tostring(e);if issue~=msg then print('[frontier_market/retail] '..msg) end;issue=msg end
 end
 function MarketRetail.overview()return {data=snapshot,history=trendHistory,issue=issue and 'Retail delayed; see server console' or (not snapshot and 'Waiting for real shop stock' or nil)} end
