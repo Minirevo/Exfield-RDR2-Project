@@ -7,7 +7,7 @@ local P=C.performance
 local busy=false
 local anchors={
  valentine={-325,804},saint_denis={2511,-1457},blackwater={-876,-1365},rhodes={1433,-1295},
- annesburg={2789,1343},strawberry={-1817,-562},tumbleweed={-5514,-3042}
+ annesburg={2789,1343},strawberry={-1817,-562},tumbleweed={-5514,-3042},armadillo={-3687,-2623},vanhorn={3025,562},emerald_ranch={1418,268}
 }
 local function region(p)
  local chosen,best=nil,math.huge
@@ -326,7 +326,7 @@ function MarketSpecialty.step(now,admin)
    local rows=need(Q([[SELECT * FROM frontier_market_specialty WHERE state='open' ORDER BY (id<=?),id LIMIT ?]],{cursor,P.specialtyMatchBatch}),'Listings unavailable')
    for _,o in ipairs(rows) do cursor=o.id;tryMatch(o) end
    generateBoard()
-   everyday(now)
+   -- Commodity demand is allocated by the regional V3 scheduler.
    nextMatch=os.time()+C.specialty.pollSeconds
   end
  end)
