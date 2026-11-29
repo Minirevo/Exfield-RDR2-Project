@@ -1,0 +1,33 @@
+name: Frontier performance regression
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  delta-sql:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.4.32
+        env:
+          MYSQL_ROOT_PASSWORD: frontier_test
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping -h localhost -pfrontier_test" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y mariadb-client lua5.4
+      - name: Test real inventory procedures against the user's MariaDB version
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]/frontier_inventory'
+          python3 tests/delta_commit.py mariadb -h 127.0.0.1 -P 3306 -u root -pfrontier_test
+      - name: Parse all affected Lua and JS
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]'
+          for r in frontier_inventory frontier_market frontier_trade frontier_business frontier_logistics; do
+            find "$r" -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          done
+          node --check frontier_business/html/app.js
+          cd frontier_market
+          lua5.4 tests/fast_matching.lua
