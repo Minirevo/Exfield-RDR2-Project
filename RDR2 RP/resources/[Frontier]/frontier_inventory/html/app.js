@@ -8,6 +8,11 @@ const kg = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 3 });
 const weight = (grams) => kg.format(grams / 1000) + ' kg';
 let data, selection, waiting, retry;
 let counter = 0;
+const slotPages={player:0,storage:0};
+function pageShape(side){const w=window.innerWidth,h=window.innerHeight;const cols=w<900?4:w<1200?5:6;const rows=h<650?4:h<800?5:side==='storage'?7:5;return {cols,size:cols*rows}}
+function pageNav(side,total,size){const nav=el(side+'-pages');const count=Math.max(1,Math.ceil(total/size));slotPages[side]=Math.max(0,Math.min(slotPages[side],count-1));const page=slotPages[side];const go=n=>{if(waiting||retry)return;slotPages[side]=n;hideContext();render()};const prev=makeButton('‹ Prev',()=>go(page-1),page===0||Boolean(waiting||retry)),next=makeButton('Next ›',()=>go(page+1),page===count-1||Boolean(waiting||retry));const info=document.createElement('span');info.textContent='Page '+(page+1)+' / '+count;nav.replaceChildren(prev,info,next);nav.hidden=count<=1;return page}
+function weaponIcon(item){const type=item?.classification;return ['longgun','sidearm','ammo'].includes(type)?'https://cfx-nui-frontier_ui/icons/'+type+'.svg':null}
+function itemIcon(item){const src=weaponIcon(item);const n=document.createElement(src?'img':'span');n.className='item-icon'+(src?' weapon-icon':'');if(src){n.src=src;n.alt='';n.draggable=false}else n.textContent=glyph(item);return n}
 
 const text = {
     empty: 'Leer',
@@ -129,7 +134,7 @@ document.addEventListener('mousemove',ev=>{
  if(!drag.active&&Math.hypot(ev.clientX-drag.x,ev.clientY-drag.y)<5)return;
  if(!drag.active){
   drag.active=true;drag.node.classList.add('drag-source');const ghost=document.createElement('div');ghost.className='drag-ghost';
-  ghost.textContent=glyph(drag.item)+' '+drag.item.name+' ×'+drag.quantity;document.body.append(ghost);drag.ghost=ghost;
+  ghost.append(itemIcon(drag.item),document.createTextNode(' '+drag.item.name+' ×'+drag.quantity));document.body.append(ghost);drag.ghost=ghost;
  }
  drag.ghost.style.left=(ev.clientX+12)+'px';drag.ghost.style.top=(ev.clientY+12)+'px';
  document.querySelectorAll('.over').forEach(e=>e.classList.remove('over'));slotUnder(ev.clientX,ev.clientY)?.classList.add('over');
@@ -162,12 +167,19 @@ function showSlots(side, box) {
     const list = el(side + '-slots');
     el(side + '-count').textContent = weight(box.weight) + ' / ' + weight(box.weightLimit)
         + ' · ' + box.available + ' / ' + box.capacity + ' free';
-    const scroll=list.scrollTop;list.replaceChildren();
+    list.replaceChildren();
     const filter=el('search').value.toLowerCase().trim(),cat=el('category').value;
-    for (let slot=1;slot<=box.capacity;slot++){
-        const item=itemAt(box,slot);
-        if(side!=='belt'&&side!=='equipment'&&item&&(filter&&!((item.name||'')+' '+(item.item||'')).toLowerCase().includes(filter)||cat&&item.category!==cat))continue;
-        if(!item&&(filter||cat)&&side!=='belt'&&side!=='equipment')continue;
+    const paged=side==='player'||side==='storage';
+    const bySlot=new Map(rows(box.slots).map(item=>[Number(item.slot),item]));
+    let slots=Array.from({length:box.capacity},(_,i)=>i+1);
+    if(paged){
+        if(filter||cat)slots=slots.filter(slot=>{const item=bySlot.get(slot);return item&&(!filter||((item.name||'')+' '+(item.item||'')).toLowerCase().includes(filter))&&(!cat||item.category===cat)});
+        const shape=pageShape(side),page=pageNav(side,slots.length,shape.size);
+        list.style.gridTemplateColumns='repeat('+shape.cols+',minmax(0,1fr))';
+        slots=slots.slice(page*shape.size,(page+1)*shape.size);
+    }
+    for(const slot of slots){
+        const item=bySlot.get(slot);
         const heading=item?item.name+' × '+item.quantity:text.empty;
         const button=makeButton('',()=>{},Boolean(waiting||retry));
         button.setAttribute('aria-label',slot+' · '+heading);
@@ -176,7 +188,7 @@ function showSlots(side, box) {
         const number=document.createElement('small');number.className='slot-number';number.textContent=side==='equipment'?['Long gun','Sidearm','Quick ammo 1','Quick ammo 2'][slot-1]:slot;button.append(number);
         if(item){
             if(isEquipped(item)){button.classList.add('equipped');const active=document.createElement('small');active.className='equipped-label';active.textContent='Equipped';button.append(active)}
-            const icon=document.createElement('span');icon.className='item-icon';icon.textContent=glyph(item);
+            const icon=itemIcon(item);
             const name=document.createElement('span');name.className='item-name';name.textContent=item.name;
             const count=document.createElement('span');count.className='item-count';count.textContent='×'+item.quantity;
             button.append(icon,name,count);const m=meta(item);
@@ -186,10 +198,10 @@ function showSlots(side, box) {
             button.addEventListener('dblclick',()=>{if(!suppressClick&&(side==='player'||side==='belt')){if(canEquip(item))submit('equip',{side,slot});else if(item.usable){selection={side,slot};itemAction('use')}}});
             button.addEventListener('contextmenu',ev=>{ev.preventDefault();clearDrag();if(!waiting&&!retry)showContext(ev,side,slot,item)});
         }
+        if(!item&&side==='equipment'){const icon=itemIcon({classification:slot===1?'longgun':slot===2?'sidearm':'ammo'});icon.classList.add('empty-weapon');button.append(icon)}
         button.addEventListener('click',ev=>slotClick(ev,side,slot,item));
         list.append(button);
     }
-    list.scrollTop=scroll;
 }
 
 let chestConfirm=null;
@@ -345,7 +357,7 @@ window.addEventListener('message', ({ data: event }) => {
         clearDrag();suppressClick=false;selection = waiting = retry = null;hideContext();el('search').value='';el('category').value='';
         el('message').textContent = '';
         document.body.hidden = false;
-        for(const side of labels)el(side+'-slots').scrollTop=0;
+        slotPages.player=slotPages.storage=0;
         render();
         el('close').focus();
     } else if (event?.type === 'close') {
@@ -372,7 +384,9 @@ el('chest-confirm-no').onclick=()=>{chestConfirm=null;el('chest-confirm').hidden
 el('chest-confirm-yes').onclick=()=>{const company=chestConfirm;chestConfirm=null;el('chest-confirm').hidden=true;if(company)submit('linkChest',{company})};
 el('chest-company').onchange=()=>{chestConfirm=null;el('chest-confirm').hidden=true};
 el('close').addEventListener('click', close);
-el('search').addEventListener('input',render);el('category').addEventListener('change',render);
+function resetPages(){slotPages.player=slotPages.storage=0;render()}
+el('search').addEventListener('input',resetPages);el('category').addEventListener('change',resetPages);
+window.addEventListener('resize',()=>{if(data&&!document.body.hidden&&!drag)render()});
 for(const [id,fn] of [['one',()=>1],['half',n=>Math.max(1,Math.floor(n/2))],['all',n=>n]])el(id).onclick=()=>{const item=selection&&itemAt(data[selection.side],selection.slot);if(item)el('quantity').value=fn(item.quantity)};
 document.addEventListener('pointerdown',ev=>{if(!el('contextMenu').contains(ev.target))hideContext()});
 el('sort').addEventListener('click', () => submit('sort', {}));
