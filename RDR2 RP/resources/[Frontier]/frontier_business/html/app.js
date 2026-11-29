@@ -46,7 +46,13 @@ function render(){
  let pages=b?[['overview','Overview'],['finance','Finances'],['employees','Employees & ranks'],['recruitment','Employment & recruitment'],['ownership','Ownership & votes'],['property','Properties'],['stock','Storage'],['trade','Trade'],['licenses','Licenses'],['receipts','Receipts'],['history','Activity log']]:[['overview','Personal overview'],['licenses','Personal licenses'],['receipts','Personal receipts'],['orders','Purchases']];
  pages.push(['inbox','Invitations'],['registry','Government registry']);
  if(!pages.some(([k])=>k===tab))tab='overview';
- for(const [k,t] of pages)button(nav,t,()=>setTab(k),{cls:k===tab?'active':''});
+ const groups=b?[
+ ['Company',['overview','finance','employees','recruitment','ownership']],
+ ['Operations',['property','stock','trade']],
+ ['Records',['licenses','receipts','history']],
+ ['Registry',['inbox','registry']]
+ ]:[['Personal',['overview','licenses','receipts','orders']],['Registry',['inbox','registry']]];
+ for(const [label,keys] of groups){const group=el('section',undefined,nav,'ledger-nav-group');el('small',label,group);for(const k of keys){const item=pages.find(p=>p[0]===k);if(item)button(group,item[1],()=>setTab(k),{cls:k===tab?'active':''})}}
  const handlers={overview:overview,finance:finance,employees:employees,recruitment:recruitment,ownership:ownership,property:property,stock:stock,trade:trade,licenses:licenses,receipts:receipts,history:history,orders:orders,inbox:inbox,registry:registry};
  handlers[tab](root,b);lock();
 }
@@ -54,7 +60,7 @@ function overview(p,b){
  intro(p,b?b.name:'Personal ledger',b?b.description:'Manage your personal licenses, invitations and purchases.');
  const m=el('div',undefined,p,'metrics');
  if(b){metric(m,'Company status',b.status);metric(m,'Bank balance',b.balance===undefined?'Private':money(b.balance));metric(m,'Employees',vals(b.employees).length);metric(m,'Registered locations',vals(b.locations).length);
- let s=panel(p,'Company shortcuts');for(const [k,t] of [['finance','Finances'],['property','Property rights'],['stock','Storage'],['employees','Employees'],['recruitment','Employment & recruitment'],['trade','Trade']])button(actions(s),t,()=>setTab(k));
+ let s=panel(p,'Company shortcuts');const shortcuts=actions(s);for(const [k,t] of [['finance','Finances'],['property','Property rights'],['stock','Storage'],['employees','Employees'],['recruitment','Employment & recruitment'],['trade','Trade']])button(shortcuts,t,()=>setTab(k));
  hint(s,'Registration and licenses are available at a government registry. Property rights and stock ownership are separate.');
  if(b.status==='liquidating')hint(s,'Recovery ends '+new Date(Number(b.liquidate_until)*1000).toLocaleString()+'.');}
  else{metric(m,'Companies',vals(state.companies).length);metric(m,'Licenses',vals(state.personal).length);metric(m,'Invitations',vals(state.invites).length+vals(state.offers).length);metric(m,'Paid purchases',vals(state.orders).length)}
