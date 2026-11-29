@@ -74,12 +74,12 @@ MarketConfig={
 -- Phase 6A. Actual source stock, not regional shadow inventory.
 -- Depot coordinates are configurable first-pass placement points.
 MarketConfig.primary={
- heartlands_farm={point={x:1418.0,y:268.0,z:89.0},items={farm_wheat={rate=12,cap=480,ask=5},farm_milk={rate=3,cap=120,ask=9}}},
- annesburg_mine={point={x:2789.5,y:1342.6,z:71.3},items={coal={rate=8,cap=320,ask=12},iron_ore={rate=6,cap=240,ask=15},gather_stone={rate=5,cap=200,ask=7}}},
- strawberry_mill={point={x:-1789.66,y:-387.918,z:159.32},items={wood={rate=8,cap=320,ask=10}}},
- rhodes_plantation={point={x:1340.3,y:-1375.1,z:80.5},items={farm_cotton={rate=5,cap=200,ask=12}}},
- blackwater_fish={point={x:-733.6,y:-1232,z:43},items={gather_fish={rate=4,cap=160,ask=17}}},
- valentine_waterworks={point={x:-311.3,y:805.4,z:118.98},items={water={rate=7,cap=240,ask=9}}}
+ heartlands_farm={point={x=1418.0,y=268.0,z=89.0},items={farm_wheat={rate=12,cap=480,ask=5},farm_milk={rate=3,cap=120,ask=9}}},
+ annesburg_mine={point={x=2789.5,y=1342.6,z=71.3},items={coal={rate=8,cap=320,ask=12},iron_ore={rate=6,cap=240,ask=15},gather_stone={rate=5,cap=200,ask=7}}},
+ strawberry_mill={point={x=-1789.66,y=-387.918,z=159.32},items={wood={rate=8,cap=320,ask=10}}},
+ rhodes_plantation={point={x=1340.3,y=-1375.1,z=80.5},items={farm_cotton={rate=5,cap=200,ask=12}}},
+ blackwater_fish={point={x=-733.6,y=-1232,z=43},items={gather_fish={rate=4,cap=160,ask=17}}},
+ valentine_waterworks={point={x=-311.3,y=805.4,z=118.98},items={water={rate=7,cap=240,ask=9}}}
 }
 MarketConfig.merchants.heartlands_farm={region='valentine',name='Heartlands Farm',kind='production',products={'farm_wheat','farm_milk'}}
 MarketConfig.merchants.rhodes_plantation={region='rhodes',name='Rhodes Plantation',kind='production',products={'farm_cotton'}}

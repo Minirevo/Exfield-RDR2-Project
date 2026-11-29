@@ -28,6 +28,10 @@ jobs:
           for f in *.lua server/*.lua; do luac5.4 -p "$f"; done
           cd ../frontier_trade
           for f in *.lua server/*.lua; do luac5.4 -p "$f"; done
+          node --check html/app.js
+          luac5.4 -p client/market.lua
+          cd ../frontier_logistics
+          for f in server/*.lua; do luac5.4 -p "$f"; done
           cd ../frontier_shops
           for f in *.lua; do luac5.4 -p "$f"; done
           lua5.4 tests/rules.lua
