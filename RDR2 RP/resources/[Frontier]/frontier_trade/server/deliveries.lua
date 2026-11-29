@@ -342,5 +342,6 @@ command('frontierexchangeorder',function(src,character,args)
  local accountOk,a=economy:GetCharacterAccounts(src)
  if not accountOk or a.characterId~=character then return 'Bank unavailable' end
  local ok,result=exports.frontier_market:ExchangeOrder(src,args[1],args[2],args[3],tonumber(args[4]),tonumber(args[5]),args[6],a.bank.id)
+ if core:GetPlayerCharacterId(src)==character then TriggerClientEvent('frontier_trade:exchangeResult',src,tostring(result)) end
  return tostring(result)
 end)

@@ -139,7 +139,9 @@ exports('ExchangeSnapshot',function(src)
   result.history[#result.history+1]={cycle=row.cycle_key,at=row.at,items=items}
  end
  result.orders=Q([[SELECT id,merchant,item_id,direction,quantity,unit_minor,amount,state,receipt,issue FROM frontier_market_exchange_orders WHERE character_id=? ORDER BY created_at DESC LIMIT 15]],{who}) or {}
- result.licensed=GetResourceState('frontier_business')=='started' and B:VerifyLicense('character',who,'commerce')
+ result.businessReady=GetResourceState('frontier_business')=='started'
+ result.licensed=result.businessReady and B:VerifyLicense('character',who,'commerce')==true
+ result.commerceCompanies=result.businessReady and B:ExchangeCompanies(who) or {}
  result.wagons=GetResourceState('frontier_logistics')=='started' and exports.frontier_logistics:MarketExchangeWagons(src) or {}
  return true,result
 end)
@@ -158,7 +160,7 @@ exports('ExchangeOrder',function(src,kind,merchant,item,qty,quote,wagonId,person
    need(w and R.near({x=w.point.x,y=w.point.y,z=w.point.z,bucket=0},p.point,C.harbour.reach),'Bring an authorised stationary wagon to the depot; no active freight')
    typ,owner,account,wagon=w.ownerType,w.ownerId,w.account,w.id
   end
-  if kind=='buy' then need(GetResourceState('frontier_business')=='started' and B:VerifyLicense(typ,owner,'commerce'),'Commerce licence required for the selected owner')
+  if kind=='buy' then need(GetResourceState('frontier_business')=='started' and B:VerifyLicense(typ,owner,'commerce'),typ=='company' and 'Selected wagon company needs an active Commerce licence' or 'Personal Commerce licence required. Company licence requires that company\'s wagon.')
   else need(merchant==C.harbour.id and d.bid,'Only harbour exports are supported') end
   if kind=='export' and item:match('^farm_') then need(GetResourceState('frontier_business')=='started' and B:VerifyLicense(typ,owner,'agriculture'),'Agriculture licence required for the selected owner') end
   local pending=V("SELECT COUNT(*) FROM frontier_market_exchange_orders WHERE character_id=? AND state IN ('pay','goods','settle','refund')",{who});need(tonumber(pending)==0,'Previous exchange order still pending')

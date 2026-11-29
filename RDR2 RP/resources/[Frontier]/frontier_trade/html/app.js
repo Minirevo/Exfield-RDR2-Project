@@ -89,8 +89,9 @@ function render() {
     for (const node of [market, contracts, deliveries, prices, offers, sales]) if (!node.childElementCount) record(node, 'Keine Einträge.');
 }
 window.addEventListener('message', ({ data: event }) => {
-    if (event?.type === 'close') { document.body.hidden = true; state = null; return; }
+    if (event?.type === 'close') { document.body.hidden = true; state = null; byId('exchangeResult').textContent=''; return; }
     if (event?.type === 'status') { status(event.message); return; }
+    if (event?.type === 'exchangeResult') { byId('exchangeResult').textContent = event.message; refresh(); return; }
     if (event?.type !== 'snapshot') return;
     const oldFilter = byId('filter').value;
     state = event.data;
@@ -150,15 +151,34 @@ function renderExchange(){
  const sources=offers.filter(o=>o.kind==='buy').sort((a,b)=>a.price-b.price);
  const buyers=[...offers.filter(o=>o.kind==='export'),...rows(e.requests).filter(o=>o.item===exchangeItem)].sort((a,b)=>b.price-a.price);
  const best=sources.find(o=>Number(o.quantity)>0),bid=buyers[0];
- record(summary,(e.issue||'Real available inventory and funded requests')+' · '+(exchangeWagon?'Selected wagon owner licence checked at checkout':e.licensed?'Commerce licensed':'Personal Commerce licence required for purchases')+(best&&bid?' · Best quoted gross spread: '+dollars(Number(bid.price)-Number(best.price))+' / unit (not reserved)':''));
+ const selected=wagons.find(w=>w.id===exchangeWagon);
+ const licensed=selected?selected.licensed===true:e.licensed===true;
+ const companies=rows(e.commerceCompanies).map(c=>c.name);
+ const hint=selected?(selected.ownerType==='company'?'Company':'Personal')+' wagon · '+(licensed?'Commerce licence active':'Commerce licence not detected'):e.licensed?'Personal Commerce licence active':'Personal Commerce licence not detected';
+ record(summary,(e.issue||'Real available inventory and funded requests')+' · '+hint+(best&&bid?' · Best quoted gross spread: '+dollars(Number(bid.price)-Number(best.price))+' / unit (not reserved)':''));
+ if(!selected&&!e.licensed&&companies.length)record(summary,'Licensed company: '+companies.join(', ')+'. Bring its stationary authorised company wagon to the depot, refresh and select it under Cargo. Company licences do not cover your personal satchel.');
+ if(!e.businessReady)record(summary,'Business service unavailable; licences cannot be verified.');
+ if(!licensed&&!companies.length&&e.businessReady)record(summary,'Check Personal → Personal licenses at the registry; refresh after the licence purchase is complete.');
  function line(parent,o){
   const n=record(parent,o.name+' · '+o.region+' | '+dollars(o.price)+' / unit | '+(o.kind==='export'?'Standing export offer':o.quantity+' units'));
   if(o.point)n.append(button('Mark depot',()=>nui('exchangeWaypoint',o.point)));
   if(o.kind==='buy'||o.kind==='export'){
-   if(o.kind==='buy'&&((!e.licensed&&!exchangeWagon)||Number(o.quantity)<1))return;
-   const qty=document.createElement('input');qty.type='number';qty.min='1';qty.max=String(o.kind==='export'?500:Math.min(500,Number(o.quantity)));qty.value='1';qty.setAttribute('aria-label','Quantity');
+   // Never hide purchase controls based on a cached licence result.
+   // Actual permission is checked again on the server at checkout.
+   const qty=document.createElement('input');qty.type='number';qty.min='1';qty.max=String(o.kind==='export'?500:Math.max(1,Math.min(500,Number(o.quantity))));qty.value='1';qty.setAttribute('aria-label','Quantity');
    const total=document.createElement('span');const update=()=>{total.textContent=' '+dollars(Number(qty.value)*Number(o.price))};qty.oninput=update;update();
-   n.append(qty,total,button(o.kind==='buy'?'Buy at depot':'Export at harbour',()=>{if(qty.reportValidity())submit('exchangeOrder',[o.kind,o.merchant,o.item,qty.value,String(o.price),...(exchangeWagon?[exchangeWagon]:[])])}));
+   const purchase=button(o.kind==='buy'?'Buy at depot':'Export at harbour',()=>{
+    if(qty.reportValidity()){
+     byId('exchangeResult').textContent='Submitting order — server will verify licence, location and stock.';
+     submit('exchangeOrder',[o.kind,o.merchant,o.item,qty.value,String(o.price),...(exchangeWagon?[exchangeWagon]:[])]);
+    }
+   });
+   const unavailable=o.kind==='buy'&&Number(o.quantity)<1;
+   purchase.disabled=unavailable;qty.disabled=unavailable;
+   n.append(qty,total,purchase);
+   if(unavailable)n.append(document.createTextNode(' · Out of stock'));
+   else if(o.kind==='buy'&&!licensed)n.append(document.createTextNode(' · Commerce licence must be verified at checkout'));
+   if(selected&&((o.kind==='buy'&&!selected.canBuy)||(o.kind==='export'&&!selected.canExport)))n.append(document.createTextNode(' · Check wagon permissions'));
   }else n.append(document.createTextNode(' · Funded demand; use existing Trade / Jobs. Commercial reservations not enabled here yet.'));
  }
  sources.forEach(o=>line(buys,o));buyers.forEach(o=>line(sells,o));

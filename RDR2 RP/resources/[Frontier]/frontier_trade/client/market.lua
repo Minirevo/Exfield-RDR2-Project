@@ -81,3 +81,8 @@ RegisterNUICallback('exchangeWaypoint',function(d,cb)
  end)
  cb({ok=ok})
 end)
+
+RegisterNetEvent('frontier_trade:exchangeResult',function(message)
+ if source~=65535 or not focused then return end
+ SendNUIMessage({type='exchangeResult',message=tostring(message)})
+end)

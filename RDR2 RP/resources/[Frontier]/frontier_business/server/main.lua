@@ -352,7 +352,11 @@ exports('CanUseProperty',function(id,who,sid,perm)
  local g=S('SELECT * FROM fb_locations WHERE company_id=? AND property_id=?',{id,sid});return g and propertyOwner(g.grantor,sid) and decode(g.rights)[perm]==true or false
 end)
 exports('GetCompanyAccount',function(id,who,perm) local b=company(id);if ready and allowed(b,who,perm) then return account(b) end end)
-exports('VerifyLicense',function(typ,id,category) local l=ready and S('SELECT * FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=?',{typ,id,category});return l and tonumber(l.active)==1 or false end)
+exports('VerifyLicense',function(typ,id,category)
+ -- Test the flag in SQL; oxmysql may decode BOOLEAN as true or as 1.
+ if not ready or (typ~='character' and typ~='company') or type(id)~='string' or not C.licenses[category] then return false end
+ return S('SELECT category FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=? AND active=1',{typ,id,category})~=nil
+end)
 
 -- Physical fixtures are ordinary Property furniture; only their stock and commercial ownership live here.
 local function fixture(id) if type(id)=='string' then return S('SELECT * FROM fb_fixtures WHERE id=?',{id}) end end
@@ -756,4 +760,19 @@ exports('PayStableCompanyHorse',function(id)
  local p=decode(j.payload);local b=company(p.ownerId)
  if p.ownerType~='company' or not b or account(b)~=tonumber(j.account) then return false,'invalid_account' end
  return eco:DebitAccount(account(b),tonumber(j.amount),{key='horse:'..id..':pay',reason='Company horse purchase',reference=id})
+end)
+
+-- Read-only licence hints for the exchange; only authorised companies.
+exports('ExchangeCompanies',function(who)
+ if GetInvokingResource()~='frontier_market' or not ready or type(who)~='string' then return {} end
+ local out={}
+ for _,b in ipairs(Q([[SELECT DISTINCT c.id,c.name,c.status FROM fb_companies c
+ LEFT JOIN fb_shares s ON s.company_id=c.id LEFT JOIN fb_employees e ON e.company_id=c.id
+ WHERE c.status='active' AND (s.character_id=? OR e.character_id=?)]],{who,who}) or {}) do
+  if allowed(b,who,'trade') then
+   local l=S("SELECT category FROM fb_licenses WHERE owner_type='company' AND owner_id=? AND category='commerce' AND active=1",{b.id})
+   if l then out[#out+1]={name=b.name} end
+  end
+ end
+ return out
 end)

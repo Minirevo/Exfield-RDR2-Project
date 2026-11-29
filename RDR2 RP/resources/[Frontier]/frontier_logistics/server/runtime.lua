@@ -155,8 +155,12 @@ exports('MarketExchangeWagons',function(src)
  if GetInvokingResource()~='frontier_market' or not L.ready then return {} end
  local out={}
  for _,w in ipairs(L.ownerWagons(src)) do
-  local a=exchangeWagon(src,w,'buy') or exchangeWagon(src,w,'export')
-  if a then out[#out+1]={id=a.id,name=a.name,ownerType=a.ownerType} end
+  local buy=exchangeWagon(src,w,'buy')
+  local sell=exchangeWagon(src,w,'export')
+  local a=buy or sell
+  if a then out[#out+1]={id=a.id,name=a.name,ownerType=a.ownerType,
+   licensed=L.B:VerifyLicense(a.ownerType,a.ownerId,'commerce')==true,
+   canBuy=buy~=nil,canExport=sell~=nil} end
  end
  return out
 end)
