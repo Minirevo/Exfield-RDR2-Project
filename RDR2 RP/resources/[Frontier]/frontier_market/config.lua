@@ -146,3 +146,9 @@ MarketConfig.specialty={pollSeconds=30,caps={
  tool={units=20,identical=6,budget=18000},
  horse={units=4,identical=2,budget=30000}
 }}
+
+-- Separate saved specialty spending from everyday grocery wallets; this avoids
+-- permanent inability to afford high-value items in small towns.
+MarketConfig.specialty.wallet={initial=10000,hourlyPer100=300,minimumHourly=150,cap=20000}
+MarketConfig.specialty.everyday={interval=120,maxBatch=10,minBatch=5,unitsPer100=10,minDaily=10,pricePremium=1.15,
+ items={bread=true,water=true,meat=true,flour=true,gather_fish=true,farm_milk=true}}
