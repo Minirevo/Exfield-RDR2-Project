@@ -138,3 +138,11 @@ MarketConfig.commercial={matchTicks=1,maxQuantity=250,freightWait=900,freightPic
 -- Phase 7: wall-clock company matching; simulation ages remain unchanged.
 MarketConfig.commercial.pollSeconds=30
 MarketConfig.commercial.matchBatch=30
+
+-- Specialty demand caps are per region per real UTC day, not per simulation tick.
+-- Wallet spending is still constrained by real NPC population balances.
+MarketConfig.specialty={pollSeconds=30,caps={
+ weapon={units=8,identical=3,budget=35000},
+ tool={units=20,identical=6,budget=18000},
+ horse={units=4,identical=2,budget=30000}
+}}
