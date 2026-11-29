@@ -250,6 +250,30 @@ function render() {
     el('drops').replaceChildren(...drops.map((item) => makeButton(item.name + ' × ' + item.quantity + ' aufheben', () => submit('pickup', { drop: item.id }), disabled)));
     el('retry').hidden = !retry;el('retry').disabled = Boolean(waiting);el('refresh').disabled = disabled;el('sort').disabled = disabled;
 }
+function weaponDetails(item,m){
+ const root=el('details');root.replaceChildren();const make=(tag,text,parent,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=String(text);if(cls)n.className=cls;if(parent)parent.append(n);return n};
+ const nice=k=>String(k).replaceAll('_',' ').replaceAll(':',' · ').replace(/^./,x=>x.toUpperCase());
+ const panel=make('div',null,root,'weapon-inspection'),portrait=make('div',null,panel,'weapon-portrait');portrait.append(itemIcon(item));
+ make('small',(m.crafted?'Handcrafted':'Standard weapon')+' · '+weight(item.grams*item.quantity),panel);
+ const metrics=make('div',null,panel,'weapon-metrics');
+ for(const [label,value] of [['Quality',m.quality!=null?m.quality+'/100':'—'],['Condition',m.condition!=null?m.condition+'%':'—'],['Stored rounds',m.loaded??0],['Dirt',(m.dirt??0)+'%']]){
+  const c=make('div',null,metrics,'weapon-metric');make('small',label,c);make('strong',value,c);
+ }
+ const section=(title)=>{const c=make('section',null,panel,'weapon-group');make('h3',title,c);return c};
+ const pairs=(c,entries)=>{const dl=make('dl',null,c);for(const [k,v] of entries){if(v===undefined||v===null||v==='')continue;const row=make('div',null,dl,'stat-row');make('dt',k,row);make('dd',v,row)}};
+ if(m.craftStats&&typeof m.craftStats==='object'){
+  const c=section('Craft attributes');
+  for(const [k,label,live] of [['durability','Durability',true],['reload','Ammo retrieval',true],['handling','Handling',false],['service','Serviceability',false],['weight','Weight index',false]]){
+   if(m.craftStats[k]==null||!Number.isFinite(Number(m.craftStats[k])))continue;
+   const v=Number(m.craftStats[k]),r=make('div',null,c,'weapon-stat'),line=make('div',null,r,'stat-row');make('span',label+(live?'':' · planned'),line);make('strong',v+'%',line,live?(v>100?'positive':v<100?'negative':''):'');const bar=make('div',null,r,'weapon-track');make('i',null,bar,live?'':'planned').style.width=Math.max(0,Math.min(100,v/180*100))+'%';
+  }
+  make('small','100% = standard. Only durability and ammunition retrieval currently affect gameplay. Weight index does not change inventory weight.',c,'planned-note');
+ }
+ if(m.materials&&Object.keys(m.materials).length)pairs(section('Workshop materials'),Object.entries(m.materials).map(([k,v])=>[nice(k),nice(v)]));
+ if(m.cosmetics&&Object.keys(m.cosmetics).length){const c=section('Appearance'),details=make('details',null,c);make('summary','View finishes & engravings',details);pairs(details,Object.entries(m.cosmetics).map(([k,v])=>[nice(k),v]))}
+ if(m.stageQuality&&Object.keys(m.stageQuality).length){const c=section('Workmanship'),details=make('details',null,c);make('summary','Crafting stage results',details);pairs(details,Object.entries(m.stageQuality).map(([k,v])=>[k,v+'/100']))}
+ const history=section('Service & provenance');pairs(history,[['Manufacturer',m.manufacturer],['Shots fired',m.shotsFired??0],['Services',m.serviceCount??0]]);if(item.instance)make('small','Serial: '+item.instance,history,'serial');
+}
 function renderSelection(){
     const disabled=Boolean(waiting||retry);
     const box = selection && data[selection.side];
@@ -260,7 +284,7 @@ function renderSelection(){
         const personal = selection.side === 'player';
         el('item').textContent = item.name;
         el('description').textContent = item.description;
-        const m=meta(item);el('details').textContent=[weight(item.grams*item.quantity),item.category,m.material,m.species,m.quality!=null?'Quality '+m.quality+'/100':null,m.condition!=null?'Condition '+m.condition+'%':null,m.uses!=null?'Durability '+m.uses+'/'+m.maxUses:null,m.manufacturer?'Made by '+m.manufacturer:null,m.customName?'Name: '+m.customName:null,m.crafted?'Handcrafted':null,m.cosmetics&&Object.keys(m.cosmetics).length?'Appearance: '+Object.entries(m.cosmetics).map(([k,v])=>k.replace(':',' ')+': '+v).join(', '):null,m.shotsFired!=null?'Lifetime shots '+m.shotsFired:null,['longgun','sidearm'].includes(item.classification)?'Dirt '+(m.dirt||0)+'%':null,m.serviceCount?'Services '+m.serviceCount:null,m.craftStats?'Craft attributes '+Object.entries(m.craftStats).map(([k,v])=>k+' '+v+'%').join(', '):null,['longgun','sidearm'].includes(item.classification)&&item.instance?'Serial '+item.instance:null,['longgun','sidearm'].includes(item.classification)?'Stored rounds '+(m.loaded||0):null].filter(Boolean).join(' · ');
+        const m=meta(item),weapon=['longgun','sidearm'].includes(item.classification);if(weapon)weaponDetails(item,m);else el('details').textContent=[weight(item.grams*item.quantity),item.category,m.material,m.species,m.quality!=null?'Quality '+m.quality+'/100':null,m.condition!=null?'Condition '+m.condition+'%':null,m.uses!=null?'Durability '+m.uses+'/'+m.maxUses:null,m.manufacturer?'Made by '+m.manufacturer:null,m.customName?'Name: '+m.customName:null,m.crafted?'Handcrafted':null,m.cosmetics&&Object.keys(m.cosmetics).length?'Appearance: '+Object.entries(m.cosmetics).map(([k,v])=>k.replace(':',' ')+': '+v).join(', '):null,m.shotsFired!=null?'Lifetime shots '+m.shotsFired:null,['longgun','sidearm'].includes(item.classification)?'Dirt '+(m.dirt||0)+'%':null,m.serviceCount?'Services '+m.serviceCount:null,m.craftStats?'Craft attributes '+Object.entries(m.craftStats).map(([k,v])=>k+' '+v+'%').join(', '):null,['longgun','sidearm'].includes(item.classification)&&item.instance?'Serial '+item.instance:null,['longgun','sidearm'].includes(item.classification)?'Stored rounds '+(m.loaded||0):null].filter(Boolean).join(' · ');
         el('quantity').value=Math.min(Number(el('quantity').value)||1,item.quantity);
         el('quantity').max = item.quantity;
         el('recipient-field').hidden = !personal;
@@ -271,7 +295,7 @@ function renderSelection(){
             give: personal && item.transfer && el('recipient').options.length > 0,
             drop: personal && item.drop, store: personal && Boolean(data.storage) && item.store,
             retrieve: selection.side==='storage', beltStore: personal&&item.beltEligible&&Boolean(data.belt), beltRetrieve: selection.side==='belt',
-            equipmentStore: personal&&Boolean(data.equipment)&&['longgun','sidearm','ammo'].includes(item.classification), equipmentRetrieve: selection.side==='equipment',
+            equipmentStore: personal&&Boolean(data.equipment)&&['longgun','sidearm','ammo'].includes(item.classification), equipmentRetrieve: selection.side==='equipment', weaponClean: weapon&&['player','equipment'].includes(selection.side)&&Number(m.dirt)>0,
         };
         for (const button of buttons) {
             button.hidden = !allowed[button.dataset.action];
@@ -318,6 +342,7 @@ function itemAction(action) {
     if (!selection || waiting || retry) return;
     const item = itemAt(data[selection.side], selection.slot);
     if (!item) return;
+    if(action==='weaponClean'){submit('weaponClean',{side:selection.side,slot:selection.slot,instance:item.instance});return}
     if(action==='equipmentStore'||action==='equipmentRetrieve'){transfer(selection,action==='equipmentStore'?'equipment':'player',null,Number(el('quantity').value));return}
     if(action==='equip'){submit('equip',{side:selection.side,slot:selection.slot});return}
     const payload = { slot: selection.slot };
