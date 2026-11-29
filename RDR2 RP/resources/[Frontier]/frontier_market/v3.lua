@@ -157,7 +157,8 @@ local function population(reg,cycle,due)
   local rate=p.demand
   if p.category=='industrial' then rate=rate*.20 elseif p.category=='durable' then rate=rate*.12 end
   local factor=MarketRetailRules.demandProfile('n:'..epoch,reg,1,C.demandPattern)
-  local demand=R.demand(C.regions[reg].population,rate,factor,900,epoch%96)
+  local stride=p.category=='industrial' and 4 or p.category=='durable' and 24 or 1
+  local demand=epoch%stride==0 and R.demand(C.regions[reg].population,rate,factor,900*stride,math.floor(epoch/stride)%(96/stride)) or 0
   local allocation,_,remaining=R.allocate(offers[item],demand,budget,epoch+i);budget=remaining
   for _,line in ipairs(allocation) do
    local o,n=line.offer,line.quantity;local amount=n*o.price
@@ -182,7 +183,7 @@ local function task(r)
  elseif r.kind=='prices' then MarketRetail.refreshPrices('n:'..math.floor(due/900)) end
  -- No offline catch-up. Stable original due key survives a failed acknowledgement.
  local period=tonumber(r.interval_seconds);local nextDue=R.nextDue(os.time(),period,due%period)
- need(U('UPDATE frontier_market_v3_tasks SET due_at=? WHERE task_key=? AND due_at=?',{nextDue,r.task_key,due})~=nil,'Scheduler acknowledgement failed')
+ need(U('UPDATE frontier_market_v3_tasks SET due_at=?,next_attempt=0 WHERE task_key=? AND due_at=?',{nextDue,r.task_key,due})~=nil,'Scheduler acknowledgement failed')
 end
 function MarketV3.step()
  if os.time()<nextPass then return end
@@ -191,15 +192,16 @@ function MarketV3.step()
  local ok,e=pcall(function()
   MarketV3.initialize()
   auctions()
-  local rows=need(Q('SELECT * FROM frontier_market_v3_tasks WHERE due_at<=? ORDER BY due_at,task_key LIMIT ?',{os.time(),C.v3.taskBatch}),'Task queue unavailable')
-  stats.queueDue=#rows
+  local rows=need(Q('SELECT * FROM frontier_market_v3_tasks WHERE due_at<=? AND next_attempt<=? ORDER BY due_at,task_key LIMIT ?',{os.time(),os.time(),C.v3.taskBatch}),'Task queue unavailable')
+  stats.queueDue=#rows;stats.oldestDueLag=#rows>0 and math.max(0,os.time()-tonumber(rows[1].due_at)) or 0
   for _,r in ipairs(rows) do
    local done,why=pcall(task,r)
    if done then stats.tasks=stats.tasks+1 else
     stats.failed=stats.failed+1
     -- Retain the original cycle for replay; stop this pass to avoid repeated
     -- execution under a database outage.
-    print('[frontier_market/v3] '..r.task_key..': '..tostring(why));break
+    U('UPDATE frontier_market_v3_tasks SET next_attempt=? WHERE task_key=? AND due_at=?',{os.time()+60,r.task_key,r.due_at})
+    print('[frontier_market/v3] '..r.task_key..': '..tostring(why))
    end
    if GetGameTimer()-started>=500 then break end
    Wait(0)
