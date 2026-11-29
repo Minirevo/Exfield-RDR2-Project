@@ -75,6 +75,7 @@ function MarketCommercial.step(cycle,now)
   local ok,reason=MarketCommercial.match(r,key)
   diagnostics[r.id]={id=r.id,buyer=r.buyer_id,item=r.item_id,remaining=tonumber(r.remaining),reason=reason,matched=ok,at=now}
  end
+ nextMatch=os.time()+interval
  for id,d in pairs(diagnostics) do if now-d.at>600 then diagnostics[id]=nil end end
 end
 function MarketCommercial.diagnostics()
