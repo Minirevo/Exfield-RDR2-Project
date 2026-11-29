@@ -3,9 +3,9 @@ local balances=nil
 local seq,requested=0,0
 local showVorp=true
 local menuHidden=false
-local restoreRadar=false
+local restoreRadar,restoreHud=false,false
 local lastMenu=0
-local truth
+local function truth(v) return v==true or v==1 end
 local function menuOpen()
  if truth(IsNuiFocused()) then return true end
  if GetResourceState('frontier_wheel')=='started' then
@@ -16,10 +16,10 @@ local function menuOpen()
 end
 local function restore()
  if restoreRadar and type(DisplayRadar)=='function' then DisplayRadar(true) end
- restoreRadar=false;menuHidden=false
+ if restoreHud and type(DisplayHud)=='function' then DisplayHud(true) end
+ restoreRadar,restoreHud=false,false;menuHidden=false
 end
 
-truth=function(v) return v==true or v==1 end
 local function playing() return LocalPlayer.state.IsInSession==true end
 local function active() return ready and enabled and playing() end
 exports('IsReplacingHud',active)
@@ -53,6 +53,8 @@ CreateThread(function()
     menuHidden=true
     restoreRadar=not truth(IsRadarHidden()) and type(DisplayRadar)=='function'
     if restoreRadar then DisplayRadar(false) end
+    restoreHud=not truth(IsHudHidden()) and type(DisplayHud)=='function'
+    if restoreHud then DisplayHud(false) end
     SendNUIMessage({type='hide'})
    end
   elseif menuHidden and (not playing() or now-lastMenu>=200) then
