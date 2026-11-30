@@ -76,15 +76,15 @@ proc: BEGIN
  WHERE s.id=p_shift AND s.worker=p_worker FOR UPDATE;
  IF v_contract IS NULL OR v_state<>'active' OR p_count<1 OR p_count>100 OR p_bonus>100
  OR NOT EXISTS(SELECT 1 FROM frontier_gather_claims g WHERE g.id=p_claim AND g.character_id=p_worker AND g.phase=0
- AND JSON_UNQUOTE(JSON_EXTRACT(g.payload,'$.employment'))=p_shift
- AND JSON_UNQUOTE(JSON_EXTRACT(g.payload,'$.item'))=p_item
+ AND CONVERT(JSON_UNQUOTE(JSON_EXTRACT(g.payload,'$.employment')) USING ascii) COLLATE ascii_bin=p_shift
+ AND CONVERT(JSON_UNQUOTE(JSON_EXTRACT(g.payload,'$.item')) USING ascii) COLLATE ascii_bin=p_item
  AND JSON_EXTRACT(g.payload,'$.count')=p_count)
  OR NOT ((v_prof='logging' AND p_merchant='strawberry_mill' AND p_item='wood') OR
  (v_prof='mining' AND ((p_merchant='annesburg_mine' AND p_item IN ('coal','iron_ore','gather_stone')) OR
  (p_merchant='annesburg_metals' AND p_item IN ('gather_copper_ore','gather_gold_ore'))))) THEN
   ROLLBACK;SELECT 'invalid_work' AS code;LEAVE proc;
  END IF;
- SET v_added=LEAST(300,GREATEST(0,CAST(p_at AS SIGNED)-v_last));
+ SET v_added=LEAST(300,GREATEST(0,CAST(p_at AS SIGNED)-CAST(v_last AS SIGNED)));
  SET v_pay=IF(v_kind='permanent',FLOOR((v_seconds+v_added)*v_hourly/3600)+v_bonus+p_bonus*p_count,0);
  IF v_pay>v_budget OR (v_kind='temporary' AND v_total>=v_quota) THEN
   ROLLBACK;SELECT 'shift_limit' AS code;LEAVE proc;
