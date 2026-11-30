@@ -51,7 +51,13 @@ local function manufacture(cycle,id,p,r)
  -- Input contracts also use the normal Trade system, including player priority.
  for item,d in pairs(p.inputs) do MarketRetail.procureInput(cycle,id,item,d) end
  if S("SELECT id FROM frontier_market_manufacture WHERE merchant=? AND (cycle_key=? OR state='pending') LIMIT 1",{id,cycle}) then return end
- local batches=R.batches(counts,r,wanted-(counts[r.output] or 0),R.capacity(C.tickSeconds,r,p))
+ local capacity=R.capacity(C.tickSeconds,r,p)
+ local due=type(cycle)=='string' and tonumber(cycle:match('^v3:(%d+)$'))
+ if due and GetResourceState('frontier_jobs')=='started' then
+  local output=exports.frontier_jobs:MarketIndustryOutput(id,r.output,due-C.v3.productionSeconds,due) or 0
+  capacity=math.max(0,capacity-math.floor(output/r.quantity))
+ end
+ local batches=R.batches(counts,r,wanted-(counts[r.output] or 0),capacity)
  if batches<1 then return end
  local inputs={}
  for item,n in pairs(r.inputs) do inputs[item]=n*batches end

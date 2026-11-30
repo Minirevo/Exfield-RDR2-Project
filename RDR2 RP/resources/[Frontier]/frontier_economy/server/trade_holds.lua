@@ -319,7 +319,7 @@ end)
 Economy.Export('EmploymentPayment',function(resource,id,phase)
  if resource~='frontier_jobs' or not validReference(id) or not ({funding=true,paying=true,refunding=true})[phase] then return false,'forbidden' end
  local ok,s=Economy.Db('single',[[SELECT s.* FROM frontier_employment_shifts s
- JOIN frontier_economy_accounts a ON a.id=s.bank_id AND a.owner_type='market_merchant' AND a.owner_id=s.employer AND a.account_type='bank' AND a.currency='USD'
+ JOIN frontier_economy_accounts a ON a.id=s.bank_id AND a.owner_type='market_merchant' AND a.owner_id=CASE WHEN LEFT(s.employer,4)='ind_' THEN SUBSTRING(s.employer,5) ELSE s.employer END AND a.account_type='bank' AND a.currency='USD'
  JOIN frontier_economy_accounts c ON c.id=s.cash_id AND c.owner_type='character' AND c.owner_id=s.worker AND c.account_type='cash' AND c.currency='USD'
  WHERE s.id=? AND s.state=?]],{id,phase})
  if not ok then return false,s end

@@ -115,6 +115,7 @@ local function labour(src,skill,batches,key)
  return exports.frontier_needs:CanWork(src,skill,batches)
 end
 local function start(src,st,p,owns,d,key)
+ if GetResourceState('frontier_jobs')=='started' and exports.frontier_jobs:IndustrialDuty(src) then error('End industrial duty before private station production',0) end
  local who=cid(src);local r=C.recipes[d.recipe];local n=tonumber(d.batches)
  check(r and r.station==p.kind and n and n%1==0 and n>=1 and n<=C.maxBatches,'Invalid recipe or batch count')
  check(d.mode=='manual' or d.mode=='npc','Invalid production mode')
@@ -153,6 +154,49 @@ local function start(src,st,p,owns,d,key)
  U("INSERT INTO frontier_production_station_jobs(id,station_id,actor,mode,state,payload,created_at) VALUES(?,?,?,?,'queued',?,?)",{key,st.id,who,d.mode,json.encode(payload),now()})
  if not npc then intents[key]=src end
  return 'Order submitted'
+end
+-- Use the existing timing, client QTE and server strike validation.
+local function industrialStart(src)
+ check(GetResourceState('frontier_jobs')=='started','Employment unavailable')
+ local ok,a=exports.frontier_jobs:IndustrialAssignment(src);check(ok,a)
+ check(not work[src] and not characterBusy(a.worker),'Finish current production first')
+ local r=C.recipes[a.recipe]
+ check(r and not r.quality and not r.manualOnly and r.output==a.output and r.quantity==a.quantity and r.skill==a.profession,'Employer recipe unavailable')
+ local fit,why=labour(src,r.skill,1);check(fit,why)
+ local counts=Q('SELECT item_id,quantity-reserved AS available FROM frontier_stock_quantities WHERE container_id=?',{'mkt_'..a.merchant}) or {}
+ local stock={};for _,v in ipairs(counts)do stock[v.item_id]=tonumber(v.available) or 0 end
+ for item,n in pairs(r.inputs)do check((stock[item] or 0)>=n,'Employer needs '..item..'; try again after supplies arrive') end
+ local got,skill=K:GetSkill(src,r.skill);check(got,'Skill unavailable')
+ local roundMs,sweepMs,width=R.timing(r,skill.level)
+ local targets={};for i=1,r.rounds do targets[i]=math.random(25,75)/100 end
+ local key=uuid();local w={id=key,actor=a.worker,industrial=a,ms=roundMs*#targets,rounds=r.rounds,roundMs=roundMs,sweepMs=sweepMs,width=width,targets=targets,scores={}}
+ check(cid(src)==a.worker,'Character changed')
+ w.started=GetGameTimer()+500;work[src]=w;views[src]=nil
+ TriggerClientEvent(E..'work',src,{id=key,label=r.name..' · Company work',leadMs=500,ms=w.ms,targets=targets,rounds=r.rounds,batches=1,roundMs=roundMs,sweepMs=sweepMs,width=width,kind=r.station})
+end
+RegisterCommand('industry',function(src)
+ if src>0 then run(src,function()industrialStart(src)end) end
+end,false)
+exports('EmploymentProductionBusy',function(who)
+ if GetInvokingResource()~='frontier_jobs' then return false end
+ for _,w in pairs(work)do if w.actor==who and w.industrial then return true end end
+ return false
+end)
+local function finishIndustrial(src,w)
+ local elapsed=GetGameTimer()-w.started
+ if elapsed<w.ms then return end
+ if elapsed>w.ms+12000 then clearWork(src,'Work interrupted');return end
+ local ok,a=exports.frontier_jobs:IndustrialAssignment(src)
+ if not ok or a.shift~=w.industrial.shift or a.recipe~=w.industrial.recipe or a.worker~=w.actor then clearWork(src,ok and 'Duty changed' or a);return end
+ local r=C.recipes[a.recipe]
+ local score=R.batchScore(w.scores,1,w.rounds)
+ local bonus=math.floor(a.bonus*(.5+.5*score))
+ local paid,why=labour(src,r.skill,1,w.id);if not paid then clearWork(src,tostring(why));return end
+ local rows=Q('CALL frontier_employment_industry_finish(?,?,?,?,?,?,?,?,?)',{w.id,a.shift,a.worker,a.merchant,r.skill,json.encode(r.inputs),r.output,r.quantity,bonus})
+ local code=rows and rows[1] and rows[1][1] and rows[1][1].code
+ if code=='ok' then
+  clearWork(src,'Completed: '..r.name..' · '..r.quantity..' units to company stock · +'..bonus..' cents bonus')
+ else clearWork(src,'Production not completed: '..tostring(code or 'database_error')..'. No ingredients consumed by a rejected transaction.') end
 end
 local function action(src,st,p,owns,manage,name,d,key)
  local who=cid(src)
@@ -249,6 +293,7 @@ end)
 RegisterNetEvent(E..'finish',function(k)
  local src=source;local w=work[src];if not w or w.id~=k then return end
  run(src,function()
+  if w.industrial then return finishIndustrial(src,w) end
   local j=job(k);local st=j and row(j.station_id)
   if not j or j.state~='manual' or j.actor~=cid(src) then clearWork(src,'Work unavailable');return end
   local d=json.decode(j.payload);local p=st and canUse(src,st)
@@ -267,7 +312,7 @@ RegisterNetEvent(E..'finish',function(k)
 end)
 RegisterNetEvent(E..'cancel',function(k)
  local src=source;local w=work[src];if not w or w.id~=k then return end
- run(src,function()local j=job(k);if j and j.state=='manual' then state(j,'return','Manual work cancelled') end;clearWork(src,'Ingredients will be returned')end)
+ run(src,function()if w.industrial then clearWork(src,'Company work cancelled; no ingredients consumed');return end;local j=job(k);if j and j.state=='manual' then state(j,'return','Manual work cancelled') end;clearWork(src,'Ingredients will be returned')end)
 end)
 local function step(j)
  local st=row(j.station_id);local d=json.decode(j.payload)
@@ -361,3 +406,25 @@ RegisterCommand('productiondiagnostics',function(src)
  end
  report('Do not delete pending jobs or change recorded routes. Restore authorization or storage capacity to recover.')
 end,false)
+
+CreateThread(function()
+ local hasJournal=false;local nextCheck=0
+ while true do
+  Wait(5000)
+  for src,w in pairs(work)do if w.industrial and (cid(src)~=w.actor or GetGameTimer()-w.started>w.ms+12000) then clearWork(src,'Company work interrupted') end end
+  if not hasJournal and now()>=nextCheck then
+   nextCheck=now()+60
+   local ok,n=pcall(MySQL.scalar.await,[[SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='frontier_employment_industry_xp']])
+   hasJournal=ok and tonumber(n)==1
+  end
+  if hasJournal then
+   local ok,err=pcall(function()
+    for _,v in ipairs(Q('SELECT id,worker,skill FROM frontier_employment_industry_xp WHERE applied=0 ORDER BY id LIMIT 20') or {})do
+     local granted=K:GrantXP(v.worker,v.skill,20,v.id)
+     if granted then U('UPDATE frontier_employment_industry_xp SET applied=1 WHERE id=?',{v.id}) end
+    end
+   end)
+   if not ok then print('[frontier_production/industry] '..tostring(err)) end
+  end
+ end
+end)

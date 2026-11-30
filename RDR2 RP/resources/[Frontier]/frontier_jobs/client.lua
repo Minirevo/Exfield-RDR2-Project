@@ -22,6 +22,7 @@ RegisterNetEvent(E..'notice',function(msg)
 end)
 RegisterNetEvent(E..'close',function() if source==65535 then close() end end)
 RegisterNUICallback('close',function(_,cb) close();cb({ok=true}) end)
+RegisterNUICallback('industryStart',function(_,cb) if not opened then cb({ok=false});return end;close();cb({ok=true});ExecuteCommand('industry') end)
 RegisterNUICallback('action',function(d,cb)
  if opened and ticket then TriggerServerEvent(E..'action',ticket,d.op,d.data or {});cb({ok=true}) else cb({ok=false}) end
 end)

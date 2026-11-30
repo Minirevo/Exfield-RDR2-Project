@@ -82,6 +82,7 @@ function employment(p){
   if(a.state==='active')btn(b,'End duty & collect pay',()=>send('v2End'));
   else btn(b,'Refresh settlement',()=>send('refresh'));
   if(a.site)waypoint(b,a.site);
+  if(a.industrial&&a.state==='active'){btn(b,'Start production batch',()=>post('industryStart').catch(()=>{$('status').textContent='Unable to start production.'}));el('p','Work at the employer location. Company materials and output stay in company stock.',x).className='meta';}
   el('p',Math.floor(Number(a.work_seconds||0)/60)+' verified work minutes',x).className='meta';
  }
  const contracts=MarketWorkFilters.list(e.contracts);
@@ -108,7 +109,7 @@ function employers(p){
  el('p',at?'Choose a position at this employer.':'Choose an employer and mark the hiring location. Contracts must be signed at the foreman.',p);
  const list=el('div',undefined,p);list.className='job-directory';
  for(const v of directory.filter(v=>!at||v.site===data.place)){
-  const x=article(list,v.name,v.location,v.profession==='clay'?'Clay and sand':v.profession.replace(/_/g,' ')),controls=actions(x);
+  const x=article(list,v.name,v.location,(v.industrial?'Production · ':'')+(v.profession==='clay'?'Clay and sand':v.profession.replace(/_/g,' '))),controls=actions(x);
   waypoint(controls,v.site);
   if(!at&&vacancies.some(r=>r.site===v.site))btn(controls,selectedEmployer===v.site?'Hide positions':'View positions',()=>{selectedEmployer=selectedEmployer===v.site?'':v.site;render();if(selectedEmployer)document.querySelector('.directory-selected')?.scrollIntoView({block:'nearest'})});
  }

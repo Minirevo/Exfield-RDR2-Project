@@ -49,3 +49,23 @@ JobsConfig.marketRegions={
  blackwater={name='Blackwater',state='West Elizabeth'},strawberry={name='Strawberry',state='West Elizabeth'},
  tumbleweed={name='Tumbleweed',state='New Austin'}
 }
+
+-- Industrial workplaces: provisional foreman positions.
+JobsConfig.industry={
+ ind_strawberry_sawmill={merchant='strawberry_sawmill',name='Strawberry Sawmill',profession='carpentry',recipe='saw',output='wooden_planks',quantity=3,quota=30,reward=160,point={x=-1777.66,y=-387.918,z=159.32}},
+ ind_strawberry_carpenter={merchant='strawberry_carpenter',name='Strawberry Carpenter',profession='carpentry',recipe='handle',output='prod_handle',quantity=2,quota=20,reward=160,point={x=-1765.66,y=-387.918,z=159.32}},
+ ind_saint_denis_foundry={merchant='saint_denis_foundry',name='Saint Denis Foundry',profession='metallurgy',recipe='smelt',output='iron_ingot',quantity=1,quota=10,reward=160,point={x=2706,y=-1440,z=45}},
+ ind_saint_denis_nailworks={merchant='saint_denis_nailworks',name='Saint Denis Nail Works',profession='blacksmithing',recipe='nails',output='prod_nails',quantity=8,quota=80,reward=160,point={x=2718,y=-1440,z=45}},
+ ind_valentine_baker={merchant='valentine_baker',name='Valentine Bakery',profession='cooking',recipe='bake',output='bread',quantity=3,quota=30,reward=160,point={x=-311.3,y=817.4,z=118.98}},
+ ind_rhodes_mill={merchant='rhodes_mill',name='Rhodes Grain Mill',profession='milling',recipe='mill',output='flour',quantity=2,quota=20,reward=160,point={x=1340.3,y=-1387.1,z=80.5}},
+ ind_valentine_tannery={merchant='valentine_tannery',name='Valentine Tannery',profession='leatherworking',recipe='tan_farm_hide',output='prod_leather',quantity=1,quota=10,reward=160,point={x=-323.3,y=817.4,z=118.98}},
+ ind_rhodes_leatherworks={merchant='rhodes_leatherworks',name='Rhodes Leather Works',profession='leatherworking',recipe='leather_strap',output='prod_leather_strap',quantity=3,quota=30,reward=160,point={x=1328.3,y=-1387.1,z=80.5}},
+ ind_saint_denis_glassworks={merchant='saint_denis_glassworks',name='Saint Denis Glass Works',profession='glassmaking',recipe='glass',output='prod_glass',quantity=2,quota=20,reward=160,point={x=2730,y=-1440,z=45}},
+ ind_rhodes_brickworks={merchant='rhodes_brickworks',name='Rhodes Brick Works',profession='ceramics',recipe='brick',output='prod_brick',quantity=2,quota=20,reward=160,point={x=1316.3,y=-1387.1,z=80.5}},
+ ind_rhodes_potteryworks={merchant='rhodes_potteryworks',name='Rhodes Pottery Works',profession='ceramics',recipe='shape',output='prod_raw_pottery',quantity=1,quota=10,reward=160,point={x=1352.3,y=-1387.1,z=80.5}},
+ ind_valentine_herbalworks={merchant='valentine_herbalworks',name='Valentine Herbal Workshop (production)',profession='medicine',recipe='extract',output='prod_herbal_extract',quantity=1,quota=10,reward=160,point={x=-299.3,y=817.4,z=118.98}},
+ ind_saint_denis_apothecary={merchant='saint_denis_apothecary',name='Saint Denis Apothecary',profession='medicine',recipe='tonic',output='tonic',quantity=1,quota=10,reward=160,point={x=2742,y=-1440,z=45}}
+}
+for site,p in pairs(JobsConfig.industry)do
+ JobsConfig.employers[site]={name=p.name,x=p.point.x,y=p.point.y,z=p.point.z,heading=90,model='A_M_M_VALTOWNFOLK_01'}
+end
