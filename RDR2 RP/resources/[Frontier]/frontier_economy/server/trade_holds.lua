@@ -314,3 +314,31 @@ exports('MarketFreightPayment',function(id,phase)
  if not found or not carrier then return false,'carrier_unavailable' end
  return Economy.Apply('trade:escrow','transfer',hold,tonumber(carrier),n,{key=id..':freight-pay',reason='NPC freight delivery paid',reference=id})
 end)
+
+-- Employment escrow: frozen amounts and destinations, no client values.
+Economy.Export('EmploymentPayment',function(resource,id,phase)
+ if resource~='frontier_jobs' or not validReference(id) or not ({funding=true,paying=true,refunding=true})[phase] then return false,'forbidden' end
+ local ok,s=Economy.Db('single',[[SELECT s.* FROM frontier_employment_shifts s
+ JOIN frontier_economy_accounts a ON a.id=s.bank_id AND a.owner_type='market_merchant' AND a.owner_id=s.employer AND a.account_type='bank' AND a.currency='USD'
+ JOIN frontier_economy_accounts c ON c.id=s.cash_id AND c.owner_type='character' AND c.owner_id=s.worker AND c.account_type='cash' AND c.currency='USD'
+ WHERE s.id=? AND s.state=?]],{id,phase})
+ if not ok then return false,s end
+ if not s then return false,'forbidden' end
+ local budget,payout=tonumber(s.budget),tonumber(s.payout)
+ if not Economy.PositiveInteger(budget,10000) or payout<0 or payout>budget then return false,'invalid_amount' end
+ local bank,cash=tonumber(s.bank_id),tonumber(s.cash_id)
+ if phase=='funding' then
+  local made,why=Economy.Db('query','CALL frontier_economy_provision_trade_hold(?)',{id});if not made then return false,why end
+ else
+  local got,receipt=Economy.Db('scalar',[[SELECT l.account_id FROM frontier_economy_operations o JOIN frontier_economy_ledger l ON l.operation_id=o.id
+   WHERE o.actor='trade:escrow' AND o.request_key=? AND o.completed=1 AND l.entry_type='debit' AND l.account_id=? AND l.amount_minor=?]],{id..':employment-fund',bank,budget})
+  if not got or tonumber(receipt)~=bank then return false,'missing_funding' end
+ end
+ local loaded,hold=holdAccount(id);if not loaded or not hold then return false,'database_error' end
+ hold=tonumber(hold)
+ local amount,from,to,key=budget,bank,hold,'fund'
+ if phase=='paying' then amount,from,to,key=payout,hold,cash,'pay'
+ elseif phase=='refunding' then amount,from,to,key=budget-payout,hold,bank,'refund' end
+ if amount==0 then return true,{} end
+ return Economy.Apply('trade:escrow','transfer',from,to,amount,{key=id..':employment-'..key,reason='Employment '..key,reference=id})
+end)
