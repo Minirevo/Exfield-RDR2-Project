@@ -51,9 +51,14 @@ local function produce(cycle,only)
  for id,p in pairs(sources()) do
   if id==only then
   local counts=stock(id)
+  local playerOutput={}
+  local due=type(cycle)=='string' and tonumber(cycle:match('^v3:(%d+)$'))
+  if due and GetResourceState('frontier_jobs')=='started' and (id=='strawberry_mill' or id=='annesburg_mine' or id=='annesburg_metals') then
+   playerOutput=exports.frontier_jobs:MarketEmploymentOutput(id,due-C.v3.sourceSeconds,due) or {}
+  end
   for item,d in pairs(p.items) do
    if d.rate then
-    local n=R.stockRun(counts[item] or 0,d.rate,d.cap)
+    local n=R.stockRun(counts[item] or 0,math.max(0,d.rate-(playerOutput[item] or 0)),d.cap)
     if n>0 then U([[INSERT IGNORE INTO frontier_market_source_runs(id,merchant,item_id,cycle_key,quantity,stock_cap) VALUES(?,?,?,?,?,?)]],{uuid(),id,item,cycle,n,d.cap}) end
    end
   end
