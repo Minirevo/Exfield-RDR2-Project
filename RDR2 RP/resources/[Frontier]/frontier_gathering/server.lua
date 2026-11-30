@@ -93,6 +93,13 @@ local function spendWork(src,kind,key)
  return exports.frontier_needs:SpendLabour(src,kind,key,1)
 end
 local function commitHarvest(src,character,d,key,preview)
+ if d.employment then
+  if GetResourceState('frontier_jobs')~='started' then return false,'employment_unavailable' end
+  local ok,info=exports.frontier_jobs:EmploymentHarvest(src,character,d,key,preview)
+  if ok and preview and type(info)=='table' then d.employment_bonus=info.bonus;d.employment_at=info.at end
+  return ok,info
+ end
+ if preview and GetResourceState('frontier_jobs')=='started' and exports.frontier_jobs:EmploymentTool(src) then return false,'End duty before other gathering work' end
  return inv:GatheringCommit(src,character,{kind=d.kind,instance=d.instance,item=d.item,count=tonumber(d.count),wear=tonumber(d.wear),key=key,preview=preview==true,extra=d.extra,metadata=d.metadata})
 end
 local function recover(src,row)
@@ -113,7 +120,7 @@ local function recover(src,row)
  local ok,err=skills:GrantXP(row.character_id,row.skill,d.xp,row.id)
  if not ok then notice(src,'Harvest secured; XP pending: '..tostring(err));return false end
  MySQL.update.await('UPDATE frontier_gather_claims SET phase=2 WHERE id=?',{row.id})
- notice(src,(d.smith and (d.instance and 'Tool repaired' or 'Crafted '..d.item) or (d.count>0 and ('Received '..d.count..' × '..(d.item or '')..(d.extra and (' + '..d.extra.count..' × '..d.extra.item) or '')) or 'Nothing valuable found'))..' · +'..d.xp..' XP')
+ notice(src,(d.smith and (d.instance and 'Tool repaired' or 'Crafted '..d.item) or (d.count>0 and ((d.employment and 'Employer received ' or 'Received ')..d.count..' × '..(d.item or '')..(d.extra and (' + '..d.extra.count..' × '..d.extra.item) or '')) or 'Nothing valuable found'))..' · +'..d.xp..' XP')
  return true
 end
 local function makeClaim(src,id,skill,d,node,left)
@@ -129,7 +136,7 @@ local function makeClaim(src,id,skill,d,node,left)
 end
 local function sample(src,node,score,skill,tool)
  local item,count=R.reward(node.action,node,score,skill,tool and tool.metadata,math.random())
- return {kind=C.actions[node.action].tool,instance=tool and tool.instance,item=item,count=count,wear=tool and skill.wear or 0,xp=math.floor(10+10*score)}
+ return {kind=C.actions[node.action].tool,instance=tool and tool.instance,item=item,count=count,wear=tool and not tool.employment and skill.wear or 0,xp=math.floor(10+10*score),employment=tool and tool.employment,final=true}
 end
 local function startWork(src,w,action,label)
  local duration,roundMs,sweep,width,labels=R.workTiming(action,w.skill.window)
@@ -156,7 +163,7 @@ RegisterNetEvent(E..'begin',function(d)
   -- Worst-case preview for every possible output; no animation when bag cannot fit even the minimum.
   local outputs=n.action=='mining' and {'iron_ore','coal','gather_stone','gather_copper_ore','gather_gold_ore'} or n.action=='prospecting' and {'gather_gold_dust','gather_gold_flakes','gather_gold_nugget'} or {n.action=='logging' and 'wood' or n.action=='herbalism' and n.item or 'gather_'..n.action}
   for _,item in ipairs(outputs) do
-   local fits,e=commitHarvest(src,id,{kind=a.tool,instance=tool and tool.instance,item=item,count=1,wear=0},'preview:'..src,true)
+   local fits,e=commitHarvest(src,id,{kind=a.tool,instance=tool and tool.instance,item=item,count=1,wear=0,employment=tool and tool.employment},'preview:'..src,true)
    if not fits then return reject(src,'Inventory cannot receive '..item..': '..tostring(e)) end
   end
   local current,why=position(src);if not current then return reject(src,positionError(src,why)) end
@@ -359,6 +366,7 @@ end)
 RegisterNetEvent(E..'smithBegin',function(kind,material,repair)
  local src=source;run(src,function()
   if not C.tools[kind] or sessions[src] or fishSessions[src] then return notice(src,'Choose a tool or finish your current activity') end
+  if GetResourceState('frontier_jobs')=='started' and exports.frontier_jobs:EmploymentTool(src) then return notice(src,'End duty before smithing.') end
   local id=cid(src);local pos,why=position(src);if not pos then return notice(src,positionError(src,why)) end;if not id then return notice(src,'No active Frontier character') end
   local p=pending(id);if p and not recover(src,p) then return end
   local workshop=GetResourceState('frontier_property')=='started' and exports.frontier_property:GatheringWorkshop(src)
