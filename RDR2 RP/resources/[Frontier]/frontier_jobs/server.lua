@@ -183,7 +183,7 @@ local function view(src,v)
  if sessions[src]~=v or not validView(src,v) then sessions[src]=nil;TriggerClientEvent(E..'close',src);return end
  local data={ticket=v.ticket,mode=v.mode,place=v.place,boards=C.boards,employers=C.employers,jobs={},postings={},mine={},companyJobs={},applications={},canFund=false}
  if v.mode=='board' or v.mode=='employer' then
-  for k,j in pairs(C.jobs) do if v.mode=='board' or j.employer==v.place then
+  for k,j in pairs(C.jobs) do if k~='logging' and k~='mining' and (v.mode=='board' or j.employer==v.place) then
    local a={id=k,title=j.title,description=j.description,employer=j.employer,item=j.item,quantity=j.quantity,reward=j.reward,onsite=j.onsite,loan=j.loan,available=demand(k)}
    data.jobs[#data.jobs+1]=a
   end end
@@ -223,6 +223,7 @@ local function view(src,v)
   local online={};for _,pl in pairs(core:GetPlayers()) do online[pl.frontierCharacterId]=pl.source end
   for _,a in ipairs(data.applications) do a.online=online[a.character_id] end
  end
+ data.employment=EmploymentV2.view(src,v)
  marketView(src,v,data)
  if sessions[src]==v and validView(src,v) then TriggerClientEvent(E..'view',src,data) end
 end
@@ -245,7 +246,7 @@ end)
 RegisterNetEvent(E..'close',function(ticket) local v=sessions[source];if v and v.ticket==ticket then sessions[source]=nil end end)
 AddEventHandler('playerDropped',function() sessions[source]=nil;last[source]=nil end)
 local function acceptNpc(src,v,d)
- local j=C.jobs[d.id];need(j,'Unknown job.')
+ local j=C.jobs[d.id];need(j and d.id~='logging' and d.id~='mining','Visit the foreman for Employment V2.')
  need((v.mode=='board' and not j.onsite) or (v.mode=='employer' and v.place==j.employer),'Visit the employer to start this job.')
  need(tonumber(V("SELECT COUNT(*) FROM frontier_jobs_contracts WHERE worker=? AND kind='npc' AND template=? AND state IN ('loaning','active','delivering','paying','returning')",{v.who,d.id}))==0,'You already have this job. Finish or cancel it first.')
  need(demand(d.id)>0,'Employer demand temporarily filled. New orders open throughout the hour; check again shortly.')
@@ -281,6 +282,11 @@ local function post(src,v,d)
  return state=='cancelled' and 'Insufficient company funds. Posting not published.' or 'Posting published on employment boards.'
 end
 local function action(src,v,op,d)
+ if op:sub(1,2)=='v2' then return EmploymentV2.action(src,v,op,d) end
+ if op=='acceptNpc' or op=='acceptTask' then
+  need(not EmploymentV2.isActive(v.who),'End your active duty first.')
+  need(not S("SELECT id FROM frontier_jobs_contracts WHERE worker=? AND state IN ('active','loaning','delivering','paying','returning','submitted') LIMIT 1",{v.who}),'Finish your active job first.')
+ end
  if op=='acceptNpc' then return acceptNpc(src,v,d) end
  if op=='post' then return post(src,v,d) end
  if op=='refresh' then return 'Refreshed.' end
@@ -379,6 +385,7 @@ MySQL.ready(function()
      U("UPDATE frontier_jobs_contracts SET state='refunding' WHERE kind='task' AND state IN ('open','active') AND expires<=?",{t})
      U("UPDATE frontier_jobs_contracts SET state='cancelled' WHERE kind='recruitment' AND state='open' AND expires<=?",{t})
      for _,j in ipairs(Q("SELECT id,state FROM frontier_jobs_contracts WHERE state IN ('funding','delivering','paying','returning','refunding') ORDER BY created LIMIT 40")) do advance(j.id) end
+     EmploymentV2.tick()
     end);busy=false;if not ok then print('[frontier_jobs] recovery: '..tostring(why)) end
    end
   end
