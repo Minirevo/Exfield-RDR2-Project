@@ -110,7 +110,7 @@ function employers(p){
  for(const v of directory.filter(v=>!at||v.site===data.place)){
   const x=article(list,v.name,v.location,v.profession==='clay'?'Clay and sand':v.profession.replace(/_/g,' ')),controls=actions(x);
   waypoint(controls,v.site);
-  if(vacancies.some(r=>r.site===v.site))btn(controls,selectedEmployer===v.site?'Hide positions':'View positions',()=>{selectedEmployer=selectedEmployer===v.site?'':v.site;render()});
+  if(!at&&vacancies.some(r=>r.site===v.site))btn(controls,selectedEmployer===v.site?'Hide positions':'View positions',()=>{selectedEmployer=selectedEmployer===v.site?'':v.site;render();if(selectedEmployer)document.querySelector('.directory-selected')?.scrollIntoView({block:'nearest'})});
  }
  const site=at?data.place:selectedEmployer;
  const offered=vacancies.filter(v=>v.site===site);

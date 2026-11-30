@@ -104,18 +104,19 @@ function render() {
 window.addEventListener('message', ({ data: event }) => {
     if (event?.type === 'close') { document.body.hidden = true; state = null; byId('exchangeResult').textContent=''; showTradePage('buy'); return; }
     if (event?.type === 'status') { status(event.message); return; }
-    if (event?.type === 'exchangeResult') { byId('exchangeResult').textContent = event.message; refresh(); return; }
+    if (event?.type === 'exchangeResult') { byId('exchangeResult').textContent = event.message; status(event.message); refresh(); return; }
     if (event?.type !== 'snapshot') return;
-    const oldFilter = byId('filter').value;
+    const oldFilter = byId('filter').value,oldProduct=byId('product').value;
     state = event.data;
     const options = (values) => Object.entries(values).map(([id,label]) => new Option(label,id));
     byId('market').replaceChildren(...options(state.markets));
     byId('market').value = state.market;
     byId('product').replaceChildren(...options(state.products));
+    if(oldProduct&&state.products[oldProduct])byId('product').value=oldProduct;
     byId('filter').replaceChildren(new Option('All products',''),...options(state.products));
     if (oldFilter && state.products[oldFilter]) byId('filter').value = oldFilter;
     document.body.hidden = false;
-    status(state.available ? '' : 'Market data is currently incomplete.');
+    if(!state.available)status('Market data is currently incomplete.');
     render();
     if(event.depot){showTradePage('buy');byId('exchangeResult').textContent='Trading depot: '+event.depot;}
 });
@@ -143,7 +144,7 @@ byId('propertyMarket').addEventListener('click',()=>nui('propertyMarket').catch(
 let tradePage='buy';
 const pages={
  buy:['Buy from depots','Select a commodity, compare available stock, then visit the supplier to buy.'],
- sell:['Sell & export','Find buyers for your goods. Harbour export is instant at the harbour; buyer requests require a bid.'],
+ sell:['Sell & export','Find buyers for your goods. Export goods at the harbour, or bid on funded buyer requests.'],
  offers:['Player offers','Buy stock listed for sale by other traders. Collect purchased goods under Collections.'],
  bids:['Buyer requests','Bid on funded purchase orders. Winning a bid creates a delivery contract.'],
  create:['Post an order','Create a purchase request or offer your own goods for sale.'],
@@ -157,7 +158,7 @@ function showTradePage(page){
  for(const panel of document.querySelectorAll('[data-page]'))panel.hidden=panel.dataset.page!==page;
  for(const b of document.querySelectorAll('[data-trade]'))b.setAttribute('aria-pressed',String(b.dataset.trade===page));
  byId('pageTitle').textContent=pages[page][0];byId('pageHint').textContent=pages[page][1];
- byId('localFilters').hidden=!['offers','bids','create','prices'].includes(page);
+ byId('localFilters').hidden=!['offers','bids','create','prices','contracts','collections'].includes(page);
  byId('productFilterLabel').hidden=!['offers','bids','prices'].includes(page);
  byId('exchangeFilters').hidden=!['buy','sell','prices'].includes(page);
  byId('cargoLabel').hidden=page==='prices';
@@ -198,7 +199,7 @@ function renderExchange(){
  function line(parent,o){
   const {controls:n,grid}=tradeEntry(parent,o.name,o.region+' · '+(o.kind==='export'?'Standing export offer':o.quantity+' units'),dollars(o.price)+' / unit');
   if(o.point)n.append(button('Mark depot',()=>nui('exchangeWaypoint',o.point)));
-  if(o.kind==='company_offer'){n.append(button('View player offers',()=>showTradePage('offers')));detail(grid,'Company offer details','Reputation '+o.reputation+'/100. Purchase via player offers or Business.');return}
+  if(o.kind==='company_offer'){n.append(button('View player offers',()=>{byId('filter').value=exchangeItem;render();showTradePage('offers')}));detail(grid,'Company offer details','Reputation '+o.reputation+'/100. Purchase via player offers or Business.');return}
   if(o.kind==='buy'||o.kind==='export'){
    // Never hide purchase controls based on a cached licence result.
    // Actual permission is checked again on the server at checkout.
@@ -216,7 +217,7 @@ function renderExchange(){
    if(unavailable)n.append(document.createTextNode(' · Out of stock'));
    else if(o.kind==='buy'&&!licensed)detail(grid,'Licence required','Commerce licence must be verified at checkout.');
    if(selected&&((o.kind==='buy'&&!selected.canBuy)||(o.kind==='export'&&!selected.canExport)))detail(grid,'Wagon permissions','Check whether the selected wagon is authorised for this transaction.');
-  }else n.append(button('View buyer requests',()=>showTradePage('bids')));
+  }else n.append(button('View buyer requests',()=>{byId('filter').value=exchangeItem;render();showTradePage('bids')}));
  }
  sources.forEach(o=>line(buys,o));buyers.forEach(o=>line(sells,o));
  if(!sources.length)record(buys,'No wholesale sources.');if(!buyers.length)record(sells,'No known buyers.');

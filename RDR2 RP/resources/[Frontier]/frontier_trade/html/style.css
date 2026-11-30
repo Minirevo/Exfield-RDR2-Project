@@ -57,3 +57,7 @@ body[data-frontier-ui="trade"] #exchangeBuys article,body[data-frontier-ui="trad
 .exchange-metric{display:flex;gap:8px;align-items:baseline;padding:5px 9px;border:1px solid #b59665;border-radius:3px}
 .exchange-metric strong{font-size:17px}
 @media(max-width:850px){.ledger-layout{grid-template-columns:155px minmax(0,1fr)}.trade-context,.trade-pages{padding:12px}.trade-toolbar label{min-width:110px}.trade-entry{grid-template-columns:minmax(0,1fr)}.trade-price{text-align:left}.form-grid{grid-template-columns:1fr}}
+
+.trade-entry .entry-actions:empty{display:none}
+body[data-frontier-ui="trade"] #exchangeResult:empty{display:none}
+.trade-context{max-height:46vh;overflow:auto}
