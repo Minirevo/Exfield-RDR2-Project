@@ -246,7 +246,7 @@ exports('EmploymentHarvest',function(src,id,d,key,preview)
   return true,{bonus=bonus,at=t}
  end
  local claim=type(key)=='string' and key:match('^gather:(.+)$')
- if not JobsRules.uuid(claim) or not JobsRules.integer(d.employment_bonus,0,100) or not JobsRules.integer(d.employment_at,1,now()) then return false,'invalid_work' end
+ if not EmploymentRules.claimId(claim) or not JobsRules.integer(d.employment_bonus,0,100) or not JobsRules.integer(d.employment_at,1,now()) then return false,'invalid_work' end
  local rows=Q('CALL frontier_employment_harvest(?,?,?,?,?,?,?,?)',{claim,s.id,id,g[1],d.item,d.count,d.employment_bonus,d.employment_at})
  local r=rows and rows[1] and rows[1][1]
  return r and r.code=='ok' or false,r and r.code or 'database_error'
