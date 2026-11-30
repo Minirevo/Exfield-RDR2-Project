@@ -176,6 +176,7 @@ window.addEventListener('message',({data:d})=>{
  else if(d.type==='stationWork'){
   stopGunPreview();active=false;working=true;root.hidden=true;old.hidden=true;hud.hidden=false;document.body.hidden=false;
   $('st-work-label').textContent=d.label;
+   $('st-work-footer').textContent=d.industrial?'Continuous work · '+(d.completed||0)+' batches completed · Backspace to stop':'Backspace to cancel · all reserved materials returned on cancellation';
   cancelAnimationFrame(frame);
   qte={round:0,hits:{},results:{},elapsed:Number(d.elapsed)||0,anchor:performance.now()};
   $('st-round-dots').replaceChildren(...Array.from({length:d.rounds},()=>{const dot=document.createElement('span');dot.className='st-dot';return dot}));

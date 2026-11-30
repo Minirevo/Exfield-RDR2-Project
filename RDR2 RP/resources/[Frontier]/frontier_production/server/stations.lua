@@ -156,24 +156,45 @@ local function start(src,st,p,owns,d,key)
  return 'Order submitted'
 end
 -- Use the existing timing, client QTE and server strike validation.
-local function industrialStart(src)
+local function industrialStart(src,previous)
  check(GetResourceState('frontier_jobs')=='started','Employment unavailable')
  local ok,a=exports.frontier_jobs:IndustrialAssignment(src);check(ok,a)
- check(not work[src] and not characterBusy(a.worker),'Finish current production first')
+ check((not work[src] or (previous and work[src]==previous and not previous.cancelled)) and not characterBusy(a.worker),'Finish current production first')
+ if previous then check(a.shift==previous.industrial.shift and a.worker==previous.actor,'Duty changed') end
  local r=C.recipes[a.recipe]
  check(r and not r.quality and not r.manualOnly and r.output==a.output and r.quantity==a.quantity and r.skill==a.profession,'Employer recipe unavailable')
  local fit,why=labour(src,r.skill,1);check(fit,why)
- local counts=Q('SELECT item_id,quantity-reserved AS available FROM frontier_stock_quantities WHERE container_id=?',{'mkt_'..a.merchant}) or {}
- local stock={};for _,v in ipairs(counts)do stock[v.item_id]=tonumber(v.available) or 0 end
- for item,n in pairs(r.inputs)do check((stock[item] or 0)>=n,'Employer needs '..item..'; try again after supplies arrive') end
- check((stock[r.output] or 0)+r.quantity<=1000,'Employer stock is full')
+ local function readStock()
+  local counts=Q('SELECT item_id,quantity,reserved FROM frontier_stock_quantities WHERE container_id=?',{'mkt_'..a.merchant})
+  check(counts,'Employer stock unavailable')
+  local stock={};for _,v in ipairs(counts)do stock[v.item_id]={total=tonumber(v.quantity) or 0,reserved=tonumber(v.reserved) or 0} end
+  return stock
+ end
+ local function shortages(stock)
+  local missing={}
+  for item,n in pairs(r.inputs)do
+   local row=stock[item] or {total=0,reserved=0}
+   if row.total-row.reserved<n then
+    missing[#missing+1]=('%s: %d free / %d needed (%d in stock, %d reserved)'):format(item:gsub('^gather_',''):gsub('^prod_',''):gsub('_',' '),math.max(0,row.total-row.reserved),n,row.total,row.reserved)
+   end
+  end
+  table.sort(missing);return missing
+ end
+ local stock=readStock();local missing=shortages(stock)
+ if #missing>0 and GetResourceState('frontier_market')=='started' then
+  local called,ok,why=pcall(function()return exports.frontier_market:IndustryEmergencyInputs(a.merchant,a.shift)end)
+  if not called or not ok then print('[frontier_production/industry] Supply fallback: '..tostring(called and why or ok)) end
+  stock=readStock();missing=shortages(stock)
+ end
+ check(#missing==0,'Employer missing materials — '..table.concat(missing,'; '))
+ check(((stock[r.output] or {}).total or 0)+r.quantity<=1000,'Employer stock is full')
  local got,skill=K:GetSkill(src,r.skill);check(got,'Skill unavailable')
  local roundMs,sweepMs,width=R.timing(r,skill.level)
  local targets={};for i=1,r.rounds do targets[i]=math.random(25,75)/100 end
- local key=uuid();local w={id=key,actor=a.worker,industrial=a,ms=roundMs*#targets,rounds=r.rounds,roundMs=roundMs,sweepMs=sweepMs,width=width,targets=targets,scores={}}
- check(cid(src)==a.worker,'Character changed')
+ local key=uuid();local w={id=key,actor=a.worker,industrial=a,ms=roundMs*#targets,rounds=r.rounds,roundMs=roundMs,sweepMs=sweepMs,width=width,targets=targets,scores={},previous=previous and previous.id or nil,completed=previous and previous.completed or 0}
+ check(cid(src)==a.worker and (not previous or (work[src]==previous and not previous.cancelled)),'Work stopped or character changed')
  w.started=GetGameTimer()+500;work[src]=w;views[src]=nil
- TriggerClientEvent(E..'work',src,{id=key,label=r.name..' · Company work',leadMs=500,ms=w.ms,targets=targets,rounds=r.rounds,batches=1,roundMs=roundMs,sweepMs=sweepMs,width=width,kind=r.station})
+ TriggerClientEvent(E..'work',src,{id=key,label=r.name..' · Company work',industrial=true,previous=w.previous,completed=w.completed,leadMs=500,ms=w.ms,targets=targets,rounds=r.rounds,batches=1,roundMs=roundMs,sweepMs=sweepMs,width=width,kind=r.station})
 end
 RegisterCommand('industry',function(src)
  if src>0 then run(src,function()industrialStart(src)end) end
@@ -186,20 +207,26 @@ end)
 local function finishIndustrial(src,w)
  local elapsed=GetGameTimer()-w.started
  if elapsed<w.ms then return end
- if elapsed>w.ms+12000 then clearWork(src,'Work interrupted');return end
+ if w.cancelled or elapsed>w.ms+12000 then clearWork(src,'Company work stopped');return end
  local existing=S('SELECT worker FROM frontier_employment_industry_xp WHERE id=?',{w.id})
  if existing and existing.worker==w.actor then clearWork(src,'Company production already recorded');return end
  local ok,a=exports.frontier_jobs:IndustrialAssignment(src)
  if not ok or a.shift~=w.industrial.shift or a.recipe~=w.industrial.recipe or a.worker~=w.actor then clearWork(src,ok and 'Duty changed' or a);return end
  local r=C.recipes[a.recipe]
  local score=R.batchScore(w.scores,1,w.rounds)
+ if score<=0 then clearWork(src,'Production stopped: no successful QTE strike. Start again when ready.');return end
  local bonus=math.floor(a.bonus*(.5+.5*score))
  local paid,why=labour(src,r.skill,1,w.id);if not paid then clearWork(src,tostring(why));return end
- if cid(src)~=w.actor or work[src]~=w then clearWork(src,'Character changed');return end
+ if cid(src)~=w.actor or work[src]~=w or w.cancelled then clearWork(src,'Company work stopped');return end
  local rows=Q('CALL frontier_employment_industry_finish(?,?,?,?,?,?,?,?,?)',{w.id,a.shift,a.worker,a.merchant,r.skill,json.encode(r.inputs),r.output,r.quantity,bonus})
  local code=rows and rows[1] and rows[1][1] and rows[1][1].code
  if code=='ok' then
-  clearWork(src,'Completed: '..r.name..' · '..r.quantity..' units to company stock · +'..bonus..' cents bonus')
+  w.completed=w.completed+1
+  if w.cancelled then clearWork(src,'Production stopped · '..w.completed..' batches completed');return end
+  -- Same player, fresh server-generated targets/ID, new stock and needs checks.
+  -- Keep the old session locked until the next session is installed.
+  local nextOk,nextWhy=pcall(industrialStart,src,w)
+  if not nextOk then clearWork(src,'Production stopped · '..w.completed..' batches completed. '..tostring(nextWhy)) end
  elseif code then clearWork(src,'Production not completed: '..tostring(code)..'. No ingredients consumed by a rejected transaction.')
  else tell(src,'Settlement response unavailable; retrying the same batch.') end
 end
@@ -298,6 +325,7 @@ end)
 RegisterNetEvent(E..'finish',function(k)
  local src=source;local w=work[src];if not w or w.id~=k then return end
  run(src,function()
+  if work[src]~=w then return end
   if w.industrial then return finishIndustrial(src,w) end
   local j=job(k);local st=j and row(j.station_id)
   if not j or j.state~='manual' or j.actor~=cid(src) then clearWork(src,'Work unavailable');return end
@@ -316,8 +344,13 @@ RegisterNetEvent(E..'finish',function(k)
  end)
 end)
 RegisterNetEvent(E..'cancel',function(k)
- local src=source;local w=work[src];if not w or w.id~=k then return end
- run(src,function()if w.industrial then clearWork(src,'Company work cancelled; no ingredients consumed');return end;local j=job(k);if j and j.state=='manual' then state(j,'return','Manual work cancelled') end;clearWork(src,'Ingredients will be returned')end)
+ local src=source;local w=work[src];if not w or (w.id~=k and (not w.industrial or w.previous~=k)) then return end
+ if w.industrial then
+  w.cancelled=true
+  if not busy then clearWork(src,'Production stopped · '..w.completed..' batches completed') end
+  return
+ end
+ run(src,function()local j=job(k);if j and j.state=='manual' then state(j,'return','Manual work cancelled') end;clearWork(src,'Ingredients will be returned')end)
 end)
 local function step(j)
  local st=row(j.station_id);local d=json.decode(j.payload)
@@ -416,7 +449,7 @@ CreateThread(function()
  local hasJournal=false;local nextCheck=0
  while true do
   Wait(5000)
-  if not busy then for src,w in pairs(work)do if w.industrial and (cid(src)~=w.actor or GetGameTimer()-w.started>w.ms+12000) then clearWork(src,'Company work interrupted') end end end
+  if not busy then for src,w in pairs(work)do if w.industrial and (w.cancelled or cid(src)~=w.actor or GetGameTimer()-w.started>w.ms+12000) then clearWork(src,'Company work stopped · '..w.completed..' batches completed') end end end
   if not hasJournal and now()>=nextCheck then
    nextCheck=now()+60
    local ok,n=pcall(MySQL.scalar.await,[[SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='frontier_employment_industry_xp']])

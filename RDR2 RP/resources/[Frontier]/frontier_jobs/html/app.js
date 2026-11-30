@@ -82,7 +82,7 @@ function employment(p){
   if(a.state==='active')btn(b,'End duty & collect pay',()=>send('v2End'));
   else btn(b,'Refresh settlement',()=>send('refresh'));
   if(a.site)waypoint(b,a.site);
-  if(a.industrial&&a.state==='active'){btn(b,'Start production batch',()=>post('industryStart').catch(()=>{$('status').textContent='Unable to start production.'}));el('p','Produce '+a.quantity+' × '+String(a.output||'goods').replace(/^(prod_|gather_)/,'').replace(/_/g,' ')+' per batch at the workplace. Company stock supplies materials.',x).className='meta';}
+  if(a.industrial&&a.state==='active'){btn(b,'Start continuous production',()=>post('industryStart').catch(()=>{$('status').textContent='Unable to start production.'}));el('p','Produce '+a.quantity+' × '+String(a.output||'goods').replace(/^(prod_|gather_)/,'').replace(/_/g,' ')+' per batch at the workplace. Company stock supplies materials.',x).className='meta';}
   el('p',Math.floor(Number(a.work_seconds||0)/60)+' verified work minutes',x).className='meta';
  }
  const contracts=MarketWorkFilters.list(e.contracts);

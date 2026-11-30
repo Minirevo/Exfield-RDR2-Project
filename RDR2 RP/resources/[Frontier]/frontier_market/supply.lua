@@ -45,6 +45,38 @@ local function demand(item,merchant)
  FROM frontier_trade_requests r JOIN frontier_market_procurement p ON p.request_id=r.id
  WHERE r.state='open' AND r.active_contract IS NULL AND r.item_id=? AND r.buyer_id<>? AND r.expires_at>UTC_TIMESTAMP()]],{item,merchant})) or 0
 end
+-- Emergency operating supplies use the existing replay-safe source journal.
+-- Only the production resource can request this for a real manufacturer recipe.
+-- A genuine physical shortage is required; reserved stock is never replaced.
+exports('IndustryEmergencyInputs',function(id,shift)
+ if GetInvokingResource()~='frontier_production' then return false,'forbidden' end
+ local p=C.supply.producers[id];if not p then return false,'unknown_manufacturer' end
+ if not S("SELECT id FROM frontier_employment_shifts WHERE id=? AND employer=? AND state='active'",{shift,'ind_'..id}) then return false,'not_on_duty' end
+ local ok,r=exports.frontier_production:MarketRecipe(p.recipe);if not ok then return false,r end
+ local counts=stock(id)
+ local cycle='industry-buffer:'..math.floor(os.time()/300)
+ for item,n in pairs(r.inputs)do
+  if (counts[item] or 0)<n then
+   local total=tonumber(V('SELECT COALESCE(SUM(quantity),0) FROM frontier_stock_quantities WHERE container_id=? AND item_id=?',{'mkt_'..id,item})) or 0
+   local qty,cap=R.emergencyInput(total,n)
+   if qty>0 then
+    -- Do not stack a new fallback on top of a delayed journal entry.
+    local pending=S("SELECT id FROM frontier_market_source_runs WHERE merchant=? AND item_id=? AND state='pending' AND cycle_key LIKE 'industry-buffer:%' LIMIT 1",{id,item})
+    if not pending then
+     U([[INSERT IGNORE INTO frontier_market_source_runs(id,merchant,item_id,cycle_key,quantity,stock_cap) VALUES(?,?,?,?,?,?)]],{uuid(),id,item,cycle,qty,cap})
+     pending=S("SELECT id FROM frontier_market_source_runs WHERE merchant=? AND item_id=? AND cycle_key=? AND state='pending'",{id,item,cycle})
+    end
+    if pending then
+     local applied,why=I:MarketSourceRun(pending.id)
+     if applied or ({stock_cap=true,slots=true,weight=true,invalid_item=true})[why] then
+      U("UPDATE frontier_market_source_runs SET state=? WHERE id=? AND state='pending'",{applied and 'done' or 'skipped',pending.id})
+     end
+    end
+   end
+  end
+ end
+ return true,stock(id)
+end)
 local function manufacture(cycle,id,p,r)
  local counts=stock(id)
  local wanted=math.max(R.outputTarget(demand(r.output,id),p),math.min(p.target,p.reserve+240))
@@ -56,6 +88,11 @@ local function manufacture(cycle,id,p,r)
  if due and GetResourceState('frontier_jobs')=='started' then
   local output=exports.frontier_jobs:MarketIndustryOutput(id,r.output,due-C.v3.productionSeconds,due) or 0
   capacity=math.max(0,capacity-math.floor(output/r.quantity))
+ end
+ -- Leave a small input buffer for an active player shift. No new NPC
+ -- workers or polling loops; this runs only on existing production cycles.
+ if GetResourceState('frontier_jobs')=='started' and exports.frontier_jobs:MarketIndustryActive(id) then
+  counts=R.playerReserve(counts,r,5)
  end
  local batches=R.batches(counts,r,wanted-(counts[r.output] or 0),capacity)
  if batches<1 then return end
