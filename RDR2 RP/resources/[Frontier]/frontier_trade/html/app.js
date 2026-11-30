@@ -61,7 +61,7 @@ function render() {
     }
     for (const row of rows(state.requests)) {
         if (filter && filter !== row.item_id) continue;
-        const node = record(market, name(row.item_id) + ' × ' + row.remaining + ' | ' + row.price_minor + ' Cent maximal | Frist: ' + (row.bid_deadline||'wird vorbereitet') + ' UTC | Bestes Gebot: ' + (row.best_bid??'—') + ' ');
+        const node = record(market, name(row.item_id) + ' × ' + row.remaining + ' | ' + row.price_minor + ' Cent maximal | Frist: ' + (row.bid_deadline?FrontierTime.format(row.bid_deadline):'wird vorbereitet') + ' | Bestes Gebot: ' + (row.best_bid??'—') + ' ');
         if (Number(row.available)) {
  const bid=document.createElement('input');bid.type='number';bid.min='1';bid.max=String(row.price_minor);bid.value=String(Math.max(1,Math.min(Number(row.price_minor),row.best_bid==null?Number(row.price_minor):Number(row.best_bid)-1)));bid.setAttribute('aria-label','Gebot in Cent je Stück');
  node.append(bid,button('Gebot abgeben',()=>{if(bid.reportValidity())submit('accept',[row.id,bid.value])}));
@@ -69,7 +69,7 @@ function render() {
         if (Number(row.cancellable)) node.append(button('Stornieren', () => submit('cancel', [row.id])));
     }
     for (const row of rows(state.contracts)) {
-        const node = record(contracts, name(row.item_id) + ' | ' + types[row.state] + ' | Offen: ' + row.remaining + ' | Frist ' + row.due_at + ' UTC ');
+        const node = record(contracts, name(row.item_id) + ' | ' + types[row.state] + ' | Offen: ' + row.remaining + ' | Frist ' + FrontierTime.format(row.due_at) + ' ');
         if (Number(row.cancellable)) node.append(button('Vertrag stornieren', () => submit('cancelContract', [row.id])));
         if (Number(row.deliverable)) {
             const count = document.createElement('input');
@@ -87,7 +87,7 @@ function render() {
     }
     for (const row of rows(state.prices)) {
         if (filter && filter !== row.item_id) continue;
-        record(prices, name(row.item_id) + ' | ' + row.price_minor + ' Cent | ' + row.quoted_at + ' UTC');
+        record(prices, name(row.item_id) + ' | ' + row.price_minor + ' Cent | ' + FrontierTime.format(row.quoted_at));
     }
     for (const node of [market, contracts, deliveries, prices, offers, sales]) if (!node.childElementCount) record(node, 'Keine Einträge.');
 }
