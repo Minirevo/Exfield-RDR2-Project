@@ -214,7 +214,8 @@ local function finishIndustrial(src,w)
  if not ok or a.shift~=w.industrial.shift or a.recipe~=w.industrial.recipe or a.worker~=w.actor then clearWork(src,ok and 'Duty changed' or a);return end
  local r=C.recipes[a.recipe]
  local score=R.batchScore(w.scores,1,w.rounds)
- if score<=0 then clearWork(src,'Production stopped: no successful QTE strike. Start again when ready.');return end
+ if not w.attempted then clearWork(src,'Production stopped: no QTE input. Start again when ready.');return end
+ if w.cancelled or work[src]~=w then clearWork(src,'Company work stopped');return end
  local bonus=math.floor(a.bonus*(.5+.5*score))
  local paid,why=labour(src,r.skill,1,w.id);if not paid then clearWork(src,tostring(why));return end
  if cid(src)~=w.actor or work[src]~=w or w.cancelled then clearWork(src,'Company work stopped');return end
@@ -318,6 +319,7 @@ RegisterNetEvent(E..'strike',function(k,round,pressedAt)
  -- Recompute the strike from its bounded capture time, not packet arrival time.
  local elapsed=R.strikeElapsed(received,pressedAt,GetPlayerPing(src))
  local score=elapsed and R.roundScore(elapsed,round,w.roundMs,w.sweepMs,w.targets[round],w.width) or 0
+ if w.industrial and elapsed and R.roundScore(elapsed,round,w.roundMs,w.sweepMs,w.targets[round],w.width)~=nil then w.attempted=true end
  w.scores[round]=score or 0
  score=w.scores[round]
  TriggerClientEvent(E..'strikeResult',src,k,round,score)

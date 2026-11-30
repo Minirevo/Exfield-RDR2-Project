@@ -323,10 +323,11 @@ exports('MarketEmploymentOutput',function(merchant,from,to)
  for _,r in ipairs(Q([[SELECT item_id,SUM(quantity) AS quantity FROM frontier_employment_harvests WHERE merchant=? AND created>=? AND created<? GROUP BY item_id]],{merchant,from,to}) or {})do result[r.item_id]=tonumber(r.quantity) or 0 end
  return result
 end)
-exports('MarketIndustryActive',function(merchant)
- if GetInvokingResource()~='frontier_market' or not industryReady then return false end
- for _,a in pairs(active)do if a.profile.industrial and a.profile.merchant==merchant and not a.closing then return true end end
- return false
+exports('MarketIndustryReserve',function(merchant)
+ if GetInvokingResource()~='frontier_market' or not industryReady or type(merchant)~='string' then return 0 end
+ if not profiles['ind_'..merchant] then return 0 end
+ for _,a in pairs(active)do if a.profile.industrial and a.profile.merchant==merchant and not a.closing then return 5 end end
+ return 3
 end)
 exports('MarketIndustryOutput',function(merchant,item,from,to)
  if GetInvokingResource()~='frontier_market' or not industryReady then return 0 end

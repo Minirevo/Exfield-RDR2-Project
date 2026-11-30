@@ -89,10 +89,11 @@ local function manufacture(cycle,id,p,r)
   local output=exports.frontier_jobs:MarketIndustryOutput(id,r.output,due-C.v3.productionSeconds,due) or 0
   capacity=math.max(0,capacity-math.floor(output/r.quantity))
  end
- -- Leave a small input buffer for an active player shift. No new NPC
- -- workers or polling loops; this runs only on existing production cycles.
- if GetResourceState('frontier_jobs')=='started' and exports.frontier_jobs:MarketIndustryActive(id) then
-  counts=R.playerReserve(counts,r,5)
+ -- Keep three batches for arriving workers, five while a player is on duty.
+ -- No new NPC workers or polling loops; runs on existing production cycles.
+ if GetResourceState('frontier_jobs')=='started' then
+  local reserve=exports.frontier_jobs:MarketIndustryReserve(id)
+  if reserve>0 then counts=R.playerReserve(counts,r,reserve) end
  end
  local batches=R.batches(counts,r,wanted-(counts[r.output] or 0),capacity)
  if batches<1 then return end
