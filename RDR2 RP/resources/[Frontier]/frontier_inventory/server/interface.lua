@@ -1079,8 +1079,16 @@ end
 local function clearEquipped(src)
  selectedBelt[src]=nil;TriggerClientEvent(events..'equipped',src,false)
 end
+local function dutyTool(src)
+ if GetResourceState('frontier_jobs')=='started' then return exports.frontier_jobs:EmploymentTool(src) end
+end
 equipped=function(src,id,bag,belt)
  local p=selectedBelt[src];if not p then return end
+ local duty=dutyTool(src)
+ if duty or p.employment then
+  if duty and p.id==id and p.instance==duty.instance then return duty end
+  clearEquipped(src);return
+ end
  if p.id==id then
   for _,box in ipairs({bag,belt}) do for _,e in pairs(box.slots) do
    if e.instance==p.instance then
@@ -1094,6 +1102,12 @@ end
 selectTool=function(src,side,slot,rev,beltRev)
  local id,err=Inventory.Session(src);if not id then return false,err end
  if Inventory.WeaponSessions[src] then return false,'weapon_drawn' end
+ local duty=dutyTool(src)
+ if duty then
+  if side~='belt' or slot~=1 then return false,'unusable' end
+  if selectedBelt[src] and selectedBelt[src].instance==duty.instance then clearEquipped(src);return true end
+  selectedBelt[src]={id=id,instance=duty.instance,employment=true};TriggerClientEvent(events..'equipped',src,duty);return true
+ end
  local ok,bag=Inventory.Player(src,id);if not ok then return false,bag end
  local loaded,belt=Inventory.Belt(src,id);if not loaded then return false,belt end
  if (rev~=nil and bag.revision~=rev) or (beltRev~=nil and belt.revision~=beltRev) then return false,'conflict' end
@@ -1116,6 +1130,17 @@ RegisterNetEvent(events..'selectBelt',function(slot)
  if not ok then TriggerClientEvent(events..'notice',src,message(err)) end
 end)
 RegisterNetEvent(events..'holsterTool',function()clearEquipped(source)end)
+exports('EmploymentEquipment',function(src,enable)
+ if GetInvokingResource()~='frontier_jobs' then return false end
+ clearEquipped(src)
+ if enable then
+  local id=Inventory.Session(src);local duty=dutyTool(src)
+  if id and duty and not Inventory.WeaponSessions[src] then
+   selectedBelt[src]={id=id,instance=duty.instance,employment=true};TriggerClientEvent(events..'equipped',src,duty)
+  end
+ end
+ return true
+end)
 
 -- Opt-in radial tool selector. The displayed revision and active character bind the selection.
 local wheelViews,wheelLast={},{}
@@ -1391,6 +1416,11 @@ RegisterNetEvent(events..'wheelOpen',function(sequence)
    local e=belt.slots[i]
    slots[i].equipped=active and e and e.instance==active.instance or false
   end
+  local duty=dutyTool(src)
+  if duty then
+   for i=1,Config.BeltSlots do slots[i]={slot=i,kind=false,name='Empty'} end
+   slots[1]={slot=1,kind=duty.kind,name=duty.name,quality=duty.metadata.quality,uses=100,maxUses=100,equipped=active and active.instance==duty.instance or false}
+  end
   local consumables={food={},drink={},medicine={}}
   local byItem={}
   for i=1,bag.slot_limit do
@@ -1483,6 +1513,11 @@ trusted('GetGatheringTool',function(owner,source,kind,repair,requireEquipped)
  if owner~='frontier_gathering' or not Inventory.Id(kind,24) then return false,'forbidden' end
  local id,bag,belt=gatheringBoxes(source);if not id then return false,bag end
  local active=equipped(source,id,bag,belt)
+ local duty=dutyTool(source)
+ if duty then
+  if repair or duty.kind~=kind or (requireEquipped and (not active or active.instance~=duty.instance)) then return false,'tool_not_equipped' end
+  return true,duty
+ end
  if requireEquipped and (not active or active.kind~=kind) then return false,'tool_not_equipped' end
  local e=findGatherTool(source,id,bag,belt,kind,requireEquipped and active.instance or nil,repair==true)
  if not e then return false,'tool_missing' end
