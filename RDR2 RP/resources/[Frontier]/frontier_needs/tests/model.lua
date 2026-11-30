@@ -60,7 +60,7 @@ for _,case in ipairs({{'idle',100},{'mounted',100},{'walk',190}}) do
  end
  assert(s.energy==1000 and s.stamina==1000 and not s.locked,case[1]..' recovery too slow')
  assert(s.hunger>0 and s.thirst>0)
- print(case[1]..' full recovery in '..ticks*C.tickMs/1000..' seconds')
+ print(case[1]..' full recovery in '..(ticks*C.tickMs/1000)..' seconds')
 end
 s=full();s.energy=500
 for i=1,25 do s=M.step(s,'idle',i%5==0,s.locked) end
