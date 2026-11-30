@@ -16,6 +16,8 @@ jobs:
             find "$resource" -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
           done
           (cd frontier_market && lua5.4 tests/v3.lua)
+          (cd frontier_jobs && lua5.4 tests/employment.lua)
+          node --check frontier_jobs/html/app.js
           (cd frontier_inventory && lua5.4 tests/commodity_v3.lua)
           node --check frontier_trade/html/app.js
           node --check frontier_business/html/app.js
