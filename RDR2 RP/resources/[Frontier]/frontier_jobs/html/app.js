@@ -68,6 +68,32 @@ function delivery(p,j){
  }else if(j.state==='loaning'){el('p','Equipment pickup pending. Visit the employer.',a);btn(b,'Collect equipment',()=>send('retry',{id:j.id}))}
  waypoint(b,j.employer);cancelJob(b,j);return a;
 }
+function employment(p){
+ const e=data.employment||{};
+ if(e.unavailable){el('p','Employment V2 unavailable; check the server migration.',p);return}
+ const a=e.active;
+ if(a){
+  const pay=Math.floor(Number(a.work_seconds||0)*Number(a.hourly||0)/3600)+Number(a.bonus||0);
+  const x=article(p,'Current duty',a.employer+' · '+a.state,'Verified work: '+Math.floor(Number(a.work_seconds||0)/60)+' min · '+a.units+' units · '+cash(pay)+' wage and bonus');
+  if(a.state==='active')btn(actions(x),'End duty',()=>send('v2End'));
+  else btn(actions(x),'Refresh settlement',()=>send('refresh'));
+ }
+ for(const c of MarketWorkFilters.list(e.contracts)){
+  const temporary=c.kind==='temporary',x=article(p,c.name+' — '+c.title,temporary?c.units+' / '+c.quota+' units · '+cash(c.reward)+' cash on completion':cash(c.hourly)+'/h + demand bonuses · '+Math.floor(Number(c.work_seconds)/60)+' verified minutes',
+   'Reputation '+c.reputation+'/100 · Tool quality '+c.quality+' · Lifetime cash '+cash(c.earned)),b=actions(x);
+  if(!a&&c.state==='hired'){btn(b,'Enter duty',()=>send('v2Start',{id:c.id}));btn(b,temporary?'Cancel assignment':'Resign ('+cash(c.fee)+' fee)',()=>confirmDo(temporary?'Cancel this assignment? Work already delivered is retained.':'Resign? Current early termination fee: '+cash(c.fee),'v2Quit',{id:c.id},x))}
+  for(const [item,g] of Object.entries(c.demand||{}))el('p',item.replace(/_/g,' ')+' · stock '+g.stock+'/'+g.target+' · '+cash(g.bonus)+'/unit',x).className='meta';
+ }
+ if(!MarketWorkFilters.list(e.contracts).length&&!a)el('p','Visit a mining or timber foreman to sign a contract. Manage duty from here, anywhere.',p);
+ const vacancies=MarketWorkFilters.list(e.vacancies);
+ if(vacancies.length){el('h2','Vacancies',p);for(const v of vacancies){
+  const x=article(p,v.employer+' — '+v.title,v.quota?v.quota+' units · '+cash(v.reward)+' on completion':cash(v.hourly)+'/h + bonuses','Skill '+v.level+' · Reputation '+v.reputation+' · Tool quality '+v.quality+' · '+v.available+' positions'),b=actions(x);
+  waypoint(b,v.site);
+  if(data.mode==='employer')btn(b,'Sign contract',()=>send('v2Hire',{position:v.id}),!v.eligible||v.available<1);
+ }}
+ const history=MarketWorkFilters.list(e.history);
+ if(history.length){el('h2','Employment history',p);for(const c of history)article(p,c.employer+' · '+c.kind,c.state+' · '+c.units+' units · '+cash(c.earned)+' earned','Termination fee '+cash(c.penalty))}
+}
 function board(p){
  if(data.mode==='employer'){
   const active=data.mine.filter(j=>j.kind==='npc'&&j.employer===data.place&&['active','loaning'].includes(j.state));
@@ -180,10 +206,10 @@ function manage(p){const a=article(p,'Create advertisement','Recruitment or a fu
 function applications(p){for(const a of data.applications){const x=article(p,a.name+' — '+a.title,a.message,a.state+(a.online?' · Player ID '+a.online:' · Offline')),b=actions(x);if(a.state==='pending'){btn(b,'Mark contacted',()=>send('application',{id:a.posting,character:a.character_id,decision:'contacted'}));btn(b,'Decline',()=>send('application',{id:a.posting,character:a.character_id,decision:'declined'}))}}el('p','Use the existing Business employee invitation workflow to hire applicants.',p)}
 function render(){if(!data)return;
  try {const p=$('content'),n=$('tabs');p.replaceChildren();n.replaceChildren();$('title').textContent=data.mode==='manage'?data.company.name+' employment':data.mode==='board'?data.boards[data.place].name:data.mode==='employer'?data.employers[data.place].name:'My work contracts';
- const personal=[['mine','Active jobs ('+data.mine.length+')'],['marketWork','Market work'],['history','Contract history']];
- const tabs=data.mode==='manage'?[['manage','Advertisements'],['applications','Applications'],...personal]:data.mode==='personal'?personal:[['board','Available work'],...personal];
+ const personal=[['employment','Employment V2'],['mine','Active jobs ('+data.mine.length+')'],['marketWork','Market work'],['history','Contract history']];
+ const tabs=data.mode==='manage'?[['manage','Advertisements'],['applications','Applications'],...personal]:data.mode==='personal'?personal:[['employment','Employment V2'],['board','Other available work'],...personal.filter(t=>t[0]!=='employment')];
  if(!tabs.some(t=>t[0]===tab))tab=tabs[0][0];for(const [id,t] of tabs){const b=btn(n,t,()=>{tab=id;render()});if(id===tab)b.className='active'}
- ({board,mine,marketWork,history,manage,applications})[tab](p);if(!p.children.length)el('p',tab==='mine'?'You have no active jobs.':'No entries yet.',p)
+ ({employment,board,mine,marketWork,history,manage,applications})[tab](p);if(!p.children.length)el('p',tab==='mine'?'You have no active jobs.':'No entries yet.',p)
  }catch(e){console.error('[frontier_jobs] Render failed',e);const p=$('content');p.replaceChildren();el('p','Unable to display this tab. Refresh or clear filters below.',p);btn(p,'Reset filters and reload view',()=>{marketFilter={region:'',town:'',merchant:''};marketLabels={};tab='';send('refresh')});$('status').textContent='Employment display error: '+String(e.message||e)}
 }
 function close(){unlock();document.body.hidden=true;post('close').catch(()=>{})}
