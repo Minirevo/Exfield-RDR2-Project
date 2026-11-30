@@ -1,4 +1,4 @@
--- Pilot professions reuse the physical job foremen and server-validated gathering.
+-- Gathering professions reuse physical foremen and server-validated harvests.
 EmploymentV2={}
 local J=EmploymentV2
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
@@ -11,7 +11,17 @@ local profiles={
  mine={employer='annesburg_mine',name='Annesburg Mining Company',profession='mining',tool='pickaxe',quota=30,reward=150,
   goods={coal={'annesburg_mine',320},iron_ore={'annesburg_mine',240},gather_stone={'annesburg_mine',200},gather_copper_ore={'annesburg_metals',240},gather_gold_ore={'annesburg_metals',240}}},
  timber={employer='strawberry_mill',name='Strawberry Sawmill',profession='logging',tool='axe',quota=25,reward=120,
-  goods={wood={'strawberry_mill',320}}}
+  goods={wood={'strawberry_mill',320}}},
+ butcher={employer='strawberry_hunters',name='Strawberry Hunters and Foragers',profession='hunting',tool='knife',quota=20,reward=150,
+  goods={meat={'strawberry_hunters',240},gather_pelt={'strawberry_hunters',240}}},
+ fish={employer='blackwater_fish',name='Blackwater Fish Buyer',profession='fishing',tool='rod',quota=8,reward=150,
+  goods={gather_fish={'blackwater_fish',160}}},
+ quarry={employer='rhodes_quarry',name='Rhodes Clay and Sand Quarry',profession='clay',tool='shovel',quota=30,reward=130,
+  goods={gather_clay={'rhodes_quarry',240},gather_sand={'rhodes_quarry',240}}},
+ prospect={employer='annesburg_metals',name='Annesburg Metal Mines',profession='prospecting',tool='pan',quota=5,reward=160,
+  goods={gather_gold_dust={'annesburg_metals',240},gather_gold_flakes={'annesburg_metals',240},gather_gold_nugget={'annesburg_metals',240}}},
+ herbs={employer='valentine_herbalworks',name='Valentine Herbal Workshop',profession='herbalism',tool='sickle',quota=20,reward=120,
+  goods={gather_herbs={'valentine_herbalworks',120,12}}}
 }
 local positions={
  {id='assistant',name='Assistant',level=0,rep=0,hourly=120,quality=30,slots=8},
@@ -37,11 +47,12 @@ local function refreshBonuses(p)
  local old=bonusCache[p.employer];if old and old.expires>now() then return old.goods end
  local goods={}
  for item,g in pairs(p.goods)do
-  local r=S([[SELECT q.quantity,s.cost_minor FROM frontier_market_v3_suppliers s
-  LEFT JOIN frontier_stock_quantities q ON q.container_id=CONVERT(CONCAT('mkt_',s.merchant) USING ascii) COLLATE ascii_bin AND q.item_id=s.item_id
-  WHERE s.merchant=? AND s.item_id=?]],{g[1],item})
+  local r=S([[SELECT q.quantity,s.cost_minor FROM frontier_inventory_containers c
+  LEFT JOIN frontier_stock_quantities q ON q.container_id=c.id AND q.item_id=?
+  LEFT JOIN frontier_market_v3_suppliers s ON s.merchant=? AND s.item_id=?
+  WHERE c.id=?]],{item,g[1],item,'mkt_'..g[1]})
   local count=r and tonumber(r.quantity) or 0
-  local cost=r and tonumber(r.cost_minor) or 1
+  local cost=r and tonumber(r.cost_minor) or g[3] or 1
   goods[item]={merchant=g[1],stock=count,target=g[2],bonus=EmploymentRules.bonus(count,g[2],cost)}
  end
  bonusCache[p.employer]={expires=now()+900,goods=goods};return goods
@@ -119,18 +130,21 @@ local function resignation(c)
 end
 function J.view(src,v)
  if not ready then return {unavailable=true} end
- local out={contracts={},vacancies={},history={},active=false}
+ local out={contracts={},vacancies={},history={},employers={},active=false}
+ for site,p in pairs(profiles)do out.employers[#out.employers+1]={site=site,name=p.name,profession=p.profession,location=C.employers[site].name} end
+ table.sort(out.employers,function(a,b)return a.name<b.name end)
  local shift=openShift(v.who)
  if shift then
   out.active=shift
+  local p,site=byEmployer(shift.employer);if p then shift.name=p.name;shift.site=site end
   local c=S('SELECT kind,quota,units,reward FROM frontier_employment_contracts WHERE id=?',{shift.contract_id})
   if c then shift.kind=c.kind;shift.quota=c.quota;shift.contract_units=c.units;shift.reward=c.reward end
  end
  local rows=Q("SELECT * FROM frontier_employment_contracts WHERE worker=? AND state IN ('hired','resigning') ORDER BY created",{v.who})
  for _,c in ipairs(rows)do
-  local p=byEmployer(c.employer)
+  local p,site=byEmployer(c.employer)
   if p then
-   c.name=p.name;c.title=position(c.position_id).name;c.reputation=rep(v.who,p)
+   c.site=site;c.name=p.name;c.title=position(c.position_id).name;c.reputation=rep(v.who,p)
    c.demand=refreshBonuses(p);c.fee=c.kind=='permanent' and EmploymentRules.fee(tonumber(c.hourly),tonumber(c.work_seconds)) or 0
    out.contracts[#out.contracts+1]=c
   end
@@ -227,27 +241,45 @@ exports('EmploymentHarvest',function(src,id,d,key,preview)
  local s=S([[SELECT s.*,c.profession,c.kind,c.quota,c.units AS contract_units FROM frontier_employment_shifts s
  JOIN frontier_employment_contracts c ON c.id=s.contract_id WHERE s.id=? AND s.worker=?]],{d.employment,id})
  if not s then return false,'employment_unavailable' end
- local p=byEmployer(s.employer);local g=p and p.goods[d.item]
- if not g or d.extra or not JobsRules.integer(d.count,1,100) then return false,'invalid_work' end
+ local p=byEmployer(s.employer)
+ if not p or d.kind~=p.tool then return false,'invalid_work' end
  if preview then
   local a=active[src]
   if not a or a.closing or a.id~=s.id or s.state~='active' or a.who~=id then return false,'not_on_duty' end
-  local bonus=s.kind=='permanent' and refreshBonuses(p)[d.item].bonus or 0
-  local t=now()
   if s.kind=='temporary' and tonumber(s.contract_units)>=tonumber(s.quota) then return false,'assignment_complete' end
-  if s.kind=='permanent' and EmploymentRules.payout(tonumber(s.hourly),tonumber(s.work_seconds)+EmploymentRules.elapsed(tonumber(s.last_action),t),tonumber(s.bonus)+bonus*d.count)>tonumber(s.budget) then return false,'Shift budget reached; end duty and start a new shift.' end
+ end
+ local claim=type(key)=='string' and key:match('^gather:(.+)$')
+ if not preview and not EmploymentRules.claimId(claim) then return false,'invalid_work' end
+ -- An empty gold pan is a valid XP claim, but produces no stock or verified wage.
+ if EmploymentRules.emptyPan(p.profession,d) then return true,{bonus=0,extraBonus=0,at=now()} end
+ local g=p.goods[d.item]
+ if not g or not JobsRules.integer(d.count,1,100) or not EmploymentRules.validExtra(p.profession,d) then return false,'invalid_work' end
+ local extra=d.extra
+ if preview then
+  local bonuses=refreshBonuses(p)
+  local bonus=s.kind=='permanent' and math.min(100,bonuses[d.item].bonus) or 0
+  local extraBonus=extra and s.kind=='permanent' and math.min(100,bonuses[extra.item].bonus) or 0
+  local t=now()
+  if s.kind=='permanent' and EmploymentRules.payout(tonumber(s.hourly),tonumber(s.work_seconds)+EmploymentRules.elapsed(tonumber(s.last_action),t),tonumber(s.bonus)+bonus*d.count+extraBonus*(extra and extra.count or 0))>tonumber(s.budget) then return false,'Shift budget reached; end duty and start a new shift.' end
   if d.final then
    local stock=S([[SELECT c.id,COALESCE(q.quantity,0) AS quantity,c.weight_limit,
    (SELECT COALESCE(SUM(x.quantity*i.grams),0) FROM frontier_stock_quantities x JOIN frontier_inventory_items i ON i.id=x.item_id WHERE x.container_id=c.id) AS weight,
    (SELECT grams FROM frontier_inventory_items WHERE id=?) AS grams
    FROM frontier_inventory_containers c LEFT JOIN frontier_stock_quantities q ON q.container_id=c.id AND q.item_id=? WHERE c.id=?]],{d.item,d.item,'mkt_'..g[1]})
-   if not stock or not stock.grams or tonumber(stock.quantity)+d.count>1000 or tonumber(stock.weight)+d.count*tonumber(stock.grams)>tonumber(stock.weight_limit) then return false,'Employer stock full; try again later.' end
+   if not stock or not stock.grams or tonumber(stock.quantity)+d.count>1000 then return false,'Employer stock full; try again later.' end
+   local added=d.count*tonumber(stock.grams)
+   if extra then
+    local x=S([[SELECT i.grams,COALESCE(q.quantity,0) AS quantity FROM frontier_inventory_items i
+     LEFT JOIN frontier_stock_quantities q ON q.item_id=i.id AND q.container_id=? WHERE i.id=?]],{'mkt_'..g[1],extra.item})
+    if not x or tonumber(x.quantity)+extra.count>1000 then return false,'Employer stock full; try again later.' end
+    added=added+extra.count*tonumber(x.grams)
+   end
+   if tonumber(stock.weight)+added>tonumber(stock.weight_limit) then return false,'Employer stock full; try again later.' end
   end
-  return true,{bonus=bonus,at=t}
+  return true,{bonus=bonus,extraBonus=extraBonus,at=t}
  end
- local claim=type(key)=='string' and key:match('^gather:(.+)$')
- if not EmploymentRules.claimId(claim) or not JobsRules.integer(d.employment_bonus,0,100) or not JobsRules.integer(d.employment_at,1,now()) then return false,'invalid_work' end
- local rows=Q('CALL frontier_employment_harvest(?,?,?,?,?,?,?,?)',{claim,s.id,id,g[1],d.item,d.count,d.employment_bonus,d.employment_at})
+ if not JobsRules.integer(d.employment_bonus,0,100) or not JobsRules.integer(d.employment_at,1,now()) or (extra and not JobsRules.integer(d.employment_extra_bonus,0,100)) then return false,'invalid_work' end
+ local rows=Q('CALL frontier_employment_harvest_v3(?,?,?,?,?,?,?,?)',{claim,s.id,id,g[1],d.item,d.count,d.employment_bonus,d.employment_at})
  local r=rows and rows[1] and rows[1][1]
  return r and r.code=='ok' or false,r and r.code or 'database_error'
 end)
@@ -255,7 +287,7 @@ AddEventHandler('playerDropped',function()active[source]=nil end)
 AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName() then for src in pairs(active)do detach(src)end end end)
 exports('MarketEmploymentOutput',function(merchant,from,to)
  if GetInvokingResource()~='frontier_market' or not ready then return {} end
- if not ({strawberry_mill=true,annesburg_mine=true,annesburg_metals=true})[merchant] then return {} end
+ if not ({strawberry_mill=true,annesburg_mine=true,annesburg_metals=true,strawberry_hunters=true,blackwater_fish=true,rhodes_quarry=true})[merchant] then return {} end
  local result={}
  for _,r in ipairs(Q([[SELECT item_id,SUM(quantity) AS quantity FROM frontier_employment_harvests WHERE merchant=? AND created>=? AND created<? GROUP BY item_id]],{merchant,from,to}) or {})do result[r.item_id]=tonumber(r.quantity) or 0 end
  return result
@@ -282,7 +314,7 @@ function J.tick()
  AND NOT EXISTS(SELECT 1 FROM frontier_employment_shifts s WHERE s.contract_id=c.id AND s.state IN ('funding','active','paying','refunding')) LIMIT 20]],{now()-86400})
 end
 MySQL.ready(function()
- local ok,e=pcall(function() S('SELECT id FROM frontier_employment_contracts LIMIT 1');S('SELECT id FROM frontier_employment_shifts LIMIT 1');S('SELECT claim_id FROM frontier_employment_harvests LIMIT 1') end)
+ local ok,e=pcall(function() S('SELECT id FROM frontier_employment_contracts LIMIT 1');S('SELECT id FROM frontier_employment_shifts LIMIT 1');S('SELECT claim_id FROM frontier_employment_harvests LIMIT 1');assert(tonumber(V([[SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE() AND ROUTINE_NAME='frontier_employment_harvest_v3' AND ROUTINE_TYPE='PROCEDURE']]))==1,'Apply sql/003_employment_gathering.sql') end)
  ready=ok
- if not ok then print('[frontier_jobs/v2] Apply sql/002_employment_v2.sql: '..tostring(e)) else print('[frontier_jobs/v2] Mining and timber employment ready') end
+ if not ok then print('[frontier_jobs/v2] Apply sql/002_employment_v2.sql and 003_employment_gathering.sql: '..tostring(e)) else print('[frontier_jobs/v2] Gathering employment ready') end
 end)

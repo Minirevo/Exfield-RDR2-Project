@@ -74,23 +74,33 @@ function employment(p){
  const a=e.active;
  if(a){
   const pay=Math.floor(Number(a.work_seconds||0)*Number(a.hourly||0)/3600)+Number(a.bonus||0);
-  const x=article(p,'Current duty',a.employer+' · '+a.state,a.kind==='temporary'?(a.contract_units+' / '+a.quota+' units · '+cash(a.reward)+' on completion'):('Verified work: '+Math.floor(Number(a.work_seconds||0)/60)+' min · '+a.units+' units · '+cash(pay)+' wage and bonus'));
-  if(a.state==='active')btn(actions(x),'End duty',()=>send('v2End'));
-  else btn(actions(x),'Refresh settlement',()=>send('refresh'));
+  const x=article(p,'Current duty',(a.name||a.employer)+' · '+a.state,a.kind==='temporary'?(a.contract_units+' / '+a.quota+' units · '+cash(a.reward)+' on completion'):('Verified work: '+Math.floor(Number(a.work_seconds||0)/60)+' min · '+a.units+' units · '+cash(pay)+' wage and bonus'));
+  const b=actions(x);
+  if(a.state==='active')btn(b,'End duty',()=>send('v2End'));
+  else btn(b,'Refresh settlement',()=>send('refresh'));
+  if(a.site)waypoint(b,a.site);
  }
  for(const c of MarketWorkFilters.list(e.contracts)){
   const temporary=c.kind==='temporary',x=article(p,c.name+' — '+c.title,temporary?c.units+' / '+c.quota+' units · '+cash(c.reward)+' cash on completion':cash(c.hourly)+'/h + demand bonuses · '+Math.floor(Number(c.work_seconds)/60)+' verified minutes',
    'Reputation '+c.reputation+'/100 · Tool quality '+c.quality+' · Lifetime cash '+cash(c.earned)),b=actions(x);
   if(!a&&c.state==='hired'){btn(b,'Enter duty',()=>send('v2Start',{id:c.id}));btn(b,temporary?'Cancel assignment':'Resign ('+cash(c.fee)+' fee)',()=>confirmDo(temporary?'Cancel this assignment? Work already delivered is retained.':'Resign? Current early termination fee: '+cash(c.fee),'v2Quit',{id:c.id},x))}
+  if(c.site)waypoint(b,c.site);
   for(const [item,g] of Object.entries(c.demand||{}))el('p',item.replace(/_/g,' ')+' · stock '+g.stock+'/'+g.target+' · '+cash(g.bonus)+'/unit',x).className='meta';
  }
- if(!MarketWorkFilters.list(e.contracts).length&&!a)el('p','Visit a mining or timber foreman to sign a contract. Manage duty from here, anywhere.',p);
+ if(!MarketWorkFilters.list(e.contracts).length&&!a)el('p','Visit an employer to sign a contract. Manage duty from here, anywhere.',p);
  const vacancies=MarketWorkFilters.list(e.vacancies);
  if(vacancies.length){el('h2','Vacancies',p);for(const v of vacancies){
   const x=article(p,v.employer+' — '+v.title,v.quota?v.quota+' units · '+cash(v.reward)+' on completion':cash(v.hourly)+'/h + bonuses','Skill '+v.level+' · Reputation '+v.reputation+' · Tool quality '+v.quality+' · '+v.available+' positions'),b=actions(x);
   waypoint(b,v.site);
   if(data.mode==='employer')btn(b,'Sign contract / apply for promotion',()=>send('v2Hire',{position:v.id}),!v.eligible||v.available<1);
  }}
+ if(data.mode==='personal'||data.mode==='manage'){
+  el('h2','Find an employer',p);
+  for(const v of MarketWorkFilters.list(e.employers)){
+   const x=article(p,v.name,v.location,v.profession==='clay'?'Clay and sand':v.profession);
+   waypoint(actions(x),v.site);
+  }
+ }
  const history=MarketWorkFilters.list(e.history);
  if(history.length){el('h2','Employment history',p);for(const c of history)article(p,c.employer+' · '+c.kind,c.state+' · '+c.units+' units · '+cash(c.earned)+' earned','Termination fee '+cash(c.penalty))}
 }

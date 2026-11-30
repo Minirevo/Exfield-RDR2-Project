@@ -9,6 +9,12 @@ on:
       - 'RDR2 RP/resources/**/frontier_business/**'
       - 'RDR2 RP/resources/**/frontier_economy/**'
       - '.github/workflows/frontier-jobs.yml'
+  pull_request:
+    paths:
+      - 'RDR2 RP/resources/**/frontier_jobs/**'
+      - 'RDR2 RP/resources/**/frontier_gathering/**'
+      - 'RDR2 RP/resources/**/frontier_market/**'
+      - '.github/workflows/frontier-jobs.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,12 +27,14 @@ jobs:
       - name: Lua and browser syntax
         working-directory: RDR2 RP/resources/[Frontier]
         run: |
-          find frontier_jobs frontier_inventory frontier_economy frontier_business frontier_gathering -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          find frontier_jobs frontier_inventory frontier_economy frontier_business frontier_gathering frontier_market -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
           node --check frontier_jobs/html/app.js
           node --check frontier_business/html/app.js
       - name: Employment rules
         working-directory: RDR2 RP/resources/[Frontier]/frontier_jobs
-        run: lua5.4 tests/rules.lua
+        run: |
+          lua5.4 tests/rules.lua
+          lua5.4 tests/employment.lua
       - name: Three-container job delivery regression
         working-directory: RDR2 RP/resources/[Frontier]/frontier_inventory
         run: lua5.4 tests/jobs_delivery.lua

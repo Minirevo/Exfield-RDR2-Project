@@ -10,3 +10,12 @@ function R.bonus(count,target,cost)
  local factor=count<target*.25 and .35 or count<target*.6 and .22 or count<target and .12 or 0
  return math.floor(cost*factor+.5)
 end
+
+-- A successful hunting catch is a two-output atomic reward; other jobs have one output.
+function R.validExtra(prof,d)
+ if prof=='hunting' then return d.item=='meat' and type(d.extra)=='table' and d.extra.item=='gather_pelt' and d.extra.count==1 end
+ return d.extra==nil
+end
+function R.emptyPan(prof,d)
+ return prof=='prospecting' and d.kind=='pan' and d.item==nil and d.count==0 and d.extra==nil
+end

@@ -96,7 +96,7 @@ local function commitHarvest(src,character,d,key,preview)
  if d.employment then
   if GetResourceState('frontier_jobs')~='started' then return false,'employment_unavailable' end
   local ok,info=exports.frontier_jobs:EmploymentHarvest(src,character,d,key,preview)
-  if ok and preview and type(info)=='table' then d.employment_bonus=info.bonus;d.employment_at=info.at end
+  if ok and preview and type(info)=='table' then d.employment_bonus=info.bonus;d.employment_extra_bonus=info.extraBonus or 0;d.employment_at=info.at end
   return ok,info
  end
  if preview and GetResourceState('frontier_jobs')=='started' and exports.frontier_jobs:EmploymentTool(src) then return false,'End duty before other gathering work' end
@@ -120,7 +120,7 @@ local function recover(src,row)
  local ok,err=skills:GrantXP(row.character_id,row.skill,d.xp,row.id)
  if not ok then notice(src,'Harvest secured; XP pending: '..tostring(err));return false end
  MySQL.update.await('UPDATE frontier_gather_claims SET phase=2 WHERE id=?',{row.id})
- notice(src,(d.smith and (d.instance and 'Tool repaired' or 'Crafted '..d.item) or (d.count>0 and ((d.employment and 'Employer received ' or 'Received ')..d.count..' × '..(d.item or '')..(d.extra and (' + '..d.extra.count..' × '..d.extra.item) or '')) or 'Nothing valuable found'))..(d.employment and d.employment_bonus and d.employment_bonus>0 and (' · +'..d.employment_bonus*d.count..'¢ bonus') or '')..' · +'..d.xp..' XP')
+ notice(src,(d.smith and (d.instance and 'Tool repaired' or 'Crafted '..d.item) or (d.count>0 and ((d.employment and 'Employer received ' or 'Received ')..d.count..' × '..(d.item or '')..(d.extra and (' + '..d.extra.count..' × '..d.extra.item) or '')) or 'Nothing valuable found'))..(d.employment and ((d.employment_bonus or 0)*d.count+(d.employment_extra_bonus or 0)*(d.extra and d.extra.count or 0))>0 and (' · +'..((d.employment_bonus or 0)*d.count+(d.employment_extra_bonus or 0)*(d.extra and d.extra.count or 0))..'¢ bonus') or '')..' · +'..d.xp..' XP')
  return true
 end
 local function makeClaim(src,id,skill,d,node,left)
@@ -297,7 +297,7 @@ local function nativeClaim(src,net,skill,toolKind,lookup,dead,reportedModel,repo
  local found,stats=skills:GetSkill(src,skill);if not found then return false end
  local item=skill=='fishing' and 'gather_fish' or 'meat'
  local n=skill=='fishing' and 1 or math.max(1,math.floor(3*stats.yield*tool.metadata.yield+.5))
- local d={kind=toolKind,instance=tool.instance,item=item,count=n,wear=stats.wear,xp=20}
+ local d={kind=toolKind,instance=tool.instance,item=item,count=n,wear=tool.employment and 0 or stats.wear,xp=20,employment=tool.employment,final=true}
  if skill=='fishing' then d.metadata=json.encode({species=lookup[model]}) elseif item=='meat' then d.extra={item='gather_pelt',count=1} end
  local fits,err=commitHarvest(src,id,d,'preview:'..src,true)
  if not fits then notice(src,'Cannot carry catch: '..tostring(err));return false end

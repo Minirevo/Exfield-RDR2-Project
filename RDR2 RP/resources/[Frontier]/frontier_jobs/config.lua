@@ -15,7 +15,10 @@ JobsConfig={
   timber={name='Timber yard foreman',x=-552.5,y=527.0,z=97.7,heading=90,model='A_M_M_VALTOWNFOLK_01'},
   mine={name='Annesburg mining foreman',x=2789.5,y=1342.6,z=71.3,heading=90,model='A_M_M_ASBMINER_01'},
   butcher={name='Valentine butcher',x=-339.0,y=767.3,z=116.6,heading=90,model='S_M_M_UNIBUTCHERS_01'},
-  fish={name='Blackwater fish buyer',x=-733.6,y=-1232.0,z=43.0,heading=90,model='A_M_M_BLWTOWNFOLK_01'}
+  fish={name='Blackwater fish buyer',x=-733.6,y=-1232.0,z=43.0,heading=90,model='A_M_M_BLWTOWNFOLK_01'},
+  quarry={name='Rhodes quarry foreman',x=1352.3,y=-1375.1,z=80.5,heading=90,model='A_M_M_VALTOWNFOLK_01'},
+  prospect={name='Annesburg prospecting foreman',x=2801.5,y=1342.6,z=71.3,heading=90,model='A_M_M_ASBMINER_01'},
+  herbs={name='Valentine herbal workshop foreman',x=-299.3,y=805.4,z=118.98,heading=90,model='A_M_M_VALTOWNFOLK_01'}
  },
  -- Shared demand in contracts per rolling real-time hour. No daily player cap.
  -- Active contracts reserve a slot; completed work releases it after demandWindow.
