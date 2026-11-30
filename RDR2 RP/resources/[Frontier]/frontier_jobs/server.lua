@@ -291,6 +291,7 @@ local function action(src,v,op,d)
  if op=='post' then return post(src,v,d) end
  if op=='refresh' then return 'Refreshed.' end
  if op=='marketDeliver' then
+  need(not EmploymentV2.isActive(v.who),'End your active duty before taking market delivery work.')
   need(v.mode~='manage' and R.uuid(d.id) and R.integer(d.quantity,1,C.marketBatch) and R.integer(d.quote,1,10000),'Invalid delivery.')
   local r=need(S([[SELECT r.buyer_id,r.item_id FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
    WHERE r.id=? AND r.state='open' AND r.active_contract IS NULL AND r.expires_at>UTC_TIMESTAMP()]],{d.id}),'Order no longer available.')
