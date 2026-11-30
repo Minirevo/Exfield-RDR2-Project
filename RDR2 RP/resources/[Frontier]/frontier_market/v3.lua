@@ -6,7 +6,7 @@ local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scal
 local B=exports.frontier_business
 local configured,initialized=false,false
 local nextPass=0
-local stats={tasks=0,auctions=0,failed=0,lastMs=0,queueDue=0}
+local stats={tasks=0,auctions=0,counterRounds=0,counterbids=0,failed=0,lastMs=0,queueDue=0}
 local function need(v,msg)if v==nil or v==false then error(msg or 'Economy V3 unavailable',0) end;return v end
 local function code(rows)return rows and rows[1] and rows[1][1] and rows[1][1].code end
 local function sorted(t)local out={};for id in pairs(t) do out[#out+1]=id end;table.sort(out);return out end
@@ -45,15 +45,15 @@ function MarketV3.initialize()
  end
  local i=0
  for id,p in pairs(C.primary) do
-  for item,d in pairs(p.items) do supply(id,item,d.ask*.80,0,80) end
+  for item,d in pairs(p.items) do supply(id,item,d.ask*.80,0,90) end
   i=i+1;schedule(tx,'source',id,C.v3.sourceSeconds,i*13)
  end
- for item,d in pairs(C.harbour.items) do supply(C.harbour.id,item,d.ask*.90,0,55) end
+ for item,d in pairs(C.harbour.items) do supply(C.harbour.id,item,d.ask*.90,0,65) end
  schedule(tx,'source',C.harbour.id,C.v3.sourceSeconds,3)
  for id,p in pairs(C.supply.producers) do
   local ok,r=exports.frontier_production:MarketRecipe(p.recipe);need(ok,r)
   local cost=0;for item,n in pairs(r.inputs) do cost=cost+n*p.inputs[item].wholesale end
-  supply(id,p.output,math.ceil(cost/r.quantity)+1,p.reserve,85)
+  supply(id,p.output,math.ceil(cost/r.quantity)+1,p.reserve,92)
   i=i+1;schedule(tx,'production',id,C.v3.productionSeconds,i*17)
  end
  for site in pairs(C.pilot) do i=i+1;schedule(tx,'restock',site,C.v3.reviewSeconds,i*19) end
@@ -63,7 +63,7 @@ function MarketV3.initialize()
  initialized=true
 end
 local function auctions()
- local rows=need(Q([[SELECT request_id,stage,award_id,winner FROM frontier_market_auctions
+ local rows=need(Q([[SELECT request_id,stage,award_id,winner,IF(close_at<=UTC_TIMESTAMP(),1,0) AS closing FROM frontier_market_auctions
  WHERE stage IN ('prepare','open','award') AND due_at<=UTC_TIMESTAMP() ORDER BY due_at,request_id LIMIT ?]],{C.v3.auctionBatch}),'Auction queue unavailable')
  for _,r in ipairs(rows) do
   local ok,e=pcall(function()
@@ -80,8 +80,15 @@ local function auctions()
      U("UPDATE frontier_market_auctions SET due_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 SECOND) WHERE request_id=? AND stage='award'",{r.request_id})
     end
    else
-    local v=code(Q(r.stage=='prepare' and 'CALL frontier_auction_prepare(?)' or 'CALL frontier_auction_close(?)',{r.request_id}))
+    local rivalry=r.stage=='open' and tonumber(r.closing)==0
+    local proc=r.stage=='prepare' and 'CALL frontier_auction_prepare(?)' or (rivalry and 'CALL frontier_auction_rivalry(?)' or 'CALL frontier_auction_close(?)')
+    local rows=Q(proc,{r.request_id})
+    local v=code(rows)
     need(v=='ok' or v=='retry' or v=='unavailable','Auction procedure failed')
+    if rivalry and v=='ok' then
+     stats.counterRounds=stats.counterRounds+1
+     stats.counterbids=stats.counterbids+(tonumber(rows[1][1].counterbids) or 0)
+    end
    end
    stats.auctions=stats.auctions+1
   end)
