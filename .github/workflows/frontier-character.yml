@@ -31,6 +31,7 @@ jobs:
           node --check frontier_medical/html/hospital.js
           (cd frontier_hud && lua5.4 tests/menu_visibility.lua)
           (cd frontier_business && lua5.4 tests/direct_chest.lua)
+          node frontier_ui/tests/time.js
           node --check frontier_ui/return.js
           node --check frontier_ui/professions.js
           node --check frontier_skills/html/app.js
