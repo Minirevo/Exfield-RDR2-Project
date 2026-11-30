@@ -1,0 +1,266 @@
+-- Pilot professions reuse the physical job foremen and server-validated gathering.
+EmploymentV2={}
+local J=EmploymentV2
+local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
+local core,inv,eco=exports.frontier_core,exports.frontier_inventory,exports.frontier_economy
+local C=JobsConfig
+local ready=false
+local active,bonusCache={},{}
+local profiles={
+ mine={employer='annesburg_mine',name='Annesburg Mining Company',profession='mining',tool='pickaxe',quota=30,reward=150,
+  goods={coal={'annesburg_mine',320},iron_ore={'annesburg_mine',240},gather_stone={'annesburg_mine',200},gather_copper_ore={'annesburg_metals',240},gather_gold_ore={'annesburg_metals',240}}},
+ timber={employer='strawberry_mill',name='Strawberry Sawmill',profession='logging',tool='axe',quota=25,reward=120,
+  goods={wood={'strawberry_mill',320}}}
+}
+local positions={
+ {id='assistant',name='Assistant',level=0,rep=0,hourly=120,quality=30,slots=8},
+ {id='worker',name='Worker',level=10,rep=10,hourly=160,quality=55,slots=5},
+ {id='specialist',name='Specialist',level=25,rep=30,hourly=220,quality=80,slots=3},
+ {id='temporary',name='Temporary assignment',level=0,rep=0,hourly=0,quality=30,slots=12}
+}
+local function now()return os.time()end
+local function who(src)return core:GetPlayerCharacterId(src)end
+local function uuid()return V('SELECT LOWER(UUID())')end
+local function need(ok,msg)if not ok then error(msg,0)end;return ok end
+local function byEmployer(id)for k,p in pairs(profiles)do if p.employer==id then return p,k end end end
+local function position(id)for _,p in ipairs(positions)do if p.id==id then return p end end end
+local function rep(id,p)return tonumber(V('SELECT rating FROM frontier_employment_reputation WHERE worker=? AND employer=?',{id,p.employer})) or 0 end
+local function notice(src,msg)if src and GetPlayerName(src) then TriggerClientEvent('frontier_jobs:notice',src,msg)end end
+local function pending(id)
+ if GetResourceState('frontier_gathering')~='started' or exports.frontier_gathering:JobsGatheringBusy(id) then return true end
+ return tonumber(V('SELECT COUNT(*) FROM frontier_gather_claims WHERE character_id=? AND phase<2',{id}))>0
+end
+local function openShift(id)return S("SELECT * FROM frontier_employment_shifts WHERE active_worker=?",{id})end
+local function refreshBonuses(p)
+ local old=bonusCache[p.employer];if old and old.expires>now() then return old.goods end
+ local goods={}
+ for item,g in pairs(p.goods)do
+  local r=S([[SELECT q.quantity,s.cost_minor FROM frontier_market_v3_suppliers s
+  LEFT JOIN frontier_stock_quantities q ON q.container_id=CONVERT(CONCAT('mkt_',s.merchant) USING ascii) COLLATE ascii_bin AND q.item_id=s.item_id
+  WHERE s.merchant=? AND s.item_id=?]],{g[1],item})
+  local count=r and tonumber(r.quantity) or 0
+  local cost=r and tonumber(r.cost_minor) or 1
+  local factor=count<g[2]*.25 and .35 or count<g[2]*.6 and .22 or count<g[2] and .12 or 0
+  goods[item]={merchant=g[1],stock=count,target=g[2],bonus=math.floor(cost*factor+.5)}
+ end
+ bonusCache[p.employer]={expires=now()+900,goods=goods};return goods
+end
+local function toolFor(s,c,p)
+ local q=tonumber(c.quality)
+ return {employment=s.id,instance='employment:'..s.id,item='gather_'..p.tool..'_job',kind=p.tool,name=p.name..' '..p.tool,
+ metadata={quality=q,uses=100,maxUses=100,condition=100,yield=q>=80 and 1.25 or q>=55 and 1.0 or .85,manufacturer=p.name}}
+end
+local function detach(src)
+ if src then
+  active[src]=nil
+  if GetResourceState('frontier_inventory')=='started' then inv:EmploymentEquipment(src,false) end
+ end
+end
+local function attach(src,s,c,p)
+ active[src]={id=s.id,who=s.worker,contract=c.id,profile=p,tool=toolFor(s,c,p)}
+ inv:EmploymentEquipment(src,true)
+end
+local function advance(id)
+ local s=S('SELECT * FROM frontier_employment_shifts WHERE id=?',{id})
+ if not s then return false,'Shift unavailable' end
+ if s.state=='funding' then
+  local ok,why=eco:EmploymentPayment(id,'funding')
+  if not ok then
+   if why=='insufficient_funds' then U("UPDATE frontier_employment_shifts SET state='cancelled' WHERE id=? AND state='funding'",{id}) end
+   return false,why
+  end
+  U("UPDATE frontier_employment_shifts SET state='active',started=?,last_action=? WHERE id=? AND state='funding'",{now(),now(),id})
+  return true,'active'
+ elseif s.state=='paying' then
+  local ok,why=eco:EmploymentPayment(id,'paying');if not ok then return false,why end
+  U("UPDATE frontier_employment_shifts SET state='refunding' WHERE id=? AND state='paying'",{id})
+  return advance(id)
+ elseif s.state=='refunding' then
+  local ok,why=eco:EmploymentPayment(id,'refunding');if not ok then return false,why end
+  local statements={
+   {query=[[INSERT INTO frontier_employment_reputation(worker,employer,rating)
+    SELECT worker,employer,LEAST(100,IF(units>0,GREATEST(1,FLOOR(units/10)),0)) FROM frontier_employment_shifts WHERE id=? AND state='refunding'
+    ON DUPLICATE KEY UPDATE rating=LEAST(100,rating+VALUES(rating))]],values={id}},
+   {query=[[UPDATE frontier_employment_contracts c JOIN frontier_employment_shifts s ON s.contract_id=c.id
+    SET c.earned=c.earned+s.payout,c.state=IF(c.kind='temporary' AND c.units>=c.quota,'completed',c.state),s.state='done'
+    WHERE s.id=? AND s.state='refunding']],values={id}}
+  }
+  if not MySQL.transaction.await(statements) then return false,'Settlement pending' end
+  return true,'done'
+ end
+ return true,s.state
+end
+local function endShift(s,src)
+ if pending(s.worker) then return false,'Finish current gathering or /gatherrecover first.' end
+ local n=U([[UPDATE frontier_employment_shifts s JOIN frontier_employment_contracts c ON c.id=s.contract_id
+ SET s.payout=IF(c.kind='temporary',IF(c.units>=c.quota,c.reward,0),FLOOR(s.work_seconds*s.hourly/3600)+s.bonus),s.state='paying'
+ WHERE s.id=? AND s.state='active']],{s.id})
+ if n~=1 and n~=2 then return false,'Shift changed' end
+ detach(src)
+ local ok,why=advance(s.id)
+ return ok,ok and 'Duty ended. Earned wages paid in cash; unused budget returned.' or 'Duty ended. Payment pending: '..tostring(why)
+end
+local function resignation(c)
+ local amount=tonumber(c.penalty)
+ if amount>0 then
+  local cash=tonumber(V([[SELECT id FROM frontier_economy_accounts WHERE owner_type='character' AND owner_id=? AND account_type='cash' AND currency='USD']],{c.worker}))
+  if not cash then return false,'Cash unavailable' end
+  local ok,why=eco:DebitAccount(cash,amount,{key='employment:quit:'..c.id,reason='Early employment termination',reference=c.id})
+  if not ok then
+   if why=='insufficient_funds' then U("UPDATE frontier_employment_contracts SET state='hired',penalty=0 WHERE id=? AND state='resigning'",{c.id}) end
+   return false,why
+  end
+ end
+ U("UPDATE frontier_employment_contracts SET state='resigned' WHERE id=? AND state='resigning'",{c.id})
+ return true,'Employment ended.'
+end
+function J.view(src,v)
+ if not ready then return {unavailable=true} end
+ local out={contracts={},vacancies={},history={},active=false}
+ local shift=openShift(v.who)
+ if shift then out.active=shift end
+ local rows=Q("SELECT * FROM frontier_employment_contracts WHERE worker=? AND state IN ('hired','resigning') ORDER BY created",{v.who})
+ for _,c in ipairs(rows)do
+  local p=byEmployer(c.employer)
+  if p then
+   c.name=p.name;c.title=position(c.position_id).name;c.reputation=rep(v.who,p)
+   c.demand=refreshBonuses(p);c.fee=c.kind=='permanent' and math.ceil(tonumber(c.hourly)*math.max(0,1-tonumber(c.work_seconds)/7200)) or 0
+   out.contracts[#out.contracts+1]=c
+  end
+ end
+ out.history=Q([[SELECT c.id,c.employer,c.kind,c.state,c.units,c.earned,c.penalty,c.work_seconds FROM frontier_employment_contracts c
+ WHERE worker=? AND state NOT IN ('hired','resigning') ORDER BY created DESC LIMIT 25]],{v.who})
+ if v.mode=='board' or v.mode=='employer' then
+  for site,p in pairs(profiles)do if v.mode=='board' or v.place==site then
+   local ok,skill=exports.frontier_skills:GetSkill(src,p.profession);local level=ok and tonumber(skill.level) or -1
+   local rating=rep(v.who,p)
+   for _,pos in ipairs(positions)do
+    local occupied=tonumber(V("SELECT COUNT(*) FROM frontier_employment_contracts WHERE employer=? AND position_id=? AND state IN ('hired','resigning')",{p.employer,pos.id})) or pos.slots
+    out.vacancies[#out.vacancies+1]={site=site,employer=p.name,profession=p.profession,id=pos.id,title=pos.name,level=pos.level,reputation=pos.rep,
+     hourly=pos.hourly,quality=pos.quality,available=math.max(0,pos.slots-occupied),eligible=level>=pos.level and rating>=pos.rep,
+     quota=pos.id=='temporary' and p.quota or 0,reward=pos.id=='temporary' and p.reward or 0}
+   end
+  end end
+ end
+ return out
+end
+function J.action(src,v,op,d)
+ need(ready,'Employment V2 unavailable; apply migration.')
+ local id=v.who
+ need(who(src)==id,'Character changed')
+ if op=='v2Hire' then
+  local p,site=profiles[v.place],v.place
+  local pos=position(d.position)
+  need(v.mode=='employer' and p and pos,'Visit the hiring foreman.')
+  local ok,at=inv:GetJobsPosition(src);need(ok and JobsRules.near(at,C.employers[site],C.employerReach),'Visit the hiring foreman.')
+  local got,skill=exports.frontier_skills:GetSkill(src,p.profession)
+  need(got and skill.level>=pos.level and rep(id,p)>=pos.rep,'Skill or employer reputation too low.')
+  local count=tonumber(V("SELECT COUNT(*) FROM frontier_employment_contracts WHERE employer=? AND position_id=? AND state IN ('hired','resigning')",{p.employer,pos.id}))
+  need(count and count<pos.slots,'Vacancy filled.')
+  local kind=pos.id=='temporary' and 'temporary' or 'permanent'
+  need(not S("SELECT id FROM frontier_employment_contracts WHERE worker=? AND employer=? AND kind=? AND state IN ('hired','resigning')",{id,p.employer,kind}),'Already employed in this category.')
+  U([[INSERT INTO frontier_employment_contracts(id,worker,employer,profession,position_id,kind,hourly,quality,quota,reward,created)
+   VALUES(?,?,?,?,?,?,?,?,?,?,?)]],{uuid(),id,p.employer,p.profession,pos.id,kind,pos.hourly,pos.quality,kind=='temporary' and p.quota or 0,kind=='temporary' and p.reward or 0,now()})
+  return 'Contract accepted. Enter duty from My Jobs anywhere.'
+ end
+ if op=='v2End' then
+  local s=need(openShift(id),'Not on duty.')
+  need(s.state=='active','Payment is processing.')
+  local ok,msg=endShift(s,src);return msg
+ end
+ need(JobsRules.uuid(d.id),'Invalid contract')
+ local c=need(S("SELECT * FROM frontier_employment_contracts WHERE id=? AND worker=? AND state='hired'",{d.id,id}),'Contract unavailable.')
+ if op=='v2Start' then
+  need(not openShift(id),'Another duty or payment is active.')
+  need(not pending(id),'Finish current gathering or /gatherrecover first.')
+  need(not S("SELECT id FROM frontier_jobs_contracts WHERE worker=? AND state IN ('active','loaning','delivering','paying','returning','submitted') LIMIT 1",{id}),'Finish your existing job first.')
+  local p=need(byEmployer(c.employer),'Employer unavailable.')
+  local alive=inv:GetJobsPosition(src);need(alive,'Cannot enter duty right now.')
+  local got,a=eco:GetCharacterAccounts(src);need(got and a.characterId==id,'Cash account unavailable.')
+  local bank=tonumber(V("SELECT id FROM frontier_economy_accounts WHERE owner_type='market_merchant' AND owner_id=? AND account_type='bank' AND currency='USD'",{p.employer}))
+  need(bank,'Employer account unavailable.')
+  local sid=uuid();local t=now()
+  U([[INSERT INTO frontier_employment_shifts(id,contract_id,worker,employer,bank_id,cash_id,budget,hourly,started,last_action)
+   VALUES(?,?,?,?,?,?,?,?,?,?)]],{sid,c.id,id,p.employer,bank,a.cash.id,c.kind=='temporary' and tonumber(c.reward) or 600,tonumber(c.hourly),t,t})
+  local paid,state=advance(sid);need(paid and state=='active','Employer funding unavailable: '..tostring(state))
+  local s=S('SELECT * FROM frontier_employment_shifts WHERE id=?',{sid})
+  if who(src)~=id or pending(id) then return 'Duty saved but not equipped. End duty and retry.' end
+  attach(src,s,c,p)
+  return 'On duty. Company tool equipped; resources go directly to employer.'
+ elseif op=='v2Quit' then
+  need(not openShift(id),'End duty before resigning.')
+  if c.kind=='temporary' then
+   U("UPDATE frontier_employment_contracts SET state='cancelled' WHERE id=? AND state='hired'",{c.id});return 'Assignment cancelled; delivered resources remain with employer.'
+  end
+  local fee=math.ceil(tonumber(c.hourly)*math.max(0,1-tonumber(c.work_seconds)/7200))
+  U("UPDATE frontier_employment_contracts SET state='resigning',penalty=? WHERE id=? AND state='hired'",{fee,c.id})
+  c.penalty=fee
+  local ok,msg=resignation(c);return ok and msg or 'Resignation pending or refused: '..tostring(msg)
+ end
+ error('Unknown employment action.',0)
+end
+function J.isActive(id)
+ return ready and openShift(id)~=nil
+end
+exports('EmploymentTool',function(src)
+ local r=GetInvokingResource()
+ if r~='frontier_inventory' and r~='frontier_gathering' then return nil end
+ local a=active[src]
+ if a and who(src)==a.who then return a.tool end
+end)
+exports('EmploymentHarvest',function(src,id,d,key,preview)
+ if GetInvokingResource()~='frontier_gathering' or not ready or type(d)~='table' or not JobsRules.uuid(d.employment) then return false,'employment_unavailable' end
+ if who(src)~=id then return false,'character_changed' end
+ local s=S([[SELECT s.*,c.profession,c.kind,c.quota,c.units AS contract_units FROM frontier_employment_shifts s
+ JOIN frontier_employment_contracts c ON c.id=s.contract_id WHERE s.id=? AND s.worker=?]],{d.employment,id})
+ if not s then return false,'employment_unavailable' end
+ local p=byEmployer(s.employer);local g=p and p.goods[d.item]
+ if not g or d.extra or not JobsRules.integer(d.count,1,100) then return false,'invalid_work' end
+ if preview then
+  local a=active[src]
+  if not a or a.id~=s.id or s.state~='active' or a.who~=id then return false,'not_on_duty' end
+  local bonus=refreshBonuses(p)[d.item].bonus
+  local t=now()
+  if s.kind=='temporary' and tonumber(s.contract_units)>=tonumber(s.quota) then return false,'assignment_complete' end
+  if s.kind=='permanent' and math.floor((tonumber(s.work_seconds)+math.min(300,math.max(0,t-tonumber(s.last_action))))*tonumber(s.hourly)/3600)+tonumber(s.bonus)+bonus*d.count>tonumber(s.budget) then return false,'Shift budget reached; end duty and start a new shift.' end
+  if d.final then
+   local stock=S([[SELECT c.id,COALESCE(q.quantity,0) AS quantity,c.weight_limit,
+   (SELECT COALESCE(SUM(x.quantity*i.grams),0) FROM frontier_stock_quantities x JOIN frontier_inventory_items i ON i.id=x.item_id WHERE x.container_id=c.id) AS weight,
+   (SELECT grams FROM frontier_inventory_items WHERE id=?) AS grams
+   FROM frontier_inventory_containers c LEFT JOIN frontier_stock_quantities q ON q.container_id=c.id AND q.item_id=? WHERE c.id=?]],{d.item,d.item,'mkt_'..g[1]})
+   if not stock or not stock.grams or tonumber(stock.quantity)+d.count>1000 or tonumber(stock.weight)+d.count*tonumber(stock.grams)>tonumber(stock.weight_limit) then return false,'Employer stock full; try again later.' end
+  end
+  return true,{bonus=bonus,at=t}
+ end
+ local claim=type(key)=='string' and key:match('^gather:(.+)$')
+ if not JobsRules.uuid(claim) or not JobsRules.integer(d.employment_bonus,0,100) or not JobsRules.integer(d.employment_at,1,now()) then return false,'invalid_work' end
+ local rows=Q('CALL frontier_employment_harvest(?,?,?,?,?,?,?,?)',{claim,s.id,id,g[1],d.item,d.count,d.employment_bonus,d.employment_at})
+ local r=rows and rows[1] and rows[1][1]
+ return r and r.code=='ok' or false,r and r.code or 'database_error'
+end)
+AddEventHandler('playerDropped',function()active[source]=nil end)
+AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName() then for src in pairs(active)do detach(src)end end end)
+function J.tick()
+ if not ready then return end
+ -- Only active player sessions and indexed unsettled shifts; no NPC worker simulation.
+ for src,a in pairs(active)do
+  local s=S('SELECT s.*,c.kind,c.quota,c.units AS contract_units FROM frontier_employment_shifts s JOIN frontier_employment_contracts c ON c.id=s.contract_id WHERE s.id=?',{a.id})
+  if not s or s.state~='active' then detach(src)
+  elseif who(src)~=a.who or not inv:GetJobsPosition(src) or now()-tonumber(s.last_action)>=900 or (s.kind=='temporary' and tonumber(s.contract_units)>=tonumber(s.quota)) then
+   local ok,msg=endShift(s,src);if ok then notice(src,msg) end
+  end
+ end
+ for _,s in ipairs(Q("SELECT * FROM frontier_employment_shifts WHERE state IN ('funding','active','paying','refunding') AND next_attempt<=? ORDER BY next_attempt,id LIMIT 40",{now()}))do
+  local online=false;for _,a in pairs(active)do if a.id==s.id then online=true;break end end
+  if not online then
+   if s.state=='active' then endShift(s,nil) else advance(s.id) end
+  end
+  U("UPDATE frontier_employment_shifts SET next_attempt=? WHERE id=? AND state IN ('funding','active','paying','refunding')",{now()+30,s.id})
+ end
+ for _,c in ipairs(Q("SELECT * FROM frontier_employment_contracts WHERE state='resigning' ORDER BY created LIMIT 10"))do resignation(c) end
+end
+MySQL.ready(function()
+ local ok,e=pcall(function() S('SELECT id FROM frontier_employment_contracts LIMIT 1');S('SELECT id FROM frontier_employment_shifts LIMIT 1');S('SELECT claim_id FROM frontier_employment_harvests LIMIT 1') end)
+ ready=ok
+ if not ok then print('[frontier_jobs/v2] Apply sql/002_employment_v2.sql: '..tostring(e)) end
+end)
