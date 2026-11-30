@@ -74,7 +74,7 @@ function employment(p){
  const a=e.active;
  if(a){
   const pay=Math.floor(Number(a.work_seconds||0)*Number(a.hourly||0)/3600)+Number(a.bonus||0);
-  const x=article(p,'Current duty',a.employer+' · '+a.state,'Verified work: '+Math.floor(Number(a.work_seconds||0)/60)+' min · '+a.units+' units · '+cash(pay)+' wage and bonus');
+  const x=article(p,'Current duty',a.employer+' · '+a.state,a.kind==='temporary'?(a.contract_units+' / '+a.quota+' units · '+cash(a.reward)+' on completion'):('Verified work: '+Math.floor(Number(a.work_seconds||0)/60)+' min · '+a.units+' units · '+cash(pay)+' wage and bonus'));
   if(a.state==='active')btn(actions(x),'End duty',()=>send('v2End'));
   else btn(actions(x),'Refresh settlement',()=>send('refresh'));
  }
@@ -89,7 +89,7 @@ function employment(p){
  if(vacancies.length){el('h2','Vacancies',p);for(const v of vacancies){
   const x=article(p,v.employer+' — '+v.title,v.quota?v.quota+' units · '+cash(v.reward)+' on completion':cash(v.hourly)+'/h + bonuses','Skill '+v.level+' · Reputation '+v.reputation+' · Tool quality '+v.quality+' · '+v.available+' positions'),b=actions(x);
   waypoint(b,v.site);
-  if(data.mode==='employer')btn(b,'Sign contract',()=>send('v2Hire',{position:v.id}),!v.eligible||v.available<1);
+  if(data.mode==='employer')btn(b,'Sign contract / apply for promotion',()=>send('v2Hire',{position:v.id}),!v.eligible||v.available<1);
  }}
  const history=MarketWorkFilters.list(e.history);
  if(history.length){el('h2','Employment history',p);for(const c of history)article(p,c.employer+' · '+c.kind,c.state+' · '+c.units+' units · '+cash(c.earned)+' earned','Termination fee '+cash(c.penalty))}
