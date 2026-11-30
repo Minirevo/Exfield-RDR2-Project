@@ -3,7 +3,7 @@ dofile('stations.lua')
 local events,commands,handlers,emitted,registered={},{},{},{},{}
 local worker,clock,sequence= nil,0,0
 local stock={gather_herbs=120,water=30,prod_herbal_extract=0}
-local settled,labour=0,0
+local settled,labour,creditedBonus=0,0,0
 local shift={shift='shift1',worker='f_test',merchant='valentine_herbalworks',recipe='extract',output='prod_herbal_extract',quantity=1,profession='medicine',quality=30,bonus=4}
 local receipts={}
 local activeDuty,fit=true,true
@@ -45,7 +45,7 @@ MySQL={
    assert(not receipts[args[1]])
    assert(stock.gather_herbs>=2 and stock.water>=1)
    stock.gather_herbs=stock.gather_herbs-2;stock.water=stock.water-1;stock.prod_herbal_extract=stock.prod_herbal_extract+1
-   settled=settled+1;receipts[args[1]]={worker='f_test'};return {{ {code='ok'} }}
+   assert(args[9]>=1 and args[9]<=4);creditedBonus=creditedBonus+args[9];settled=settled+1;receipts[args[1]]={worker='f_test'};return {{ {code='ok'} }}
   end
   return {}
  end},
@@ -67,12 +67,12 @@ local function finish(d,t)
 end
 local d,t=start()
 strike(d,t,d.targets[1]);finish(d,t)
-assert(settled==1 and labour==1 and latest and latest.previous==d.id and latest.completed==1 and latest.id~=d.id)
+assert(settled==1 and labour==1 and latest and latest.previous==d.id and latest.completed==1 and latest.id~=d.id and latest.lastBonus>=2 and latest.earnedBonus==creditedBonus)
 events[E..'finish'](d.id);assert(settled==1)
 local second=latest;local t2=clock+500
 -- A valid strike outside the target still counts as manual participation.
 strike(second,t2,0);finish(second,t2)
-assert(settled==2 and labour==2 and latest.completed==2)
+assert(settled==2 and labour==2 and latest.completed==2 and latest.lastBonus==2 and latest.earnedBonus==creditedBonus)
 local third=latest
 events[E..'cancel'](second.id) -- late cancellation during batch transition
 assert(not latest and endMessage:find('2 batches completed',1,true))

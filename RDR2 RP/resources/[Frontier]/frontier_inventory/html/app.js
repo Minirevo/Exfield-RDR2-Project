@@ -15,7 +15,7 @@ function syncConsumption(cd){
  if(!cd||!Number.isFinite(Number(cd.remaining))||!Number.isFinite(Number(cd.duration)))return;
  consumeDuration=Math.max(1,Number(cd.duration));consumeUntil=performance.now()+Math.max(0,Math.min(consumeDuration,Number(cd.remaining)));
  clearTimeout(consumeTimer);consumeTimer=null;
- if(consumeUntil>performance.now())consumeTimer=setTimeout(()=>{consumeUntil=0;consumeTimer=null;document.querySelectorAll('.consume-overlay').forEach(n=>n.remove());document.querySelectorAll('.slot.consuming').forEach(n=>n.classList.remove('consuming'));if(data)renderSelection()},Math.ceil(consumeUntil-performance.now())+10);
+ if(consumeUntil>performance.now())consumeTimer=setTimeout(()=>{consumeUntil=0;consumeTimer=null;document.querySelectorAll('.consume-overlay').forEach(n=>n.remove());document.querySelectorAll('.slot.consuming').forEach(n=>n.classList.remove('consuming'));if(data){hideContext();renderSelection()}},Math.ceil(consumeUntil-performance.now())+10);
 }
 function showConsumeOverlay(button){
  const remaining=Math.max(0,consumeUntil-performance.now());if(!remaining)return;
