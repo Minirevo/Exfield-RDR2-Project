@@ -6,6 +6,7 @@ local core,inv,eco=exports.frontier_core,exports.frontier_inventory,exports.fron
 local C=JobsConfig
 local ready=false
 local active,bonusCache={},{}
+local nextRecovery=0
 local profiles={
  mine={employer='annesburg_mine',name='Annesburg Mining Company',profession='mining',tool='pickaxe',quota=30,reward=150,
   goods={coal={'annesburg_mine',320},iron_ore={'annesburg_mine',240},gather_stone={'annesburg_mine',200},gather_copper_ore={'annesburg_metals',240},gather_gold_ore={'annesburg_metals',240}}},
@@ -31,6 +32,7 @@ local function pending(id)
  return tonumber(V('SELECT COUNT(*) FROM frontier_gather_claims WHERE character_id=? AND phase<2',{id}))>0
 end
 local function openShift(id)return S("SELECT * FROM frontier_employment_shifts WHERE active_worker=?",{id})end
+local function activeSession(id)for _,a in pairs(active)do if a.id==id then return true end end;return false end
 local function refreshBonuses(p)
  local old=bonusCache[p.employer];if old and old.expires>now() then return old.goods end
  local goods={}
@@ -118,7 +120,11 @@ function J.view(src,v)
  if not ready then return {unavailable=true} end
  local out={contracts={},vacancies={},history={},active=false}
  local shift=openShift(v.who)
- if shift then out.active=shift end
+ if shift then
+  out.active=shift
+  local c=S('SELECT kind,quota,units,reward FROM frontier_employment_contracts WHERE id=?',{shift.contract_id})
+  if c then shift.kind=c.kind;shift.quota=c.quota;shift.contract_units=c.units;shift.reward=c.reward end
+ end
  local rows=Q("SELECT * FROM frontier_employment_contracts WHERE worker=? AND state IN ('hired','resigning') ORDER BY created",{v.who})
  for _,c in ipairs(rows)do
   local p=byEmployer(c.employer)
@@ -240,8 +246,16 @@ exports('EmploymentHarvest',function(src,id,d,key,preview)
 end)
 AddEventHandler('playerDropped',function()active[source]=nil end)
 AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName() then for src in pairs(active)do detach(src)end end end)
+exports('MarketEmploymentOutput',function(merchant,from,to)
+ if GetInvokingResource()~='frontier_market' or not ready then return {} end
+ if not ({strawberry_mill=true,annesburg_mine=true,annesburg_metals=true})[merchant] then return {} end
+ local result={}
+ for _,r in ipairs(Q([[SELECT item_id,SUM(quantity) AS quantity FROM frontier_employment_harvests WHERE merchant=? AND created>=? AND created<? GROUP BY item_id]],{merchant,from,to}) or {})do result[r.item_id]=tonumber(r.quantity) or 0 end
+ return result
+end)
 function J.tick()
- if not ready then return end
+ if not ready or now()<nextRecovery then return end
+ nextRecovery=now()+15
  -- Only active player sessions and indexed unsettled shifts; no NPC worker simulation.
  for src,a in pairs(active)do
   local s=S('SELECT s.*,c.kind,c.quota,c.units AS contract_units FROM frontier_employment_shifts s JOIN frontier_employment_contracts c ON c.id=s.contract_id WHERE s.id=?',{a.id})
@@ -251,13 +265,14 @@ function J.tick()
   end
  end
  for _,s in ipairs(Q("SELECT * FROM frontier_employment_shifts WHERE state IN ('funding','active','paying','refunding') AND next_attempt<=? ORDER BY next_attempt,id LIMIT 40",{now()}))do
-  local online=false;for _,a in pairs(active)do if a.id==s.id then online=true;break end end
-  if not online then
+  if not activeSession(s.id) then
    if s.state=='active' then endShift(s,nil) else advance(s.id) end
   end
   U("UPDATE frontier_employment_shifts SET next_attempt=? WHERE id=? AND state IN ('funding','active','paying','refunding')",{now()+30,s.id})
  end
  for _,c in ipairs(Q("SELECT * FROM frontier_employment_contracts WHERE state='resigning' ORDER BY created LIMIT 10"))do resignation(c) end
+ U([[UPDATE frontier_employment_contracts c SET state='cancelled' WHERE kind='temporary' AND state='hired' AND created<?
+ AND NOT EXISTS(SELECT 1 FROM frontier_employment_shifts s WHERE s.contract_id=c.id AND s.state IN ('funding','active','paying','refunding')) LIMIT 20]],{now()-86400})
 end
 MySQL.ready(function()
  local ok,e=pcall(function() S('SELECT id FROM frontier_employment_contracts LIMIT 1');S('SELECT id FROM frontier_employment_shifts LIMIT 1');S('SELECT claim_id FROM frontier_employment_harvests LIMIT 1') end)
