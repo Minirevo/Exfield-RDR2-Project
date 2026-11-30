@@ -120,7 +120,7 @@ local function recover(src,row)
  local ok,err=skills:GrantXP(row.character_id,row.skill,d.xp,row.id)
  if not ok then notice(src,'Harvest secured; XP pending: '..tostring(err));return false end
  MySQL.update.await('UPDATE frontier_gather_claims SET phase=2 WHERE id=?',{row.id})
- notice(src,(d.smith and (d.instance and 'Tool repaired' or 'Crafted '..d.item) or (d.count>0 and ((d.employment and 'Employer received ' or 'Received ')..d.count..' × '..(d.item or '')..(d.extra and (' + '..d.extra.count..' × '..d.extra.item) or '')) or 'Nothing valuable found'))..' · +'..d.xp..' XP')
+ notice(src,(d.smith and (d.instance and 'Tool repaired' or 'Crafted '..d.item) or (d.count>0 and ((d.employment and 'Employer received ' or 'Received ')..d.count..' × '..(d.item or '')..(d.extra and (' + '..d.extra.count..' × '..d.extra.item) or '')) or 'Nothing valuable found'))..(d.employment and d.employment_bonus and d.employment_bonus>0 and (' · +'..d.employment_bonus*d.count..'¢ bonus') or '')..' · +'..d.xp..' XP')
  return true
 end
 local function makeClaim(src,id,skill,d,node,left)
@@ -162,6 +162,7 @@ RegisterNetEvent(E..'begin',function(d)
   local ok,skill=skills:GetSkill(src,n.action);if not ok then return reject(src,'Skill system unavailable') end
   -- Worst-case preview for every possible output; no animation when bag cannot fit even the minimum.
   local outputs=n.action=='mining' and {'iron_ore','coal','gather_stone','gather_copper_ore','gather_gold_ore'} or n.action=='prospecting' and {'gather_gold_dust','gather_gold_flakes','gather_gold_nugget'} or {n.action=='logging' and 'wood' or n.action=='herbalism' and n.item or 'gather_'..n.action}
+  if tool and tool.employment then outputs={outputs[1]} end
   for _,item in ipairs(outputs) do
    local fits,e=commitHarvest(src,id,{kind=a.tool,instance=tool and tool.instance,item=item,count=1,wear=0,employment=tool and tool.employment},'preview:'..src,true)
    if not fits then return reject(src,'Inventory cannot receive '..item..': '..tostring(e)) end
