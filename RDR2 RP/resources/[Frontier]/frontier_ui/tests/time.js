@@ -1,0 +1,16 @@
+'use strict';
+require('../time.js');
+const assert=require('node:assert/strict');
+const f=globalThis.FrontierTime.format;
+assert.match(f('2026-11-30 17:00:00'),/18:00/);
+assert.match(f('2026-07-01 16:00'),/18:00/);
+assert.match(f('2026-12-31 23:30:00'),/01\.01\.2027.*00:30/);
+assert.match(f('2026-03-29 00:59:00'),/01:59/);
+assert.match(f('2026-03-29 01:00:00'),/03:00/);
+assert.match(f('2026-10-25 00:30:00'),/02:30/);
+assert.match(f('2026-10-25 01:30:00'),/02:30/);
+assert.notEqual(f('2026-10-25 00:30:00'),f('2026-10-25 01:30:00'));
+assert.equal(f(null),'—');
+assert.equal(f('invalid'),'—');
+assert.match(f('2026-07-01 16:00','en-GB'),/18:00/);
+console.log('Berlin deadline conversion passed');
