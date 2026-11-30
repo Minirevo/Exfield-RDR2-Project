@@ -166,6 +166,7 @@ local function industrialStart(src)
  local counts=Q('SELECT item_id,quantity-reserved AS available FROM frontier_stock_quantities WHERE container_id=?',{'mkt_'..a.merchant}) or {}
  local stock={};for _,v in ipairs(counts)do stock[v.item_id]=tonumber(v.available) or 0 end
  for item,n in pairs(r.inputs)do check((stock[item] or 0)>=n,'Employer needs '..item..'; try again after supplies arrive') end
+ check((stock[r.output] or 0)+r.quantity<=1000,'Employer stock is full')
  local got,skill=K:GetSkill(src,r.skill);check(got,'Skill unavailable')
  local roundMs,sweepMs,width=R.timing(r,skill.level)
  local targets={};for i=1,r.rounds do targets[i]=math.random(25,75)/100 end
@@ -186,17 +187,21 @@ local function finishIndustrial(src,w)
  local elapsed=GetGameTimer()-w.started
  if elapsed<w.ms then return end
  if elapsed>w.ms+12000 then clearWork(src,'Work interrupted');return end
+ local existing=S('SELECT worker FROM frontier_employment_industry_xp WHERE id=?',{w.id})
+ if existing and existing.worker==w.actor then clearWork(src,'Company production already recorded');return end
  local ok,a=exports.frontier_jobs:IndustrialAssignment(src)
  if not ok or a.shift~=w.industrial.shift or a.recipe~=w.industrial.recipe or a.worker~=w.actor then clearWork(src,ok and 'Duty changed' or a);return end
  local r=C.recipes[a.recipe]
  local score=R.batchScore(w.scores,1,w.rounds)
  local bonus=math.floor(a.bonus*(.5+.5*score))
  local paid,why=labour(src,r.skill,1,w.id);if not paid then clearWork(src,tostring(why));return end
+ if cid(src)~=w.actor or work[src]~=w then clearWork(src,'Character changed');return end
  local rows=Q('CALL frontier_employment_industry_finish(?,?,?,?,?,?,?,?,?)',{w.id,a.shift,a.worker,a.merchant,r.skill,json.encode(r.inputs),r.output,r.quantity,bonus})
  local code=rows and rows[1] and rows[1][1] and rows[1][1].code
  if code=='ok' then
   clearWork(src,'Completed: '..r.name..' · '..r.quantity..' units to company stock · +'..bonus..' cents bonus')
- else clearWork(src,'Production not completed: '..tostring(code or 'database_error')..'. No ingredients consumed by a rejected transaction.') end
+ elseif code then clearWork(src,'Production not completed: '..tostring(code)..'. No ingredients consumed by a rejected transaction.')
+ else tell(src,'Settlement response unavailable; retrying the same batch.') end
 end
 local function action(src,st,p,owns,manage,name,d,key)
  local who=cid(src)
@@ -411,7 +416,7 @@ CreateThread(function()
  local hasJournal=false;local nextCheck=0
  while true do
   Wait(5000)
-  for src,w in pairs(work)do if w.industrial and (cid(src)~=w.actor or GetGameTimer()-w.started>w.ms+12000) then clearWork(src,'Company work interrupted') end end
+  if not busy then for src,w in pairs(work)do if w.industrial and (cid(src)~=w.actor or GetGameTimer()-w.started>w.ms+12000) then clearWork(src,'Company work interrupted') end end end
   if not hasJournal and now()>=nextCheck then
    nextCheck=now()+60
    local ok,n=pcall(MySQL.scalar.await,[[SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='frontier_employment_industry_xp']])

@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'RDR2 RP/resources/**/frontier_jobs/**'
+      - 'RDR2 RP/resources/**/frontier_production/**'
       - 'RDR2 RP/resources/**/frontier_inventory/**'
       - 'RDR2 RP/resources/**/frontier_gathering/**'
       - 'RDR2 RP/resources/**/frontier_needs/**'
@@ -13,6 +14,7 @@ on:
   pull_request:
     paths:
       - 'RDR2 RP/resources/**/frontier_jobs/**'
+      - 'RDR2 RP/resources/**/frontier_production/**'
       - 'RDR2 RP/resources/**/frontier_gathering/**'
       - 'RDR2 RP/resources/**/frontier_needs/**'
       - 'RDR2 RP/resources/**/frontier_market/**'
@@ -29,7 +31,7 @@ jobs:
       - name: Lua and browser syntax
         working-directory: RDR2 RP/resources/[Frontier]
         run: |
-          find frontier_jobs frontier_inventory frontier_economy frontier_business frontier_gathering frontier_market frontier_needs -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          find frontier_jobs frontier_inventory frontier_economy frontier_business frontier_gathering frontier_market frontier_needs frontier_production -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
           node --check frontier_jobs/html/app.js
           node --check frontier_business/html/app.js
       - name: Employment rules
@@ -37,6 +39,9 @@ jobs:
         run: |
           lua5.4 tests/rules.lua
           lua5.4 tests/employment.lua
+      - name: Industrial employment recipe mapping
+        working-directory: RDR2 RP/resources/[Frontier]/frontier_jobs
+        run: lua5.4 tests/industry.lua
       - name: Needs recovery regression
         working-directory: RDR2 RP/resources/[Frontier]/frontier_needs
         run: lua5.4 tests/model.lua

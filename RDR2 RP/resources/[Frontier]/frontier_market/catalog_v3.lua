@@ -48,6 +48,8 @@ V.kinds={
 }
 for id in pairs(V.products) do if id:match('^farm_seed_') then V.kinds.general[#V.kinds.general+1]=id elseif id:match('^ammo_') then V.kinds.gunsmith[#V.kinds.gunsmith+1]=id end end
 V.recipes={
+ {'valentine_baker','valentine','bake','bread','Bakery'},
+ {'rhodes_mill','rhodes','mill','flour','Grain mill'},
  {'strawberry_carpenter','strawberry','handle','prod_handle','Carpentry'},
  {'saint_denis_copperworks','saint_denis','copper','prod_copper','Copper works'},
  {'saint_denis_goldworks','saint_denis','refine_gold_ore','prod_gold','Gold refinery'},

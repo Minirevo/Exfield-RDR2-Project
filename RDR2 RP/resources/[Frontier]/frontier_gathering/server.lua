@@ -85,10 +85,12 @@ local function pending(id)
  return MySQL.single.await('SELECT * FROM frontier_gather_claims WHERE character_id=? AND phase<2 ORDER BY created LIMIT 1',{id})
 end
 local function canWork(src,kind)
+ if GetResourceState('frontier_jobs')=='started' and exports.frontier_jobs:IndustrialDuty(src) then return false,'End industrial duty before gathering' end
  if GetResourceState('frontier_needs')~='started' then return false,'Needs unavailable' end
  return exports.frontier_needs:CanWork(src,kind,1)
 end
 local function spendWork(src,kind,key)
+ if GetResourceState('frontier_jobs')=='started' and exports.frontier_jobs:IndustrialDuty(src) then return false,'End industrial duty before gathering' end
  if GetResourceState('frontier_needs')~='started' then return false,'Needs unavailable' end
  return exports.frontier_needs:SpendLabour(src,kind,key,1)
 end

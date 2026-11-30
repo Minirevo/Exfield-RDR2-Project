@@ -301,7 +301,13 @@ exports('IndustrialAssignment',function(src)
  if not s or a.closing or active[src]~=a or who(src)~=a.who then return false,'Duty unavailable' end
  if s.kind=='temporary' and tonumber(s.contract_units)>=tonumber(s.quota) then return false,'Assignment complete; end duty' end
  local stock=refreshBonuses(p)[p.output]
- local bonus=s.kind=='permanent' and math.min(40,stock.bonus*p.quantity) or 0
+ local bonus=0
+ if s.kind=='permanent' then
+  local base=EmploymentRules.payout(tonumber(s.hourly),tonumber(s.work_seconds)+EmploymentRules.elapsed(tonumber(s.last_action),now()),tonumber(s.bonus))
+  local remaining=tonumber(s.budget)-base
+  if remaining<1 then return false,'Shift budget reached; end duty and start a new shift' end
+  bonus=math.min(40,stock.bonus*p.quantity,remaining)
+ end
  return true,{shift=s.id,worker=a.who,merchant=p.merchant,recipe=p.recipe,output=p.output,quantity=p.quantity,profession=p.profession,quality=tonumber(s.quality),bonus=bonus}
 end)
 exports('IndustrialDuty',function(src)
@@ -348,5 +354,5 @@ MySQL.ready(function()
  local ok,e=pcall(function() S('SELECT id FROM frontier_employment_contracts LIMIT 1');S('SELECT id FROM frontier_employment_shifts LIMIT 1');S('SELECT claim_id FROM frontier_employment_harvests LIMIT 1');assert(tonumber(V([[SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE() AND ROUTINE_NAME='frontier_employment_harvest_v3' AND ROUTINE_TYPE='PROCEDURE']]))==1,'Apply sql/003_employment_gathering.sql') end)
  ready=ok
  if ready then local got,n=pcall(V,[[SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE() AND ROUTINE_NAME='frontier_employment_industry_finish' AND ROUTINE_TYPE='PROCEDURE']]);industryReady=got and tonumber(n)==1;if not industryReady then print('[frontier_jobs/v2] Industry disabled: apply sql/004_industrial_employment.sql') end end
- if not ok then print('[frontier_jobs/v2] Apply sql/002_employment_v2.sql and 003_employment_gathering.sql: '..tostring(e)) else print('[frontier_jobs/v2] Gathering employment ready') end
+ if not ok then print('[frontier_jobs/v2] Apply sql/002_employment_v2.sql and 003_employment_gathering.sql: '..tostring(e)) else print('[frontier_jobs/v2] Gathering employment ready; industry='..tostring(industryReady)) end
 end)
