@@ -42,8 +42,7 @@ local function refreshBonuses(p)
   WHERE s.merchant=? AND s.item_id=?]],{g[1],item})
   local count=r and tonumber(r.quantity) or 0
   local cost=r and tonumber(r.cost_minor) or 1
-  local factor=count<g[2]*.25 and .35 or count<g[2]*.6 and .22 or count<g[2] and .12 or 0
-  goods[item]={merchant=g[1],stock=count,target=g[2],bonus=math.floor(cost*factor+.5)}
+  goods[item]={merchant=g[1],stock=count,target=g[2],bonus=EmploymentRules.bonus(count,g[2],cost)}
  end
  bonusCache[p.employer]={expires=now()+900,goods=goods};return goods
 end
@@ -93,11 +92,13 @@ local function advance(id)
  return true,s.state
 end
 local function endShift(s,src)
- if pending(s.worker) then return false,'Finish current gathering or /gatherrecover first.' end
+ local a=src and active[src]
+ if a then a.closing=true end
+ if pending(s.worker) then if a then a.closing=false end;return false,'Finish current gathering or /gatherrecover first.' end
  local n=U([[UPDATE frontier_employment_shifts s JOIN frontier_employment_contracts c ON c.id=s.contract_id
  SET s.payout=IF(c.kind='temporary',IF(c.units>=c.quota,c.reward,0),FLOOR(s.work_seconds*s.hourly/3600)+s.bonus),s.state='paying'
  WHERE s.id=? AND s.state='active']],{s.id})
- if n~=1 and n~=2 then return false,'Shift changed' end
+ if n~=1 and n~=2 then if a then a.closing=false end;return false,'Shift changed' end
  detach(src)
  local ok,why=advance(s.id)
  return ok,ok and 'Duty ended. Earned wages paid in cash; unused budget returned.' or 'Duty ended. Payment pending: '..tostring(why)
@@ -130,7 +131,7 @@ function J.view(src,v)
   local p=byEmployer(c.employer)
   if p then
    c.name=p.name;c.title=position(c.position_id).name;c.reputation=rep(v.who,p)
-   c.demand=refreshBonuses(p);c.fee=c.kind=='permanent' and math.ceil(tonumber(c.hourly)*math.max(0,1-tonumber(c.work_seconds)/7200)) or 0
+   c.demand=refreshBonuses(p);c.fee=c.kind=='permanent' and EmploymentRules.fee(tonumber(c.hourly),tonumber(c.work_seconds)) or 0
    out.contracts[#out.contracts+1]=c
   end
  end
@@ -164,7 +165,13 @@ function J.action(src,v,op,d)
   local count=tonumber(V("SELECT COUNT(*) FROM frontier_employment_contracts WHERE employer=? AND position_id=? AND state IN ('hired','resigning')",{p.employer,pos.id}))
   need(count and count<pos.slots,'Vacancy filled.')
   local kind=pos.id=='temporary' and 'temporary' or 'permanent'
-  need(not S("SELECT id FROM frontier_employment_contracts WHERE worker=? AND employer=? AND kind=? AND state IN ('hired','resigning')",{id,p.employer,kind}),'Already employed in this category.')
+  local existing=S("SELECT id,state,hourly FROM frontier_employment_contracts WHERE worker=? AND employer=? AND kind=? AND state IN ('hired','resigning')",{id,p.employer,kind})
+  if existing then
+   need(kind=='permanent' and existing.state=='hired' and pos.hourly>tonumber(existing.hourly),'Already employed in this category.')
+   need(not openShift(id),'End duty before changing position.')
+   U("UPDATE frontier_employment_contracts SET position_id=?,hourly=?,quality=? WHERE id=? AND state='hired'",{pos.id,pos.hourly,pos.quality,existing.id})
+   return 'Promoted. No termination fee applies.'
+  end
   U([[INSERT INTO frontier_employment_contracts(id,worker,employer,profession,position_id,kind,hourly,quality,quota,reward,created)
    VALUES(?,?,?,?,?,?,?,?,?,?,?)]],{uuid(),id,p.employer,p.profession,pos.id,kind,pos.hourly,pos.quality,kind=='temporary' and p.quota or 0,kind=='temporary' and p.reward or 0,now()})
   return 'Contract accepted. Enter duty from My Jobs anywhere.'
@@ -198,7 +205,7 @@ function J.action(src,v,op,d)
   if c.kind=='temporary' then
    U("UPDATE frontier_employment_contracts SET state='cancelled' WHERE id=? AND state='hired'",{c.id});return 'Assignment cancelled; delivered resources remain with employer.'
   end
-  local fee=math.ceil(tonumber(c.hourly)*math.max(0,1-tonumber(c.work_seconds)/7200))
+  local fee=EmploymentRules.fee(tonumber(c.hourly),tonumber(c.work_seconds))
   U("UPDATE frontier_employment_contracts SET state='resigning',penalty=? WHERE id=? AND state='hired'",{fee,c.id})
   c.penalty=fee
   local ok,msg=resignation(c);return ok and msg or 'Resignation pending or refused: '..tostring(msg)
@@ -224,11 +231,11 @@ exports('EmploymentHarvest',function(src,id,d,key,preview)
  if not g or d.extra or not JobsRules.integer(d.count,1,100) then return false,'invalid_work' end
  if preview then
   local a=active[src]
-  if not a or a.id~=s.id or s.state~='active' or a.who~=id then return false,'not_on_duty' end
-  local bonus=refreshBonuses(p)[d.item].bonus
+  if not a or a.closing or a.id~=s.id or s.state~='active' or a.who~=id then return false,'not_on_duty' end
+  local bonus=s.kind=='permanent' and refreshBonuses(p)[d.item].bonus or 0
   local t=now()
   if s.kind=='temporary' and tonumber(s.contract_units)>=tonumber(s.quota) then return false,'assignment_complete' end
-  if s.kind=='permanent' and math.floor((tonumber(s.work_seconds)+math.min(300,math.max(0,t-tonumber(s.last_action))))*tonumber(s.hourly)/3600)+tonumber(s.bonus)+bonus*d.count>tonumber(s.budget) then return false,'Shift budget reached; end duty and start a new shift.' end
+  if s.kind=='permanent' and EmploymentRules.payout(tonumber(s.hourly),tonumber(s.work_seconds)+EmploymentRules.elapsed(tonumber(s.last_action),t),tonumber(s.bonus)+bonus*d.count)>tonumber(s.budget) then return false,'Shift budget reached; end duty and start a new shift.' end
   if d.final then
    local stock=S([[SELECT c.id,COALESCE(q.quantity,0) AS quantity,c.weight_limit,
    (SELECT COALESCE(SUM(x.quantity*i.grams),0) FROM frontier_stock_quantities x JOIN frontier_inventory_items i ON i.id=x.item_id WHERE x.container_id=c.id) AS weight,
