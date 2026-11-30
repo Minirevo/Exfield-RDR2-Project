@@ -9,7 +9,7 @@ assert(s.stamina==200 and not s.locked and s.energy==948 and s.hunger==1000 and 
 for i=1,16 do s=M.step(s,'idle',false,s.locked) end
 assert(s.stamina==1000 and s.energy==740 and s.hunger==1000 and s.thirst==1000)
 s=M.step(s,'idle',false,s.locked)
-assert(s.energy==744 and s.hunger==998 and s.thirst==997)
+assert(s.energy==760 and s.hunger==993 and s.thirst==989)
 s=M.step(full(),'sprint',true,false)
 assert(s.hunger==999 and s.thirst==998 and s.energy==1000 and s.stamina==960)
 s=full();s.thirst=0;s.energy=0;s.stamina=0
@@ -17,8 +17,8 @@ s=M.step(s,'idle',false,true)
 assert(s.energy==0 and s.stamina==0 and s.locked and M.damage(s.hunger,s.thirst)==3)
 s.hunger=0;assert(M.damage(s.hunger,s.thirst)==5)
 s=full();s.energy=0;s.stamina=0
-s=M.step(s,'idle',false,true);assert(s.energy==4 and s.stamina==0)
-s=M.step(s,'idle',false,true);assert(s.stamina>0 and s.energy==0)
+s=M.step(s,'idle',false,true);assert(s.energy==20 and s.stamina==0)
+s=M.step(s,'idle',false,true);assert(s.stamina==50 and s.energy==7)
 s=full();s.thirst=1;s.energy=999;s.stamina=250
 s=M.step(s,'idle',false,false);assert(s.thirst>=0 and s.energy<=1000)
 assert(M.capacity(1000,1000)==1000 and M.capacity(0,1000)==250)
@@ -51,4 +51,24 @@ for i=1,650 do
  s=M.step(s,'idle',i%5==0,s.locked)
 end
 assert(s.energy==1000 and s.stamina==1000 and not s.locked)
-print('Needs model: sprint, recovery fuel, basal decay, exhaustion, starvation and low-energy recovery tests passed')
+-- Gameplay pacing: recover both bars from zero with full initial nutrition.
+for _,case in ipairs({{'idle',100},{'mounted',100},{'walk',190}}) do
+ s=full();s.energy=0;s.stamina=0;s.locked=true
+ local ticks=0
+ while ticks<case[2] and (s.energy<1000 or s.stamina<1000) do
+  ticks=ticks+1;s=M.step(s,case[1],ticks%5==0,s.locked)
+ end
+ assert(s.energy==1000 and s.stamina==1000 and not s.locked,case[1]..' recovery too slow')
+ assert(s.hunger>0 and s.thirst>0)
+ print(case[1]..' full recovery in '..ticks*C.tickMs/1000..' seconds')
+end
+s=full();s.energy=500
+for i=1,25 do s=M.step(s,'idle',i%5==0,s.locked) end
+assert(s.energy==1000 and s.stamina==1000)
+for _,activity in ipairs({'sprint','jog','swim','unknown'}) do
+ s=full();s.energy=500;s=M.step(s,activity,false,false);assert(s.energy==500)
+end
+for _,fuel in ipairs({'hunger','thirst'}) do
+ s=full();s.energy=500;s[fuel]=0;s=M.step(s,'idle',false,false);assert(s.energy==500)
+end
+print('Needs model: sprint, recovery fuel, basal decay, exhaustion, starvation, low-energy recovery and gameplay pacing tests passed')

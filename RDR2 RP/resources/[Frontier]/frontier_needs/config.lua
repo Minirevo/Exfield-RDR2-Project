@@ -3,7 +3,8 @@ FrontierNeedsConfig={
  basalEvery=5,basalHunger=1,basalThirst=2,
  sprintDrain=40,jogDrain=8,swimDrain=30,
  idleStamina=50,walkStamina=24,staminaPerEnergy=4,
- energyRecovery=4,walkEnergyRecovery=2,
+ -- Energy per two-second recovery tick: 2% at rest/mounted, 1% walking.
+ energyRecovery=20,walkEnergyRecovery=10,
  foodCost=35,waterCost=55,costScale=100,
  low=200,minimumCapacity=250,resumeSprint=200,
  sprintSpeed=4.8,jogSpeed=2.6,walkSpeed=0.35,
