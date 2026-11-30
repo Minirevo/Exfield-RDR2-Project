@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS frontier_employment_contracts (
  created BIGINT UNSIGNED NOT NULL,
  current_key VARCHAR(140) CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS
  (CASE WHEN state IN ('hired','resigning') THEN CONCAT(worker,':',employer,':',kind) ELSE NULL END) STORED,
- UNIQUE KEY ix_employment_contract(current_key),KEY ix_employment_worker(worker,state),KEY ix_employment_vacancy(employer,position_id,state)
+ UNIQUE KEY ix_employment_contract(current_key),KEY ix_employment_worker(worker,state),KEY ix_employment_vacancy(employer,position_id,state),KEY ix_employment_contract_due(state,kind,created)
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS frontier_employment_shifts (
  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
