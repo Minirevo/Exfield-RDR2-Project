@@ -284,5 +284,5 @@ end
 MySQL.ready(function()
  local ok,e=pcall(function() S('SELECT id FROM frontier_employment_contracts LIMIT 1');S('SELECT id FROM frontier_employment_shifts LIMIT 1');S('SELECT claim_id FROM frontier_employment_harvests LIMIT 1') end)
  ready=ok
- if not ok then print('[frontier_jobs/v2] Apply sql/002_employment_v2.sql: '..tostring(e)) end
+ if not ok then print('[frontier_jobs/v2] Apply sql/002_employment_v2.sql: '..tostring(e)) else print('[frontier_jobs/v2] Mining and timber employment ready') end
 end)
