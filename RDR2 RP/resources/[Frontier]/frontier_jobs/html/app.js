@@ -37,6 +37,7 @@ if(typeof document!=='undefined'){
 const $=id=>document.getElementById(id),cash=n=>'$'+(Number(n||0)/100).toFixed(2);
 let data=null,tab='',pending=false,timeout;
 let marketFilter={region:'',town:'',merchant:''},marketLabels={},marketHistoryOpen=false;
+let selectedEmployer='',openMarketEmployer='',openDemand=new Set();
 function el(t,s,p){const n=document.createElement(t);if(s!==undefined)n.textContent=s;if(p)p.append(n);return n}
 function post(route,payload={}){return fetch('https://'+GetParentResourceName()+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).then(r=>r.json())}
 function unlock(){pending=false;clearTimeout(timeout)}
@@ -70,39 +71,67 @@ function delivery(p,j){
 }
 function employment(p){
  const e=data.employment||{};
- if(e.unavailable){el('p','Employment V2 unavailable; check the server migration.',p);return}
+ el('h2','My employment',p);
+ if(e.unavailable){el('p','Employment unavailable; check the server migration.',p);return}
  const a=e.active;
  if(a){
   const pay=Math.floor(Number(a.work_seconds||0)*Number(a.hourly||0)/3600)+Number(a.bonus||0);
-  const x=article(p,'Current duty',(a.name||a.employer)+' · '+a.state,a.kind==='temporary'?(a.contract_units+' / '+a.quota+' units · '+cash(a.reward)+' on completion'):('Verified work: '+Math.floor(Number(a.work_seconds||0)/60)+' min · '+a.units+' units · '+cash(pay)+' wage and bonus'));
+  const x=article(p,a.name||a.employer,a.state==='active'?'On duty':'Settlement in progress',a.kind==='temporary'?(a.contract_units+' / '+a.quota+' units · '+cash(a.reward)+' on completion'):(cash(pay)+' earned this shift · '+a.units+' units delivered'));
+  x.className='duty-card';
   const b=actions(x);
-  if(a.state==='active')btn(b,'End duty',()=>send('v2End'));
+  if(a.state==='active')btn(b,'End duty & collect pay',()=>send('v2End'));
   else btn(b,'Refresh settlement',()=>send('refresh'));
   if(a.site)waypoint(b,a.site);
+  el('p',Math.floor(Number(a.work_seconds||0)/60)+' verified work minutes',x).className='meta';
  }
- for(const c of MarketWorkFilters.list(e.contracts)){
-  const temporary=c.kind==='temporary',x=article(p,c.name+' — '+c.title,temporary?c.units+' / '+c.quota+' units · '+cash(c.reward)+' cash on completion':cash(c.hourly)+'/h + demand bonuses · '+Math.floor(Number(c.work_seconds)/60)+' verified minutes',
-   'Reputation '+c.reputation+'/100 · Tool quality '+c.quality+' · Lifetime cash '+cash(c.earned)),b=actions(x);
-  if(!a&&c.state==='hired'){btn(b,'Enter duty',()=>send('v2Start',{id:c.id}));btn(b,temporary?'Cancel assignment':'Resign ('+cash(c.fee)+' fee)',()=>confirmDo(temporary?'Cancel this assignment? Work already delivered is retained.':'Resign? Current early termination fee: '+cash(c.fee),'v2Quit',{id:c.id},x))}
+ const contracts=MarketWorkFilters.list(e.contracts);
+ if(contracts.length)el('h3','Your contracts',p);
+ for(const c of contracts){
+  const temporary=c.kind==='temporary',x=article(p,c.name+' — '+c.title,temporary?c.units+' / '+c.quota+' units · '+cash(c.reward)+' on completion':cash(c.hourly)+'/h + demand bonuses',c.state==='hired'?(temporary?'Temporary assignment':'Permanent employment'):c.state),b=actions(x);
+  if(!a&&c.state==='hired')btn(b,'Enter duty',()=>send('v2Start',{id:c.id}));
   if(c.site)waypoint(b,c.site);
-  for(const [item,g] of Object.entries(c.demand||{}))el('p',item.replace(/_/g,' ')+' · stock '+g.stock+'/'+g.target+' · '+cash(g.bonus)+'/unit',x).className='meta';
+  const more=el('details',undefined,x);more.open=openDemand.has(c.id);more.ontoggle=()=>{if(more.open)openDemand.add(c.id);else openDemand.delete(c.id)};
+  el('summary','Contract details & current demand',more);
+  el('p','Reputation '+c.reputation+'/100 · Tool quality '+c.quality+' · Lifetime cash '+cash(c.earned),more).className='meta';
+  el('p',Math.floor(Number(c.work_seconds||0)/60)+' verified minutes',more).className='meta';
+  const list=el('div',undefined,more);list.className='demand-list';
+  for(const [item,g] of Object.entries(c.demand||{}))el('p',item.replace(/_/g,' ')+' · stock '+g.stock+'/'+g.target+' · '+cash(g.bonus)+'/unit',list);
+  if(!a&&c.state==='hired')btn(actions(more),temporary?'Cancel assignment':'Resign ('+cash(c.fee)+' fee)',()=>confirmDo(temporary?'Cancel this assignment? Work already delivered is retained.':'Resign? Current early termination fee: '+cash(c.fee),'v2Quit',{id:c.id},more)).className='danger';
  }
- if(!MarketWorkFilters.list(e.contracts).length&&!a)el('p','Visit an employer to sign a contract. Manage duty from here, anywhere.',p);
- const vacancies=MarketWorkFilters.list(e.vacancies);
- if(vacancies.length){el('h2','Vacancies',p);for(const v of vacancies){
-  const x=article(p,v.employer+' — '+v.title,v.quota?v.quota+' units · '+cash(v.reward)+' on completion':cash(v.hourly)+'/h + bonuses','Skill '+v.level+' · Reputation '+v.reputation+' · Tool quality '+v.quality+' · '+v.available+' positions'),b=actions(x);
-  waypoint(b,v.site);
-  if(data.mode==='employer')btn(b,'Sign contract / apply for promotion',()=>send('v2Hire',{position:v.id}),!v.eligible||v.available<1);
- }}
- if(data.mode==='personal'||data.mode==='manage'){
-  el('h2','Find an employer',p);
-  for(const v of MarketWorkFilters.list(e.employers)){
-   const x=article(p,v.name,v.location,v.profession==='clay'?'Clay and sand':v.profession);
-   waypoint(actions(x),v.site);
+ if(!contracts.length&&!a){el('p','You are not employed yet. Visit an employer to sign a contract, then return here to enter duty from anywhere.',p);btn(actions(p),'Find an employer',()=>{tab='employers';render()})}
+}
+function employers(p){
+ const e=data.employment||{},vacancies=MarketWorkFilters.list(e.vacancies),directory=MarketWorkFilters.list(e.employers);
+ el('h2','Find an employer',p);
+ if(e.unavailable){el('p','Employment unavailable; check the server migration.',p);return}
+ const at=data.mode==='employer';
+ el('p',at?'Choose a position at this employer.':'Choose an employer and mark the hiring location. Contracts must be signed at the foreman.',p);
+ const list=el('div',undefined,p);list.className='job-directory';
+ for(const v of directory.filter(v=>!at||v.site===data.place)){
+  const x=article(list,v.name,v.location,v.profession==='clay'?'Clay and sand':v.profession.replace(/_/g,' ')),controls=actions(x);
+  waypoint(controls,v.site);
+  if(vacancies.some(r=>r.site===v.site))btn(controls,selectedEmployer===v.site?'Hide positions':'View positions',()=>{selectedEmployer=selectedEmployer===v.site?'':v.site;render()});
+ }
+ const site=at?data.place:selectedEmployer;
+ const offered=vacancies.filter(v=>v.site===site);
+ if(offered.length){
+  const group=el('div',undefined,p);group.className='directory-selected';
+  el('h2',offered[0].employer+' — positions',group);
+  const grid=el('div',undefined,group);grid.className='vacancy-list';
+  for(const v of offered){
+   const x=article(grid,v.title,v.quota?v.quota+' units · '+cash(v.reward)+' on completion':cash(v.hourly)+'/h + bonuses',v.available+' positions · '+(v.eligible?'Eligible':'Requirements not met')),controls=actions(x);
+   if(at)btn(controls,'Sign contract / apply',()=>send('v2Hire',{position:v.id}),!v.eligible||v.available<1);
+   const more=el('details',undefined,x);el('summary','Requirements & equipment',more);el('p','Skill '+v.level+' · Reputation '+v.reputation+' · Tool quality '+v.quality,more);
   }
  }
- const history=MarketWorkFilters.list(e.history);
- if(history.length){el('h2','Employment history',p);for(const c of history)article(p,c.employer+' · '+c.kind,c.state+' · '+c.units+' units · '+cash(c.earned)+' earned','Termination fee '+cash(c.penalty))}
+ if(!directory.length)el('p','No employers currently available.',p);
+}
+function employmentHistory(p){
+ const e=data.employment||{};
+ el('h2','Employment history',p);
+ const rows=MarketWorkFilters.list(e.history);
+ for(const c of rows)article(p,(MarketWorkFilters.list(e.employers).find(v=>v.site===c.employer)?.name||c.employer).replace(/_/g,' ')+' · '+c.kind,c.state+' · '+c.units+' units · '+cash(c.earned)+' earned','Termination fee '+cash(c.penalty));
+ if(!rows.length)el('p','No finished employment contracts yet.',p);
 }
 function board(p){
  if(data.mode==='employer'){
@@ -129,7 +158,8 @@ function marketWork(p){
   const error=data.marketErrors?.[recent.delivery_id];
   const paid=recent.receipt&&Number(recent.paid_minor)>0;
   const status=paid?(recent.paid_to==='bank'?'Bank credit confirmed: ':'Cash payment confirmed: ')+cash(recent.paid_minor)+' · Receipt '+recent.receipt:recent.state==='rejected'?'Rejected — no payment':recent.state==='complete'?'Completed but payment not verified':'Awaiting '+(recent.state==='stock'?'stock verification':'payment');
-  const latest=article(p,'Latest market delivery',recent.quantity+' × '+recent.item_id+' — '+recent.employer,status);
+  const detail=el('details',undefined,p);el('summary','Latest delivery — '+status,detail);
+  const latest=article(detail,'Latest market delivery',recent.quantity+' × '+recent.item_id+' — '+recent.employer,status);
   if(paid)el('p',(recent.paid_to==='bank'?'Bank':'Cash')+' balance after payment: '+cash(recent.balance_after),latest);
   if(error)el('p',error.stage+': '+error.reason,latest);
   if(!paid&&Number(recent.retry_seconds)>0&&['stock','payment'].includes(recent.state))el('p','Next retry in '+recent.retry_seconds+' seconds',latest);
@@ -159,8 +189,10 @@ function marketWork(p){
   a.className='market-employer';
   const top=actions(a);waypoint(top,g.depot);
   if(!g.near)el('p','Travel to the marked depot to submit.',a).className='meta';
+  const details=el('details',undefined,a);details.open=openMarketEmployer===g.merchant;details.ontoggle=()=>{if(details.open)openMarketEmployer=g.merchant;else if(openMarketEmployer===g.merchant)openMarketEmployer=''};
+  el('summary','View '+g.items.length+' product '+(g.items.length===1?'order':'orders'),details);
   for(const item of g.items){
-   const section=el('div',undefined,a);section.className='market-product';
+   const section=el('div',undefined,details);section.className='market-product';
    const name=item.item.replace(/^farm_/,'').replace(/_/g,' ');
    el('h3',name.charAt(0).toUpperCase()+name.slice(1),section);
    el('p',item.total+' units requested across '+item.rows.length+' '+(item.rows.length===1?'order':'orders')+' · '+cash(item.quote)+' per unit · '+item.owned+' in satchel',section).className='meta';
@@ -216,16 +248,16 @@ function manage(p){const a=article(p,'Create advertisement','Recruitment or a fu
 function applications(p){for(const a of data.applications){const x=article(p,a.name+' — '+a.title,a.message,a.state+(a.online?' · Player ID '+a.online:' · Offline')),b=actions(x);if(a.state==='pending'){btn(b,'Mark contacted',()=>send('application',{id:a.posting,character:a.character_id,decision:'contacted'}));btn(b,'Decline',()=>send('application',{id:a.posting,character:a.character_id,decision:'declined'}))}}el('p','Use the existing Business employee invitation workflow to hire applicants.',p)}
 function render(){if(!data)return;
  try {const p=$('content'),n=$('tabs');p.replaceChildren();n.replaceChildren();$('title').textContent=data.mode==='manage'?data.company.name+' employment':data.mode==='board'?data.boards[data.place].name:data.mode==='employer'?data.employers[data.place].name:'My work contracts';
- const personal=[['employment','Employment V2'],['mine','Active jobs ('+data.mine.length+')'],['marketWork','Market work'],['history','Contract history']];
- const tabs=data.mode==='manage'?[['manage','Advertisements'],['applications','Applications'],...personal]:data.mode==='personal'?personal:[['employment','Employment V2'],['board','Other available work'],...personal.filter(t=>t[0]!=='employment')];
+ const personal=[['employment','My employment'],['employers','Find an employer'],['mine','Other active jobs ('+data.mine.length+')'],['marketWork','Market deliveries'],['employmentHistory','Employment history'],['history','Other job history']];
+ const tabs=data.mode==='manage'?[['manage','Advertisements'],['applications','Applications'],...personal]:data.mode==='personal'?personal:[['employers',data.mode==='employer'?'Available positions':'Find an employer'],['board','Other available work'],...personal.filter(t=>t[0]!=='employers')];
  if(!tabs.some(t=>t[0]===tab))tab=tabs[0][0];for(const [id,t] of tabs){const b=btn(n,t,()=>{tab=id;render()});if(id===tab)b.className='active'}
- ({employment,board,mine,marketWork,history,manage,applications})[tab](p);if(!p.children.length)el('p',tab==='mine'?'You have no active jobs.':'No entries yet.',p)
+ ({employment,employers,employmentHistory,board,mine,marketWork,history,manage,applications})[tab](p);if(!p.children.length)el('p',tab==='mine'?'You have no active jobs.':'No entries yet.',p)
  }catch(e){console.error('[frontier_jobs] Render failed',e);const p=$('content');p.replaceChildren();el('p','Unable to display this tab. Refresh or clear filters below.',p);btn(p,'Reset filters and reload view',()=>{marketFilter={region:'',town:'',merchant:''};marketLabels={};tab='';send('refresh')});$('status').textContent='Employment display error: '+String(e.message||e)}
 }
 function close(){unlock();document.body.hidden=true;post('close').catch(()=>{})}
 $('close').onclick=close;$('refresh').onclick=()=>send('refresh');
 $('clearRoute').onclick=()=>post('clearRoute').then(r=>{$('status').textContent=r.ok?'Employment route cleared.':'Unable to clear route.'});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
-window.addEventListener('message',e=>{const d=e.data;if(d.type==='view'){if(!data||data.ticket!==d.data.ticket)tab='';data=d.data;for(const k of ['jobs','postings','mine','history','companyJobs','applications','marketWork','marketHistory'])data[k]=MarketWorkFilters.list(data[k]);unlock();document.body.hidden=false;render()}else if(d.type==='notice'){unlock();$('status').textContent=d.message;render()}else if(d.type==='close'){unlock();document.body.hidden=true;data=null}});
+window.addEventListener('message',e=>{const d=e.data;if(d.type==='view'){if(!data||data.ticket!==d.data.ticket){tab='';selectedEmployer='';openMarketEmployer='';openDemand.clear()}data=d.data;for(const k of ['jobs','postings','mine','history','companyJobs','applications','marketWork','marketHistory'])data[k]=MarketWorkFilters.list(data[k]);unlock();document.body.hidden=false;render()}else if(d.type==='notice'){unlock();$('status').textContent=d.message;render()}else if(d.type==='close'){unlock();document.body.hidden=true;data=null}});
 
 }

@@ -1,16 +1,39 @@
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Frontier Handel</title><link rel="stylesheet" href="style.css"><script defer src="https://cfx-nui-frontier_ui/time.js"></script><script defer src="app.js"></script><link rel="stylesheet" href="https://cfx-nui-frontier_ui/western.css"><script defer src="https://cfx-nui-frontier_ui/return.js"></script><link rel="stylesheet" href="https://cfx-nui-frontier_ui/player-ledgers.css"></head>
-<body data-frontier-ui="trade" hidden><main><header><div><small>FRONTIER · COMMERCIAL EXCHANGE</small><h1>Frontier Handel</h1></div><button id="propertyMarket" type="button">Grundstücksmarkt</button><button id="close">Schließen (Esc)</button></header>
-<div class="trade-toolbar"><label>Markt <select id="market"></select></label> <button id="refresh">Aktualisieren</button>
-<label>Produktfilter <select id="filter"></select></label></div>
-<nav id="tradeTabs" aria-label="Handelsbereiche"><button type="button" data-trade="exchange">Trade Exchange</button><button type="button" data-trade="market">Markt</button><button type="button" data-trade="create">Angebote erstellen</button><button type="button" data-trade="contracts">Verträge</button><button type="button" data-trade="collections">Abholungen</button><button type="button" data-trade="prices">Preise</button></nav><p id="status" role="status"></p><div class="trade-pages fw-paper"><form id="create" data-page="create"><h2>Kaufgesuch erstellen</h2><label>Ware <select id="product"></select></label>
-<label>Menge <input id="quantity" type="number" min="1" max="1000" required></label>
-<label>Cent je Stück <input id="price" type="number" min="1" max="10000" required></label>
-<label>Auktionsdauer (Stunden) <input id="bidHours" type="number" min="1" max="12" value="1" required></label>
-<button>Kaufgesuch einreichen</button><button id="sell" type="button">Ware anbieten</button></form>
-<section data-page="exchange"><h2>Commercial exchange</h2><p>Browse regional wholesale stock and funded procurement. Buy at a supplier depot; export at Saint Denis harbour. Select a nearby authorised wagon or personal satchel; the owner's bank pays or receives money. Refresh before submitting.</p><label>Commodity <select id="exchangeProduct"></select></label> <label>Cargo <select id="exchangeWagon"></select></label><div id="exchangeSummary"></div><p id="exchangeResult" role="status"></p><div class="trade-exchange-columns"><div><h3>Purchase sources</h3><div id="exchangeBuys"></div></div><div><h3>Domestic buyers and harbour export</h3><div id="exchangeSells"></div></div></div><h3>Recorded price development</h3><div id="exchangeHistory"></div><h3>My counter receipts</h3><div id="exchangeReceipts"></div></section><section data-page="market"><h2>Kaufgesuche</h2><div id="requests"></div></section>
-<section data-page="market"><h2>Verkaufsangebote</h2><div id="offers"></div></section>
-<section data-page="collections"><h2>Marktkäufe</h2><div id="sales"></div></section>
-<section data-page="contracts"><h2>Verträge</h2><div id="contracts"></div></section>
-<section data-page="collections"><h2>Lieferungen und Zahlungen</h2><div id="deliveries"></div></section>
-<section data-page="prices"><h2>Preisverlauf des Marktes</h2><div id="prices"></div></section>
-</div></main></body></html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Frontier Trade</title>
+<link rel="stylesheet" href="https://cfx-nui-frontier_ui/western.css"><link rel="stylesheet" href="https://cfx-nui-frontier_ui/player-ledgers.css"><link rel="stylesheet" href="style.css">
+<script defer src="https://cfx-nui-frontier_ui/time.js"></script><script defer src="app.js"></script><script defer src="https://cfx-nui-frontier_ui/return.js"></script></head>
+<body data-frontier-ui="trade" hidden><main>
+<header><div><small>FRONTIER · COMMERCIAL EXCHANGE</small><h1>Trade ledger</h1></div><div class="header-actions"><button id="refresh">Refresh</button><button id="close">Close ×</button></div></header>
+<div class="ledger-layout">
+<aside class="ledger-nav" id="tradeTabs" aria-label="Trade sections">
+<small>TRADE</small>
+<button type="button" data-trade="buy">Buy from depots</button>
+<button type="button" data-trade="sell">Sell &amp; export</button>
+<button type="button" data-trade="offers">Player offers</button>
+<button type="button" data-trade="bids">Buyer requests</button>
+<button type="button" data-trade="create">Post an order</button>
+<small>MY RECORDS</small>
+<button type="button" data-trade="contracts">Contracts</button>
+<button type="button" data-trade="collections">Collections</button>
+<button type="button" data-trade="prices">Price history</button>
+<button type="button" data-trade="receipts">Receipts</button>
+<small>OTHER</small><button id="propertyMarket" type="button">Property market</button>
+</aside>
+<div class="ledger-body fw-paper">
+<div class="trade-context" id="tradeContext"><div><h2 id="pageTitle"></h2><p id="pageHint"></p></div>
+<div class="trade-toolbar" id="localFilters"><label>Market <select id="market"></select></label><label id="productFilterLabel">Product <select id="filter"></select></label></div>
+<div class="trade-toolbar" id="exchangeFilters"><label>Commodity <select id="exchangeProduct"></select></label><label id="cargoLabel">Pay / load using <select id="exchangeWagon"></select></label></div>
+<div id="exchangeSummary"></div>
+<p id="status" role="status"></p><p id="exchangeResult" role="status"></p>
+</div>
+<div class="trade-pages">
+<form id="create" data-page="create"><h3>Order details</h3><div class="form-grid"><label>Product <select id="product"></select></label><label>Quantity <input id="quantity" type="number" min="1" max="1000" required></label><label>Price (cents per unit) <input id="price" type="number" min="1" max="10000" required></label><label>Bid duration (hours) <input id="bidHours" type="number" min="1" max="12" value="1" required></label></div><p id="orderTotal"></p><div class="header-actions"><button>Post purchase request</button><button id="sell" type="button">Post sale offer</button></div></form>
+<section data-page="buy"><div id="exchangeBuys"></div></section>
+<section data-page="sell"><div id="exchangeSells"></div></section>
+<section data-page="offers"><div id="offers"></div></section>
+<section data-page="bids"><div id="requests"></div></section>
+<section data-page="collections"><h3>Purchased goods</h3><div id="sales"></div><h3>Deliveries and payments</h3><div id="deliveries"></div></section>
+<section data-page="contracts"><div id="contracts"></div></section>
+<section data-page="prices"><h3>Wholesale price development</h3><div id="exchangeHistory"></div><details><summary>Local market price records</summary><div id="prices"></div></details></section>
+<section data-page="receipts"><div id="exchangeReceipts"></div></section>
+</div></div></div></main></body></html>

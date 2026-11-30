@@ -12,3 +12,48 @@ article{padding:5px 0;border-bottom:1px solid #333;overflow-wrap:anywhere} butto
 .exchange-chart{display:block;width:100%;max-width:740px;height:auto;margin:12px 0;background:#222;border-radius:6px}.exchange-chart text{color:#eee}#exchangeSummary{margin:12px 0}#exchangeBuys article,#exchangeSells article{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#exchangeBuys input,#exchangeSells input{width:75px}
 
 #exchangeResult:not(:empty){padding:10px 12px;border:1px solid #665b45;border-radius:5px;margin:10px 0;color:#e7ce9f}#exchangeBuys button:disabled{opacity:.45;cursor:not-allowed}
+
+/* Scoped layout: load after shared ledger theme. One task, one full-width list. */
+*{box-sizing:border-box}
+body[data-frontier-ui="trade"] main{width:min(1440px,96vw);height:92vh;margin:4vh auto;display:flex;flex-direction:column;overflow:hidden}
+body[data-frontier-ui="trade"] main>header{flex-shrink:0}
+.header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ledger-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:10px;flex:1;min-height:0}
+body[data-frontier-ui="trade"] .ledger-nav{display:flex;flex-direction:column;gap:5px;overflow:auto;background:var(--hide);border:1px solid var(--accent);border-radius:3px;padding:12px}
+.ledger-nav small{color:#d5bd8b;font-size:10px;letter-spacing:1.6px;margin:12px 4px 3px}
+.ledger-nav small:first-child{margin-top:0}
+body[data-frontier-ui="trade"] .ledger-nav button{margin:0;text-align:left;width:100%;padding:11px 12px}
+body[data-frontier-ui="trade"] .ledger-nav button[aria-pressed=true]{box-shadow:inset 3px 0 #e2c48b}
+.ledger-body{min-height:0;min-width:0;display:flex;flex-direction:column;overflow:hidden}
+.trade-context{padding:18px 22px 10px;flex:none;border-bottom:1px solid #ad8b59}
+.trade-context h2{font-size:25px;margin:0 0 5px}
+.trade-context p{margin:4px 0;font:14px/1.5 system-ui,sans-serif}
+.trade-toolbar{gap:12px;margin:10px 0 0}
+.trade-toolbar label{display:flex;flex:1;min-width:160px;gap:8px;align-items:center;font-size:13px;font-weight:600}
+.trade-toolbar select{width:100%;max-width:none;min-width:0;margin:0}
+body[data-frontier-ui="trade"] #exchangeSummary{background:transparent;border:0;padding:0;margin:10px 0 0;font-size:13px}
+#exchangeSummary:empty{display:none}
+body[data-frontier-ui="trade"] main #status:not(:empty),body[data-frontier-ui="trade"] #exchangeResult:not(:empty){color:#704c25;background:#f8e4bf;border:1px solid #b39360;padding:8px 10px;margin:7px 0}
+.trade-pages{padding:16px 22px;overflow:auto;min-height:0}
+body[data-frontier-ui="trade"] .trade-pages section,body[data-frontier-ui="trade"] .trade-pages form{background:transparent;border:0;padding:0;margin:0}
+body[data-frontier-ui="trade"] .trade-pages article{padding:12px 14px;margin:0 0 8px;border:1px solid #b59665;display:block;line-height:1.5}
+body[data-frontier-ui="trade"] #exchangeBuys article,body[data-frontier-ui="trade"] #exchangeSells article{display:block}
+.trade-entry{display:grid;grid-template-columns:minmax(0,1fr) minmax(125px,auto);gap:6px 20px;align-items:center}
+.trade-entry h3{margin:0;font-size:18px}
+.trade-entry p{margin:4px 0;font-size:13px}
+.trade-price{text-align:right;font-size:20px;white-space:nowrap}
+.trade-entry .entry-actions{grid-column:1/-1;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-top:7px;border-top:1px solid #ad8b594f}
+.trade-entry .entry-actions input{width:88px;margin:0}
+.trade-entry .entry-actions button{margin:0}
+.trade-entry .entry-actions span{font-weight:600}
+.trade-entry details{grid-column:1/-1;font-size:13px}
+.trade-entry summary,.trade-pages summary{cursor:pointer;color:#765638;padding:6px 0}
+.trade-entry .entry-meta{grid-column:1/-1;font-size:13px}
+.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;max-width:760px;margin:18px 0}
+.form-grid label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.form-grid input,.form-grid select{width:100%;margin:0}
+#orderTotal{font-size:18px;font-weight:600;margin:12px 0}
+.exchange-metrics{display:flex;gap:10px;flex-wrap:wrap}
+.exchange-metric{display:flex;gap:8px;align-items:baseline;padding:5px 9px;border:1px solid #b59665;border-radius:3px}
+.exchange-metric strong{font-size:17px}
+@media(max-width:850px){.ledger-layout{grid-template-columns:155px minmax(0,1fr)}.trade-context,.trade-pages{padding:12px}.trade-toolbar label{min-width:110px}.trade-entry{grid-template-columns:minmax(0,1fr)}.trade-price{text-align:left}.form-grid{grid-template-columns:1fr}}

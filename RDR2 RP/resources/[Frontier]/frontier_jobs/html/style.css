@@ -2,3 +2,29 @@
 button.danger{background:#833e31;border-color:#622a20}button.danger:hover{background:#9b4939}
 
 .market-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;background:#d9c8a6;padding:4px 12px;border:1px solid #ad9370}.market-filters label{font-size:14px;font-weight:bold}.market-filters select{font-weight:normal}.market-employer{border-left:4px solid #806341}.market-product{border-top:1px solid #c4ae89;padding-top:12px;margin-top:12px}.market-product h3{font-size:17px}.market-delivery{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}.market-delivery label{width:128px;margin:0;font-size:14px}.market-delivery input{margin-top:3px}.market-delivery .meta{align-self:center}.market-history{border-top:1px solid #ad9370;padding-top:12px;margin:18px 0}.market-history summary{cursor:pointer;font-weight:bold}@media(max-width:600px){.market-filters{grid-template-columns:1fr;gap:0}}
+
+body[data-frontier-ui="jobs"] main{width:min(1320px,96vw);height:92vh;max-height:none;overflow:hidden}
+.jobs-layout{flex:1;min-height:0;display:grid;grid-template-columns:210px minmax(0,1fr);gap:10px}
+.jobs-body{min-width:0;min-height:0;display:flex;flex-direction:column}
+body[data-frontier-ui="jobs"] #tabs{display:flex;flex-direction:column;align-items:stretch;gap:6px;padding:12px;background:var(--hide);border:1px solid var(--accent);border-radius:3px;overflow:auto}
+body[data-frontier-ui="jobs"] #tabs button{width:100%;text-align:left;padding:11px 12px}
+body[data-frontier-ui="jobs"] #tabs button.active{box-shadow:inset 3px 0 #e2c48b}
+body[data-frontier-ui="jobs"] #content{padding:20px 24px;min-height:0}
+#content>h2{font-size:24px;margin:0 0 10px}
+#content>p{font:14px/1.5 system-ui,sans-serif}
+#content h3{font-size:18px}
+#content article p{font:14px/1.5 system-ui,sans-serif}
+#content article .meta{font-size:12px}
+#content details{margin-top:10px;font:13px/1.5 system-ui,sans-serif}
+#content summary{cursor:pointer;color:#725638;font-weight:600;padding:6px 0}
+#content .duty-card{border-left:5px solid #657347;background:#f0e2bd}
+#content .job-directory{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:12px}
+body[data-frontier-ui="jobs"] #content .job-directory article{margin:0;min-width:0}
+#content .directory-selected{margin-top:16px}
+#content .vacancy-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+body[data-frontier-ui="jobs"] #content .vacancy-list article{margin:0}
+#content .demand-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;padding:8px 0}
+#content .demand-list p{border-bottom:1px solid #b5966577;padding:4px}
+#content .market-employer>details{border-top:1px solid #b59665;padding-top:7px}
+#content .market-filters{margin:12px 0}
+@media(max-width:850px){.jobs-layout{grid-template-columns:155px minmax(0,1fr)}body[data-frontier-ui="jobs"] #content{padding:14px}.market-filters{grid-template-columns:1fr}}

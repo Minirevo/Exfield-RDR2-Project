@@ -2,8 +2,8 @@
 const byId = (id) => document.getElementById(id);
 let state;
 const rows = (value) => Object.values(value || {});
-const types = { active: 'Aktiv', expired: 'Abgelaufen', cancelled: 'Storniert', closed: 'Abgeschlossen',
-    stock: 'Warenprüfung', payment: 'Zahlung ausstehend', complete: 'Abgerechnet', rejected: 'Abgelehnt' };
+const types = { active: 'Active', expired: 'Expired', cancelled: 'Cancelled', closed: 'Closed',
+    stock: 'Stock verification', payment: 'Payment pending', complete: 'Settled', rejected: 'Rejected' };
 async function nui(action, data = {}) {
     const response = await fetch('https://' + GetParentResourceName() + '/' + action, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
@@ -14,8 +14,8 @@ function status(message) { byId('status').textContent = message; }
 async function submit(action, args) {
     try {
         const reply = await nui('action', { action, args });
-        status(reply.ok ? 'Anfrage weitergeleitet. Ergebnis im Spielchat; danach aktualisieren.' : 'Ungültige Eingabe.');
-    } catch { status('Der Handel ist momentan nicht erreichbar.'); }
+        status(reply.ok ? 'Request sent. Check the game chat, then refresh.' : 'Invalid input.');
+    } catch { status('Trade is currently unavailable.'); }
 }
 function button(label, handler) {
     const node = document.createElement('button');
@@ -30,6 +30,15 @@ function record(list, text) {
     list.append(node);
     return node;
 }
+function tradeEntry(parent,title,subtitle,price){
+ const node=record(parent,'');const grid=document.createElement('div');grid.className='trade-entry';
+ const info=document.createElement('div'),h=document.createElement('h3'),p=document.createElement('p');h.textContent=title;p.textContent=subtitle;info.append(h,p);
+ const value=document.createElement('strong');value.className='trade-price';value.textContent=price||'';
+ const controls=document.createElement('div');controls.className='entry-actions';grid.append(info,value,controls);node.append(grid);
+ return {node,grid,controls};
+}
+function detail(grid,label,message){const d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('p');s.textContent=label;p.textContent=message;d.append(s,p);grid.append(d);return d}
+function updateOrderTotal(){const q=Number(byId('quantity').value),p=Number(byId('price').value);byId('orderTotal').textContent=q>0&&p>0?'Total value: '+dollars(q*p):'Enter quantity and unit price.'}
 function render() {
     if (!state) return;
     renderExchange();
@@ -41,58 +50,59 @@ function render() {
     market.replaceChildren(); contracts.replaceChildren(); deliveries.replaceChildren(); prices.replaceChildren();
     for (const row of rows(state.offers)) {
         if (filter && filter !== row.item_id) continue;
-        const labels = { stock: 'Warenprüfung', open: 'Offen', return: 'Rückgabe läuft', closed: 'Abgeschlossen', rejected: 'Abgelehnt' };
-        const node = record(offers, name(row.item_id) + ' × ' + row.available + ' | ' + row.unit_minor + ' Cent | ' + labels[row.state] + ' ');
+        const labels = { stock: 'Stock verification', open: 'Open', return: 'Return pending', closed: 'Closed', rejected: 'Rejected' };
+        const {controls:node} = tradeEntry(offers,name(row.item_id),row.available+' available · '+(labels[row.state]||row.state),dollars(row.unit_minor)+' / unit');
         if (Number(row.buyable)) {
             const count = document.createElement('input');
             count.type = 'number'; count.min = '1'; count.max = String(row.available); count.value = '1';
-            count.setAttribute('aria-label','Kaufmenge');
-            node.append(count,button('Kaufen',() => {
+            count.setAttribute('aria-label','Purchase quantity');
+            node.append(count,button('Buy',() => {
                 if (!count.checkValidity()) { count.reportValidity(); return; }
                 submit('buy',[row.id,count.value]);
             }));
         }
-        if (Number(row.cancellable)) node.append(button('Angebot stornieren',() => submit('cancelOffer',[row.id])));
+        if (Number(row.cancellable)) node.append(button('Cancel offer',() => submit('cancelOffer',[row.id])));
     }
     for (const row of rows(state.sales)) {
         const node = record(sales,name(row.item_id) + ' × ' + row.quantity + ' | ' +
-            (row.claimed_at ? 'Abgeholt' : row.state === 'reverse' ? 'Warenrückgabe' : types[row.state]) + ' ');
-        if (Number(row.claimable)) node.append(button('Kauf abholen',() => submit('claimSale',[row.id])));
+            (row.claimed_at ? 'Collected' : row.state === 'reverse' ? 'Returned goods' : types[row.state]) + ' ');
+        if (Number(row.claimable)) node.append(button('Collect purchase',() => submit('claimSale',[row.id])));
     }
     for (const row of rows(state.requests)) {
         if (filter && filter !== row.item_id) continue;
-        const node = record(market, name(row.item_id) + ' × ' + row.remaining + ' | ' + row.price_minor + ' Cent maximal | Frist: ' + (row.bid_deadline?FrontierTime.format(row.bid_deadline):'wird vorbereitet') + ' | Bestes Gebot: ' + (row.best_bid??'—') + ' ');
+        const {controls:node,grid} = tradeEntry(market,name(row.item_id),row.remaining+' requested · Bid closes '+(row.bid_deadline?FrontierTime.format(row.bid_deadline):'pending'),dollars(row.price_minor)+' max / unit');
+        if(row.best_bid!=null)detail(grid,'Current best bid',dollars(row.best_bid)+' per unit');
         if (Number(row.available)) {
- const bid=document.createElement('input');bid.type='number';bid.min='1';bid.max=String(row.price_minor);bid.value=String(Math.max(1,Math.min(Number(row.price_minor),row.best_bid==null?Number(row.price_minor):Number(row.best_bid)-1)));bid.setAttribute('aria-label','Gebot in Cent je Stück');
- node.append(bid,button('Gebot abgeben',()=>{if(bid.reportValidity())submit('accept',[row.id,bid.value])}));
+ const bid=document.createElement('input');bid.type='number';bid.min='1';bid.max=String(row.price_minor);bid.value=String(Math.max(1,Math.min(Number(row.price_minor),row.best_bid==null?Number(row.price_minor):Number(row.best_bid)-1)));bid.setAttribute('aria-label','Bid in cents per unit');
+ node.append(bid,button('Place bid',()=>{if(bid.reportValidity())submit('accept',[row.id,bid.value])}));
 }
-        if (Number(row.cancellable)) node.append(button('Stornieren', () => submit('cancel', [row.id])));
+        if (Number(row.cancellable)) node.append(button('Cancel', () => submit('cancel', [row.id])));
     }
     for (const row of rows(state.contracts)) {
-        const node = record(contracts, name(row.item_id) + ' | ' + types[row.state] + ' | Offen: ' + row.remaining + ' | Frist ' + FrontierTime.format(row.due_at) + ' ');
-        if (Number(row.cancellable)) node.append(button('Vertrag stornieren', () => submit('cancelContract', [row.id])));
+        const {controls:node} = tradeEntry(contracts,name(row.item_id),(types[row.state]||row.state)+' · Due '+FrontierTime.format(row.due_at),row.remaining+' remaining');
+        if (Number(row.cancellable)) node.append(button('Cancel contract', () => submit('cancelContract', [row.id])));
         if (Number(row.deliverable)) {
             const count = document.createElement('input');
             count.type = 'number'; count.min = '1'; count.max = String(row.remaining); count.value = '1';
-            count.setAttribute('aria-label', 'Liefermenge');
-            node.append(count, button('Liefern', () => {
+            count.setAttribute('aria-label', 'Delivery quantity');
+            node.append(count, button('Deliver', () => {
                 if (!count.checkValidity()) { count.reportValidity(); return; }
                 submit('deliver', [row.id, count.value]);
             }));
         }
     }
     for (const row of rows(state.deliveries)) {
-        const node = record(deliveries, name(row.item_id) + ' × ' + row.quantity + ' | ' + (row.claimed_at ? 'Abgeholt' : types[row.state]) + ' ');
-        if (Number(row.claimable)) node.append(button('Abholen', () => submit('claim', [row.id])));
+        const node = record(deliveries, name(row.item_id) + ' × ' + row.quantity + ' | ' + (row.claimed_at ? 'Collected' : types[row.state]) + ' ');
+        if (Number(row.claimable)) node.append(button('Collect', () => submit('claim', [row.id])));
     }
     for (const row of rows(state.prices)) {
         if (filter && filter !== row.item_id) continue;
-        record(prices, name(row.item_id) + ' | ' + row.price_minor + ' Cent | ' + FrontierTime.format(row.quoted_at));
+        record(prices, name(row.item_id) + ' | ' + row.price_minor + ' cents | ' + FrontierTime.format(row.quoted_at));
     }
-    for (const node of [market, contracts, deliveries, prices, offers, sales]) if (!node.childElementCount) record(node, 'Keine Einträge.');
+    for (const node of [market, contracts, deliveries, prices, offers, sales]) if (!node.childElementCount) record(node, 'No entries.');
 }
 window.addEventListener('message', ({ data: event }) => {
-    if (event?.type === 'close') { document.body.hidden = true; state = null; byId('exchangeResult').textContent=''; return; }
+    if (event?.type === 'close') { document.body.hidden = true; state = null; byId('exchangeResult').textContent=''; showTradePage('buy'); return; }
     if (event?.type === 'status') { status(event.message); return; }
     if (event?.type === 'exchangeResult') { byId('exchangeResult').textContent = event.message; refresh(); return; }
     if (event?.type !== 'snapshot') return;
@@ -102,15 +112,15 @@ window.addEventListener('message', ({ data: event }) => {
     byId('market').replaceChildren(...options(state.markets));
     byId('market').value = state.market;
     byId('product').replaceChildren(...options(state.products));
-    byId('filter').replaceChildren(new Option('Alle Waren',''),...options(state.products));
+    byId('filter').replaceChildren(new Option('All products',''),...options(state.products));
     if (oldFilter && state.products[oldFilter]) byId('filter').value = oldFilter;
     document.body.hidden = false;
-    status(state.available ? '' : 'Marktdaten sind momentan unvollständig.');
+    status(state.available ? '' : 'Market data is currently incomplete.');
     render();
-    if(event.depot){showTradePage('exchange');byId('exchangeResult').textContent='Trading depot: '+event.depot;}
+    if(event.depot){showTradePage('buy');byId('exchangeResult').textContent='Trading depot: '+event.depot;}
 });
-const close = () => nui('close').catch(() => status('Schließen fehlgeschlagen.'));
-const refresh = () => nui('refresh', { market: byId('market').value }).catch(() => status('Aktualisieren fehlgeschlagen.'));
+const close = () => nui('close').catch(() => status('Unable to close.'));
+const refresh = () => nui('refresh', { market: byId('market').value }).catch(() => status('Unable to refresh.'));
 byId('close').addEventListener('click',close);
 byId('refresh').addEventListener('click',refresh);
 byId('market').addEventListener('change',refresh);
@@ -128,10 +138,33 @@ byId('sell').addEventListener('click',() => {
 });
 nui('ready').catch(() => {});
 
-byId('propertyMarket').addEventListener('click',()=>nui('propertyMarket').catch(()=>status('Grundstücksmarkt nicht erreichbar.')));
+byId('propertyMarket').addEventListener('click',()=>nui('propertyMarket').catch(()=>status('Property market unavailable.')));
 
-let tradePage='market';
-function showTradePage(page){tradePage=page;for(const panel of document.querySelectorAll('[data-page]'))panel.hidden=panel.dataset.page!==page;for(const b of document.querySelectorAll('[data-trade]'))b.setAttribute('aria-pressed',String(b.dataset.trade===page));document.querySelector('.trade-pages').scrollTop=0}
+let tradePage='buy';
+const pages={
+ buy:['Buy from depots','Select a commodity, compare available stock, then visit the supplier to buy.'],
+ sell:['Sell & export','Find buyers for your goods. Harbour export is instant at the harbour; buyer requests require a bid.'],
+ offers:['Player offers','Buy stock listed for sale by other traders. Collect purchased goods under Collections.'],
+ bids:['Buyer requests','Bid on funded purchase orders. Winning a bid creates a delivery contract.'],
+ create:['Post an order','Create a purchase request or offer your own goods for sale.'],
+ contracts:['My contracts','Manage accepted delivery contracts and check outstanding quantities.'],
+ collections:['Collections','Collect purchased goods and completed deliveries.'],
+ prices:['Price history','Compare recorded wholesale purchase and buyer prices. Local market records are below.'],
+ receipts:['Counter receipts','Your depot and harbour transactions, including pending settlements.']
+};
+function showTradePage(page){
+ if(!pages[page])page='buy';tradePage=page;
+ for(const panel of document.querySelectorAll('[data-page]'))panel.hidden=panel.dataset.page!==page;
+ for(const b of document.querySelectorAll('[data-trade]'))b.setAttribute('aria-pressed',String(b.dataset.trade===page));
+ byId('pageTitle').textContent=pages[page][0];byId('pageHint').textContent=pages[page][1];
+ byId('localFilters').hidden=!['offers','bids','create','prices'].includes(page);
+ byId('productFilterLabel').hidden=!['offers','bids','prices'].includes(page);
+ byId('exchangeFilters').hidden=!['buy','sell','prices'].includes(page);
+ byId('cargoLabel').hidden=page==='prices';
+ byId('exchangeSummary').hidden=!['buy','sell'].includes(page);
+ byId('exchangeResult').hidden=!['buy','sell'].includes(page);
+ document.querySelector('.trade-pages').scrollTop=0;
+}
 for(const b of document.querySelectorAll('[data-trade]'))b.addEventListener('click',()=>showTradePage(b.dataset.trade));showTradePage(tradePage);
 
 const dollars=n=>'$'+(Number(n)/100).toFixed(2);
@@ -153,19 +186,19 @@ function renderExchange(){
  const licensed=selected?selected.licensed===true:e.licensed===true;
  const companies=rows(e.commerceCompanies).map(c=>c.name);
  const hint=selected?(selected.ownerType==='company'?'Company':'Personal')+' wagon · '+(licensed?'Commerce licence active':'Commerce licence not detected'):e.licensed?'Personal Commerce licence active':'Personal Commerce licence not detected';
- record(summary,(e.issue||'Real available inventory and funded requests')+' · '+hint);
+ const licence=document.createElement('p');licence.textContent=(e.issue?e.issue+' · ':'')+hint;summary.append(licence);
  const metrics=document.createElement('div');metrics.className='exchange-metrics';summary.append(metrics);
  for(const [label,value] of [['Lowest available purchase',best?dollars(best.price)+' / unit':'No stock'],['Highest buyer quote',bid?dollars(bid.price)+' / unit':'No buyer'],['Quoted gross spread',best&&bid?dollars(Number(bid.price)-Number(best.price))+' / unit':'Unavailable']]){
   const card=document.createElement('div');card.className='exchange-metric';const title=document.createElement('small'),val=document.createElement('strong');title.textContent=label;val.textContent=value;card.append(title,val);metrics.append(card);
  }
- if(best&&bid)record(summary,'Indicative spread only; no reservation, travel costs or eligibility guaranteed.');
- if(!selected&&!e.licensed&&companies.length)record(summary,'Licensed company: '+companies.join(', ')+'. Bring its stationary authorised company wagon to the depot, refresh and select it under Cargo. Company licences do not cover your personal satchel.');
+ if(best&&bid)detail(summary,'About quoted prices','Indicative spread only; no reservation, travel costs or eligibility guaranteed.');
+ if(!selected&&!e.licensed&&companies.length)detail(summary,'Company licence available','Licensed company: '+companies.join(', ')+'. Bring its stationary authorised company wagon to the depot, refresh and select it under Pay / load using. Company licences do not cover your personal satchel.');
  if(!e.businessReady)record(summary,'Business service unavailable; licences cannot be verified.');
- if(!licensed&&!companies.length&&e.businessReady)record(summary,'Check Personal → Personal licenses at the registry; refresh after the licence purchase is complete.');
+ if(!licensed&&!companies.length&&e.businessReady)detail(summary,'How to obtain a licence','Check Personal → Personal licenses at the registry; refresh after the licence purchase is complete.');
  function line(parent,o){
-  const n=record(parent,o.name+' · '+o.region+' | '+dollars(o.price)+' / unit | '+(o.kind==='export'?'Standing export offer':o.quantity+' units'));
+  const {controls:n,grid}=tradeEntry(parent,o.name,o.region+' · '+(o.kind==='export'?'Standing export offer':o.quantity+' units'),dollars(o.price)+' / unit');
   if(o.point)n.append(button('Mark depot',()=>nui('exchangeWaypoint',o.point)));
-  if(o.kind==='company_offer'){n.append(document.createTextNode(' · Company wholesale offer · reputation '+o.reputation+'/100 · purchase via Business/Trade sales offers'));return}
+  if(o.kind==='company_offer'){n.append(button('View player offers',()=>showTradePage('offers')));detail(grid,'Company offer details','Reputation '+o.reputation+'/100. Purchase via player offers or Business.');return}
   if(o.kind==='buy'||o.kind==='export'){
    // Never hide purchase controls based on a cached licence result.
    // Actual permission is checked again on the server at checkout.
@@ -181,9 +214,9 @@ function renderExchange(){
    purchase.disabled=unavailable;qty.disabled=unavailable;
    n.append(qty,total,purchase);
    if(unavailable)n.append(document.createTextNode(' · Out of stock'));
-   else if(o.kind==='buy'&&!licensed)n.append(document.createTextNode(' · Commerce licence must be verified at checkout'));
-   if(selected&&((o.kind==='buy'&&!selected.canBuy)||(o.kind==='export'&&!selected.canExport)))n.append(document.createTextNode(' · Check wagon permissions'));
-  }else n.append(document.createTextNode(' · Funded demand; submit a bid in the Market tab.'));
+   else if(o.kind==='buy'&&!licensed)detail(grid,'Licence required','Commerce licence must be verified at checkout.');
+   if(selected&&((o.kind==='buy'&&!selected.canBuy)||(o.kind==='export'&&!selected.canExport)))detail(grid,'Wagon permissions','Check whether the selected wagon is authorised for this transaction.');
+  }else n.append(button('View buyer requests',()=>showTradePage('bids')));
  }
  sources.forEach(o=>line(buys,o));buyers.forEach(o=>line(sells,o));
  if(!sources.length)record(buys,'No wholesale sources.');if(!buyers.length)record(sells,'No known buyers.');
@@ -206,3 +239,4 @@ function renderExchange(){
 byId('exchangeProduct').onchange=()=>{exchangeItem=byId('exchangeProduct').value;if(state)renderExchange()};
 
 byId('exchangeWagon').onchange=()=>{exchangeWagon=byId('exchangeWagon').value;if(state)renderExchange()};
+for(const id of ['quantity','price'])byId(id).addEventListener('input',updateOrderTotal);updateOrderTotal();
