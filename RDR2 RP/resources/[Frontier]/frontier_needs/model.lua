@@ -17,10 +17,16 @@ function M.step(old,activity,basal,locked)
  elseif activity=='idle' or activity=='walk' or activity=='mounted' then
   local rate=activity=='walk' and C.walkStamina or C.idleStamina
   restored=math.max(0,math.min(rate,M.capacity(e,t)-s,e*C.staminaPerEnergy))
+  -- Charge only stamina that fits AFTER spending its energy. At low energy
+  -- the cap shrinks as energy is spent; charging for the pre-cost cap can
+  -- waste the entire regeneration tick and trap energy in a recovery loop.
+  while restored>0 and s+restored>M.capacity(e-math.ceil(restored/C.staminaPerEnergy),t) do
+   restored=restored-1
+  end
   -- A recovery step cannot spend energy and replenish it simultaneously.
   if restored>0 then
    e=e-math.ceil(restored/C.staminaPerEnergy)
-   s=math.max(s,math.min(s+restored,M.capacity(e,t)))
+   s=s+restored
   else
    local rate=activity=='walk' and C.walkEnergyRecovery or C.energyRecovery
    -- Energy can only be rebuilt from available food AND water.

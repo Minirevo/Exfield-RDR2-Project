@@ -4,6 +4,9 @@ local models={}
 for _,s in ipairs(C.trees) do models[GetHashKey(s)&0xffffffff]='logging' end
 for _,s in ipairs(C.rocks) do models[GetHashKey(s)&0xffffffff]='mining' end
 for s in pairs(C.herbs) do models[GetHashKey(s)&0xffffffff]='herbalism' end
+local herbModels={}
+for name in pairs(C.herbs) do herbModels[#herbModels+1]=name end
+table.sort(herbModels)
 local wildlife={}
 for s in pairs(C.animals) do wildlife[GetHashKey(s)&0xffffffff]=true end
 local candidate,work,prop,waterMode,waiting=nil,nil,nil,'prospecting',0
@@ -166,6 +169,18 @@ local function scan(mode,debugScan)
       end
      end
     end
+   end
+  end
+ end
+ -- Static plants often do not appear in the nearby itemset/object pool.
+ -- Model-specific lookup is bounded to the short herb allowlist.
+ local herbalism=mode=='herbalism' or (not mode and equippedTool and equippedTool.kind=='sickle') or debugScan
+ if herbalism and not best and type(GetClosestObjectOfType)=='function' then
+  for _,name in ipairs(herbModels) do
+   local hash=GetHashKey(name)
+   local ok,obj=pcall(GetClosestObjectOfType,p.x,p.y,p.z,C.reach,hash,false,false,false)
+   if ok and obj and obj~=0 and DoesEntityExist(obj) then
+    seen[obj]=nil;consider(obj,nil,hash&0xffffffff)
    end
   end
  end

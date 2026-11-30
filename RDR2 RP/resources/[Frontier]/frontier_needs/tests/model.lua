@@ -27,4 +27,28 @@ s=full();s.energy=30;s.thirst=100;s.stamina=950
 local before=s.stamina
 for i=1,20 do s=M.step(s,'idle',i%5==0,s.locked);assert(s.stamina>=before);before=s.stamina end
 s=full();s.stamina=0;s=M.step(s,'idle',false,true);assert(s.locked and s.stamina==50)
-print('Needs model: sprint, recovery fuel, basal decay, exhaustion and starvation tests passed')
+-- Reproduce the low-energy cap loop: every paid stamina point must be real.
+for _,activity in ipairs({'idle','walk','mounted'}) do
+ for _,energy in ipairs({1,30,100,180}) do
+  s=full();s.energy=energy;s.stamina=M.capacity(energy,s.thirst)
+  local start=s.energy
+  for i=1,120 do
+   local old=s;s=M.step(s,activity,i%5==0,s.locked)
+   assert(s.stamina>=old.stamina)
+   if s.energy<old.energy then
+    assert(s.stamina>old.stamina)
+    assert(old.energy-s.energy==math.ceil((s.stamina-old.stamina)/C.staminaPerEnergy))
+    assert(s.stamina<=s.capacity)
+   end
+  end
+  assert(s.energy>start,'Energy recovery stalled: '..activity..' at '..energy)
+ end
+end
+s=full();s.energy=0;s.stamina=0
+for i=1,650 do
+ if s.hunger<300 then s.hunger=1000 end
+ if s.thirst<300 then s.thirst=1000 end
+ s=M.step(s,'idle',i%5==0,s.locked)
+end
+assert(s.energy==1000 and s.stamina==1000 and not s.locked)
+print('Needs model: sprint, recovery fuel, basal decay, exhaustion, starvation and low-energy recovery tests passed')
