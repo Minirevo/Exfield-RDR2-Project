@@ -22,3 +22,9 @@ main{height:min(680px,94vh)}main.has-storage{height:min(750px,94vh)}.workspace{a
 @media(max-height:620px){.loadout #equipment-slots{grid-auto-rows:34px}.loadout #belt-slots{grid-auto-rows:33px}.loadout .slot[data-side=equipment] .weapon-icon{height:15px}.loadout .slot .item-name{font-size:8px}.loadout .rail-heading{margin-bottom:3px;padding-bottom:3px}.loadout section+section{margin-top:4px;padding-top:4px}.loadout h2{font-size:13px}}
 
 #weapon-extra{display:grid;gap:8px;margin-top:10px}#weapon-extra .weapon-group{min-width:0}
+
+/* Shared server food/drink cooldown. */
+.slot.consuming{filter:saturate(.6)}
+.slot .consume-overlay{position:absolute;inset:0;pointer-events:none;z-index:4;overflow:hidden}
+.slot .consume-fill{position:absolute;inset:0;background:#171717b8;border-bottom:2px solid #d6bd82;transform-origin:top;animation:consume-clear linear forwards;pointer-events:none}
+@keyframes consume-clear{from{transform:scaleY(var(--consume-fraction,1))}to{transform:scaleY(0)}}

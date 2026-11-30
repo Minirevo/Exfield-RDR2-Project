@@ -191,10 +191,10 @@ local function industrialStart(src,previous)
  local got,skill=K:GetSkill(src,r.skill);check(got,'Skill unavailable')
  local roundMs,sweepMs,width=R.timing(r,skill.level)
  local targets={};for i=1,r.rounds do targets[i]=math.random(25,75)/100 end
- local key=uuid();local w={id=key,actor=a.worker,industrial=a,ms=roundMs*#targets,rounds=r.rounds,roundMs=roundMs,sweepMs=sweepMs,width=width,targets=targets,scores={},previous=previous and previous.id or nil,completed=previous and previous.completed or 0}
+ local key=uuid();local w={id=key,actor=a.worker,industrial=a,ms=roundMs*#targets,rounds=r.rounds,roundMs=roundMs,sweepMs=sweepMs,width=width,targets=targets,scores={},previous=previous and previous.id or nil,completed=previous and previous.completed or 0,earnedBonus=previous and previous.earnedBonus or 0,lastBonus=previous and previous.lastBonus or 0}
  check(cid(src)==a.worker and (not previous or (work[src]==previous and not previous.cancelled)),'Work stopped or character changed')
  w.started=GetGameTimer()+500;work[src]=w;views[src]=nil
- TriggerClientEvent(E..'work',src,{id=key,label=r.name..' · Company work',industrial=true,previous=w.previous,completed=w.completed,leadMs=500,ms=w.ms,targets=targets,rounds=r.rounds,batches=1,roundMs=roundMs,sweepMs=sweepMs,width=width,kind=r.station})
+ TriggerClientEvent(E..'work',src,{id=key,label=r.name..' · Company work',industrial=true,previous=w.previous,completed=w.completed,earnedBonus=w.earnedBonus,lastBonus=w.lastBonus,leadMs=500,ms=w.ms,targets=targets,rounds=r.rounds,batches=1,roundMs=roundMs,sweepMs=sweepMs,width=width,kind=r.station})
 end
 RegisterCommand('industry',function(src)
  if src>0 then run(src,function()industrialStart(src)end) end
@@ -216,18 +216,18 @@ local function finishIndustrial(src,w)
  local score=R.batchScore(w.scores,1,w.rounds)
  if not w.attempted then clearWork(src,'Production stopped: no QTE input. Start again when ready.');return end
  if w.cancelled or work[src]~=w then clearWork(src,'Company work stopped');return end
- local bonus=math.floor(a.bonus*(.5+.5*score))
+ local bonus=a.bonus>0 and math.max(1,math.floor(a.bonus*(.5+.5*score))) or 0
  local paid,why=labour(src,r.skill,1,w.id);if not paid then clearWork(src,tostring(why));return end
  if cid(src)~=w.actor or work[src]~=w or w.cancelled then clearWork(src,'Company work stopped');return end
  local rows=Q('CALL frontier_employment_industry_finish(?,?,?,?,?,?,?,?,?)',{w.id,a.shift,a.worker,a.merchant,r.skill,json.encode(r.inputs),r.output,r.quantity,bonus})
  local code=rows and rows[1] and rows[1][1] and rows[1][1].code
  if code=='ok' then
-  w.completed=w.completed+1
-  if w.cancelled then clearWork(src,'Production stopped · '..w.completed..' batches completed');return end
+  w.completed=w.completed+1;w.lastBonus=bonus;w.earnedBonus=w.earnedBonus+bonus
+  if w.cancelled then clearWork(src,'Production stopped · '..w.completed..' batches completed · +'..w.earnedBonus..' cents bonuses');return end
   -- Same player, fresh server-generated targets/ID, new stock and needs checks.
   -- Keep the old session locked until the next session is installed.
   local nextOk,nextWhy=pcall(industrialStart,src,w)
-  if not nextOk then clearWork(src,'Production stopped · '..w.completed..' batches completed. '..tostring(nextWhy)) end
+  if not nextOk then clearWork(src,'Production stopped · '..w.completed..' batches completed · +'..w.earnedBonus..' cents bonuses. '..tostring(nextWhy)) end
  elseif code then clearWork(src,'Production not completed: '..tostring(code)..'. No ingredients consumed by a rejected transaction.')
  else tell(src,'Settlement response unavailable; retrying the same batch.') end
 end
@@ -349,7 +349,7 @@ RegisterNetEvent(E..'cancel',function(k)
  local src=source;local w=work[src];if not w or (w.id~=k and (not w.industrial or w.previous~=k)) then return end
  if w.industrial then
   w.cancelled=true
-  if not busy then clearWork(src,'Production stopped · '..w.completed..' batches completed') end
+  if not busy then clearWork(src,'Production stopped · '..w.completed..' batches completed · +'..w.earnedBonus..' cents bonuses') end
   return
  end
  run(src,function()local j=job(k);if j and j.state=='manual' then state(j,'return','Manual work cancelled') end;clearWork(src,'Ingredients will be returned')end)
@@ -451,7 +451,7 @@ CreateThread(function()
  local hasJournal=false;local nextCheck=0
  while true do
   Wait(5000)
-  if not busy then for src,w in pairs(work)do if w.industrial and (w.cancelled or cid(src)~=w.actor or GetGameTimer()-w.started>w.ms+12000) then clearWork(src,'Company work stopped · '..w.completed..' batches completed') end end end
+  if not busy then for src,w in pairs(work)do if w.industrial and (w.cancelled or cid(src)~=w.actor or GetGameTimer()-w.started>w.ms+12000) then clearWork(src,'Company work stopped · '..w.completed..' batches completed · +'..w.earnedBonus..' cents bonuses') end end end
   if not hasJournal and now()>=nextCheck then
    nextCheck=now()+60
    local ok,n=pcall(MySQL.scalar.await,[[SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='frontier_employment_industry_xp']])

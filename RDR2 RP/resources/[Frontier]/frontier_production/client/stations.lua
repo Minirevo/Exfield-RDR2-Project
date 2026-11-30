@@ -129,7 +129,7 @@ RegisterNetEvent(E..'work',function(d)
  close()
  if IsNuiFocused() or IsPedDeadOrDying(PlayerPedId(),true) or IsPedOnMount(PlayerPedId()) or IsPedInAnyVehicle(PlayerPedId(),false) then TriggerServerEvent(E..'cancel',d.id);return end
  work=d;d.started=GetGameTimer()+(d.leadMs or 500);d.hits={}
- ui({type='stationWork',label=d.label,industrial=d.industrial,completed=d.completed,ms=d.ms,targets=d.targets,rounds=d.rounds,batches=d.batches,roundMs=d.roundMs,sweepMs=d.sweepMs,width=d.width,stages=d.stages,elapsed=GetGameTimer()-d.started})
+ ui({type='stationWork',label=d.label,industrial=d.industrial,completed=d.completed,earnedBonus=d.earnedBonus,lastBonus=d.lastBonus,ms=d.ms,targets=d.targets,rounds=d.rounds,batches=d.batches,roundMs=d.roundMs,sweepMs=d.sweepMs,width=d.width,stages=d.stages,elapsed=GetGameTimer()-d.started})
  pcall(TaskStartScenarioInPlace,PlayerPedId(),GetHashKey(scenarios[d.kind] or 'WORLD_HUMAN_HAMMER'),d.ms,true,false,false,false)
  CreateThread(function()
   local lastSend,lastSync=0,-1000

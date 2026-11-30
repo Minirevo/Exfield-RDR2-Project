@@ -149,7 +149,7 @@ function J.view(src,v)
   local p,site=byEmployer(c.employer)
   if p then
    c.site=site;c.name=p.name;c.industrial=p.industrial;c.title=position(c.position_id).name;c.reputation=rep(v.who,p)
-   c.demand=refreshBonuses(p);c.fee=c.kind=='permanent' and EmploymentRules.fee(tonumber(c.hourly),tonumber(c.work_seconds)) or 0
+   c.demand=refreshBonuses(p);if p.industrial then c.batchBonus=EmploymentRules.industryBonus(c.demand[p.output].bonus,p.quantity,40) end;c.fee=c.kind=='permanent' and EmploymentRules.fee(tonumber(c.hourly),tonumber(c.work_seconds)) or 0
    out.contracts[#out.contracts+1]=c
   end
  end
@@ -306,7 +306,7 @@ exports('IndustrialAssignment',function(src)
   local base=EmploymentRules.payout(tonumber(s.hourly),tonumber(s.work_seconds)+EmploymentRules.elapsed(tonumber(s.last_action),now()),tonumber(s.bonus))
   local remaining=tonumber(s.budget)-base
   if remaining<1 then return false,'Shift budget reached; end duty and start a new shift' end
-  bonus=math.min(40,stock.bonus*p.quantity,remaining)
+  bonus=EmploymentRules.industryBonus(stock.bonus,p.quantity,remaining)
  end
  return true,{shift=s.id,worker=a.who,merchant=p.merchant,recipe=p.recipe,output=p.output,quantity=p.quantity,profession=p.profession,quality=tonumber(s.quality),bonus=bonus}
 end)

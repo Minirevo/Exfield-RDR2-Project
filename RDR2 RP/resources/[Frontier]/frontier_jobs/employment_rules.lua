@@ -19,3 +19,8 @@ end
 function R.emptyPan(prof,d)
  return prof=='prospecting' and d.kind=='pan' and d.item==nil and d.count==0 and d.extra==nil
 end
+
+-- Minimum completion component for permanent industrial batches, before timing adjustment.
+function R.industryBonus(demand,quantity,remaining)
+ return math.max(0,math.min(40,4+math.max(0,demand)*quantity,remaining))
+end

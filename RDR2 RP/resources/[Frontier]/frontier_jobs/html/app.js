@@ -83,6 +83,8 @@ function employment(p){
   else btn(b,'Refresh settlement',()=>send('refresh'));
   if(a.site)waypoint(b,a.site);
   if(a.industrial&&a.state==='active'){btn(b,'Start continuous production',()=>post('industryStart').catch(()=>{$('status').textContent='Unable to start production.'}));el('p','Produce '+a.quantity+' × '+String(a.output||'goods').replace(/^(prod_|gather_)/,'').replace(/_/g,' ')+' per batch at the workplace. Company stock supplies materials.',x).className='meta';}
+  if(a.kind==='permanent')el('p','Base wages '+cash(pay-Number(a.bonus||0))+' · Completion / demand bonuses '+cash(a.bonus)+' · Paid when you end duty',x).className='meta';
+  else el('p','Fixed assignment reward; no separate per-batch bonus.',x).className='meta';
   el('p',Math.floor(Number(a.work_seconds||0)/60)+' verified work minutes',x).className='meta';
  }
  const contracts=MarketWorkFilters.list(e.contracts);
@@ -91,13 +93,19 @@ function employment(p){
   const temporary=c.kind==='temporary',x=article(p,c.name+' — '+c.title,temporary?c.units+' / '+c.quota+' units · '+cash(c.reward)+' on completion':cash(c.hourly)+'/h + demand bonuses',c.state==='hired'?(temporary?'Temporary assignment':'Permanent employment'):c.state),b=actions(x);
   if(!a&&c.state==='hired')btn(b,'Enter duty',()=>send('v2Start',{id:c.id}));
   if(c.site)waypoint(b,c.site);
+  if(c.state==='hired'){
+   const quit=btn(b,temporary?'Cancel assignment':'Resign ('+cash(c.fee)+' fee)',()=>confirmDo(temporary?'Cancel this assignment? Delivered resources remain with the employer; incomplete assignments receive no payment.':'End this employment contract? Current early termination fee: '+cash(c.fee)+'.','v2Quit',{id:c.id},x),Boolean(a));quit.className='danger';
+   if(a)quit.title='End duty and finish settlement before resigning.';
+   if(!temporary)el('p','Resignation fee: '+cash(c.fee)+(Number(c.fee)>0?' · decreases with verified work time; zero after 2 hours':' · no early termination charge')+(a?' · end duty first':''),x).className='meta';
+   if(temporary&&a)el('p','End duty before cancelling this assignment.',x).className='meta';
+  }else if(c.state==='resigning')el('p','Resignation payment pending. Refresh to check settlement.',x).className='meta';
+  if(c.industrial&&!temporary)el('p','Current batch bonus: up to '+cash(c.batchBonus)+' (completion and demand; timing affects payout).',x).className='meta';
   const more=el('details',undefined,x);more.open=openDemand.has(c.id);more.ontoggle=()=>{if(more.open)openDemand.add(c.id);else openDemand.delete(c.id)};
   el('summary','Contract details & current demand',more);
   el('p','Reputation '+c.reputation+'/100 · Tool quality '+c.quality+' · Lifetime cash '+cash(c.earned),more).className='meta';
   el('p',Math.floor(Number(c.work_seconds||0)/60)+' verified minutes',more).className='meta';
   const list=el('div',undefined,more);list.className='demand-list';
   for(const [item,g] of Object.entries(c.demand||{}))el('p',item.replace(/_/g,' ')+' · stock '+g.stock+'/'+g.target+' · '+cash(g.bonus)+'/unit',list);
-  if(!a&&c.state==='hired')btn(actions(more),temporary?'Cancel assignment':'Resign ('+cash(c.fee)+' fee)',()=>confirmDo(temporary?'Cancel this assignment? Work already delivered is retained.':'Resign? Current early termination fee: '+cash(c.fee),'v2Quit',{id:c.id},more)).className='danger';
  }
  if(!contracts.length&&!a){el('p','You are not employed yet. Visit an employer to sign a contract, then return here to enter duty from anywhere.',p);btn(actions(p),'Find an employer',()=>{tab='employers';render()})}
 }

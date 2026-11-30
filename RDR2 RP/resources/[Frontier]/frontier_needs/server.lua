@@ -61,6 +61,14 @@ RegisterNetEvent('frontier_needs:request',function(sequence,activity)
  r.sampleAt=now
  if r.value and cid(src)==id then TriggerClientEvent('frontier_needs:state',src,sequence,r.value) end
 end)
+local function consumptionState(id)
+ local elapsed=cooldown[id] and math.max(0,GetGameTimer()-cooldown[id]) or C.consumeCooldownMs
+ return {remaining=math.max(0,C.consumeCooldownMs-elapsed),duration=C.consumeCooldownMs}
+end
+exports('ConsumptionCooldown',function(src,id)
+ if GetInvokingResource()~='frontier_inventory' or cid(src)~=id then return nil end
+ return consumptionState(id)
+end)
 exports('QueueConsumption',function(src,id,item,key,actor,fp)
  if GetInvokingResource()~='frontier_inventory' or not ready or legacyRunning() or cid(src)~=id or actor~='player:'..id then return false,'forbidden' end
  local e=C.effects[item]
@@ -70,13 +78,16 @@ exports('QueueConsumption',function(src,id,item,key,actor,fp)
  local old=db('single','SELECT character_id,item,actor,fingerprint FROM frontier_needs_consumptions WHERE request_key=?',{key})
  if old then return old.character_id==id and old.item==item and old.actor==actor and old.fingerprint==fp,'request_conflict' end
  local now=GetGameTimer()
- if cooldown[id] and now-cooldown[id]<C.consumeCooldownMs then return false,'busy' end
+ if cooldown[id] and now-cooldown[id]<C.consumeCooldownMs then
+  TriggerClientEvent('frontier_inventory:consumptionCooldown',src,consumptionState(id));return false,'busy'
+ end
  if not ensure(id) or cid(src)~=id then return false,'database_error' end
  local inserted=db('update',[[INSERT IGNORE INTO frontier_needs_consumptions
   (request_key,character_id,item,actor,fingerprint,hunger,thirst,energy)
   VALUES (?,?,?,?,?,?,?,?)]],{key,id,item,actor,fp,e.hunger,e.thirst,e.energy})
  if inserted~=1 then return false,'database_error' end
- cooldown[id]=now
+ cooldown[id]=GetGameTimer()
+ TriggerClientEvent('frontier_inventory:consumptionCooldown',src,consumptionState(id))
  return true
 end)
 local function applyQueue()

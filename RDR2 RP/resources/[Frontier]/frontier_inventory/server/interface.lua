@@ -118,6 +118,10 @@ local function snapshot(source, id, storageId, includeHeader)
             state.drops[#state.drops+1] = { id = drop.id, name = Inventory.items[drop.item_id].name, quantity = drop.quantity }
         end
     end
+    if GetResourceState('frontier_needs')=='started' then
+        local ok,cd=pcall(function()return exports.frontier_needs:ConsumptionCooldown(source,id)end)
+        if ok then state.consumptionCooldown=cd end
+    end
     return true, state
 end
 

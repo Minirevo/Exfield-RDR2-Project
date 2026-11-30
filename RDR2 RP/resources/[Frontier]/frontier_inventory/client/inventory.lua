@@ -105,6 +105,10 @@ end)
 RegisterNetEvent(E .. 'close', function()
     if source == 65535 and (active or awaiting or held) then close() end
 end)
+RegisterNetEvent(E .. 'consumptionCooldown',function(d)
+    if source~=65535 or type(d)~='table' then return end
+    SendNUIMessage({type='consumptionCooldown',data=d})
+end)
 RegisterNetEvent(E .. 'notice', function(text)
     if source == 65535 then notice(text) end
 end)

@@ -8,6 +8,21 @@ const kg = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 3 });
 const weight = (grams) => kg.format(grams / 1000) + ' kg';
 let data, selection, waiting, retry;
 let counter = 0;
+let consumeUntil=0,consumeDuration=3000,consumeTimer=null;
+const consumable=item=>item?.usable&&['food','drink'].includes(item.classification);
+const consuming=item=>consumable(item)&&performance.now()<consumeUntil;
+function syncConsumption(cd){
+ if(!cd||!Number.isFinite(Number(cd.remaining))||!Number.isFinite(Number(cd.duration)))return;
+ consumeDuration=Math.max(1,Number(cd.duration));consumeUntil=performance.now()+Math.max(0,Math.min(consumeDuration,Number(cd.remaining)));
+ clearTimeout(consumeTimer);consumeTimer=null;
+ if(consumeUntil>performance.now())consumeTimer=setTimeout(()=>{consumeUntil=0;consumeTimer=null;document.querySelectorAll('.consume-overlay').forEach(n=>n.remove());document.querySelectorAll('.slot.consuming').forEach(n=>n.classList.remove('consuming'));if(data)renderSelection()},Math.ceil(consumeUntil-performance.now())+10);
+}
+function showConsumeOverlay(button){
+ const remaining=Math.max(0,consumeUntil-performance.now());if(!remaining)return;
+ button.classList.add('consuming');const overlay=document.createElement('span');overlay.className='consume-overlay';
+ const fill=document.createElement('span');fill.className='consume-fill';fill.style.setProperty('--consume-fraction',String(Math.min(1,remaining/consumeDuration)));fill.style.animationDuration=remaining+'ms';overlay.append(fill);button.append(overlay);
+}
+
 const slotPages={player:0,storage:0};
 let pageHover=null;
 function cancelPageHover(){if(pageHover!==null){clearTimeout(pageHover);pageHover=null}}
@@ -159,7 +174,7 @@ function hideContext(){el('contextMenu').hidden=true}
 function showContext(ev,side,slot,item){
  choose(side,slot);const menu=el('contextMenu');menu.replaceChildren();menu.hidden=false;
  menu.style.left=Math.min(ev.clientX,window.innerWidth-220)+'px';menu.style.top=Math.min(ev.clientY,window.innerHeight-190)+'px';
- if(side==='player'&&item.usable||side==='belt'&&item.usable)menu.append(makeButton('Use',()=>{hideContext();itemAction('use')}));
+ if(side==='player'&&item.usable||side==='belt'&&item.usable)menu.append(makeButton(consuming(item)?'Consuming…':'Use',()=>{hideContext();itemAction('use')},consuming(item)));
  if(['player','equipment'].includes(side)&&['longgun','sidearm'].includes(item.classification)&&Number(meta(item).dirt)>0)menu.append(makeButton('Clean weapon (1 care supply)',()=>{hideContext();submit('weaponClean',{side,slot,instance:item.instance})}));
  if(side==='player'&&data.storage&&item.store)menu.append(makeButton('Store full stack',()=>{hideContext();transfer({side,slot},'storage',null,item.quantity)}));
  if(side!=='storage'&&canEquip(item))menu.append(makeButton(isEquipped(item)?'Put away':'Equip tool',()=>{hideContext();submit('equip',{side,slot})}));
@@ -198,7 +213,7 @@ function showSlots(side, box) {
             const icon=itemIcon(item);
             const name=document.createElement('span');name.className='item-name';name.textContent=item.name;
             const count=document.createElement('span');count.className='item-count';count.textContent='×'+item.quantity;
-            button.append(icon,name,count);const m=meta(item);
+            button.append(icon,name,count);if(side==='player'&&consuming(item))showConsumeOverlay(button);const m=meta(item);
             if(Number.isFinite(m.condition)){const bar=document.createElement('progress');bar.max=100;bar.value=m.condition;button.append(bar)}
             button.title=item.name+' · '+weight(item.grams*item.quantity)+(m.quality!=null?' · Quality '+m.quality+'/100':'')+(m.condition!=null?' · Condition '+m.condition+'%':'');
             button.addEventListener('mousedown',ev=>beginDrag(ev,side,slot,item,button));
@@ -303,7 +318,8 @@ function renderSelection(){
         };
         for (const button of buttons) {
             button.hidden = !allowed[button.dataset.action];
-            button.disabled = disabled;
+            button.disabled = disabled||(button.dataset.action==='use'&&consuming(item));
+            if(button.dataset.action==='use'){button.dataset.originalLabel??=button.textContent;button.textContent=consuming(item)?'Consuming…':button.dataset.originalLabel;}
             if(button.dataset.action==='equip')button.textContent=isEquipped(item)?'Put away':'Equip tool';
         }
     }
@@ -346,6 +362,7 @@ function itemAction(action) {
     if (!selection || waiting || retry) return;
     const item = itemAt(data[selection.side], selection.slot);
     if (!item) return;
+    if(action==='use'&&consuming(item)){el('message').textContent='Finish consuming before using another food or drink.';return;}
     if(action==='weaponClean'){submit('weaponClean',{side:selection.side,slot:selection.slot,instance:item.instance});return}
     if(action==='equipmentStore'||action==='equipmentRetrieve'){transfer(selection,action==='equipmentStore'?'equipment':'player',null,Number(el('quantity').value));return}
     if(action==='equip'){submit('equip',{side:selection.side,slot:selection.slot});return}
@@ -384,8 +401,12 @@ function close() {
 }
 
 window.addEventListener('message', ({ data: event }) => {
+    if(event?.type==='consumptionCooldown'){
+        syncConsumption(event.data);if(data&&!document.body.hidden){hideContext();document.querySelectorAll('.consume-overlay').forEach(n=>n.remove());document.querySelectorAll('.slot.consuming').forEach(n=>n.classList.remove('consuming'));for(const node of document.querySelectorAll('.slot[data-side="player"]')){if(consuming(itemAt(data.player,Number(node.dataset.slot))))showConsumeOverlay(node)}renderSelection()}return;
+    }
     if (event?.type === 'open') {
         data = event.data;
+        syncConsumption(data.consumptionCooldown);
         chestConfirm=null;
         clearDrag();suppressClick=false;selection = waiting = retry = null;hideContext();el('search').value='';el('category').value='';
         el('message').textContent = '';
@@ -404,6 +425,7 @@ window.addEventListener('message', ({ data: event }) => {
         if (event.snapshot) {
             const header=data?.chestHeader;
             data=event.snapshot;
+            syncConsumption(data.consumptionCooldown);
             if(data.storage&&data.chestHeader===undefined)data.chestHeader=header;
         }
         if (event.ok) selection = null;
