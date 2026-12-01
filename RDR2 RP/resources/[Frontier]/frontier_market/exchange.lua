@@ -53,7 +53,7 @@ local function produce(cycle,only)
   local counts=stock(id)
   local playerOutput={}
   local due=type(cycle)=='string' and tonumber(cycle:match('^v3:(%d+)$'))
-  if due and GetResourceState('frontier_jobs')=='started' and ({strawberry_mill=true,annesburg_mine=true,annesburg_metals=true,strawberry_hunters=true,blackwater_fish=true,rhodes_quarry=true})[id] then
+  if due and GetResourceState('frontier_jobs')=='started' and ({strawberry_mill=true,annesburg_mine=true,annesburg_metals=true,strawberry_hunters=true,blackwater_fish=true,rhodes_quarry=true,emerald_ranch_farm=true,rhodes_fields=true})[id] then
    playerOutput=exports.frontier_jobs:MarketEmploymentOutput(id,due-C.v3.sourceSeconds,due) or {}
   end
   for item,d in pairs(p.items) do

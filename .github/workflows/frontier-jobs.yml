@@ -45,6 +45,9 @@ jobs:
       - name: Industrial work loop regression
         working-directory: RDR2 RP/resources/[Frontier]/frontier_production
         run: lua5.4 tests/industry_loop.lua
+      - name: Farm task rules
+        working-directory: RDR2 RP/resources/[Frontier]/frontier_jobs
+        run: lua5.4 tests/farm.lua
       - name: Needs recovery regression
         working-directory: RDR2 RP/resources/[Frontier]/frontier_needs
         run: lua5.4 tests/model.lua

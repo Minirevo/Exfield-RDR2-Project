@@ -89,7 +89,8 @@ if MarketConfig then
   for _,item in ipairs(items) do local base=C.products[item].base;C.primary[id].items[item]={rate=6,cap=240,ask=math.max(2,math.ceil(base*.6))};table.insert(C.merchants[id].products,item) end
  end
  source('emerald_ranch_farm','emerald_ranch','Emerald Ranch Produce',{'farm_wheat','farm_hay','farm_corn','farm_potato','farm_carrot','farm_egg','farm_milk','farm_meat','farm_hide','farm_manure','farm_wool'})
- source('rhodes_fields','rhodes','Rhodes Crop Company',{'farm_tobacco','farm_cotton','farm_broccoli','farm_artichoke','farm_fertilizer'})
+ source('rhodes_fields','rhodes','Rhodes Crop Company',{'farm_tobacco','farm_cotton','farm_broccoli','farm_artichoke','farm_fertilizer','farm_egg','farm_milk','farm_manure','farm_wool','farm_meat'})
+ C.primary.rhodes_fields.point={x=1010.883,y=-1741.42,z=46.57271};C.depotPoints.rhodes_fields=C.primary.rhodes_fields.point
  source('annesburg_metals','annesburg','Annesburg Metal Mines',{'gather_copper_ore','gather_gold_ore','gather_gold_dust','gather_gold_flakes','gather_gold_nugget'})
  source('rhodes_quarry','rhodes','Rhodes Clay and Sand Quarry',{'gather_clay','gather_sand'})
  source('strawberry_hunters','strawberry','Strawberry Hunters and Foragers',{'gather_herbs','gather_berries','gather_hide','gather_pelt','meat','apple'})

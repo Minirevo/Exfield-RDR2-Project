@@ -69,3 +69,12 @@ JobsConfig.industry={
 for site,p in pairs(JobsConfig.industry)do
  JobsConfig.employers[site]={name=p.name,x=p.point.x,y=p.point.y,z=p.point.z,heading=90,model='A_M_M_VALTOWNFOLK_01'}
 end
+
+-- Ranch/estate reference points. Foreman terrain height is resolved by existing NPC spawner.
+JobsConfig.farms={
+ farm_emerald={merchant='emerald_ranch_farm',name='Emerald Ranch',point={x=1417.818,y=268.0298,z=89.61942},heading=90,crops={'wheat','corn','potato'}},
+ farm_braithwaite={merchant='rhodes_fields',name='Braithwaite Farm',point={x=1010.883,y=-1741.42,z=46.57271},heading=180,crops={'cotton','tobacco','broccoli'}}
+}
+for site,p in pairs(JobsConfig.farms)do
+ JobsConfig.employers[site]={name=p.name..' foreman',x=p.point.x,y=p.point.y,z=p.point.z,heading=p.heading,model='A_M_M_VALFARMER_01'}
+end
