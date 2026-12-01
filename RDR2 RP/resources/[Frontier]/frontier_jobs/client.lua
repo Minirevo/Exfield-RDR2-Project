@@ -108,9 +108,9 @@ RegisterNetEvent(E..'workplaceTarget',function(p,name)
  end)
  if not ok then print('[frontier_jobs] Workplace GPS failed') end
 end)
-RegisterNetEvent(E..'workplaceOpen',function(id)
+RegisterNetEvent(E..'workplaceOpen',function(id,plot,kind)
  if source~=65535 or not opened then return end
- close();SetTimeout(150,function()TriggerEvent('frontier_farming:manageSign',id)end)
+ close();SetTimeout(150,function()if kind=='production' then TriggerEvent('frontier_production:stationOpen',plot,id) else TriggerEvent('frontier_farming:manageSign',id) end end)
 end)
 CreateThread(function()
  while true do

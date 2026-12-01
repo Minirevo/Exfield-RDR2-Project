@@ -5,6 +5,7 @@ local ready,busy=false,false
 local workplaceReady=false
 local companyDuty={}
 local WR=BusinessWorkplaceRules
+local productionGrant
 local sessions={}
 local specialtyWanted,sectionWanted={},{}
 local fixtureAction,fixtureView,retailStep,fixtureInfo,receipt,tradeReceipts,tradeAction,tradeView,liquidate,stockView,historyView
@@ -176,9 +177,19 @@ local function farmGrant(id,who,plot)
  local g=S('SELECT * FROM fb_locations WHERE company_id=? AND property_id=?',{id,plot})
  return g and propertyOwner(g.grantor,plot) and decode(g.rights).farm==true or false
 end
-local function workplaceCatalog(b)
- if not workplaceReady or not b or b.status~='active' or GetResourceState('frontier_farming')~='started' then return {} end
+local function productionOrder(companyId,station)
+ local o=S([[SELECT * FROM fb_production_orders WHERE company_id=? AND station_id=? AND state='open']],{companyId,station})
+ if not o then return nil end
+ local totals=S([[SELECT COALESCE(SUM(CASE WHEN state IN ('xp','complete') THEN company_order_units ELSE 0 END),0) AS completed,
+ COALESCE(SUM(CASE WHEN state IN ('queued','reserve','manual','running','output','wage','return') THEN company_order_units ELSE 0 END),0) AS reserved
+ FROM frontier_production_station_jobs WHERE company_order_id=?]],{o.id})
+ o.completed=tonumber(totals.completed) or 0;o.reserved=tonumber(totals.reserved) or 0;o.remaining=math.max(0,tonumber(o.target_units)-o.completed-o.reserved)
+ return o
+end
+local function workplaceCatalog(b,includeRecipes)
+ if not workplaceReady or not b or b.status~='active' then return {} end
  local out={}
+ if GetResourceState('frontier_farming')=='started' then
  for _,f in ipairs(Q([[SELECT f.id,f.plot,f.kind,f.size,f.state,f.storage,g.grantor,n.label
  FROM ff_facilities f JOIN fb_locations g ON g.company_id=f.owner_id AND g.property_id=f.plot
  LEFT JOIN fb_workplace_names n ON n.company_id=f.owner_id AND n.facility_id=f.id
@@ -193,10 +204,23 @@ local function workplaceCatalog(b)
     dead=st.dead,fertilized=st.fertilized,products=st.products,manure=st.manure,animals=(st.male or 0)+(st.female or 0)+(st.young or 0)}
   end
  end
+ end
+ if GetResourceState('frontier_production')=='started' then
+  for _,f in ipairs(Q("SELECT * FROM frontier_production_stations WHERE owner_type='company' AND owner_id=? ORDER BY plot_id,id",{b.id}) or {})do
+   local g=S('SELECT * FROM fb_locations WHERE company_id=? AND property_id=?',{b.id,f.plot_id})
+   local point=g and decode(g.rights).production==true and propertyOwner(g.grantor,f.plot_id) and exports.frontier_property:CompanyWorkplace(f.plot_id,f.id,f.grantor)
+   if point and point.kind=='production' then
+    local n=S('SELECT label FROM fb_workplace_names WHERE company_id=? AND facility_id=?',{b.id,f.id})
+    local recipes=includeRecipes and exports.frontier_production:CompanyStationRecipes(point.stationKind) or nil
+    out[#out+1]={id=f.id,plot=f.plot_id,kind='production',size=point.stationKind,name=n and n.label or (point.plotName..' · '..point.name..' '..f.id:sub(1,6)),
+     point=point,storage=f.input_stock~='' and f.output_stock~='',recipes=recipes,order=productionOrder(b.id,f.id)}
+   end
+  end
+ end
  return out
 end
 local function ownWorkplace(b,id)
- for _,f in ipairs(workplaceCatalog(b))do if f.id==id then return f end end
+ for _,f in ipairs(workplaceCatalog(b,true))do if f.id==id then return f end end
 end
 local function dutyActive(who,e)
  local a=companyDuty[who]
@@ -221,6 +245,22 @@ local function workplaceAction(src,who,b,a,d)
   requireThat(ownWorkplace(b,d.facility) and str(d.name,60),'Select a registered company workplace and valid name')
   U('INSERT INTO fb_workplace_names(company_id,facility_id,label) VALUES(?,?,?) ON DUPLICATE KEY UPDATE label=VALUES(label)',{b.id,d.facility,d.name})
   log(b.id,who,'workplace_named',{facility=d.facility,name=d.name});return 'Workplace name saved.'
+ end
+ if a=='productionOrderCreate' or a=='productionOrderClose' then
+  local f=ownWorkplace(b,d.facility);requireThat(f and f.kind=='production','Select a registered company production station')
+  if a=='productionOrderClose' then
+   local o=f.order;requireThat(o and o.reserved==0,'Finish or cancel outstanding station jobs before closing')
+   U("UPDATE fb_production_orders SET state='closed' WHERE id=? AND state='open'",{o.id});log(b.id,who,'production_order_closed',{id=o.id});return 'Production order closed.'
+  end
+  requireThat(not f.order,'Close the previous production order first')
+  local recipe
+  for _,r in ipairs(f.recipes or {})do if r.id==d.recipe then recipe=r;break end end
+  requireThat(recipe and integer(d.batches,1,10000),'Choose a valid recipe and number of batches')
+  local orderId=uuid()
+  U("INSERT INTO fb_production_orders(id,company_id,station_id,recipe,recipe_name,output_item,target_units,units_per_batch,state,created) VALUES(?,?,?,?,?,?,?,?,'open',?)",
+   {orderId,b.id,f.id,recipe.id,recipe.name,recipe.output,d.batches*recipe.quantity,recipe.quantity,now()})
+  log(b.id,who,'production_order_created',{id=orderId,facility=f.id,target=d.batches*recipe.quantity})
+  return 'Production order created.'
  end
  local r=S('SELECT * FROM fb_ranks WHERE id=? AND company_id=?',{d.rank,b.id})
  requireThat(r,'Select a company rank')
@@ -266,8 +306,8 @@ exports('CompanyWorkView',function(src)
  if not policy then return out end
  for _,f in ipairs(workplaceCatalog(b))do
   local a=policy.facilities and policy.facilities[f.id]
-  if a and a.allowed and farmGrant(b.id,who,f.plot) then
-   f.entry=a;f.suggested=WR.suggest(f,a);out.facilities[#out.facilities+1]=f
+  if a and a.allowed and ((f.kind=='production' and productionGrant(who,f.plot,b.id,'production')) or (f.kind~='production' and farmGrant(b.id,who,f.plot))) then
+   f.entry=a;f.suggested=f.kind=='production' and (f.order and f.order.remaining>0 and 'produce' or nil) or WR.suggest(f,a);out.facilities[#out.facilities+1]=f
   end
  end
  return out
@@ -289,7 +329,7 @@ local function handle(src,a,d)
  if fixtureAction and fixtureAction(src,who,a,d) then return end
  if a=='trade' then return tradeAction(src,who,d) end
  local b=company(d.company)
- if a=='workplaceName' or a=='workplaceEnable' or a=='workplaceSave' then return workplaceAction(src,who,b,a,d) end
+ if a=='workplaceName' or a=='workplaceEnable' or a=='workplaceSave' or a=='productionOrderCreate' or a=='productionOrderClose' then return workplaceAction(src,who,b,a,d) end
  if a=='register' then
   requireThat(office(src),'Visit a registry office');requireThat(str(d.name,80) and str(d.description,255),'Invalid name or description')
   requireThat(not S('SELECT id FROM fb_companies WHERE name=?',{d.name}),'Name taken')
@@ -384,7 +424,7 @@ local function view(src)
   end
   if selected=='stock' and (b.owner or b.rights.stock) then stockView(b,who) end
   if selected=='workplaces' and b.owner then
-   b.workplaceReady=workplaceReady;b.workplaces=workplaceCatalog(b);b.workplacePolicies={}
+   b.workplaceReady=workplaceReady;b.workplaces=workplaceCatalog(b,true);b.workplacePolicies={}
    for _,r in ipairs(b.ranks)do local policy=rankPolicy(r.id);if policy then b.workplacePolicies[r.id]=policy end end
   end
   if b.owner or b.rights.finance then local ok,v=eco:GetAccountBalance(account(b));if ok then b.balance=v.balance_minor end end
@@ -488,7 +528,7 @@ local function payroll()
 end
 MySQL.ready(function()
  requireThat(S('SELECT COUNT(*) AS n FROM fb_companies'),'Apply business migration');ready=true
- workplaceReady=pcall(function() S('SELECT rank_id FROM fb_workplace_policies LIMIT 1');S('SELECT facility_id FROM fb_workplace_names LIMIT 1') end)
+ workplaceReady=pcall(function() S('SELECT rank_id FROM fb_workplace_policies LIMIT 1');S('SELECT facility_id FROM fb_workplace_names LIMIT 1');S('SELECT id FROM fb_production_orders LIMIT 1');S('SELECT company_order_id FROM frontier_production_station_jobs LIMIT 1') end)
  if not workplaceReady then print('[frontier_business] Apply 005_workplaces.sql; employee farm access disabled until migration') end
  CreateThread(function()
   local maintenance=0
@@ -964,11 +1004,31 @@ exports('RefundFarmOrder',function(id)
  return eco:CreditAccount(account(b),tonumber(j.amount),{key='farm_refund_'..id,reason='Undelivered agricultural supply refund',reference=id})
 end)
 
-local function productionGrant(who,sid,id,perm)
+productionGrant=function(who,sid,id,perm)
  local b=company(id);local g=S('SELECT * FROM fb_locations WHERE company_id=? AND property_id=?',{id,sid})
  local l=S("SELECT active FROM fb_licenses WHERE owner_type='company' AND owner_id=? AND category='manufacturing'",{id})
  return allowed(b,who,perm) and g and propertyOwner(g.grantor,sid) and decode(g.rights).production==true and l and tonumber(l.active)==1 or false
 end
+exports('ProductionWorkplaceAccess',function(who,sid,id,fid,recipe,batches)
+ if GetInvokingResource()~='frontier_production' or not ready then return false,nil,'Forbidden' end
+ if not productionGrant(who,sid,id,'production') then return false,nil,'Company manufacturing permission missing' end
+ if isOwner(id,who) then return true,nil end
+ if not workplaceReady then return false,nil,'Apply workplace migration 005' end
+ local e=employee(who);local policy=e and rankPolicy(e.rank_id)
+ if not policy then return true,nil end
+ local a=policy.facilities and policy.facilities[fid]
+ local ok,reason=WR.authorize(a,'produce',nil,dutyActive(who,e))
+ if not ok then return false,nil,reason end
+ local o=productionOrder(id,fid)
+ local n=S('SELECT label FROM fb_workplace_names WHERE company_id=? AND facility_id=?',{id,fid})
+ local scope={entry=a,order=o,name=n and n.label,needsOrder=a.mode~='free'}
+ if recipe then
+  if o then
+   if o.recipe~=recipe or not integer(batches,1,10000) or batches*tonumber(o.units_per_batch)>o.remaining then return false,nil,'Select the assigned recipe and stay within the remaining order quantity' end
+  elseif scope.needsOrder then return false,nil,'Wait for an owner production order' end
+ end
+ return true,scope
+end)
 exports('ProductionCompanies',function(who,sid)
  if GetInvokingResource()~='frontier_production' or not ready then return {} end
  local out={}

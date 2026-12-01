@@ -295,7 +295,7 @@ local function action(src,v,op,d)
   if op=='workplaceMark' then TriggerClientEvent(E..'workplaceTarget',src,selected.point,selected.name);return 'Workplace marked.'
   else
    local p=selected.point;need(near(src,p,math.max(p.width,p.length)/2+C.reach),'Approach the marked workplace')
-   TriggerClientEvent(E..'workplaceOpen',src,selected.id);return 'Opening workplace.'
+   TriggerClientEvent(E..'workplaceOpen',src,selected.id,selected.plot,selected.kind);return 'Opening workplace.'
   end
  end
  if op=='v2Start' or op=='acceptNpc' or op=='acceptTask' or op=='marketDeliver' then

@@ -1,6 +1,6 @@
 BusinessWorkplaceRules={}
 local R=BusinessWorkplaceRules
-local actions={field={'plant','water','fertilize','harvest','clearCrop','fertilizer'},livestock={'water','feed','collect','manure','trainHorse','slaughter'},chicken={'water','feed','collect','manure','slaughter'},well={'fill'}}
+local actions={field={'plant','water','fertilize','harvest','clearCrop','fertilizer'},livestock={'water','feed','collect','manure','trainHorse','slaughter'},chicken={'water','feed','collect','manure','slaughter'},well={'fill'},production={'produce'}}
 function R.entry(kind,d)
  if type(d)~='table' or type(d.allowed)~='boolean' or not actions[kind] then return nil,'Invalid workplace' end
  if not d.allowed then return {allowed=false} end

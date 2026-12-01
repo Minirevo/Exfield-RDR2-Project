@@ -96,7 +96,7 @@ function ownership(p,b){intro(p,'Ownership & votes','Company ownership is indepe
 }
 let workplaceRank='',workplaceId='';
 function workplaces(p,b){
- intro(p,'Workplaces & assignments','Scope each rank to individual registered company fields, enclosures and wells. Names are shared across ranks.');
+ intro(p,'Workplaces & assignments','Scope each rank to individual registered company fields, enclosures, wells and production stations. Names are shared across ranks.');
  if(b.workplaces===undefined){csubmit(panel(p,'Workplace data'),'Load workplaces',b,'ledgerSection',{section:'workplaces'});return}
  if(!b.workplaceReady){empty(p,'Apply business migration 005_workplaces.sql.');return}
  const list=vals(b.workplaces),ranks=vals(b.ranks);if(!list.length){empty(p,'No registered company farms on granted properties. Register facilities through the farm menu first.');return}
@@ -107,11 +107,17 @@ function workplaces(p,b){
  const f=list.find(f=>f.id===workplaceId),r=ranks.find(r=>r.id===workplaceRank),policy=b.workplacePolicies?.[r.id],entry=policy?.facilities?.[f.id];
  const n=field(top,'Workplace name','text',f.name);csubmit(top,'Save workplace name',b,'workplaceName',()=>({facility:f.id,name:n.value.trim()}));
  hint(top,f.point.plotName+' · '+f.kind+' · '+(f.crop||f.species||'Empty')+' · '+f.point.x.toFixed(1)+', '+f.point.y.toFixed(1));
- if(!decode(r.rights).farm)hint(top,'This rank also needs the general Farming permission. Workplace access never overrides it.');
+ if(!decode(r.rights)[f.kind==='production'?'production':'farm'])hint(top,'This rank also needs the general '+(f.kind==='production'?'Production':'Farming')+' permission. Workplace access never overrides it.');
+ if(f.kind==='production'){
+  const orders=panel(p,'Production order — '+f.name),o=f.order;
+  if(o){row(orders,o.recipe_name,o.completed+' / '+o.target_units+' units complete · '+o.reserved+' reserved');const bar=el('progress',undefined,orders);bar.max=Number(o.target_units);bar.value=Number(o.completed);csubmit(orders,'Close order',b,'productionOrderClose',{facility:f.id},{disabled:Number(o.reserved)>0});}
+  else{const recipe=select(orders,'Recipe',vals(f.recipes).map(r=>[r.id,r.name+' · '+r.quantity+' per batch'])),batches=field(orders,'Target batches','number','10');csubmit(orders,'Create production order',b,'productionOrderCreate',()=>({facility:f.id,recipe:recipe.value,batches:number(batches)}),{disabled:recipe.disabled});}
+  hint(orders,'Scoped employees work from linked company stock. Progress counts goods actually delivered by the station.');
+ }
  if(!policy){hint(top,'Legacy rank: all company farm facilities allowed under existing property grants. Enabling scope denies all fields until explicitly assigned.');button(top,'Enable scoped access',()=>{if(confirm('Enable scoped access? Existing employees lose access to unassigned fields.'))act('workplaceEnable',{company:b.id,rank:r.id})},{action:true});return}
  const summary=panel(p,'Assigned workplaces');for(const v of list){const a=policy.facilities?.[v.id],rowEl=row(summary,v.name,a?.allowed?Object.keys(a.actions||{}).join(', ')+' · '+a.mode:'Not assigned');button(rowEl,'Edit',()=>{workplaceId=v.id;render()})}
  const edit=panel(p,'Permissions — '+f.name),allow=check(edit,'Allow this workplace',!!entry?.allowed);
- const actionNames={field:['plant','water','fertilize','harvest','clearCrop','fertilizer'],livestock:['water','feed','collect','manure','trainHorse','slaughter'],chicken:['water','feed','collect','manure','slaughter'],well:['fill']};
+ const actionNames={field:['plant','water','fertilize','harvest','clearCrop','fertilizer'],livestock:['water','feed','collect','manure','trainHorse','slaughter'],chicken:['water','feed','collect','manure','slaughter'],well:['fill'],production:['produce']};
  const grid=el('div',undefined,edit,'checks'),checks={};for(const k of actionNames[f.kind]||[])checks[k]=check(grid,k,entry?.actions?.[k]);
  const mode=select(edit,'Assignment style',[['free','Free work'],['auto','Automatic suggestions'],['manual','Manual instruction (only this action)']],entry?.mode||'free');
  const task=select(edit,'Manual task',(actionNames[f.kind]||[]).map(k=>[k,label(k)]),entry?.task||'');

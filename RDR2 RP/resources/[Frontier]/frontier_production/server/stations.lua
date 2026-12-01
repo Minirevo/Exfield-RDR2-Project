@@ -39,6 +39,11 @@ local function canUse(src,st)
  if not p then return nil end
  local who=cid(src);if not who then return nil end
  local own=ownerAccess(st,who,false)
+ if st.owner_type=='company' and own then
+  local ok,scope=B:ProductionWorkplaceAccess(who,st.plot_id,st.owner_id,st.id)
+  if not ok then return nil end
+  if scope then p.workplace=scope;if scope.name then p.name=scope.name end;return p,true,false end
+ end
  if not own and not (st.owner_type=='character' and p.canWork) then return nil end
  return p,own,p.isOwner and (st.owner_type=='character' or ownerAccess(st,who,true))
 end
@@ -69,17 +74,23 @@ local function snapshot(src,st,p,owns,manage)
  local list={}
  for _,j in ipairs(jobs) do
   local d=json.decode(j.payload)
-  if owns or j.actor==who then list[#list+1]={id=j.id,mode=j.mode,state=j.state,name=d.name,batches=d.batches,duration=d.duration,remaining=math.max(0,tonumber(j.due_at)-now()),issue=j.issue,cancel=(manage or owns or j.actor==who) and (j.state=='queued' or j.state=='manual' or j.state=='running')} end
+  if (owns and not p.workplace) or j.actor==who then list[#list+1]={id=j.id,mode=j.mode,state=j.state,name=d.name,batches=d.batches,duration=d.duration,remaining=math.max(0,tonumber(j.due_at)-now()),issue=j.issue,cancel=(manage or owns or j.actor==who) and (j.state=='queued' or j.state=='manual' or j.state=='running')} end
  end
  local companies=p.isOwner and B:ProductionCompanies(who,st.plot_id) or {}
  local ok,skill=K:GetSkill(src,p.skill)
  local readyInput=owns and validStock(st,st.input_stock) or false
  local readyOutput=owns and validStock(st,st.output_stock) or false
  local maintenance=false;local serviced={}
- if ({gunsmith=true,forge=true,anvil=true,carpentry=true})[p.kind] then local ok,rows=I:MaintenanceList(src,p.kind);maintenance=ok==true;if ok then serviced=rows end end
- return {station={id=st.id,name=p.name,plot=p.plotName,kind=p.kind,ownerType=st.owner_type,ownerId=st.owner_id,employee=tonumber(st.employee)==1,input=st.input_stock,output=st.output_stock},
-  maintenance=maintenance,serviceItems=serviced,recipes=recipes(p.kind),bag=bag,inputCounts=input,stocks=stocks,companies=companies,manage=manage==true,owns=owns==true,canNpc=owns and readyInput and readyOutput and tonumber(st.employee)==1 and getBank(st,src)~=nil,
-  inputReady=readyInput,outputReady=readyOutput,skill=ok and skill.level or 1,jobs=list,maxBatches=C.maxBatches,wage=ProductionConfig.WageMinor,wageInterval=ProductionConfig.WageIntervalSeconds}
+ if not p.workplace and ({gunsmith=true,forge=true,anvil=true,carpentry=true})[p.kind] then local ok,rows=I:MaintenanceList(src,p.kind);maintenance=ok==true;if ok then serviced=rows end end
+ local availableRecipes=recipes(p.kind)
+ if p.workplace then
+  local o=p.workplace.order;local filtered={}
+  for _,r in ipairs(availableRecipes)do if (o and o.recipe==r.id and o.remaining>=r.quantity) or (not o and not p.workplace.needsOrder) then filtered[#filtered+1]=r end end
+  availableRecipes=filtered
+ end
+ return {workplace=p.workplace,station={id=st.id,name=p.name,plot=p.plotName,kind=p.kind,ownerType=st.owner_type,ownerId=st.owner_id,employee=tonumber(st.employee)==1,input=st.input_stock,output=st.output_stock},
+  maintenance=maintenance,serviceItems=serviced,recipes=availableRecipes,bag=bag,inputCounts=input,stocks=stocks,companies=companies,manage=manage==true,owns=owns==true,canNpc=not p.workplace and owns and readyInput and readyOutput and tonumber(st.employee)==1 and getBank(st,src)~=nil,
+  inputReady=readyInput,outputReady=readyOutput,skill=ok and skill.level or 1,jobs=list,maxBatches=p.workplace and p.workplace.order and math.min(C.maxBatches,math.floor(p.workplace.order.remaining/tonumber(p.workplace.order.units_per_batch))) or C.maxBatches,wage=ProductionConfig.WageMinor,wageInterval=ProductionConfig.WageIntervalSeconds}
 end
 local function reply(src,view,seq,ok,msg,state)
  TriggerClientEvent(E..'response',src,view.ticket,seq,{ok=ok,message=msg,snapshot=state})
@@ -120,6 +131,11 @@ local function start(src,st,p,owns,d,key)
  check(r and r.station==p.kind and n and n%1==0 and n>=1 and n<=C.maxBatches,'Invalid recipe or batch count')
  check(d.mode=='manual' or d.mode=='npc','Invalid production mode')
  local npc=d.mode=='npc'
+ local scope
+ if p.workplace then
+  check(not npc and d.input=='storage' and d.output=='storage','Company work uses linked company stock only')
+  local ok,verified,why=B:ProductionWorkplaceAccess(who,st.plot_id,st.owner_id,st.id,r.id,n);check(ok and verified,why or 'Workplace permission changed');scope=verified
+ end
  if r.manualOnly then check(not npc and n==1,'Specialist work requires one manual item') end
  local design
  if r.quality=='weapon' then local why;design,why=GunCraft.design(r,d.design);check(design,why) end
@@ -135,8 +151,8 @@ local function start(src,st,p,owns,d,key)
  local input=npc and 's_'..st.input_stock or stockRoute(st,d,'input',src)
  local output=npc and 's_'..st.output_stock or stockRoute(st,d,'output',src)
  check(input and output,'Select valid input and output')
- if input:sub(1,2)=='s_' then check(companyStockRight(st,who,'stock'),'Stock permission required') end
- if output:sub(1,2)=='s_' then check(companyStockRight(st,who,'deposit'),'Deposit permission required') end
+ if not scope and input:sub(1,2)=='s_' then check(companyStockRight(st,who,'stock'),'Stock permission required') end
+ if not scope and output:sub(1,2)=='s_' then check(companyStockRight(st,who,'deposit'),'Deposit permission required') end
  if input:sub(1,2)=='s_' and output:sub(1,2)=='p_' then check(companyStockRight(st,who,'retrieve'),'Retrieve permission required') end
  local bank=npc and getBank(st,src) or 0;check(bank,'Wage account unavailable or finance permission missing')
  local ok,skill
@@ -151,7 +167,15 @@ local function start(src,st,p,owns,d,key)
  local payload={recipe=r.id,recipeSnapshot={output=r.output,quantity=r.quantity,quality=r.quality,material=r.material,design=design},rounds=r.rounds,roundMs=roundMs,sweepMs=sweepMs,width=width,stages=r.stages,name=r.name,batches=n,inputs=m,input=input,output=output,skill=r.skill,level=skill.level,equipment=p.equipment,
   maker=p.plotName or 'Workshop',duration=duration,wage=npc and math.ceil(duration*ProductionConfig.WageMinor/ProductionConfig.WageIntervalSeconds) or 0,bank=bank}
  if npc then payload.outputs=R.outputs(r,n,skill.level,'npc',0,p.equipment,payload.maker) end
- U("INSERT INTO frontier_production_station_jobs(id,station_id,actor,mode,state,payload,created_at) VALUES(?,?,?,?,'queued',?,?)",{key,st.id,who,d.mode,json.encode(payload),now()})
+ if scope and scope.order then
+  local o=scope.order
+  -- The row-level condition guards against an owner closing an order between the view and insert.
+  check(U([[INSERT INTO frontier_production_station_jobs(id,station_id,actor,mode,state,payload,created_at,company_order_id,company_order_units)
+   SELECT ?,?,?,?,'queued',?,?,id,? FROM fb_production_orders WHERE id=? AND company_id=? AND station_id=? AND state='open']],
+   {key,st.id,who,d.mode,json.encode(payload),now(),r.quantity*n,o.id,st.owner_id,st.id})==1,'Production order changed')
+ else
+  U("INSERT INTO frontier_production_station_jobs(id,station_id,actor,mode,state,payload,created_at) VALUES(?,?,?,?,'queued',?,?)",{key,st.id,who,d.mode,json.encode(payload),now()})
+ end
  if not npc then intents[key]=src end
  return 'Order submitted'
 end
@@ -235,6 +259,7 @@ end
 local function action(src,st,p,owns,manage,name,d,key)
  local who=cid(src)
  if name=='refresh' then return 'Updated' end
+ if p.workplace then check(name=='start' or name=='cancel','Company employees cannot change station configuration') end
  if name=='service' then
   check(({gunsmith=true,forge=true,anvil=true,carpentry=true})[p.kind] and count(st.id)==0 and not characterBusy(who),'Use an idle suitable workshop')
   local ok,why=I:MaintenanceService(src,p.kind,d.instance,'maint:'..key);check(ok,why);return 'Item serviced; identity and craftsmanship preserved'
@@ -264,7 +289,7 @@ local function action(src,st,p,owns,manage,name,d,key)
  elseif name=='start' then return start(src,st,p,owns,d,key)
  elseif name=='cancel' then
   check(id(d.job),'Invalid job');local j=job(d.job)
-  check(j and j.station_id==st.id and (manage or owns or j.actor==who),'Denied')
+  check(j and j.station_id==st.id and (manage or (owns and not p.workplace) or j.actor==who),'Denied')
   if j.state=='queued' then intents[j.id]=nil;state(j,'cancelled')
   elseif j.state=='running' or j.state=='manual' then
    for player,w in pairs(work) do if w.id==j.id then clearWork(player,'Work cancelled') end end
@@ -413,6 +438,12 @@ local function step(j)
   if ok then state(j,'cancelled',j.issue) else defer(j,err) end
  end
 end
+exports('CompanyStationRecipes',function(kind)
+ if GetInvokingResource()~='frontier_business' or not ready then return {} end
+ local out={}
+ for _,r in ipairs(recipes(kind))do out[#out+1]={id=r.id,name=r.name,output=r.output,quantity=r.quantity} end
+ return out
+end)
 exports('StationBound',function(fid)
  if GetInvokingResource()~='frontier_property' or not ready then return true end
  return row(fid)~=nil
