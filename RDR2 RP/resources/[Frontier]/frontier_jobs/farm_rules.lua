@@ -41,26 +41,29 @@ function R.choose(rows,stock,locked,last,now)
 end
 function R.challenge(task,level,random)
  random=random or math.random
- local d={mode=task.mode,keys={},tolerance=math.floor(300+math.max(0,math.min(99,level-1))*1.5)}
+ local d={mode=task.mode,keys={},tolerance=math.floor(450+math.max(0,math.min(99,level-1))*1.5)}
  for i=1,task.steps do
   if d.mode=='pressure' then d.keys[i]='SPACE'
   elseif d.mode=='rhythm' then d.keys[i]=i%2==1 and 'A' or 'D'
   else d.keys[i]=({'W','A','S','D'})[random(1,4)] end
  end
- d.target=d.mode=='pressure' and random(850,1150) or 700
+ d.target=d.mode=='pressure' and random(1000,1300) or 1000
+ d.period=d.target+d.tolerance+500
  return d
 end
 function R.input(challenge,index,edge,key,elapsed,held)
- if key~=challenge.keys[index] or elapsed<0 or elapsed>6000 then return false end
+ if key~=challenge.keys[index] or elapsed<0 or elapsed>20000 then return false end
  if challenge.mode=='pressure' then
-  if edge=='down' and not held and elapsed>=100 then return 'hold' end
+  if edge=='down' and not held and elapsed>=60 then return 'hold' end
   if edge=='up' and held and elapsed-held>=challenge.target-challenge.tolerance and elapsed-held<=challenge.target+challenge.tolerance then return 'step' end
   return false
  end
- if edge~='down' or elapsed<100 then return false end
- if challenge.mode=='rhythm' and index>1 and math.abs(elapsed-challenge.target)>challenge.tolerance then return false end
+ if edge~='down' or elapsed<60 then return false end
+ if challenge.mode=='rhythm' and index>1 and math.abs(elapsed%challenge.period-challenge.target)>challenge.tolerance then return false end
  return 'step'
 end
-function R.bonus(task,quality,remaining)
- return math.max(0,math.min(30,task.bonus+math.floor(math.max(0,quality-30)/25),remaining))
+function R.bonus(task,quality,remaining,misses)
+ local base=task.bonus+math.floor(math.max(0,quality-30)/25)
+ local penalty=math.min(math.floor(base/2),math.floor((misses or 0)/2))
+ return math.max(0,math.min(30,base-penalty,remaining))
 end

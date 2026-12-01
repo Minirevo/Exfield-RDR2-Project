@@ -45,15 +45,15 @@ local function nextTask(src,w)
  if not fit then return false,why end
  local id=V('SELECT LOWER(UUID())')
  if not JobsRules.uuid(id) or w.cancelled or current(src)~=w.worker then return false,'Work unavailable' end
- w.previous=w.id;w.id=id;w.challenge=R.challenge(task,a.level);w.step=1;w.held=nil
+ w.previous=w.id;w.id=id;w.challenge=R.challenge(task,a.level);w.step=1;w.held=nil;w.misses=0
  w.started=GetGameTimer();w.stepAt=w.started;sessions[src]=w
- TriggerClientEvent(E..'farmTask',src,{id=id,task=task.label,location=a.name,mode=w.challenge.mode,keys=w.challenge.keys,target=w.challenge.target,tolerance=w.challenge.tolerance,step=1,completed=w.completed,earned=w.earned,lastBonus=w.lastBonus or 0})
+ TriggerClientEvent(E..'farmTask',src,{id=id,task=task.label,location=a.name,mode=w.challenge.mode,keys=w.challenge.keys,target=w.challenge.target,tolerance=w.challenge.tolerance,period=w.challenge.period,step=1,completed=w.completed,earned=w.earned,lastBonus=w.lastBonus or 0})
  return true
 end
 local function finish(src,w)
  local ok,a=EmploymentV2.farmAssignment(src)
  if not ok or a.shift~=w.shift or w.cancelled or current(src)~=w.worker then return false,ok and 'Duty changed' or a end
- local bonus=a.kind=='permanent' and R.bonus(w.task,a.quality,a.remaining) or 0
+ local bonus=a.kind=='permanent' and R.bonus(w.task,a.quality,a.remaining,w.misses) or 0
  local seconds=math.max(1,math.min(30,math.floor((GetGameTimer()-w.started)/1000)))
  local fit,why=exports.frontier_needs:SpendLabour(src,'farm_'..w.task.kind,w.id,1)
  if not fit then return false,why end
@@ -93,10 +93,16 @@ end)
 RegisterNetEvent(E..'farmInput',function(id,index,key,edge)
  local src=source;local w=sessions[src]
  if not w or w.cancelled or busy[src] or id~=w.id or index~=w.step or current(src)~=w.worker then return end
- if GetGameTimer()-w.started>30000 then F.stop(src,'Farm work timed out');return end
+ if GetGameTimer()-w.stepAt>20000 then F.stop(src,'Farm work inactive');return end
  local elapsed=GetGameTimer()-w.stepAt
  local status=R.input(w.challenge,w.step,edge,key,elapsed,w.held)
- if not status then F.stop(src,'Timing or sequence missed. Restart farm work when ready.');return end
+ if not status then
+  -- Keep the lane, task and previously completed steps. No reward or stamina charge for a miss.
+  -- Bounded inactivity remains enforced; verified time per completed task stays capped at 30s.
+  w.misses=w.misses+1;w.held=nil;w.stepAt=GetGameTimer()
+  TriggerClientEvent(E..'farmStep',src,{id=id,step=w.step,holding=false,retry=true,misses=w.misses})
+  return
+ end
  if status=='hold' then
   w.held=elapsed
   TriggerClientEvent(E..'farmStep',src,{id=id,step=w.step,holding=true})
@@ -116,7 +122,7 @@ end)
 AddEventHandler('playerDropped',function()lastStart[source]=nil end)
 function F.tick()
  for src,w in pairs(sessions)do
-  if not busy[src] and (current(src)~=w.worker or GetGameTimer()-w.started>30000 or GetGameTimer()-w.stepAt>6500) then F.stop(src,'Farm work timed out') end
+  if not busy[src] and (current(src)~=w.worker or GetGameTimer()-w.stepAt>20000) then F.stop(src,'Farm work timed out') end
  end
  for _,r in ipairs(Q('SELECT id,worker FROM frontier_employment_farm_receipts WHERE xp_applied=0 ORDER BY id LIMIT 20') or {})do
   if exports.frontier_skills:GrantXP(r.worker,'farming',20,r.id) then U('UPDATE frontier_employment_farm_receipts SET xp_applied=1 WHERE id=?',{r.id}) end
