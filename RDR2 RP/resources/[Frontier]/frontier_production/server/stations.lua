@@ -191,10 +191,11 @@ local function industrialStart(src,previous)
  local got,skill=K:GetSkill(src,r.skill);check(got,'Skill unavailable')
  local roundMs,sweepMs,width=R.timing(r,skill.level)
  local targets={};for i=1,r.rounds do targets[i]=math.random(25,75)/100 end
- local key=uuid();local w={id=key,actor=a.worker,industrial=a,ms=roundMs*#targets,rounds=r.rounds,roundMs=roundMs,sweepMs=sweepMs,width=width,targets=targets,scores={},previous=previous and previous.id or nil,completed=previous and previous.completed or 0,earnedBonus=previous and previous.earnedBonus or 0,lastBonus=previous and previous.lastBonus or 0}
+ local challenges=R.qteChallenges(r,targets,width)
+ local key=uuid();local w={challenges=challenges,inputs={},id=key,actor=a.worker,industrial=a,ms=roundMs*#targets,rounds=r.rounds,roundMs=roundMs,sweepMs=sweepMs,width=width,targets=targets,scores={},previous=previous and previous.id or nil,completed=previous and previous.completed or 0,earnedBonus=previous and previous.earnedBonus or 0,lastBonus=previous and previous.lastBonus or 0}
  check(cid(src)==a.worker and (not previous or (work[src]==previous and not previous.cancelled)),'Work stopped or character changed')
  w.started=GetGameTimer()+500;work[src]=w;views[src]=nil
- TriggerClientEvent(E..'work',src,{id=key,label=r.name..' · Company work',industrial=true,previous=w.previous,completed=w.completed,earnedBonus=w.earnedBonus,lastBonus=w.lastBonus,leadMs=500,ms=w.ms,targets=targets,rounds=r.rounds,batches=1,roundMs=roundMs,sweepMs=sweepMs,width=width,kind=r.station})
+ TriggerClientEvent(E..'work',src,{id=key,label=r.name..' · Company work',industrial=true,previous=w.previous,completed=w.completed,earnedBonus=w.earnedBonus,lastBonus=w.lastBonus,leadMs=500,ms=w.ms,targets=targets,challenges=challenges,rounds=r.rounds,batches=1,roundMs=roundMs,sweepMs=sweepMs,width=width,kind=r.station})
 end
 RegisterCommand('industry',function(src)
  if src>0 then run(src,function()industrialStart(src)end) end
@@ -312,17 +313,18 @@ RegisterNetEvent(E..'request',function(ticket,seq,name,d)
  end)
 end)
 RegisterNetEvent(E..'close',function(ticket)local src=source;if views[src] and views[src].ticket==ticket then views[src]=nil end end)
-RegisterNetEvent(E..'strike',function(k,round,pressedAt)
+RegisterNetEvent(E..'strike',function(k,round,pressedAt,edge,key)
  local src=source;local w=work[src]
- if not w or w.id~=k or w.actor~=cid(src) or type(round)~='number' or round%1~=0 or round<1 or round>#w.targets or w.scores[round]~=nil then return end
+ if not w or w.id~=k or w.actor~=cid(src) or type(round)~='number' or round%1~=0 or round<1 or round>#w.targets then return end
  local received=GetGameTimer()-w.started
- -- Recompute the strike from its bounded capture time, not packet arrival time.
  local elapsed=R.strikeElapsed(received,pressedAt,GetPlayerPing(src))
- local score=elapsed and R.roundScore(elapsed,round,w.roundMs,w.sweepMs,w.targets[round],w.width) or 0
- if w.industrial and elapsed and R.roundScore(elapsed,round,w.roundMs,w.sweepMs,w.targets[round],w.width)~=nil then w.attempted=true end
- w.scores[round]=score or 0
- score=w.scores[round]
- TriggerClientEvent(E..'strikeResult',src,k,round,score)
+ if not elapsed then return end
+ local q=w.challenges[round];local state=w.inputs[round] or {};w.inputs[round]=state
+ local accepted,score,done,steps=R.qteInput(q,state,elapsed-(round-1)*w.roundMs,w.sweepMs,edge or 'down',key or 'SPACE')
+ if not accepted then return end
+ if w.industrial then w.attempted=true end
+ w.scores[round]=score
+ TriggerClientEvent(E..'strikeResult',src,k,round,score,done,steps)
 end)
 RegisterNetEvent(E..'finish',function(k)
  local src=source;local w=work[src];if not w or w.id~=k then return end
@@ -378,10 +380,11 @@ local function step(j)
    local fit,why=labour(src,d.skill,d.batches);if not fit then return state(j,'return',why) end
    local rounds=d.rounds or 1;local roundMs=d.roundMs or C.roundMs;local sweepMs=d.sweepMs or C.sweepMs
    local targets={};for i=1,rounds*d.batches do targets[i]=math.random(25,75)/100 end
-   local w={id=j.id,actor=j.actor,ms=roundMs*#targets,rounds=rounds,roundMs=roundMs,sweepMs=sweepMs,width=d.width or .18,targets=targets,scores={},station=j.station_id}
+   local challenges=R.qteChallenges(C.recipes[d.recipe],targets,d.width or .18)
+   local w={challenges=challenges,inputs={},id=j.id,actor=j.actor,ms=roundMs*#targets,rounds=rounds,roundMs=roundMs,sweepMs=sweepMs,width=d.width or .18,targets=targets,scores={},station=j.station_id}
    state(j,'manual','',now()+math.ceil(w.ms/1000)+12)
    w.started=GetGameTimer()+500;work[src]=w;views[src]=nil
-   TriggerClientEvent(E..'work',src,{id=j.id,label=d.name,leadMs=500,ms=w.ms,targets=targets,rounds=rounds,batches=d.batches,roundMs=roundMs,sweepMs=sweepMs,width=w.width,stages=d.stages,kind=(C.recipes[d.recipe] or {}).station})
+   TriggerClientEvent(E..'work',src,{id=j.id,label=d.name,leadMs=500,ms=w.ms,targets=targets,challenges=challenges,rounds=rounds,batches=d.batches,roundMs=roundMs,sweepMs=sweepMs,width=w.width,stages=d.stages,kind=(C.recipes[d.recipe] or {}).station})
   end
  elseif j.state=='wage' then
   -- Ledger receipt makes a crash between debit and state transition safe.

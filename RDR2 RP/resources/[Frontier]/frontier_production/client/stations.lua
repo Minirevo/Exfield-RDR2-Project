@@ -128,8 +128,8 @@ RegisterNetEvent(E..'work',function(d)
  elseif work then return end
  close()
  if IsNuiFocused() or IsPedDeadOrDying(PlayerPedId(),true) or IsPedOnMount(PlayerPedId()) or IsPedInAnyVehicle(PlayerPedId(),false) then TriggerServerEvent(E..'cancel',d.id);return end
- work=d;d.started=GetGameTimer()+(d.leadMs or 500);d.hits={}
- ui({type='stationWork',label=d.label,industrial=d.industrial,completed=d.completed,earnedBonus=d.earnedBonus,lastBonus=d.lastBonus,ms=d.ms,targets=d.targets,rounds=d.rounds,batches=d.batches,roundMs=d.roundMs,sweepMs=d.sweepMs,width=d.width,stages=d.stages,elapsed=GetGameTimer()-d.started})
+ work=d;d.started=GetGameTimer()+(d.leadMs or 500);d.hits={};d.inputs={}
+ ui({type='stationWork',label=d.label,industrial=d.industrial,completed=d.completed,earnedBonus=d.earnedBonus,lastBonus=d.lastBonus,ms=d.ms,targets=d.targets,challenges=d.challenges,rounds=d.rounds,batches=d.batches,roundMs=d.roundMs,sweepMs=d.sweepMs,width=d.width,stages=d.stages,elapsed=GetGameTimer()-d.started})
  pcall(TaskStartScenarioInPlace,PlayerPedId(),GetHashKey(scenarios[d.kind] or 'WORLD_HUMAN_HAMMER'),d.ms,true,false,false,false)
  CreateThread(function()
   local lastSend,lastSync=0,-1000
@@ -140,10 +140,26 @@ RegisterNetEvent(E..'work',function(d)
    DisableControlAction(0,0xD9D0E1C0,true)
    local round=math.floor(elapsed/d.roundMs)+1
    local relative=elapsed-(round-1)*d.roundMs
-   if elapsed>=0 and round>=1 and round<=#d.targets and relative<=d.sweepMs and not d.hits[round] and IsDisabledControlJustPressed(0,0xD9D0E1C0) then
-    d.hits[round]=true
-    TriggerServerEvent(E..'strike',d.id,round,elapsed)
-    ui({type='stationStrike',round=round,position=relative/d.sweepMs})
+   local q=d.challenges and d.challenges[round]
+   if q and elapsed>=0 and relative<=d.sweepMs then
+    local v=d.inputs[round] or {steps=0};d.inputs[round]=v
+    local function send(edge,key)
+     TriggerServerEvent(E..'strike',d.id,round,elapsed,edge,key)
+    end
+    if q.mode=='hold' then
+     if not v.down and not v.done and IsDisabledControlJustPressed(0,0xD9D0E1C0) then
+      v.down=relative;send('down','SPACE');ui({type='stationInput',round=round,down=relative,steps=0})
+     elseif v.down and not v.done and IsDisabledControlJustReleased(0,0xD9D0E1C0) then
+      v.done=true;send('up','SPACE');ui({type='stationInput',round=round,down=v.down,steps=1,position=(relative-v.down)/d.sweepMs})
+     end
+    else
+     if q.mode=='sequence' then DisableControlAction(0,0xCEFD9220,true) end
+     local key=IsDisabledControlJustPressed(0,0xD9D0E1C0) and 'SPACE' or (q.mode=='sequence' and IsDisabledControlJustPressed(0,0xCEFD9220) and 'E' or nil)
+     if key and v.steps<#q.keys and (not v.last or relative-v.last>=80) then
+      v.steps=v.steps+1;v.last=relative;send('down',key)
+      ui({type='stationInput',round=round,steps=v.steps,position=v.steps==#q.keys and relative/d.sweepMs or nil})
+     end
+    end
    end
    if elapsed>=d.ms+200 and elapsed-lastSend>=1000 then
     lastSend=elapsed;TriggerServerEvent(E..'finish',d.id)
@@ -153,8 +169,8 @@ RegisterNetEvent(E..'work',function(d)
   end
  end)
 end)
-RegisterNetEvent(E..'strikeResult',function(id,round,score)
- if source==65535 and work and work.id==id then ui({type='stationStrikeResult',round=round,score=score}) end
+RegisterNetEvent(E..'strikeResult',function(id,round,score,done,steps)
+ if source==65535 and work and work.id==id then ui({type='stationStrikeResult',round=round,score=score,done=done,steps=steps}) end
 end)
 RegisterNetEvent(E..'end',function(msg)if source==65535 then clear();if msg~='' then tell(msg) end end end)
 AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName() then close();clear() end end)

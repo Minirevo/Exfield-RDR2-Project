@@ -59,8 +59,11 @@ dofile('server/stations.lua')
 local ok,why=coroutine.resume(worker);assert(ok,why)
 local function start() commands.industry(1);assert(latest and latest.industrial);return latest,clock+500 end
 local function strike(d,t,pos)
- clock=t+math.floor(d.sweepMs*pos)
- events[E..'strike'](d.id,1,clock-t)
+ local q=d.challenges[1]
+ clock=t
+ events[E..'strike'](d.id,1,0,'down','SPACE')
+ clock=t+math.floor(d.sweepMs*(pos==0 and .01 or q.target))
+ events[E..'strike'](d.id,1,clock-t,'up','SPACE')
 end
 local function finish(d,t)
  clock=t+d.ms+200;events[E..'finish'](d.id)

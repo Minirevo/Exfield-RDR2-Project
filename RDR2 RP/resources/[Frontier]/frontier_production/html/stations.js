@@ -178,19 +178,27 @@ window.addEventListener('message',({data:d})=>{
   $('st-work-label').textContent=d.label;
    $('st-work-footer').textContent=d.industrial?'Continuous work · '+(d.completed||0)+' batches · $'+(Number(d.earnedBonus||0)/100).toFixed(2)+' bonuses'+(d.completed?' · Last +$'+(Number(d.lastBonus||0)/100).toFixed(2):'')+' · Backspace to stop':'Backspace to cancel · all reserved materials returned on cancellation';
   cancelAnimationFrame(frame);
-  qte={round:0,hits:{},results:{},elapsed:Number(d.elapsed)||0,anchor:performance.now()};
+  qte={round:0,hits:{},results:{},inputs:{},elapsed:Number(d.elapsed)||0,anchor:performance.now()};
   $('st-round-dots').replaceChildren(...Array.from({length:d.rounds},()=>{const dot=document.createElement('span');dot.className='st-dot';return dot}));
   const tick=t=>{
    if(!working||!qte)return;
    const clock=qte.elapsed+Math.max(0,t-qte.anchor),elapsed=Math.max(0,clock),round=Math.min(d.targets.length,Math.floor(elapsed/d.roundMs)+1);
    const relative=elapsed-(round-1)*d.roundMs, batch=Math.floor((round-1)/d.rounds)+1, localRound=(round-1)%d.rounds+1;
+   const challenge=d.challenges?.[round-1]||{mode:'precision',target:d.targets[round-1],width:d.width,positions:[d.targets[round-1]],keys:['SPACE']};
+   const input=qte.inputs[round]||{},steps=input.steps||0,idx=Math.min(steps,challenge.keys.length-1);
+   const target=challenge.mode==='hold'?challenge.target:challenge.positions[idx];
+   $('st-target').style.left=Math.max(0,target-challenge.width)*100+'%';$('st-target').style.width=(Math.min(1,target+challenge.width)-Math.max(0,target-challenge.width))*100+'%';
    if(qte.round!==round){
-    qte.round=round;$('st-target').style.left=(d.targets[round-1]-d.width)*100+'%';$('st-target').style.width=d.width*200+'%';
-    $('st-round').textContent=(d.stages?.[localRound-1]||('Batch '+batch+' / '+d.batches))+' · Stage '+localRound+' / '+d.rounds;
+    qte.round=round;
+    const mode={precision:'Precision',hold:'Controlled pressure',rhythm:'Two-beat rhythm',sequence:'Key sequence'}[challenge.mode];
+    $('st-round').textContent=(d.stages?.[localRound-1]||('Batch '+batch+' / '+d.batches))+' · Stage '+localRound+' / '+d.rounds+' · '+mode;
    }
+   $('st-keys').replaceChildren(...challenge.keys.map((key,i)=>{const n=document.createElement('span');n.textContent=key;n.className=i<steps?'done':i===steps?'next':'';return n}));
    const hit=qte.hits[round],score=qte.results[round],expired=relative>d.sweepMs;
-   $('st-marker').style.left=(hit===undefined?Math.min(1,relative/d.sweepMs):hit)*100+'%';
-   $('st-instruction').textContent=score!==undefined?(score>=.75?'Excellent strike':score>0?'Strike recorded':'Missed'):(hit!==undefined?'Checking strike…':clock<0?'Get ready…':expired?'Missed · next round shortly':'Press SPACE in the green zone');
+   const position=challenge.mode==='hold'?(input.down===undefined?0:Math.max(0,(relative-input.down)/d.sweepMs)):relative/d.sweepMs;
+   $('st-marker').style.left=(hit===undefined?Math.min(1,position):hit)*100+'%';
+   const instruction=challenge.mode==='hold'?(input.down===undefined?'Hold SPACE early, release in green':'Release SPACE in the green zone'):challenge.mode==='rhythm'?'Tap SPACE twice, once in each green zone':challenge.mode==='sequence'?'Press '+challenge.keys[idx]+' in the green zone':'Press SPACE in the green zone';
+   $('st-instruction').textContent=score!==undefined?(score>=.75?'Excellent work':score>0?'Work recorded':'Missed'):(hit!==undefined?'Checking…':clock<0?'Get ready…':expired?'Next round shortly':instruction);
    $('st-instruction').dataset.result=score!==undefined?(score>=.75?'good':score>0?'partial':'miss'):(expired&&hit===undefined?'miss':'');
    [...$('st-round-dots').children].forEach((dot,i)=>{
     const k=(batch-1)*d.rounds+i+1,s=qte.results[k];
@@ -201,7 +209,8 @@ window.addEventListener('message',({data:d})=>{
   };frame=requestAnimationFrame(tick);
  }else if(d.type==='stationClock'&&qte){qte.elapsed=Number(d.elapsed)||0;qte.anchor=performance.now()}
  else if(d.type==='stationStrike'&&qte){qte.hits[d.round]=d.position}
- else if(d.type==='stationStrikeResult'&&qte){qte.results[d.round]=d.score}
+ else if(d.type==='stationInput'&&qte){qte.inputs[d.round]=d;if(d.position!==undefined)qte.hits[d.round]=d.position}
+ else if(d.type==='stationStrikeResult'&&qte){if(d.done!==false)qte.results[d.round]=d.score}
  else if(d.type==='stationEnd'){hide()}
 });
 // Refresh is explicit so it never resets partially edited ownership or storage links.

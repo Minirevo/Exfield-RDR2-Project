@@ -60,3 +60,21 @@ assert(R.strikeElapsed(1500,1590,70)==nil)
 assert(R.strikeElapsed(1500,1000,1000)==nil)
 assert(R.strikeElapsed(1500,-1,10)==nil)
 print('Green zone edges and bounded timing compensation passed')
+
+-- New work modes share the original round clock and server scoring.
+local qs=R.qteChallenges(StationConfig.recipes.saw,{.5},.15)[1];assert(qs.mode=='rhythm')
+local st={};local ok,score,done,steps=R.qteInput(qs,st,280,1000,'down','SPACE')
+assert(ok and score==.5 and not done and steps==1)
+ok,score,done,steps=R.qteInput(qs,st,720,1000,'down','SPACE');assert(ok and score==1 and done and steps==2)
+assert(not R.qteInput(qs,st,800,1000,'down','SPACE'))
+local hold=R.qteChallenges(StationConfig.recipes.extract,{.5},.15)[1];assert(hold.mode=='hold')
+st={};assert(not R.qteInput(hold,st,525,1000,'up','SPACE'))
+assert(R.qteInput(hold,st,100,1000,'down','SPACE'))
+ok,score,done=R.qteInput(hold,st,625,1000,'up','SPACE');assert(ok and math.abs(score-1)<.00001 and done)
+local seq=R.qteChallenges(StationConfig.recipes.tonic,{.5},.15,function()return 1 end)[1]
+assert(seq.mode=='sequence' and seq.keys[3]=='E')
+st={};for i,pos in ipairs(seq.positions)do ok,score,done=R.qteInput(seq,st,math.floor(pos*1000),1000,'down',seq.keys[i]);assert(ok)end
+assert(done and score>.99)
+assert(R.qteMode(StationConfig.recipes.craft_weapon_cattleman)=='precision')
+assert(not R.qteInput(seq,{},-1,1000,'down','SPACE'))
+print('Production rhythm, pressure, sequence and precision validation passed')

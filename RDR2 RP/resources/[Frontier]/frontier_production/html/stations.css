@@ -68,3 +68,5 @@
 #station-ui .recipeCard{min-width:0;max-width:100%;height:auto;min-height:86px;white-space:normal;text-align:left;overflow-wrap:anywhere;word-break:normal;line-height:1.25;justify-content:flex-start;align-items:stretch}
 #station-ui .recipeCard strong,#station-ui .recipeCard small{display:block;width:100%;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:normal}
 @media(max-width:950px){#station-ui #st-cards{grid-template-columns:repeat(auto-fill,minmax(min(135px,100%),1fr))}#station-ui .recipeCard strong{font-size:14px}}
+
+#st-keys{display:flex;justify-content:center;gap:7px;margin:6px 0}#st-keys span{font:600 12px system-ui,sans-serif;border:1px solid #9e8051;background:#3e2d20;padding:4px 8px;color:#e6d3ad;border-radius:3px}#st-keys span.next{outline:2px solid #d5b778}#st-keys span.done{background:#465b32;color:#d9e8bc}

@@ -169,3 +169,63 @@ function R.timing(r,level)
  if r.manualOnly then return 10000,3000,width end
  return sweep+600,sweep,width
 end
+
+-- Manual interaction profiles only; recipes, NPC duration, output and settlement stay unchanged.
+local stationModes={sawmill='rhythm',carpentry='rhythm',anvil='rhythm',mill='rhythm',
+ smeltery='hold',forge='hold',oven='hold',kiln='hold',glass='hold',stove='hold',
+ tanning='sequence',leatherwork='sequence',pottery='hold',apothecary='sequence'}
+function R.qteMode(r)
+ if not r or r.manualOnly or r.station=='gunsmith' then return 'precision' end
+ if r.id=='extract' then return 'hold' end
+ if r.id=='shape' then return 'hold' end
+ return stationModes[r.station] or 'precision'
+end
+function R.qteChallenges(r,targets,width,random)
+ random=random or math.random
+ local mode=R.qteMode(r);local out={}
+ for i,target in ipairs(targets)do
+  local q={mode=mode,target=target,width=width,keys={'SPACE'},positions={target}}
+  if mode=='hold' then
+   q.target=.35+target*.35;q.width=math.max(.15,width);q.positions={q.target}
+  elseif mode=='rhythm' then
+   q.positions={.28,.72};q.keys={'SPACE','SPACE'};q.width=math.max(.12,math.min(.18,width))
+  elseif mode=='sequence' then
+   q.positions={.18,.5,.82};q.keys={}
+   for k=1,3 do q.keys[k]=random(1,2)==1 and 'SPACE' or 'E' end
+   -- Always require both controls at least once.
+   if q.keys[1]==q.keys[2] and q.keys[2]==q.keys[3] then q.keys[3]=q.keys[1]=='SPACE' and 'E' or 'SPACE' end
+   q.width=math.max(.12,math.min(.15,width))
+  end
+  out[i]=q
+ end
+ return out
+end
+local function timingScore(position,target,width)
+ local distance=math.abs(position-target)
+ if distance>width+1e-9 then return 0 end
+ return .25+.75*math.max(0,1-distance/width)
+end
+-- Each server-owned round state accepts only ordered inputs, bounded by the actual round clock.
+-- Return accepted, cumulative score, round complete, steps done. No client score accepted.
+function R.qteInput(q,state,relative,sweep,edge,key)
+ if type(relative)~='number' or relative<0 or relative>sweep or state.done then return false end
+ if q.mode=='hold' then
+  if key~='SPACE' then return false end
+  if edge=='down' and not state.down then
+   state.down=relative
+   if relative>sweep*.35 then state.done=true;return true,0,true,1 end
+   return true,0,false,0
+  elseif edge=='up' and state.down and relative>=state.down then
+   state.done=true
+   return true,timingScore((relative-state.down)/sweep,q.target,q.width),true,1
+  end
+  return false
+ end
+ if edge~='down' or (key~='SPACE' and key~='E') or (state.last and relative-state.last<80) then return false end
+ local index=(state.step or 0)+1
+ if index>#q.keys then return false end
+ state.last=relative;state.step=index
+ local score=key==q.keys[index] and timingScore(relative/sweep,q.positions[index],q.width) or 0
+ state.total=(state.total or 0)+score;state.done=index==#q.keys
+ return true,state.total/#q.keys,state.done,index
+end
