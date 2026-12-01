@@ -858,8 +858,7 @@ function L.store(src, w)
         'Finish active freight before storing')
     L.check(L.stableSpace(yard,w.id),'Stable wagon capacity reached')
 
-    L.U("UPDATE fl_wagons SET stable_id=? WHERE id=?",{yard.id or '',w.id})
-    setWagonState(w,'stored',p,GetEntityHeading(L.entities[w.id].vehicle))
+    L.check(L.U("UPDATE fl_wagons SET state='stored',x=?,y=?,z=?,heading=?,updated_at=?,stable_id=? WHERE id=? AND state='world'",{p.x,p.y,p.z,GetEntityHeading(L.entities[w.id].vehicle),L.now(),yard.id or '',w.id})==1,'Wagon storage state changed')
     cleanup(w.id)
 end
 

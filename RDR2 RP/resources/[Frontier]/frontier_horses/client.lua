@@ -105,7 +105,7 @@ CreateThread(function()
 end)
 RegisterNetEvent(E..'close',function()if source==65535 then close()end end)
 RegisterNUICallback('close',function(_,cb)close();cb({ok=true})end)
-RegisterNUICallback('wagons',function(_,cb)if not opened then cb({ok=false});return end;close();cb({ok=true});SetTimeout(150,function()ExecuteCommand('logistics')end)end)
+RegisterNUICallback('wagons',function(_,cb)if not opened then cb({ok=false});return end;close();cb({ok=true});SetTimeout(150,function()ExecuteCommand('freight')end)end)
 RegisterNUICallback('action',function(d,cb)if opened and ticket then TriggerServerEvent(E..'action',ticket,d.op,d.data or {});cb({ok=true})else cb({ok=false})end end)
 RegisterNetEvent(E..'spawn',function(d)
  if source~=65535 then return end
@@ -138,12 +138,21 @@ end)
 RegisterNetEvent(E..'accepted',function(net)if source~=65535 then return end;mount=NetToPed(net);provisional=0;notice('Horse ready. /horsecall or /horsebags. Bring it to a stable to board.')end)
 RegisterNetEvent(E..'stored',function()if source~=65535 then return end;if provisional~=0 and DoesEntityExist(provisional) then DeleteEntity(provisional)end;provisional=0;mount=0 end)
 RegisterNetEvent(E..'follow',function(net)if source~=65535 then return end;local p=NetToPed(net);if p~=0 then pcall(Citizen.InvokeNative,0x6A071245EB0D1882,p,PlayerPedId(),-1,4.0,100.0,0,0)end end)
+AddEventHandler('frontier_interaction:horsebags',function()TriggerServerEvent(E..'bags')end)
+AddEventHandler('frontier_interaction:horsecare',function()TriggerServerEvent(E..'care')end)
 AddEventHandler('frontier_interaction:stable',function()if not opened and not IsNuiFocused() then TriggerServerEvent(E..'open') end end)
 CreateThread(function()
  while true do
   local list={};local id=near()
   if id and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
    local p=C.sites[id];list[1]={id=id,x=p.x,y=p.y,z=p.z,range=C.reach or 5,label=p.name,detail='Manage horses and wagons',icon='horse',event='frontier_interaction:stable'}
+  end
+  if mount~=0 and DoesEntityExist(mount) and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
+   local p=GetEntityCoords(mount)
+   if #(GetEntityCoords(PlayerPedId())-p)<=4 then
+    list[#list+1]={id='horsebags',x=p.x,y=p.y,z=p.z,range=4,label='Horse saddlebags',detail='Open storage',icon='horse',event='frontier_interaction:horsebags'}
+    list[#list+1]={id='horsecare',x=p.x,y=p.y,z=p.z,range=4,label='Care for horse',detail='Feed and groom',icon='horse',event='frontier_interaction:horsecare'}
+   end
   end
   exports.frontier_interaction:Publish(list);Wait(200)
  end

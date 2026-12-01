@@ -18,6 +18,10 @@ function L.stationary()return true end
 function L.wagonBusy()return false end
 function L.point()return point end
 function L.dealer()return yard end
+function L.storageYard()return yard end
+local space=true
+function L.stableSpace()return space end
+function L.V()return nil end
 function L.dist(a,b)if not a or not b then return math.huge end;return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2+(a.z-b.z)^2)end
 function L.near(src,p,r)return p~=nil end
 function L.route(wid)return 'lg_w_'..wid end
@@ -36,16 +40,17 @@ function GetHashKey()return 0 end
 function TriggerClientEvent()end
 local function reset()
  L.entities[id]={vehicle=10,horses={11,12},seen=0,lastSave=0}
- writes,deletes={},{};cargo,freight={},{};point=yard.spawn;w.state='world';w.stolen=0
+ writes,deletes={},{};cargo,freight={},{};point=yard.spawn;w.state='world';w.stolen=0;space=true
 end
 dofile('server/wagons.lua')
 local function rejected(fn,message)local ok,err=pcall(fn);assert(not ok and tostring(err):find(message,1,true),tostring(err))end
 reset()
 L.store(1,w)
-assert(#writes==1 and writes[1].params[1]=='stored' and writes[1].params[2]==yard.spawn.x)
+assert(#writes==1 and writes[1].sql:find("state='stored'",1,true) and writes[1].params[1]==yard.spawn.x and writes[1].params[6]==yard.id)
 assert(#deletes==3 and L.entities[id]==nil)
-reset();cargo={{item='wood'}};rejected(function()L.store(1,w)end,'Unload all cargo first');assert(#writes==0 and #deletes==0)
-reset();freight={{id='freight'}};rejected(function()L.store(1,w)end,'Unload all cargo first');assert(#writes==0)
+reset();cargo={{item='wood'}};L.store(1,w);assert(#writes==1 and #deletes==3 and #cargo==1,'ordinary cargo persists')
+reset();space=false;rejected(function()L.store(1,w)end,'Stable wagon capacity reached');assert(#writes==0 and #deletes==0)
+reset();freight={{id='freight'}};rejected(function()L.store(1,w)end,'Finish active freight before storing');assert(#writes==0)
 reset();point={x=0,y=0,z=0};rejected(function()L.store(1,w)end,'Wagon outside yard')
 reset();point=nil;rejected(function()L.store(1,w)end,'Approach stationary wagon at yard')
 reset();w.stolen=1;rejected(function()L.store(1,w)end,'Resolve stolen wagon report first')

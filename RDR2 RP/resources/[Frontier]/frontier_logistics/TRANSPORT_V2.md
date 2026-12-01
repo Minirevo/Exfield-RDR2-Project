@@ -7,3 +7,5 @@ Apply sql/migrations/003_transport_stables.sql after existing migrations, then r
 - Stored/deployed private assets reserve capacity. Empty stable before property listing, movement, demolition, upgrade or abandonment. Foreclosure deferred while bound.
 - Company assets still require company permissions; plot work permission grants access, not asset ownership.
 - Limitations: no new dealership/ownership transfer, additional wagon models, custom spawn editor or mounted HUD. No live RedM validation. Draft horse storage remains independently registered; existing assignment behavior preserved.
+
+Follow-up: two existing ranch-compatible horse models (Turkoman and Standardbred) are offered in the public NPC catalogue. Horse care and bags have G interaction targets. Wagon storage location and state now commit in one update; regression tests cover loaded storage, full capacity and freight restrictions.

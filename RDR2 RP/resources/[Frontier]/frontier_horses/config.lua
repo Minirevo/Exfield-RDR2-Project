@@ -12,7 +12,9 @@ HorseConfig={
  breeds={
  morgan={name='Morgan',model='a_c_horse_morgan_bay',price=3000,genes={speed=45,stamina=50,health=55}},
  kentucky={name='Kentucky Saddler',model='a_c_horse_kentuckysaddle_black',price=3800,genes={speed=50,stamina=52,health=60}},
- shire={name='Dark Bay Shire',model='a_c_horse_shire_darkbay',price=6500,genes={speed=40,stamina=65,health=75}}
+ shire={name='Dark Bay Shire',model='a_c_horse_shire_darkbay',price=6500,genes={speed=40,stamina=65,health=75}},
+ turkoman={name='Turkoman',model='a_c_horse_turkoman_darkbay',price=14500,genes={speed=70,stamina=70,health=75}},
+ standardbred={name='American Standardbred',model='a_c_horse_americanstandardbred_black',price=11500,genes={speed=75,stamina=60,health=60}}
  },
  equipment={
  horse_saddle={name='Trail saddle',price=1200,grams=4000,slot='saddle',component=0x106961A8},

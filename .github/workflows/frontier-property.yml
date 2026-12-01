@@ -24,6 +24,8 @@ jobs:
           node --check frontier_trade/html/app.js
           node --check frontier_hud/html/app.js
           node --check frontier_interaction/html/app.js
+          node --check frontier_horses/html/app.js
+          node --check frontier_logistics/html/app.js
       - name: Rules and mocked runtime
         working-directory: RDR2 RP/resources/[Frontier]/frontier_property
         run: |

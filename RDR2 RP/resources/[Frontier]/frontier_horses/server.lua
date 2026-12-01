@@ -31,7 +31,7 @@ local function localStable(src)
 end
 local function space(site,s,hid)
  if not s.private then return true end
- local n=tonumber(V("SELECT COUNT(*) FROM frontier_horses WHERE stable=? AND status<>'dead' AND id<>?",{site,hid or ''})) or s.horses
+ local n=tonumber(V("SELECT COUNT(*) FROM frontier_horses WHERE stable=? AND status IN ('stored','out') AND id<>?",{site,hid or ''})) or s.horses
  local reserved=tonumber(V("SELECT COUNT(*) FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=? AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.horse'))<>?",{site,hid or ''})) or s.horses
  return n+reserved<s.horses
 end
