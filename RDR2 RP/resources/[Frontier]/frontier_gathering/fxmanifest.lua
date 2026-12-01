@@ -10,3 +10,5 @@ ui_page 'html/index.html'
 files {'html/index.html'}
 
 dependency 'frontier_ui'
+
+dependency 'frontier_interaction'

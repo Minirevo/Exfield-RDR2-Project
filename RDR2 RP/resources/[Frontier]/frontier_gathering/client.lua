@@ -398,13 +398,24 @@ end,false)
 CreateThread(function()
  while true do
   Wait(600)
-  if not work and usable() and equippedTool and GetGameTimer()>=waiting then candidate=scan();ui({type='hint',label=candidate and C.actions[candidate.action].name or nil,river=candidate and candidate.model==0}) else candidate=nil;ui({type='hint'}) end
+  if not work and usable() and equippedTool and GetGameTimer()>=waiting then candidate=scan() else candidate=nil end
+  ui({type='hint'})
  end
+end)
+AddEventHandler('frontier_interaction:gather',function()
+ if candidate and not work and usable() and GetGameTimer()>=waiting then begin(nil,candidate) end
 end)
 CreateThread(function()
  while true do
-  if candidate and not work and usable() and (IsControlJustPressed(0,C.interactControl) or IsDisabledControlJustPressed(0,C.interactControl)) then begin(nil,candidate) end
-  Wait(candidate and 0 or 150)
+  local targets={}
+  if candidate and not work and usable() and GetGameTimer()>=waiting then
+   local c=candidate
+   local range=c.action=='logging' and C.treeReach or c.action=='mining' and math.sqrt(C.rockReach^2+C.rockHeight^2) or C.reach
+   targets[1]={id='gather',label=C.actions[c.action].name,detail='Gather resources',icon='tool',x=c.x,y=c.y,z=c.z,range=range,event='frontier_interaction:gather'}
+  end
+  exports.frontier_interaction:Publish(targets)
+  exports.frontier_interaction:Block(work~=nil and work~=false)
+  Wait(150)
  end
 end)
 CreateThread(function()while true do TriggerServerEvent(E..'world');Wait(5000) end end)

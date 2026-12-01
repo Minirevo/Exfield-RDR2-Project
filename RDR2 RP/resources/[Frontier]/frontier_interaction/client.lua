@@ -72,7 +72,7 @@ CreateThread(function()
   if selected and not hidden() then
    DisableControlAction(0,C.key,true)
    if IsDisabledControlJustPressed(0,C.key) then interact() end
-   if C.mouseCycle and #ranked>1 and not IsPlayerFreeAiming(PlayerId()) then
+   if C.mouseCycle and #ranked>1 and (type(IsPlayerFreeAiming)~='function' or not IsPlayerFreeAiming(PlayerId())) then
     DisableControlAction(0,C.cycleNext,true);DisableControlAction(0,C.cyclePrevious,true)
     if IsDisabledControlJustPressed(0,C.cycleNext) then cycle(1)
     elseif IsDisabledControlJustPressed(0,C.cyclePrevious) then cycle(-1) end

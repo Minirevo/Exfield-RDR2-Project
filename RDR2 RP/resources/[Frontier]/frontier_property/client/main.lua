@@ -269,13 +269,17 @@ local keys={left=0xA65EBAB4,right=0xDEB34313,up=0x6319DB71,down=0x05CA7C52,
 local function adjust(k)
     local p=preview; if not p then return end
     local h=math.rad(GetEntityHeading(PlayerPedId()))
-    local step=0.12
+    if p.unsnapped then p.x,p.y,p.z,p.heading=p.unsnapped.x,p.unsnapped.y,p.unsnapped.z,p.unsnapped.heading end
+    local step=p.fine and .025 or .12
+    local lift=p.fine and .01 or .05
+    local rotate=p.fine and .25 or 1.5
     if k=='up' then p.x=p.x-math.sin(h)*step;p.y=p.y+math.cos(h)*step
     elseif k=='down' then p.x=p.x+math.sin(h)*step;p.y=p.y-math.cos(h)*step
     elseif k=='left' then p.x=p.x-math.cos(h)*step;p.y=p.y-math.sin(h)*step
     elseif k=='right' then p.x=p.x+math.cos(h)*step;p.y=p.y+math.sin(h)*step
-    elseif k=='raise' then p.z=p.z+0.05 elseif k=='lower' then p.z=p.z-0.05
-    elseif k=='rotateL' then p.heading=(p.heading-1.5)%360 elseif k=='rotateR' then p.heading=(p.heading+1.5)%360 end
+    elseif k=='raise' then p.z=p.z+lift elseif k=='lower' then p.z=p.z-lift
+    elseif k=='rotateL' then p.heading=(p.heading-rotate)%360 elseif k=='rotateR' then p.heading=(p.heading+rotate)%360 end
+    p.unsnapped={x=p.x,y=p.y,z=p.z,heading=p.heading}
     if p.snapEnabled and p.snapLength and (k=='up' or k=='down' or k=='left' or k=='right') then
         local snap=R.snapFence(p,p.snaps,p.snapLength,.25);if snap then p.x,p.y,p.z,p.heading=snap.x,snap.y,snap.z,snap.heading end
     end
@@ -302,7 +306,8 @@ local function confirm()
 end
 RegisterCommand('property_confirm',confirm,false)
 RegisterCommand('property_cancel',function() cancel(true) end,false)
-RegisterCommand('propertysnap',function() if preview then preview.snapEnabled=not preview.snapEnabled;notice(preview.snapEnabled and 'Fence snap enabled' or 'Fence snap disabled') end end,false)
+RegisterCommand('propertysnap',function() if preview then preview.snapEnabled=not preview.snapEnabled;preview.unsnapped=nil;notice(preview.snapEnabled and 'Fence snap enabled' or 'Fence snap disabled') end end,false)
+RegisterCommand('propertyfine',function() if preview then preview.fine=not preview.fine;notice(preview.fine and 'Fine placement enabled' or 'Normal placement enabled') end end,false)
 RegisterCommand('propertyrepeat',function() if preview and preview.mode=='furniture' then preview.repeatPlace=not preview.repeatPlace;notice(preview.repeatPlace and 'Repeat placement enabled' or 'Repeat placement disabled') end end,false)
 CreateThread(function()
     while true do
@@ -315,7 +320,7 @@ CreateThread(function()
             DisableControlAction(0,keys.confirm,true); DisableControlAction(0,keys.cancel,true)
             if IsDisabledControlJustPressed(0,keys.confirm) then confirm()
             elseif IsDisabledControlJustPressed(0,keys.cancel) then cancel(true) end
-            if preview then hint((validPreview(preview) and 'VALID' or 'INVALID')..' | Arrows move | Q/R rotate | Enter confirm | Esc cancel'..(preview.snapLength and ' | /propertysnap · /propertyrepeat' or '')) end
+            if preview then hint((validPreview(preview) and 'VALID' or 'INVALID')..' | Arrows move | Q/R rotate | Enter confirm | Esc cancel | /propertyfine'..(preview.snapLength and ' | /propertysnap · /propertyrepeat' or '')) end
         else Wait(100)
         end
     end

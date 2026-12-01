@@ -2,7 +2,7 @@ GatherConfig={
  -- Static world props are client-visible only. Enable strict survey mode for untrusted public servers.
  strictSurvey=false,reach=4.5,rockReach=8,rockHeight=7,workMs=5000,herbMs=4500,stream=100,cell=3,
  worldBuckets={[0]=true}, -- Explicitly allow additional outdoor buckets only if your server uses them.
- interactControl=0xCEFD9220, -- E (INPUT_ENTER), not G
+ -- Interaction uses frontier_interaction's configurable G binding.
  -- Private-server compatibility: accept RDR's health floor only with a locally confirmed dead animal and matching network owner.
  allowHuntingHealthFloor=true, nativeDebug=true,
  adminAce='frontier.gathering.admin',nativeFishing=true,nativeHunting=true,
