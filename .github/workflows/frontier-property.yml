@@ -19,15 +19,18 @@ jobs:
       - name: Parse Lua and JavaScript
         working-directory: RDR2 RP/resources/[Frontier]
         run: |
-          find frontier_property frontier_inventory frontier_trade frontier_interaction frontier_business frontier_farming frontier_production frontier_jobs frontier_shops frontier_horses frontier_logistics frontier_medical frontier_gathering -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          find frontier_property frontier_inventory frontier_trade frontier_interaction frontier_business frontier_farming frontier_production frontier_jobs frontier_shops frontier_horses frontier_logistics frontier_medical frontier_gathering frontier_hud frontier_wheel frontier_economy -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
           node --check frontier_property/html/app.js
           node --check frontier_trade/html/app.js
+          node --check frontier_hud/html/app.js
+          node --check frontier_interaction/html/app.js
       - name: Rules and mocked runtime
         working-directory: RDR2 RP/resources/[Frontier]/frontier_property
         run: |
           lua5.4 tests/rules.lua
           lua5.4 tests/runtime.lua
           cd ../frontier_interaction && lua5.4 tests/rules.lua
+          cd ../frontier_hud && lua5.4 tests/menu_visibility.lua
       - name: Fresh SQL and transaction guard
         working-directory: RDR2 RP/resources/[Frontier]/frontier_property
         run: |
