@@ -25,13 +25,15 @@ end
 local function get(src,id)
  for _,b in ipairs(prop:GetFarmBuildings(src)) do if b.id==id then return b end end
 end
-local function authorized(src,f,b)
+local function authorized(src,f,b,op,crop)
  local who=cid(src);if not who or not b then return false end
  if f.owner_type=='character' then return f.owner_id==who and b.owned end
- return biz:CanUseProperty(f.owner_id,who,f.plot,'farm')
+ return biz:FarmWorkplaceAccess(f.owner_id,who,f.plot,f.id,op,crop)
 end
-local function current(src,f)
- local b=prop:FarmBuilding(f.plot,f.id,cid(src));check(b and near(src,b) and authorized(src,f,b),'Approach an authorized farm facility');return b
+local function current(src,f,op,crop)
+ local b=prop:FarmBuilding(f.plot,f.id,cid(src))
+ check(b and near(src,b),'Approach an authorized farm facility')
+ local ok,why=authorized(src,f,b,op,crop);check(ok,why or 'Approach an authorized farm facility');return b
 end
 local function stockValid(f) return biz:FarmStockValid(f.plot,f.owner_type,f.owner_id,f.storage) end
 
@@ -134,7 +136,7 @@ local function horseMarket(src)
  local destinations={}
  for _,b in ipairs(prop:GetFarmBuildings(src)) do
   local f=row(b.id)
-  if f and b.kind=='livestock' and authorized(src,f,prop:FarmBuilding(f.plot,f.id,who)) and near(src,b) and not locked(f.id) then
+  if f and b.kind=='livestock' and authorized(src,f,prop:FarmBuilding(f.plot,f.id,who),'buyHorse') and near(src,b) and not locked(f.id) then
    local v=state(f);if (not v.species or v.species=='horse' or R.count(v)==0 and v.products==0 and math.floor(v.manure)==0) and R.count(v)<C.species.horse.capacity[f.size] then destinations[#destinations+1]={id=f.id,name=b.size..' horse pen'} end
   end
  end
@@ -144,7 +146,7 @@ local function buyHorse(src,d)
  local from,to=row(d.source),row(d.dest)
  check(from and to and from.id~=to.id and from.owner_id~=to.owner_id and to.kind=='livestock','Invalid horse sale')
  check(not locked(from.id) and not locked(to.id),'Facility busy')
- local target=current(src,to);check(target,'Approach destination enclosure')
+ local target=current(src,to,'buyHorse');check(target,'Approach destination enclosure')
  check(prop:FarmBuilding(from.plot,from.id,from.owner_id) and biz:VerifyLicense(from.owner_type,from.owner_id,'agriculture'),'Seller license or property unavailable')
  local fs,ts=state(from),state(to);R.advance(fs,os.time(),from.size);R.advance(ts,os.time(),to.size)
  local h,i=horseById(fs,d.horse)
@@ -167,7 +169,8 @@ local function view(src,preferred)
   if f and authorized(src,f,detail) then
    local s=state(f);if not locked(f.id) then R.advance(s,os.time(),b.size);save(f,s) end
    local counts,available=stockSnapshot(f)
-   result[#result+1]={building=b,owner=f.owner_id,ownerType=f.owner_type,storage=f.storage,state=s,stocks=biz:FarmStock(cid(src),f.plot,f.owner_type,f.owner_id),counts=counts,stockAvailable=available,pending=not not locked(f.id)}
+   local workplace=f.owner_type=='company' and biz:FarmWorkplaceView(f.owner_id,cid(src),f.plot,f.id) or nil
+   result[#result+1]={workplace=workplace,building=b,owner=f.owner_id,ownerType=f.owner_type,storage=f.storage,state=s,stocks=biz:FarmStock(cid(src),f.plot,f.owner_type,f.owner_id),counts=counts,stockAvailable=available,pending=not not locked(f.id)}
   elseif not f and detail and detail.owned then result[#result+1]={building=b,unbound=true} end
  end end
  if preferred then
@@ -230,7 +233,7 @@ local function shopData(src)
  local destinations={}
  for _,f in ipairs(MySQL.query.await('SELECT * FROM ff_facilities ORDER BY kind,size')) do
   local b=prop:FarmBuilding(f.plot,f.id,who)
-  if b and authorized(src,f,b) then destinations[#destinations+1]={id=f.id,name=f.size..' '..f.kind..' · '..f.owner_type,kind=f.kind,ownerType=f.owner_type} end
+  if b and authorized(src,f,b,'buySupply') then destinations[#destinations+1]={id=f.id,name=f.size..' '..f.kind..' · '..f.owner_type,kind=f.kind,ownerType=f.owner_type} end
  end
  return {items=list,orders=orders,destinations=destinations,breeds=C.horseBreeds}
 end
@@ -256,7 +259,7 @@ local function buySupply(src,d,merged,orderId)
  local delivery
  if animal then
   local f=row(d.facility);check(f and not locked(f.id),'Choose an available destination facility ID')
-  local b=prop:FarmBuilding(f.plot,f.id,who);check(b and authorized(src,f,b),'Unauthorized destination')
+  local b=prop:FarmBuilding(f.plot,f.id,who);check(b and authorized(src,f,b,'buySupply'),'Unauthorized destination')
   check((b.kind=='chicken' and animal=='chicken') or (b.kind=='livestock' and animal~='chicken'),'Wrong enclosure type')
   local st=state(f);R.advance(st,os.time(),f.size)
   check(not st.species or st.species==animal or R.count(st)==0 and st.products==0 and math.floor(st.manure)==0,'Different species in enclosure')
@@ -275,7 +278,7 @@ local function buySupply(src,d,merged,orderId)
   delivery={facility=f.id,after_state=json.encode(st)}
  end
  if not delivery and type(d.facility)=='string' and d.facility~='' then
-  local f=row(d.facility);check(f and f.owner_type=='company' and biz:CanUseProperty(f.owner_id,who,f.plot,'farm') and stockValid(f),'Authorized company facility and linked chest required')
+  local f=row(d.facility);check(f and f.owner_type=='company' and authorized(src,f,prop:FarmBuilding(f.plot,f.id,who),'buySupply') and stockValid(f),'Authorized company facility and linked chest required')
   check(C.items[d.item].maxStack~=1,'Purchase personal tools separately')
   typ,owner,storage='company',f.owner_id,f.storage
  elseif not delivery then
@@ -420,7 +423,7 @@ local function action(src,a,d,score,workKey)
  if a=='slaughterSpawned' then
   local w=sessions[src];check(w and w.actor==who and w.phase=='spawning' and d.token==w.token,'No pending animal spawn')
   check(GetGameTimer()<=w.expires,'Animal spawn timed out')
-  local f=row(w.id);local b=f and current(src,f);check(b and not pending(w.id),'Facility unavailable')
+  local f=row(w.id);local b=f and current(src,f,'slaughter');check(b and not pending(w.id),'Facility unavailable')
   check(type(d.ids)=='table' and #d.ids==#w.points,'Incorrect number of networked animals')
   local seen={};local deadline=GetGameTimer()+4000
   for i,id in ipairs(d.ids) do
@@ -469,7 +472,7 @@ check(GetEntityModel(ped) == joaat(w.model), 'Animal model mismatch')
     )
 
     local f = row(w.id)
-    local b = f and current(src, f)
+    local b = f and current(src, f,'slaughter')
 
     check(b and not pending(w.id), 'Facility unavailable')
     check(near(src, b), 'Return to the slaughter facility')
@@ -535,7 +538,8 @@ end
   local w=sessions[src];check(w and w.phase==nil and w.actor==who and w.token==d.token,'Work session expired')
   local now=GetGameTimer();check(now<=w.expires,'Work session expired')
   local b=prop:FarmBuilding(w.plot,w.id,who);local f=row(w.id)
-  check(f and b and near(src,b) and authorized(src,f,b),'Return to facility')
+  check(f and b and near(src,b),'Return to facility')
+  local permitted,reason=authorized(src,f,b,w.action,w.data.crop);check(permitted,reason or 'Workplace permission changed')
   local elapsed=now-w.started
   if elapsed<300 then w.started=now;TriggerClientEvent(E..'workRound',src,{token=w.token,target=w.target,round=w.round,action=w.action});return end
   local phase=(elapsed%1800)/1800
@@ -570,11 +574,11 @@ end
   check(not row(b.id),'Already registered')
   local detail=prop:FarmBuilding(b.plot,b.id,who);check(detail and detail.owned,'Only a plot owner can register a facility')
   local typ,id='character',who
-  if type(d.company)=='string' and d.company~='' then typ,id='company',d.company;check(biz:CanUseProperty(id,who,b.plot,'farm'),'Company farm grant required') end
+  if type(d.company)=='string' and d.company~='' then typ,id='company',d.company;check(biz:FarmWorkplaceAccess(id,who,b.plot,b.id,'bind'),'Company farm registration permission required') end
   MySQL.insert.await('INSERT INTO ff_facilities(id,plot,owner_type,owner_id,kind,size,state) VALUES(?,?,?,?,?,?,?)',{b.id,b.plot,typ,id,b.kind,b.size,json.encode(R.new(b.kind,os.time()))})
   return view(src)
  end
- local f=row(b.id);check(f,'Register facility first');b=current(src,f)
+ local f=row(b.id);check(f,'Register facility first');b=current(src,f,a,d.crop)
  check(not locked(f.id),'Facility busy or pending transaction')
  local s=state(f)
  -- Keep the validated action snapshot stable for the five-round work session.
@@ -591,6 +595,8 @@ end
   return
  end
  if physical then farmWork(src,a,workKey or uuid()) end
+ -- Recheck after any asynchronous labour/stock validation, including a revoked duty or assignment.
+ local permitted,reason=authorized(src,f,b,a,d.crop);check(permitted,reason or 'Workplace permission changed')
  if a=='link' then
   check(biz:FarmStockValid(f.plot,f.owner_type,f.owner_id,d.storage),'Invalid stock chest')
   MySQL.update.await('UPDATE ff_facilities SET storage=? WHERE id=?',{d.storage,f.id})

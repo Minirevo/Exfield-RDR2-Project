@@ -69,11 +69,27 @@ function delivery(p,j){
  }else if(j.state==='loaning'){el('p','Equipment pickup pending. Visit the employer.',a);btn(b,'Collect equipment',()=>send('retry',{id:j.id}))}
  waypoint(b,j.employer);cancelJob(b,j);return a;
 }
+function companyWork(p){
+ const c=data.companyWork;
+ el('h2','My workplace assignments',p);
+ if(!c){el('p','You are not employed by a player-owned company.',p);return}
+ const a=article(p,c.company+' — '+c.rank,c.scoped?(c.onDuty?'On company duty':'Off duty'): 'Legacy company rank',cash(c.wage)+' per 10 paid minutes'),b=actions(a);
+ if(!c.scoped){el('p','Your employer has not enabled workplace-specific permissions for this rank.',p);return}
+ if(data.mode==='personal')btn(b,c.onDuty?'End company duty':'Enter company duty',()=>send(c.onDuty?'companyDutyEnd':'companyDutyStart'),!c.onDuty&&!!data.employment?.active);
+ for(const f of MarketWorkFilters.list(c.facilities)){
+  const state=f.kind==='field'?(f.dead?'Crop lost':!f.crop?'Empty field':f.growth>=1?'Ready to harvest':Math.round(Number(f.growth||0)*100)+'% grown · '+(Number(f.water||0)/3600).toFixed(1)+'h water'):f.kind==='well'?'Water source':(f.animals||0)+' animals · '+(f.species||'Empty')+' · '+Math.floor(f.products||0)+' products';
+  const x=article(p,f.name,state,f.entry.mode==='manual'?'Owner instruction: '+f.entry.task:f.entry.mode==='auto'?'Suggested next task: '+(f.suggested||'No urgent task'):'Free work');
+  el('p','Allowed: '+Object.keys(f.entry.actions||{}).join(', ')+(f.entry.crop?' · Plant '+f.entry.crop:'')+(f.storage?'':' · No linked storage'),x).className='meta';
+  const r=actions(x);btn(r,'Mark workplace',()=>send('workplaceMark',{id:f.id}));btn(r,'Open nearby workplace',()=>send('workplaceOpen',{id:f.id}));
+ }
+ if(!MarketWorkFilters.list(c.facilities).length)el('p','No workplaces assigned. Ask the owner to configure your rank.',p);
+}
 function employment(p){
  const e=data.employment||{};
  el('h2','My employment',p);
  if(e.unavailable){el('p','Employment unavailable; check the server migration.',p);return}
  const a=e.active;
+ if(data.companyWork){const c=article(p,data.companyWork.company+' — '+data.companyWork.rank,data.companyWork.onDuty?'On company duty':'Company employment');btn(actions(c),'My workplace assignments',()=>{tab='companyWork';render()});}
  if(a){
   const pay=Math.floor(Number(a.work_seconds||0)*Number(a.hourly||0)/3600)+Number(a.bonus||0);
   const x=article(p,a.name||a.employer,a.state==='active'?'On duty':'Settlement in progress',a.kind==='temporary'?(a.contract_units+' / '+a.quota+(a.freight?' deliveries · ':a.farm?' tasks · ':' units · ')+cash(a.reward)+' on completion'):(cash(pay)+' earned this shift · '+a.units+(a.freight?' deliveries completed':a.farm?' tasks completed':' units delivered')));
@@ -260,10 +276,10 @@ function manage(p){const a=article(p,'Create advertisement','Recruitment or a fu
 function applications(p){for(const a of data.applications){const x=article(p,a.name+' — '+a.title,a.message,a.state+(a.online?' · Player ID '+a.online:' · Offline')),b=actions(x);if(a.state==='pending'){btn(b,'Mark contacted',()=>send('application',{id:a.posting,character:a.character_id,decision:'contacted'}));btn(b,'Decline',()=>send('application',{id:a.posting,character:a.character_id,decision:'declined'}))}}el('p','Use the existing Business employee invitation workflow to hire applicants.',p)}
 function render(){if(!data)return;
  try {const p=$('content'),n=$('tabs');p.replaceChildren();n.replaceChildren();$('title').textContent=data.mode==='manage'?data.company.name+' employment':data.mode==='board'?data.boards[data.place].name:data.mode==='employer'?data.employers[data.place].name:'My work contracts';
- const personal=[['employment','My employment'],['employers','Find an employer'],['mine','Other active jobs ('+data.mine.length+')'],['marketWork','Market deliveries'],['employmentHistory','Employment history'],['history','Other job history']];
+ const personal=[['employment','My employment'],['companyWork','My workplace assignments'],['employers','Find an employer'],['mine','Other active jobs ('+data.mine.length+')'],['marketWork','Market deliveries'],['employmentHistory','Employment history'],['history','Other job history']];
  const tabs=data.mode==='manage'?[['manage','Advertisements'],['applications','Applications'],...personal]:data.mode==='personal'?personal:[['employers',data.mode==='employer'?'Available positions':'Find an employer'],['board','Other available work'],...personal.filter(t=>t[0]!=='employers')];
  if(!tabs.some(t=>t[0]===tab))tab=tabs[0][0];for(const [id,t] of tabs){const b=btn(n,t,()=>{tab=id;render()});if(id===tab)b.className='active'}
- ({employment,employers,employmentHistory,board,mine,marketWork,history,manage,applications})[tab](p);if(!p.children.length)el('p',tab==='mine'?'You have no active jobs.':'No entries yet.',p)
+ ({employment,companyWork,employers,employmentHistory,board,mine,marketWork,history,manage,applications})[tab](p);if(!p.children.length)el('p',tab==='mine'?'You have no active jobs.':'No entries yet.',p)
  }catch(e){console.error('[frontier_jobs] Render failed',e);const p=$('content');p.replaceChildren();el('p','Unable to display this tab. Refresh or clear filters below.',p);btn(p,'Reset filters and reload view',()=>{marketFilter={region:'',town:'',merchant:''};marketLabels={};tab='';send('refresh')});$('status').textContent='Employment display error: '+String(e.message||e)}
 }
 function close(){unlock();document.body.hidden=true;post('close').catch(()=>{})}

@@ -255,7 +255,7 @@ exports('FarmWorkplaceView',function(id,who,plot,fid)
 end)
 exports('CompanyDutyActive',function(who)
  if GetInvokingResource()~='frontier_jobs' then return false end
- return dutyActive(who,employee(who))==true
+ return ready and workplaceReady and dutyActive(who,employee(who))==true
 end)
 exports('CompanyWorkView',function(src)
  if GetInvokingResource()~='frontier_jobs' or not ready or not workplaceReady then return nil end

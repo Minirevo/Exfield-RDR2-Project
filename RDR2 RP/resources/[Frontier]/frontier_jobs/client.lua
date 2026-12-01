@@ -5,7 +5,7 @@ local farmToken,farmRequested
 local peds,blips,boards={},{},{}
 local attempts,spawnStatus={},{}
 local function radius(mode) return mode=='employer' and C.employerReach or C.reach end
-local routeTarget
+local routeTarget,workplaceTarget
 local function close()
  if ticket then TriggerServerEvent(E..'close',ticket) end
  ticket=nil;opened=false;requested=nil;SetNuiFocus(false,false);SendNUIMessage({type='close'})
@@ -97,10 +97,40 @@ RegisterNUICallback('waypoint',function(d,cb)
  if not ok then print('[frontier_jobs] GPS route failed: '..tostring(err)) end
  cb({ok=ok})
 end)
-RegisterNUICallback('clearRoute',function(_,cb)
- local ok=pcall(clearRoute);cb({ok=ok})
+RegisterNetEvent(E..'workplaceTarget',function(p,name)
+ if source~=65535 or not opened or type(p)~='table' then return end
+ local ok=pcall(function()
+  Citizen.InvokeNative(0x9E0AB9AAEE87CE28)
+  Citizen.InvokeNative(0x3D3D15AF7BCAAF83,joaat('COLOR_RED'),true,true)
+  Citizen.InvokeNative(0x64C59DD6834FA942,p.x+0.0,p.y+0.0,p.z+0.0,false)
+  Citizen.InvokeNative(0x4426D65E029A4DC0,true)
+  routeTarget=p;workplaceTarget={point=p,name=name,expires=GetGameTimer()+600000}
+ end)
+ if not ok then print('[frontier_jobs] Workplace GPS failed') end
 end)
-RegisterCommand('clearjobroute',function() pcall(clearRoute) end,false)
+RegisterNetEvent(E..'workplaceOpen',function(id)
+ if source~=65535 or not opened then return end
+ close();SetTimeout(150,function()TriggerEvent('frontier_farming:manageSign',id)end)
+end)
+CreateThread(function()
+ while true do
+  local w=workplaceTarget
+  if w and GetGameTimer()<w.expires then
+   local p=w.point;local v=GetEntityCoords(PlayerPedId())
+   if (v.x-p.x)^2+(v.y-p.y)^2<=10000 then
+    local a=math.rad(p.heading or 0);local corners={}
+    for i,c in ipairs({{-1,-1},{1,-1},{1,1},{-1,1}})do local x,y=c[1]*p.width/2,c[2]*p.length/2;corners[i]={x=p.x+x*math.cos(a)-y*math.sin(a),y=p.y+x*math.sin(a)+y*math.cos(a),z=p.z+.25} end
+    if type(DrawLine)=='function' then for i=1,4 do local f,t=corners[i],corners[i%4+1];DrawLine(f.x,f.y,f.z,t.x,t.y,t.z,225,184,78,220) end end
+    local label=CreateVarString(10,'LITERAL_STRING',w.name..' · '..math.floor(math.sqrt((v.x-p.x)^2+(v.y-p.y)^2))..' m')
+    SetTextScale(.32,.32);SetTextColor(255,221,150,255);SetTextCentre(true);DisplayText(label,.5,.79);Wait(0)
+   else Wait(250) end
+  else workplaceTarget=nil;Wait(500) end
+ end
+end)
+RegisterNUICallback('clearRoute',function(_,cb)
+ workplaceTarget=nil;local ok=pcall(clearRoute);cb({ok=ok})
+end)
+RegisterCommand('clearjobroute',function() workplaceTarget=nil;pcall(clearRoute) end,false)
 CreateThread(function()
  while true do
   if routeTarget then

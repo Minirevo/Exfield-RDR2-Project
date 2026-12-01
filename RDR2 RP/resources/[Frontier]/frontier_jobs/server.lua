@@ -223,6 +223,7 @@ local function view(src,v)
   local online={};for _,pl in pairs(core:GetPlayers()) do online[pl.frontierCharacterId]=pl.source end
   for _,a in ipairs(data.applications) do a.online=online[a.character_id] end
  end
+ data.companyWork=business:CompanyWorkView(src)
  data.employment=EmploymentV2.view(src,v)
  marketView(src,v,data)
  if sessions[src]==v and validView(src,v) then TriggerClientEvent(E..'view',src,data) end
@@ -282,6 +283,24 @@ local function post(src,v,d)
  return state=='cancelled' and 'Insufficient company funds. Posting not published.' or 'Posting published on employment boards.'
 end
 local function action(src,v,op,d)
+ if op=='companyDutyStart' or op=='companyDutyEnd' then
+  need(v.mode=='personal','Open My Jobs')
+  local ok,msg=business:CompanyDuty(src,op=='companyDutyStart');need(ok,msg);return msg
+ end
+ if op=='workplaceMark' or op=='workplaceOpen' then
+  local info=business:CompanyWorkView(src);need(info,'Company employment unavailable')
+  local selected
+  for _,f in ipairs(info.facilities or {})do if f.id==d.id then selected=f;break end end
+  need(selected,'Workplace no longer assigned')
+  if op=='workplaceMark' then TriggerClientEvent(E..'workplaceTarget',src,selected.point,selected.name);return 'Workplace marked.'
+  else
+   local p=selected.point;need(near(src,p,math.max(p.width,p.length)/2+C.reach),'Approach the marked workplace')
+   TriggerClientEvent(E..'workplaceOpen',src,selected.id);return 'Opening workplace.'
+  end
+ end
+ if op=='v2Start' or op=='acceptNpc' or op=='acceptTask' or op=='marketDeliver' then
+  need(not business:CompanyDutyActive(v.who),'End company duty first.')
+ end
  if op:sub(1,2)=='v2' then return EmploymentV2.action(src,v,op,d) end
  if op=='acceptNpc' or op=='acceptTask' then
   need(not EmploymentV2.isActive(v.who),'End your active duty first.')

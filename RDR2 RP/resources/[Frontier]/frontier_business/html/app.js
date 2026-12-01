@@ -35,7 +35,7 @@ function csubmit(p,t,b,a,d={},opts={}){return submit(p,t,a,()=>({company:b.id,..
 function tabs(p,items,current,change){let n=el('div',undefined,p,'subnav');for(const [k,t] of items)button(n,t,()=>change(k),{cls:k===current?'active':''});return n}
 function company(){return vals(state?.companies).find(b=>b.id===companyId)}
 function rights(b,k){return b.status==='active'&&(b.owner||!!b.rights?.[k])}
-function setTab(k){tab=k;render();const b=company();if(!b||pending)return;const data={trade:b.trade,stock:b.stock,history:b.logs};const perm={trade:'trade',stock:'stock',history:'logs'}[k];if(perm&&(b.owner||rights(b,perm))&&data[k]===undefined)act('ledgerSection',{company:b.id,section:k})}
+function setTab(k){tab=k;render();const b=company();if(!b||pending)return;const data={trade:b.trade,stock:b.stock,history:b.logs,workplaces:b.workplaces};const perm={trade:'trade',stock:'stock',history:'logs',workplaces:'ranks'}[k];if(perm&&(b.owner||rights(b,perm))&&data[k]===undefined)act('ledgerSection',{company:b.id,section:k})}
 function render(){
  if(!state)return;const root=$('content'),nav=$('nav'),ctx=$('context');root.replaceChildren();nav.replaceChildren();ctx.replaceChildren();
  if(state.fixture){mode='fixture';renderFixture(root,state.fixture,nav,ctx);lock();return}
@@ -43,17 +43,17 @@ function render(){
  if(companyId===null||(companyId!==''&&!companies.some(b=>b.id===companyId)))companyId=companies[0]?.id||'';
  const b=company();const options=[['','Personal'],...companies.map(c=>[c.id,c.name+(c.status==='active'?'':' · '+c.status)])];
  const picker=select(ctx,'Working as',options,companyId);picker.onchange=()=>{companyId=picker.value;tab='overview';render()};
- let pages=b?[['overview','Overview'],['finance','Finances'],['employees','Employees & ranks'],['recruitment','Employment & recruitment'],['ownership','Ownership & votes'],['property','Properties'],['stock','Storage'],['trade','Trade'],['licenses','Licenses'],['receipts','Receipts'],['history','Activity log']]:[['overview','Personal overview'],['licenses','Personal licenses'],['receipts','Personal receipts'],['orders','Purchases']];
+ let pages=b?[['overview','Overview'],['finance','Finances'],['employees','Employees & ranks'],['recruitment','Employment & recruitment'],['ownership','Ownership & votes'],['property','Properties'],...(b.owner?[['workplaces','Workplaces & assignments']]:[]),['stock','Storage'],['trade','Trade'],['licenses','Licenses'],['receipts','Receipts'],['history','Activity log']]:[['overview','Personal overview'],['licenses','Personal licenses'],['receipts','Personal receipts'],['orders','Purchases']];
  pages.push(['inbox','Invitations'],['registry','Government registry']);
  if(!pages.some(([k])=>k===tab))tab='overview';
  const groups=b?[
  ['Company',['overview','finance','employees','recruitment','ownership']],
- ['Operations',['property','stock','trade']],
+ ['Operations',['property','workplaces','stock','trade']],
  ['Records',['licenses','receipts','history']],
  ['Registry',['inbox','registry']]
  ]:[['Personal',['overview','licenses','receipts','orders']],['Registry',['inbox','registry']]];
  for(const [label,keys] of groups){const group=el('section',undefined,nav,'ledger-nav-group');el('small',label,group);for(const k of keys){const item=pages.find(p=>p[0]===k);if(item)button(group,item[1],()=>setTab(k),{cls:k===tab?'active':''})}}
- const handlers={overview:overview,finance:finance,employees:employees,recruitment:recruitment,ownership:ownership,property:property,stock:stock,trade:trade,licenses:licenses,receipts:receipts,history:history,orders:orders,inbox:inbox,registry:registry};
+ const handlers={overview:overview,finance:finance,employees:employees,recruitment:recruitment,ownership:ownership,property:property,workplaces:workplaces,stock:stock,trade:trade,licenses:licenses,receipts:receipts,history:history,orders:orders,inbox:inbox,registry:registry};
  handlers[tab](root,b);lock();
 }
 function overview(p,b){
@@ -93,6 +93,31 @@ function employees(p,b){intro(p,'Employees & ranks','Employment is voluntary, an
 }
 function ownership(p,b){intro(p,'Ownership & votes','Company ownership is independent from employee ranks.');let s=panel(p,'Shareholders');for(const v of vals(b.shares))row(s,v.character_id,(Number(v.units)/100).toFixed(2)+'%');s=panel(p,'Open proposals');for(const v of vals(b.proposals)){let d=decode(v.payload),r=row(s,label(v.kind),Object.entries(d).filter(([k])=>['amount','limit','daily','mode','reserve','units','target'].includes(k)).map(([k,x])=>k+': '+(['amount','limit','reserve'].includes(k)?money(x):x)).join(' · '));if(b.owner&&b.status==='active'&&v.kind!=='share')csubmit(r,'Approve',b,'vote',{id:v.id})}if(!vals(b.proposals).length)empty(s,'No open proposals.');
  if(b.owner&&b.status==='active'){s=panel(p,'Sell shares');let target=field(s,'Buyer player ID','number'),units=field(s,'Percentage to sell','number'),price=field(s,'Total sale price (USD)','number');csubmit(s,'Offer shares',b,'share',()=>({target:number(target),units:amount(units),amount:amount(price)}));s=panel(p,'Company closure');hint(s,'Closure requires shareholder approval. Operations stop and the recovery period begins.');button(s,'Propose closure',()=>{if(window.confirm('Propose closing this company?'))act('close',{company:b.id})},{cls:'danger',action:true})}
+}
+let workplaceRank='',workplaceId='';
+function workplaces(p,b){
+ intro(p,'Workplaces & assignments','Scope each rank to individual registered company fields, enclosures and wells. Names are shared across ranks.');
+ if(b.workplaces===undefined){csubmit(panel(p,'Workplace data'),'Load workplaces',b,'ledgerSection',{section:'workplaces'});return}
+ if(!b.workplaceReady){empty(p,'Apply business migration 005_workplaces.sql.');return}
+ const list=vals(b.workplaces),ranks=vals(b.ranks);if(!list.length){empty(p,'No registered company farms on granted properties. Register facilities through the farm menu first.');return}
+ if(!ranks.length){empty(p,'Create employee ranks first.');return}
+ const top=panel(p,'Position and workplace');if(!ranks.some(r=>r.id===workplaceRank))workplaceRank=ranks[0].id;if(!list.some(f=>f.id===workplaceId))workplaceId=list[0].id;
+ const rank=select(top,'Employee rank',ranks.map(r=>[r.id,r.name]),workplaceRank);rank.onchange=()=>{workplaceRank=rank.value;render()};
+ const fsel=select(top,'Workplace',list.map(f=>[f.id,f.name]),workplaceId);fsel.onchange=()=>{workplaceId=fsel.value;render()};
+ const f=list.find(f=>f.id===workplaceId),r=ranks.find(r=>r.id===workplaceRank),policy=b.workplacePolicies?.[r.id],entry=policy?.facilities?.[f.id];
+ const n=field(top,'Workplace name','text',f.name);csubmit(top,'Save workplace name',b,'workplaceName',()=>({facility:f.id,name:n.value.trim()}));
+ hint(top,f.point.plotName+' · '+f.kind+' · '+(f.crop||f.species||'Empty')+' · '+f.point.x.toFixed(1)+', '+f.point.y.toFixed(1));
+ if(!decode(r.rights).farm)hint(top,'This rank also needs the general Farming permission. Workplace access never overrides it.');
+ if(!policy){hint(top,'Legacy rank: all company farm facilities allowed under existing property grants. Enabling scope denies all fields until explicitly assigned.');button(top,'Enable scoped access',()=>{if(confirm('Enable scoped access? Existing employees lose access to unassigned fields.'))act('workplaceEnable',{company:b.id,rank:r.id})},{action:true});return}
+ const summary=panel(p,'Assigned workplaces');for(const v of list){const a=policy.facilities?.[v.id],rowEl=row(summary,v.name,a?.allowed?Object.keys(a.actions||{}).join(', ')+' · '+a.mode:'Not assigned');button(rowEl,'Edit',()=>{workplaceId=v.id;render()})}
+ const edit=panel(p,'Permissions — '+f.name),allow=check(edit,'Allow this workplace',!!entry?.allowed);
+ const actionNames={field:['plant','water','fertilize','harvest','clearCrop','fertilizer'],livestock:['water','feed','collect','manure','trainHorse','slaughter'],chicken:['water','feed','collect','manure','slaughter'],well:['fill']};
+ const grid=el('div',undefined,edit,'checks'),checks={};for(const k of actionNames[f.kind]||[])checks[k]=check(grid,k,entry?.actions?.[k]);
+ const mode=select(edit,'Assignment style',[['free','Free work'],['auto','Automatic suggestions'],['manual','Manual instruction (only this action)']],entry?.mode||'free');
+ const task=select(edit,'Manual task',(actionNames[f.kind]||[]).map(k=>[k,label(k)]),entry?.task||'');
+ const crop=f.kind==='field'?field(edit,'Required crop when planting (optional crop ID)','text',entry?.crop||''):null;
+ hint(edit,'Manual instructions are standing orders until changed. Automatic suggestions do not override permissions. Workers use linked stock through farm actions; withdrawal remains a separate rank right.');
+ csubmit(edit,'Save permissions & work instruction',b,'workplaceSave',()=>({rank:r.id,facility:f.id,allowed:allow.checked,actions:Object.fromEntries(Object.entries(checks).map(([k,v])=>[k,v.checked])),mode:mode.value,task:task.value,crop:crop?.value.trim()||''}));
 }
 function property(p,b){
  intro(p,'Properties','Grant the company usage rights on land you personally own. The company does not acquire the property.');

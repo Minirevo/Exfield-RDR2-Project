@@ -6,7 +6,15 @@ function farmTheme(kind,title,sub){const main=document.querySelector('main');mai
 function human(v){return String(v||'').replaceAll('_',' ').replace(/^./,c=>c.toUpperCase())}
 function send(action,extra={}){fetch('https://'+GetParentResourceName()+'/farmAction',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,data:{id:selected,...extra}})}).catch(()=>{$('notice').textContent='Request failed'})}
 function el(tag,text,parent){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(parent)parent.append(n);return n}
-function button(parent,text,action,extra){const b=el('button',text,parent);b.onclick=()=>send(action,typeof extra==='function'?extra():extra)}
+function restriction(f,action,crop){
+ const w=f?.workplace;if(!w?.scoped||['open','openFacility','cancelWork'].includes(action))return '';
+ if(!w.onDuty)return 'Enter company duty in My Jobs';
+ if(!w.entry?.actions?.[action])return 'Not permitted by your rank';
+ if(w.entry.mode==='manual'&&w.entry.task!==action)return 'Follow the owner’s current instruction';
+ if(action==='plant'&&w.entry.crop&&crop&&w.entry.crop!==crop)return 'Plant '+w.entry.crop;
+ return '';
+}
+function button(parent,text,action,extra){const b=el('button',text,parent);const f=(data?.facilities||[]).find(v=>v.building.id===selected);const denied=restriction(f,action);b.disabled=!!denied;b.title=denied;b.onclick=()=>send(action,typeof extra==='function'?extra():extra);return b}
 function select(parent,options){const s=el('select',null,parent);for(const [k,v] of options){const o=el('option',v,s);o.value=k}return s}
 
 function stockQty(f,id){return Number(f.counts?.[id]||0)}
@@ -23,7 +31,7 @@ function actionPanel(parent,f,title,action,{tool=null,item=null,required=0,extra
  const update=(id=item,n=required,valid=condition,why=reason)=>{
   const has=id?stockQty(f,id):0;
   if(line){line.textContent=nameOf(id)+': '+has+' / '+n+' in linked chest'+(has<n?' · missing '+(n-has):'');line.className=has>=n?'good':'bad'}
-  const issue=chest&&!f.stockAvailable?'Link a valid stock chest first':!valid?why:tool&&!data.tools?.[tool]?'Required tool missing':id&&has<n?'Not enough stock':'';
+  const issue=restriction(f,action,action==='plant'?id?.replace('farm_seed_',''):null)||(chest&&!f.stockAvailable?'Link a valid stock chest first':!valid?why:tool&&!data.tools?.[tool]?'Required tool missing':id&&has<n?'Not enough stock':'');
   msg.textContent=issue;btn.disabled=Boolean(issue);
  };
  update();return {panel,update,btn};
@@ -91,12 +99,13 @@ function breeding(parent,v,b){
 function render(){
  const list=data.facilities||[];const tabs=$('tabs'),root=$('content');tabs.hidden=false;tabs.replaceChildren();root.replaceChildren();$('pages').replaceChildren();$('pages').hidden=true;
  if(!list.some(v=>v.building.id===selected))selected=list[0]?.building.id;
- for(const f of list){const b=el('button',f.building.size+' '+f.building.kind,tabs);b.onclick=()=>{selected=f.building.id;render()};b.setAttribute('aria-pressed',String(f.building.id===selected))}
+ for(const f of list){const b=el('button',f.workplace?.name||f.building.size+' '+f.building.kind,tabs);b.onclick=()=>{selected=f.building.id;render()};b.setAttribute('aria-pressed',String(f.building.id===selected))}
  const f=list.find(v=>v.building.id===selected);if(!f){farmTheme('field','Farm management','Completed facilities near you');el('p','No authorized completed farm facilities nearby.',root);return}
- const b=f.building;farmTheme(b.kind,b.kind==='field'?'Field ledger':b.kind==='well'?'Water supply':'Livestock ledger',human(b.size)+' '+human(b.kind)+' · nearby facility');el('h2',human(b.size)+' '+human(b.kind),root);
+ const b=f.building;farmTheme(b.kind,b.kind==='field'?'Field ledger':b.kind==='well'?'Water supply':'Livestock ledger',human(b.size)+' '+human(b.kind)+' · nearby facility');el('h2',f.workplace?.name||human(b.size)+' '+human(b.kind),root);
  if(f.unbound){button(root,'Register personally','bind');el('label','Or company ID with farm grant',root);const i=el('input',null,root);button(root,'Register company','bind',()=>({company:i.value.trim()}));return}
  const ownerLine=el('small',human(f.ownerType)+' · '+f.owner,root);ownerLine.className='farm-ref';const ref=el('small',' · Facility '+b.id,root);ref.className='farm-ref';
  const v=f.state;const field=b.kind==='field',animals=b.kind==='livestock'||b.kind==='chicken',horse=v.species==='horse';
+ if(f.workplace?.scoped){const w=f.workplace;el('p',(!w.onDuty?'Off duty — read only':w.entry.mode==='manual'?'Owner instruction: '+human(w.entry.task):w.entry.mode==='auto'?'Automatic priorities · see My Jobs':'Free work within assigned permissions')+(w.entry.crop?' · Plant '+human(w.entry.crop):''),root).className='farm-ref';}
  const labels=field?['Overview','Cultivation','Supplies','Harvest','Settings']:animals?['Overview','Animals','Supplies','Breeding','Production',...(horse?['Training','Sales']:[]),'Settings']:['Overview','Work','Settings'];
  const pgs=pages(root,b.id,labels);const overview=pgs.Overview,settings=pgs.Settings;
  const storage=el('section',null,settings);el('h2','Linked storage',storage);const s=select(storage,(f.stocks||[]).map(v=>[v.id,v.name]));s.value=f.storage||'';button(storage,'Link chest','link',()=>({storage:s.value}));if(f.storage)button(storage,'Unlink chest','unlink');el('p',(f.stocks||[]).find(x=>x.id===f.storage)?.name||f.storage||'No chest linked',storage);el('small','Tools go in personal inventory. Supplies and harvested goods use this chest.',storage);
@@ -123,7 +132,7 @@ function render(){
   const units=data.capacity[b.size];
   el('p',v.crop&&!v.dead&&v.growth>=1?'Ready to harvest.':'No mature crop ready.',pgs.Harvest);
   if(!v.crop){
-   const c=select(work,Object.keys(data.crops).map(k=>[k,k]));
+   const c=select(work,Object.keys(data.crops).filter(k=>!f.workplace?.entry?.crop||f.workplace.entry.crop===k).map(k=>[k,k]));
    const a=actionPanel(work,f,'Plant entire field','plant',{tool:'hoe',item:'farm_seed_'+c.value,required:units,extra:()=>({crop:c.value}),output:'Plants all '+units+' seed positions in one operation.'});
    c.onchange=()=>a.update('farm_seed_'+c.value,units,true);
   }else if(v.dead){actionPanel(work,f,'Clear dead crops','clearCrop',{tool:'hoe',chest:false})}
@@ -177,7 +186,7 @@ function render(){
    const update=()=>{qty.max=v[sex.value];const q=Number(qty.value);a.update(null,0,Number.isInteger(q)&&q>=1&&q<=v[sex.value],'Select 1–'+v[sex.value]+' adult '+sex.value+' animals')};qty.oninput=update;sex.onchange=update;update();
   }
  }else actionPanel(work,f,'Fill well water','fill',{tool:'bucket',output:'Deposits 10 farm water units into linked chest.'});
- const release=el('button','Release empty facility',settings);release.className='danger';release.onclick=()=>{if(confirm('Release this empty facility?'))send('release')}
+ const release=el('button','Release empty facility',settings);release.className='danger';release.disabled=!!restriction(f,'release');release.onclick=()=>{if(confirm('Release this empty facility?'))send('release')}
 }
 window.addEventListener('message', e => {
     const d = e.data;
