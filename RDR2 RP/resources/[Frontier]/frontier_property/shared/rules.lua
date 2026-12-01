@@ -58,3 +58,18 @@ function R.buildingAt(s,p,c)
     end
     return best
 end
+
+function R.fenceNext(p,length)
+ local a=math.rad(p.heading or 0)
+ return {x=p.x+math.cos(a)*length,y=p.y+math.sin(a)*length,z=p.z,heading=p.heading or 0}
+end
+function R.snapFence(p,neighbors,length,tolerance)
+ local best,dist
+ for _,n in ipairs(neighbors or {})do
+  for _,sign in ipairs({-1,1})do
+   local candidate=R.fenceNext(n,length*sign);local d=R.distance(candidate,p)
+   if d<=tolerance and (not dist or d<dist) then best,dist=candidate,d end
+  end
+ end
+ return best
+end

@@ -83,7 +83,7 @@ function request(src,action,d)
                 if not s.furniture[p.fid] then return end
                 if f.station and (GetResourceState('frontier_production')~='started' or exports.frontier_production:StationBound(p.fid)) then return notice(src,'Release production station first.') end
                 s.furniture[p.fid]=furniture;save();notice(src,'Furniture moved.')
-            else queue({kind='furniture',actor=id,src=src,sid=s.id,fid=uuid(),item=p.item,furniture=furniture,physical=true}) end
+            else queue({kind='furniture',actor=id,src=src,sid=s.id,fid=uuid(),item=p.item,furniture=furniture,physical=true,repeatPlace=d.repeatPlace==true and f.snapLength~=nil}) end
             return
         end
         local e=C.Exteriors[p.exterior]; local i=nil

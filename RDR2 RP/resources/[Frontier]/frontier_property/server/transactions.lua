@@ -97,6 +97,10 @@ function process(j)
         if j.physical then s.furniture=s.furniture or {};s.furniture[j.fid]=j.furniture
         else s.buildings[j.bid].furniture[j.fid]=j.furniture end
         finishJob(j,'Furniture placed.')
+        if j.repeatPlace and j.src and cid(j.src)==j.actor and allowed(s,j.actor,'furnish') and C.Furniture[j.item].snapLength then
+            local origin=R.fenceNext(j.furniture,C.Furniture[j.item].snapLength)
+            if close(j.src,origin,C.PlacementDistance) and R.distance(s,origin)<=s.radius then beginPreview(j.src,s,nil,nil,nil,'furniture',nil,j.item,origin) end
+        end
     elseif j.kind=='removeFurniture' then
         local ok,err=item(j,true,'return',j.item,1)
         if ok then if j.physical then s.furniture[j.fid]=nil else s.buildings[j.bid].furniture[j.fid]=nil end; finishJob(j,'Furniture returned to inventory.')

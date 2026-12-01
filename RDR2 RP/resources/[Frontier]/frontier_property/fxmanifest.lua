@@ -12,4 +12,5 @@ files { 'html/index.html','html/style.css','html/app.js' }
 
 -- Shared ledger navigation bridge.
 dependency 'frontier_ui'
+dependency 'frontier_interaction'
 client_script '@frontier_ui/bridge.lua'

@@ -136,7 +136,7 @@ RegisterNetEvent(E..'preview',function(d)
         handles[n]=handle
         if n==1 and q.ground and not q.terrain then local actual=GetEntityCoords(handle);o.z=actual.z-(part.z or 0) end
     end
-    preview={handle=handles[1],handles=handles,parts=parts,x=o.x,y=o.y,z=o.z,heading=o.heading or 0,mode=d.mode,claim=d.claim,blockers=d.blockers,radius=d.radius,furniture=d.furniture}
+    preview={handle=handles[1],handles=handles,parts=parts,x=o.x,y=o.y,z=o.z,heading=o.heading or 0,mode=d.mode,claim=d.claim,blockers=d.blockers,radius=d.radius,furniture=d.furniture,snapLength=d.snapLength,snaps=d.snaps or {},repeatPlace=d.mode=='furniture' and d.snapLength~=nil,snapEnabled=d.snapLength~=nil}
     notice('Placement: arrows move, PageUp/Down height, Q/R rotate, Enter confirm, Esc cancel.')
 end)
 RegisterNUICallback('menuReady',function(d,cb)
@@ -174,10 +174,10 @@ local function nearest()
     end
     return best
 end
-local function interact()
+local function interact(target)
     if focused or preview or IsNuiFocused() then return end
     if interior then action('interior'); return end
-    local d=nearest()
+    local d=target or nearest()
     if d then
         if d.action=='farmManage' then TriggerEvent('frontier_farming:manageSign',d.bid) elseif d.action=='production' then TriggerEvent('frontier_production:stationOpen',d.sid,d.bid) elseif d.action=='wagonBench' then TriggerEvent('frontier_logistics:bench',d.sid,d.bid) else action(d.action,{sid=d.sid,bid=d.bid}) end
         return
@@ -185,7 +185,31 @@ local function interact()
     local p=GetEntityCoords(PlayerPedId())
     for _,s in ipairs(C.Shops) do if atShop(p,s) then action('shop'); return end end
 end
-RegisterCommand('propertymenu',interact,false)
+RegisterCommand('propertymenu',function()interact()end,false)
+AddEventHandler('frontier_interaction:property',function(d)
+    if type(d)=='table' and d.shop then action('shop') else interact(d) end
+end)
+local promptNames={camp={'Settlement ledger','Manage land and construction','camp'},chest={'Camp storage','Open settlement chest','storage'},storageFixture={'Storage chest','Open inventory','storage'},fixture={'Sales counter','Browse goods','shop'},farmManage={'Farm facility','Manage crops or animals','farm'},production={'Production station','Craft and manage orders','production'},wagonBench={'Wagon bench','Wagon construction','wagon'},site={'Construction site','Deliver materials and build','site'}}
+CreateThread(function()
+ while true do
+  local list={}
+  if not focused and not pendingMenu and not preview and not IsNuiFocused() then
+   local pos=GetEntityCoords(PlayerPedId())
+   if interior then list[1]={id='interior',x=pos.x,y=pos.y,z=pos.z,range=3,label='Building interior',detail='Manage or exit',event='frontier_interaction:property',data={action='interior'},icon='camp'}
+   else
+    for _,o in pairs(objects)do
+     local d=o.data;local p=o.actual or vector3(d.x,d.y,d.z);local n=promptNames[d.action]
+     if n and #(pos-p)<=(d.interaction or C.InteractionDistance)+1 then
+      list[#list+1]={id=d.key,x=p.x,y=p.y,z=p.z,range=d.interaction or C.InteractionDistance,label=d.label or n[1],detail=n[2],event='frontier_interaction:property',data=d,icon=n[3]}
+     end
+    end
+    for i,shop in ipairs(C.Shops)do if atShop(pos,shop) then list[#list+1]={id='shop'..i,x=shop.x,y=shop.y,z=shop.z,range=C.ShopDistance,label=shop.name,detail='Browse supplies',event='frontier_interaction:property',data={shop=true},icon='shop'} end end
+   end
+  end
+  exports.frontier_interaction:Block(preview~=nil)
+  exports.frontier_interaction:Publish(list);Wait(150)
+ end
+end)
 local function hint(msg)
     local str=CreateVarString(10,'LITERAL_STRING',msg)
     SetTextScale(0.32,0.32); SetTextColor(255,255,255,255); SetTextCentre(true)
@@ -208,7 +232,7 @@ CreateThread(function()
                     SetEntityCollision(o.handle,true,true)
                 end
             end
-            if d then o.data.action=d.action;o.data.interaction=d.interaction end
+            if d then o.data.action=d.action;o.data.interaction=d.interaction;o.data.label=d.label end
             if not d or not DoesEntityExist(o.handle) or d.model~=o.data.model or d.x~=o.data.x or d.y~=o.data.y or d.z~=o.data.z or d.heading~=o.data.heading then remove(o.handle); objects[key]=nil end
         end
         for key,d in pairs(wanted) do
@@ -239,7 +263,7 @@ CreateThread(function()
         for id,b in pairs(markers) do if not mk[id] then RemoveBlip(b); markers[id]=nil end end
     end
 end)
-local keys={interact=0xCEFD9220,left=0xA65EBAB4,right=0xDEB34313,up=0x6319DB71,down=0x05CA7C52,
+local keys={left=0xA65EBAB4,right=0xDEB34313,up=0x6319DB71,down=0x05CA7C52,
     raise=0x446258B6,lower=0x3C3DD371,rotateL=0xDE794E3E,rotateR=0xE30CD707,confirm=0xC7B5340A,cancel=0x156F7119}
 local function adjust(k)
     local p=preview; if not p then return end
@@ -251,6 +275,9 @@ local function adjust(k)
     elseif k=='right' then p.x=p.x+math.cos(h)*step;p.y=p.y+math.sin(h)*step
     elseif k=='raise' then p.z=p.z+0.05 elseif k=='lower' then p.z=p.z-0.05
     elseif k=='rotateL' then p.heading=(p.heading-1.5)%360 elseif k=='rotateR' then p.heading=(p.heading+1.5)%360 end
+    if p.snapEnabled and p.snapLength and (k=='up' or k=='down' or k=='left' or k=='right') then
+        local snap=R.snapFence(p,p.snaps,p.snapLength,.25);if snap then p.x,p.y,p.z,p.heading=snap.x,snap.y,snap.z,snap.heading end
+    end
     for n,h in ipairs(p.handles) do local q=R.transform(p,p.parts[n]);SetEntityCoordsNoOffset(h,q.x,q.y,q.z,false,false,false);SetEntityRotation(h,0.0,0.0,q.heading+0.0,2,false) end
 end
 for _,k in ipairs({'up','down','left','right','raise','lower','rotateL','rotateR'}) do
@@ -269,11 +296,13 @@ end
 local function confirm()
     local p=preview;if not p then return end
     if not validPreview(p) then notice('Invalid placement.'); return end
-    local d={x=p.x,y=p.y,z=p.z,heading=p.heading}
+    local d={x=p.x,y=p.y,z=p.z,heading=p.heading,repeatPlace=p.repeatPlace==true}
     cancel(false);action('place',d)
 end
 RegisterCommand('property_confirm',confirm,false)
 RegisterCommand('property_cancel',function() cancel(true) end,false)
+RegisterCommand('propertysnap',function() if preview then preview.snapEnabled=not preview.snapEnabled;notice(preview.snapEnabled and 'Fence snap enabled' or 'Fence snap disabled') end end,false)
+RegisterCommand('propertyrepeat',function() if preview and preview.mode=='furniture' then preview.repeatPlace=not preview.repeatPlace;notice(preview.repeatPlace and 'Repeat placement enabled' or 'Repeat placement disabled') end end,false)
 CreateThread(function()
     while true do
         Wait(0)
@@ -285,14 +314,8 @@ CreateThread(function()
             DisableControlAction(0,keys.confirm,true); DisableControlAction(0,keys.cancel,true)
             if IsDisabledControlJustPressed(0,keys.confirm) then confirm()
             elseif IsDisabledControlJustPressed(0,keys.cancel) then cancel(true) end
-            if preview then hint((validPreview(preview) and 'VALID' or 'INVALID')..' | Arrows move | Enter confirm | Esc cancel') end
-        elseif not focused and not IsNuiFocused() then
-            local d=nearest(); local shop=false;local p=GetEntityCoords(PlayerPedId())
-            if not d and not interior then for _,s in ipairs(C.Shops) do if atShop(p,s) then shop=true;break end end end
-            if d or interior or shop then
-                hint(interior and '[E] Interior / exit' or '[E] '..(d and (d.action=='farmManage' and 'Manage farm facility' or d.action=='production' and 'Manage production station' or d.action=='chest' and 'Open chest' or d.action=='storageFixture' and 'Open chest' or d.action=='fixture' and 'Sales counter' or d.action) or 'General store'))
-                if IsControlJustPressed(0,keys.interact) then interact() end
-            end
+            if preview then hint((validPreview(preview) and 'VALID' or 'INVALID')..' | Arrows move | Q/R rotate | Enter confirm | Esc cancel'..(preview.snapLength and ' | /propertysnap · /propertyrepeat' or '')) end
+        else Wait(100)
         end
     end
 end)

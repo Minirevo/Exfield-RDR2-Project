@@ -11,7 +11,7 @@ function world(src)
             if R.distance(p,s)<=s.radius+C.StreamDistance then
                 data.claims[#data.claims+1]=public(s)
                 if R.distance(p,s)<=C.StreamDistance then
-                    obj(sid..'fire',C.Camp.fire,s.x,s.y,s.z,0,'camp',sid,nil,true)
+                    obj(sid..'fire',C.Camp.fire,s.x,s.y,s.z,0,'camp',sid,nil,true);data.objects[#data.objects].label=s.name
                     obj(sid..'tent',C.Camp.tent,s.x-3,s.y,s.z,0,nil,sid,nil,true)
                     obj(sid..'chest',C.Camp.chest,s.x+2,s.y,s.z,0,'chest',sid,nil,true)
                 end
@@ -22,11 +22,11 @@ function world(src)
                             local q=R.transform(b,part)
                             obj(bid..':'..n,q.model,q.x,q.y,q.z,q.heading,part.farmSign and 'farmManage' or nil,sid,bid,false)
                             local o=data.objects[#data.objects];o.terrain=q.terrain;o.anchorZ=q.anchorZ;o.offsetZ=q.offsetZ
-                            if part.farmSign then o.interaction=2.5 end
+                            if part.farmSign or (e.farm=='well' and n==1) then o.interaction=2.5;o.action='farmManage';o.label=e.label end
                         end end
-                    else obj(bid,C.Camp.site,b.x,b.y,b.z,b.heading,'site',sid,bid,true) end
+                    else obj(bid,C.Camp.site,b.x,b.y,b.z,b.heading,'site',sid,bid,true);data.objects[#data.objects].label=C.Exteriors[b.exterior].label..' · construction' end
                 end end
-                for fid,f in pairs(s.furniture or {}) do if R.distance(p,f)<=C.StreamDistance then obj(fid,C.Furniture[f.item].model,f.x,f.y,f.z,f.heading,f.item=='property_storage' and 'storageFixture' or f.item=='property_counter' and 'fixture' or C.Furniture[f.item].station and 'production' or f.item=='property_wagon_bench' and 'wagonBench' or nil,sid,fid,false) end end
+                for fid,f in pairs(s.furniture or {}) do if R.distance(p,f)<=C.StreamDistance then obj(fid,C.Furniture[f.item].model,f.x,f.y,f.z,f.heading,f.item=='property_storage' and 'storageFixture' or f.item=='property_counter' and 'fixture' or C.Furniture[f.item].station and 'production' or f.item=='property_wagon_bench' and 'wagonBench' or nil,sid,fid,false);data.objects[#data.objects].label=C.Furniture[f.item].name end end
             end
         end end
     elseif v and v.actor==cid(src) then

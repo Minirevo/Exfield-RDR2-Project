@@ -277,3 +277,17 @@ for kind,t in pairs(gatheringTools) do
  end
 end
 PropertyConfig.Tools.gather_bait={name='Fishing bait',grams=20,price=5}
+
+-- Property V2 decoration kits. New asset models require live streaming/collision checks.
+PropertyConfig.Furniture.property_fence_cattle={name='Cattle fence',category='Fences & boundaries',model='p_fence_cattle01x',grams=5000,slots=0,price=350,value=350,snapLength=4}
+PropertyConfig.Furniture.property_fence_chicken={name='Low poultry fence',category='Fences & boundaries',model='p_chickenfence01x',grams=2500,slots=0,price=180,value=180,snapLength=1.75}
+PropertyConfig.Furniture.property_barrel={name='Wooden barrel',category='Outdoor decoration',model='p_barrel03x',grams=3500,slots=0,price=350,value=350}
+PropertyConfig.Furniture.property_crate={name='Wooden crate',category='Outdoor decoration',model='p_crate03x',grams=3000,slots=0,price=250,value=250}
+PropertyConfig.Furniture.property_hay={name='Hay pile',category='Ranch decoration',model='p_haypile_wag01x',grams=3000,slots=0,price=250,value=250}
+PropertyConfig.Furniture.property_sign={name='Standing sign',category='Outdoor decoration',model='p_sandwichboard01x',grams=2000,slots=0,price=300,value=300}
+PropertyConfig.Furniture.property_lantern={name='Lantern',category='Small furniture',model='p_lantern05x',grams=800,slots=0,price=250,value=250}
+PropertyConfig.Furniture.property_shelf={name='Wooden shelf',category='Interior furniture',model='p_shelf01x',grams=5000,slots=0,price=900,value=900}
+PropertyConfig.Furniture.property_bench={name='Wooden bench',category='Interior furniture',model='p_bench01x',grams=4000,slots=0,price=700,value=700}
+PropertyConfig.Furniture.property_outdoor_table={name='Outdoor work table',category='Outdoor decoration',model='mp005_p_mp_tableplank04x',grams=7000,slots=0,price=1600,value=1600}
+PropertyConfig.Furniture.property_tent_shelter={name='Canvas shelter',category='Utility structures',model='mp001_p_mp_tent_leento03x',grams=6000,slots=0,price=1800,value=1800}
+PropertyConfig.Furniture.property_tent_fire={name='Campfire decoration',category='Outdoor decoration',model='p_campfiredirt01x',grams=2000,slots=0,price=300,value=300}
