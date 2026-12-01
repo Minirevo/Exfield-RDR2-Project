@@ -86,7 +86,7 @@ local function checkout(src,s)
   a=L.employmentLease(s.id)
  end
  L.check(a and a.worker==s.worker,'Company lease unavailable')
- local w=L.wagon(a.wagon_id);L.check(w,'Company wagon unavailable')
+ local w=L.wagon(a.wagon_id);L.check(w and w.owner_type=='employment' and w.owner_id==s.id,'Company wagon unavailable or no longer leased')
  if w.state=='stored' then L.deploy(src,w);return 'Company wagon deployment requested. Wait for registration.' end
  return 'Company wagon already deployed. Mark its location or retry spawn.'
 end
@@ -119,7 +119,7 @@ function L.employmentAction(src,action)
  local s,why=assignment(src);L.check(s,why)
  if action=='checkout' then return checkout(src,s) end
  local a=L.employmentAuthorized(src,s.id);L.check(a,'Collect your company wagon first')
- local w=L.wagon(a.wagon_id);L.check(w,'Company wagon unavailable')
+ local w=L.wagon(a.wagon_id);L.check(w and w.owner_type=='employment' and w.owner_id==s.id,'Company wagon unavailable or no longer leased')
  local c=currentFreight(a)
  if action=='retryCompany' then return L.retrySpawn(src,w) end
  if action=='recoverCompany' then

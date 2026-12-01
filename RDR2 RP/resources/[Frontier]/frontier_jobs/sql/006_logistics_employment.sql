@@ -3,7 +3,8 @@ ALTER TABLE fl_wagons MODIFY owner_type ENUM('character','company','employment')
 ALTER TABLE fl_contracts MODIFY carrier_type ENUM('character','company','employment') NULL;
 ALTER TABLE fl_contracts ADD COLUMN IF NOT EXISTS employment_started BIGINT UNSIGNED NOT NULL DEFAULT 0,
  ADD COLUMN IF NOT EXISTS employment_picked BIGINT UNSIGNED NOT NULL DEFAULT 0,
- ADD COLUMN IF NOT EXISTS employment_delivered BIGINT UNSIGNED NOT NULL DEFAULT 0;
+ ADD COLUMN IF NOT EXISTS employment_delivered BIGINT UNSIGNED NOT NULL DEFAULT 0,
+ ADD INDEX IF NOT EXISTS ix_fleet_carrier (carrier_type,carrier_id,state);
 CREATE TABLE IF NOT EXISTS fl_employment_leases(
  shift_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
  wagon_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,

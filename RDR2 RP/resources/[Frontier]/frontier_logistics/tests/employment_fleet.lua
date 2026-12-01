@@ -33,14 +33,14 @@ function L.deploy(src,w)assert(src==1 and w.owner_type=='employment' and w.state
 function L.retireEmploymentWagon(id)L.entities[id]=nil;retired=retired+1 end
 function L.dispatchNext()error('No suitable market freight currently available',0)end
 function L.S(q,args)
- if q:find('JOIN frontier_employment_shifts',1,true) then if lease and returned==0 then return lease end;return nil end
+ if q:find('JOIN frontier_employment_shifts',1,true) then if lease and returned==0 and args[1]==lease.shift_id then return lease end;return nil end
  if q:find('SELECT id FROM fl_wagons',1,true) then if pooled then return {id=wid} end;return nil end
  if q:find('SELECT shift_id FROM fl_employment_leases WHERE wagon_id',1,true) then return lease and returned==0 and {shift_id=shift} or nil end
  if q:find('SELECT * FROM fl_employment_leases',1,true) then return lease end
  if q:find('SELECT * FROM fl_contracts',1,true) then return current end
  error(q)
 end
-function L.V(q)if q:find('information_schema',1,true)then return 1 end;if q:find('SELECT shift_id FROM fl_employment_leases',1,true)then return lease and shift end;error(q)end
+function L.V(q,args)if q:find('information_schema',1,true)then return 1 end;if q:find('SELECT shift_id FROM fl_employment_leases',1,true)then return lease and lease.shift_id==args[1] and lease.shift_id or nil end;error(q)end
 function L.U(q,args)
  if q:find("courier_phase='pickup'",1,true) and q:find('SET courier_id=',1,true) then lease.courier_phase='pickup';lease.courier_id=args[1];lease.courier_started=args[2]
  elseif q:find("SET courier_phase='transit'",1,true)then lease.courier_phase='transit';lease.courier_picked=args[1]
@@ -56,7 +56,8 @@ end
 MySQL={ready=function(fn)fn()end,transaction={await=function(tx)
  if tx[1].query:find('INSERT INTO fl_employment_leases',1,true)then
   lease={shift_id=shift,wagon_id=wid,worker=actor,employer=s.employer,returned_at=0,courier_phase='none',bank_id=42,hourly=120,budget=600,bonus=0,work_seconds=0,kind='permanent',quota=0,contract_units=0}
-  wagon={id=wid,owner_type='employment',owner_id=shift,state='stored'};returned=0;exists=true
+  if pooled then assert(tx[1].query:find('SELECT ?,id',1,true),'Expected reuse of returned fleet wagon') end
+  wagon={id=wid,owner_type='employment',owner_id=shift,state='stored'};returned=0;exists=true;pooled=false
  else
   assert(tx[1].query:find('fallback',1,true));returned=clock;lease.returned_at=clock;wagon.owner_id=s.employer;wagon.state='stored';pooled=true
  end
@@ -79,4 +80,7 @@ assert(not pcall(L.employmentAction,1,'employmentDeliver'))
 current={state='pay'};assert(not handlers.CloseEmploymentShift(shift,actor));assert(retired==0)
 current=nil;assert(handlers.CloseEmploymentShift(shift,actor));assert(retired==1 and wagon.owner_id==s.employer and wagon.state=='stored')
 assert(not L.employmentAuthorized(1,shift,wid));assert(handlers.CloseEmploymentShift(shift,actor));assert(retired==1)
-print('Company fleet checkout, worker isolation, courier route, settlement and pool return passed')
+shift='33333333-3333-3333-3333-333333333333';s.id=shift;pos=C.Depots[1]
+L.employmentAction(1,'checkout');assert(deployed==2 and wagon.id==wid and wagon.owner_id==shift)
+assert(L.employmentAuthorized(1,shift,wid));assert(not L.employmentAuthorized(1,'11111111-1111-1111-1111-111111111111',wid))
+print('Company fleet checkout, worker isolation, courier route, settlement, pool return and second shift reuse passed')

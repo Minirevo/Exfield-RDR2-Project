@@ -228,7 +228,7 @@ function employment(){
  if(!t){work.append(el('p',data.budgetReached?'Shift pay limit or temporary quota reached. End duty in My Jobs.':'Dispatch prioritizes real market shipments. If none are available, transport sealed company paperwork instead.','muted'),btn('Request next assignment',()=>request('nextEmployment'),!data.canDispatch));if(!data.canDispatch&&!data.budgetReached)work.append(el('p','Collect and approach your stationary company wagon first. Refresh after arriving.','muted'));}
  else{
   work.append(el('h3',t.kind==='courier'?'Company courier · sealed documents':(t.units+' × '+String(t.item||'freight').replaceAll('_',' '))),el('p',(t.origin?.name||'Pickup')+' → '+(t.destination?.name||'Destination')),el('p',t.kind==='freight'?kg(t.grams)+' · Employer freight revenue '+money(t.reward):'Internal company delivery — no commercial goods generated','muted'));
-  if(t.phase==='pickup')work.append(mark('Mark pickup',t.origin),btn('Collect shipment',()=>request('employmentPickup'),!data.canPickup));
+  if(t.phase==='pickup'){work.append(mark('Mark pickup',t.origin),btn('Collect shipment',()=>request('employmentPickup'),!data.canPickup));if(!data.canPickup)work.append(el('p','Park close to pickup and stand near the stationary company wagon. Refresh when ready.','muted'));}
   else if(['transit','in_transit'].includes(t.phase))work.append(mark('Mark destination',t.destination),btn('Deliver shipment',()=>request('employmentDeliver'),!data.canDeliver));
   else work.append(el('p','Delivery settlement pending. Refresh to confirm wages and the next assignment.','muted'));
   if(['pickup','transit','in_transit'].includes(t.phase))work.append(btn('Cancel assignment',()=>request('employmentCancel')));
