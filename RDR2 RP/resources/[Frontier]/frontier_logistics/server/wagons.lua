@@ -32,6 +32,12 @@ local function cleanup(id)
     end
 end
 
+function L.retireEmploymentWagon(id)
+ L.leases[id]=nil
+ if L.spawnModes then L.spawnModes[id]=nil end
+ cleanup(id)
+end
+
 -- =========================================================
 -- HORSE OWNERSHIP AND ASSIGNMENT
 -- =========================================================
@@ -152,9 +158,10 @@ function L.spawnLease(w, src)
         return
     end
 
+    if w.owner_type=='employment' and not (L.employmentAuthorized and L.employmentAuthorized(src,w.owner_id,w.id)) then return end
     for _, h in ipairs(a) do
-        if GetResourceState('frontier_horses')~='started'
-            or not exports.frontier_horses:ValidateDraft(tostring(h.horse_id),w.id,h.model) then
+        if w.owner_type~='employment' and (GetResourceState('frontier_horses')~='started'
+            or not exports.frontier_horses:ValidateDraft(tostring(h.horse_id),w.id,h.model)) then
             spawnStatus(
                 w.id,
                 'Assigned horse ownership/model no longer matches',
@@ -182,6 +189,7 @@ function L.spawnLease(w, src)
         heading = tonumber(w.heading) + 0.0,
 
         horses = a,
+        employment = w.owner_type=='employment' and w.owner_id or nil,
         networkWagon = L.spawnModes[w.id] == true
     }
 
@@ -458,6 +466,8 @@ local function registerTeam(id, lease)
         L.near(src, lease, C.StreamDistance),
         'Spawn player left saved location or world'
     )
+
+    if lease.employment then L.check(L.employmentAuthorized(src,lease.employment,id),'Employment wagon lease ended') end
 
     -- Validate wagon.
 
@@ -854,6 +864,11 @@ function L.wreck(w, p)
         return
     end
 
+    if w.owner_type=='employment' then
+        L.U("UPDATE fl_contracts SET state='fallback',issue='Company wagon lost; NPC fallback' WHERE wagon_id=? AND carrier_type='employment' AND state IN ('pickup','in_transit')",{w.id})
+        L.U("UPDATE fl_wagons SET state='stored',condition_value=100,updated_at=? WHERE id=? AND state='world'",{L.now(),w.id})
+        L.retireEmploymentWagon(w.id);return
+    end
     local id = L.uuid()
 
     local statements = {
@@ -1103,7 +1118,7 @@ function L.worldTick()
             if not lease then
                 for _, p in pairs(players) do
 
-                    if L.near(
+                    if (w.owner_type~='employment' or (L.employmentAuthorized and L.employmentAuthorized(p.source,w.owner_id,w.id))) and L.near(
                         p.source,
                         w,
                         C.StreamDistance

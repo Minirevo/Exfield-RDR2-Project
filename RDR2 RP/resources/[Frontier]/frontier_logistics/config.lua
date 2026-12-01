@@ -66,3 +66,8 @@ Depots={
         logistics_harness={name='Draft harness',grams=2000,icon='wagon_harness',inputs={prod_leather=4,prod_leather_strap=3},station='leatherwork'}
     }
 }
+
+LogisticsConfig.Employment={
+ freight_valentine={name='Valentine Freight Company',yard=1,courier={x=1417.818,y=268.0298,z=89.61942,name='Emerald Ranch depot'}},
+ freight_blackwater={name='Blackwater Freight Company',yard=2,courier={x=-733.6,y=-1232.0,z=43.0,name='Blackwater fish buyer'}}
+}

@@ -42,16 +42,21 @@ function L.bag(src)
 end
 function L.account(src,typ,id,perm)
  local who=L.cid(src)
+ if typ=='employment' then local a=L.employmentAuthorized and L.employmentAuthorized(src,id);return a and tonumber(a.bank_id) end
  if typ=='character' and who==id then
   local ok,a=L.ECO:GetCharacterAccounts(src);if ok then return a.bank.id end
  elseif typ=='company' then return L.B:GetCompanyAccount(id,who,perm or 'finance') end
 end
 function L.right(src,w,perm)
  local who=L.cid(src);if not who or not w then return false end
+ if w.owner_type=='employment' then return (not perm or perm=='trade') and L.employmentAuthorized and L.employmentAuthorized(src,w.owner_id,w.id)~=nil end
  if w.owner_type=='character' then return w.owner_id==who end
  return L.B:HasCompanyPermission(w.owner_id,who,perm or 'trade')==true
 end
-function L.licensed(typ,id)return L.B:VerifyLicense(typ,id,'transport')==true end
+function L.licensed(typ,id)
+ if typ=='employment' then return L.employmentLease and L.employmentLease(id)~=nil end
+ return L.B:VerifyLicense(typ,id,'transport')==true
+end
 function L.point(w)
  local e=L.entities[w.id]
  if e and DoesEntityExist(e.vehicle) then local p=GetEntityCoords(e.vehicle);return {x=p.x,y=p.y,z=p.z} end
@@ -60,6 +65,7 @@ function L.stationary(w)
  local e=L.entities[w.id];return e and DoesEntityExist(e.vehicle) and GetEntitySpeed(e.vehicle)<.5
 end
 function L.access(src,w,perm)
+ if w and w.owner_type=='employment' then return false end
  if not w or w.state~='world' or not L.near(src,L.point(w),L.C.InteractionDistance) or not L.stationary(w) then return false end
  if L.right(src,w,'trade') then return L.right(src,w,perm) end
  return tonumber(w.locked)==0
@@ -110,6 +116,7 @@ function L.horses(src)
  return exports.frontier_horses:DraftCandidates(src)
 end
 function L.assignments(id)
+ if L.employmentTeam then local team=L.employmentTeam(id);if team then return team end end
  return L.Q('SELECT horse_id,slot_no,model,provider_id,character_id FROM fl_harnesses WHERE wagon_id=? ORDER BY slot_no',{id})
 end
 function L.ownerWagons(src)
@@ -143,7 +150,7 @@ end
 -- Market exchange: legal owner/authorised company member only; no stolen or
 -- freight-reserved cargo. The Market validates its own depot coordinates.
 local function exchangeWagon(src,w,direction)
- if not L.ready or not L.exchangeReady or L.busy or not w or w.state~='world' or not L.right(src,w,'trade')
+ if not L.ready or not L.exchangeReady or L.busy or not w or w.owner_type=='employment' or w.state~='world' or not L.right(src,w,'trade')
   or not L.right(src,w,direction=='buy' and 'deposit' or 'retrieve')
   or not L.stationary(w) or not L.near(src,L.point(w),L.C.InteractionDistance)
   or L.wagonBusy(w.id) or #L.freight(w.id)>0 then return nil end

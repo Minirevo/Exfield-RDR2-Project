@@ -8,7 +8,7 @@ local function update(c,state,issue)
  L.U('UPDATE fl_contracts SET state=?,issue=? WHERE id=? AND state=?',{state,tostring(issue or ''):sub(1,255),c.id,c.state})
 end
 local function authority(src,typ,id,perm)
- return typ=='character' and L.cid(src)==id or typ=='company' and L.B:HasCompanyPermission(id,L.cid(src),perm)==true
+ return typ=='character' and L.cid(src)==id or typ=='company' and L.B:HasCompanyPermission(id,L.cid(src),perm)==true or typ=='employment' and L.employmentAuthorized and L.employmentAuthorized(src,id)~=nil
 end
 local function stock(src,id,perm,all)
  for _,s in ipairs(L.B:LogisticsStock(src,all)) do if s.id==id and s[perm] then return s end end
@@ -55,12 +55,17 @@ function L.acceptContract(src,w,id)
  L.check(w and w.state=='world' and L.right(src,w,'trade') and L.licensed(w.owner_type,w.owner_id),'Licensed carrier wagon required')
  L.check(L.near(src,L.point(w),C.InteractionDistance) and L.stationary(w) and not L.wagonBusy(w.id),'Approach your stationary wagon')
  L.check(c.customer_type~=w.owner_type or c.customer_id~=w.owner_id,'Cannot carry your own paid contract')
+ if w.owner_type=='employment' then
+  L.check(c.customer_type=='market','Company loan wagons carry market freight only')
+  L.check(L.employmentCanDispatch(src,w.owner_id),'Complete current work or end duty')
+ end
  L.check(#L.freight(w.id)==0,'Only one freight contract per wagon')
  local ok,b=L.I:LogisticsRead(L.route(w.id));local got,f=L.I:LogisticsRead(L.freightRoute(c.id))
  L.check(ok and got and b.weight+f.weight<=b.weightLimit and #b.slots+#f.slots<=b.capacity,'Not enough free wagon capacity')
  local bank=L.account(src,w.owner_type,w.owner_id,'trade');L.check(bank,'Carrier account unavailable')
  local d=json.decode(c.payload)
  L.check(L.U("UPDATE fl_contracts SET state='pickup',carrier_type=?,carrier_id=?,carrier_bank=?,carrier_actor=?,wagon_id=?,deadline=? WHERE id=? AND state='open' AND deadline>?",{w.owner_type,w.owner_id,bank,L.cid(src),w.id,c.customer_type=='market' and L.now()+(d.pickupSeconds or 43200) or c.deadline,c.id,L.now()})==1,'Contract no longer available')
+ if w.owner_type=='employment' then L.U("UPDATE fl_contracts SET employment_started=? WHERE id=? AND carrier_type='employment'",{L.now(),c.id}) end
  L.broadcastWagon(w)
 end
 -- Opt-in dispatch for an existing licensed wagon. Does not fabricate orders, stock or a loan vehicle.
@@ -68,6 +73,7 @@ function L.dispatchNext(src,w)
  L.check(w and w.state=='world' and L.right(src,w,'trade') and L.licensed(w.owner_type,w.owner_id),'Licensed carrier wagon required')
  L.check(L.near(src,L.point(w),C.InteractionDistance) and L.stationary(w) and not L.wagonBusy(w.id),'Approach your stationary wagon')
  L.check(#L.freight(w.id)==0,'Complete current freight before requesting another assignment')
+ if w.owner_type=='employment' then L.check(L.employmentCanDispatch(src,w.owner_id),'Complete current work or end duty') end
  local ok,b=L.I:LogisticsRead(L.route(w.id));L.check(ok,'Wagon cargo unavailable')
  local rows=L.Q("SELECT id,payload,deadline FROM fl_contracts WHERE customer_type='market' AND state='open' AND deadline>? ORDER BY deadline,id LIMIT 40",{L.now()}) or {}
  local candidates={}
@@ -99,10 +105,15 @@ function L.contractAction(src,w,id,a)
  if a=='pickup' then
   L.check(c.state=='pickup' and tonumber(c.deadline)>L.now() and nearStock(src,w,c,true),'Approach origin with the assigned wagon before deadline')
   -- Cargo was frozen at order creation. Pickup associates the reserved hold with the physical wagon.
-  update(c,'in_transit');L.broadcastWagon(w)
+  if c.carrier_type=='employment' then
+   L.check(L.U("UPDATE fl_contracts SET state='in_transit',employment_picked=?,deadline=? WHERE id=? AND state='pickup'",{L.now(),L.now()+7200,c.id})==1,'Assignment changed')
+  else update(c,'in_transit') end;L.broadcastWagon(w)
  elseif a=='deliver' then
   L.check(c.state=='in_transit' and nearStock(src,w,c,false),'Approach destination with the assigned wagon')
-  update(c,'deliver')
+  if c.carrier_type=='employment' then
+   L.check(L.employmentTransitValid(c),'Travel to the destination with the company wagon before unloading')
+   L.check(L.U("UPDATE fl_contracts SET state='deliver',employment_delivered=? WHERE id=? AND state='in_transit'",{L.now(),c.id})==1,'Assignment changed')
+  else update(c,'deliver') end
  elseif a=='abandonContract' then
   L.check(c.state=='pickup','Loaded freight must be delivered or returned to origin')
   update(c,'return')
@@ -142,7 +153,7 @@ local function marketFreight(c,d)
  elseif c.state=='reserve' then
   local ok,e=L.I:MarketFreightMove(c.id,'reserve');L.check(ok,e)
   L.U("UPDATE fl_contracts SET state='open',deadline=?,issue='' WHERE id=? AND state='reserve'",{L.now()+(d.waitSeconds or 900),c.id})
- elseif (c.state=='open' or c.state=='pickup') and tonumber(c.deadline)<=L.now() then
+ elseif (c.state=='open' or c.state=='pickup' or (c.carrier_type=='employment' and c.state=='in_transit')) and tonumber(c.deadline)<=L.now() then
   update(c,'fallback','Unassigned or missed pickup; NPC carrier')
  elseif c.state=='return' then
   update(c,'fallback','Returned to origin; NPC carrier')
@@ -155,7 +166,8 @@ local function marketFreight(c,d)
  elseif c.state=='pay' then
   local ok,e=L.ECO:MarketFreightPayment(c.id,'pay');L.check(ok,e);update(c,'xp')
  elseif c.state=='xp' then
-  local ok,e=L.K:GrantXP(c.carrier_actor,'transportation',math.min(1000,math.max(10,math.floor(d.grams/10000))),c.id);L.check(ok,e);update(c,'complete')
+  local ok,e=L.K:GrantXP(c.carrier_actor,'transportation',math.min(1000,math.max(10,math.floor(d.grams/10000))),c.id);L.check(ok,e)
+  if c.carrier_type=='employment' then L.finishEmploymentFreight(c) else update(c,'complete') end
  elseif c.state=='steal' then
   local w=L.wagon(c.wagon_id);L.check(w and (w.state=='world' or w.state=='wreck_pending'),'Wagon unavailable')
   local ok,e=L.I:LogisticsMoveAll('lg:'..c.id..':steal',L.freightRoute(c.id),L.route(w.id));L.check(ok,e)
@@ -167,7 +179,7 @@ local function marketFreight(c,d)
 end
 local marketCursor,playerCursor,nextMarket='','',0
 function L.contractTick()
- local due="state NOT IN ('complete','cancelled','failed','wreck') AND (state NOT IN ('open','pickup','in_transit') OR (state IN ('open','pickup') AND deadline<=UNIX_TIMESTAMP()))"
+ local due="state NOT IN ('complete','cancelled','failed','wreck') AND (state NOT IN ('open','pickup','in_transit') OR (state IN ('open','pickup') AND deadline<=UNIX_TIMESTAMP()) OR (carrier_type='employment' AND state='in_transit' AND deadline<=UNIX_TIMESTAMP()))"
  local rows=L.Q("SELECT * FROM fl_contracts WHERE customer_type<>'market' AND "..due.." ORDER BY (id<=?),id LIMIT 3",{playerCursor}) or {}
  if L.now()>=nextMarket then
   local market=L.Q("SELECT * FROM fl_contracts WHERE customer_type='market' AND "..due.." ORDER BY (id<=?),id LIMIT 2",{marketCursor})

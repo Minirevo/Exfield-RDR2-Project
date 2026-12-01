@@ -56,6 +56,7 @@ function L.cargoAllowed(src,w,crate,plan)
  return true
 end
 function L.startLoad(src,w,crate,d)
+ L.check(not w or w.owner_type~='employment','Company wagon cargo is sealed')
  L.check(not L.loads[src] and (crate or not L.wagonBusy(w.id)),'Finish current handling first')
  L.check(type(d.lines)=='table' and #d.lines>=1 and #d.lines<=C.MaxCargoPlanLines and type(d.revisions)=='table','Invalid cargo plan')
  local plan={lines={},revisions={}}
@@ -145,6 +146,7 @@ function L.wreckStep(j)
  L.assignmentState()
 end
 function L.lockStart(src,w)
+ L.check(not w or w.owner_type~='employment','Company wagon cargo is sealed')
  L.check(w and w.state=='world' and tonumber(w.locked)==1 and L.near(src,L.point(w),C.InteractionDistance) and L.stationary(w) and not L.wagonBusy(w.id),'Approach locked stationary wagon')
  local ok,has=L.I:HasItem(src,C.LockpickItem,1);L.check(ok and has,'Lockpick required')
  L.check(not L.lockTests[src],'Already picking a lock')

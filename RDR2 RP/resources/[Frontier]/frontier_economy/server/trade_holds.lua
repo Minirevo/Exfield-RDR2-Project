@@ -310,7 +310,14 @@ exports('MarketFreightPayment',function(id,phase)
  if phase~='pay' or c.state~='pay' then return false,'forbidden' end
  local verified,goods=Economy.Db('scalar',[[SELECT request_key FROM frontier_inventory_receipts WHERE request_key=? AND actor='resource:frontier_logistics' AND completed=1]],{'market:freight:'..id..':deliver'})
  if not verified or not goods then return false,'missing_goods_receipt' end
- local found,carrier=Economy.Db('scalar',[[SELECT id FROM frontier_economy_accounts WHERE id=? AND owner_id=? AND owner_type=? AND account_type='bank' AND currency='USD']],{c.carrier_bank,c.carrier_id,c.carrier_type=='company' and 'business' or 'character'})
+ local found,carrier
+ if c.carrier_type=='employment' then
+  found,carrier=Economy.Db('scalar',[[SELECT a.id FROM frontier_economy_accounts a
+   JOIN frontier_employment_shifts s ON s.bank_id=a.id JOIN fl_employment_leases l ON l.shift_id=s.id AND l.worker=s.worker AND l.employer=s.employer
+   WHERE s.id=? AND s.worker=? AND l.wagon_id=? AND a.id=? AND a.owner_type='market_merchant' AND a.owner_id=s.employer AND a.account_type='bank' AND a.currency='USD']],{c.carrier_id,c.carrier_actor,c.wagon_id,c.carrier_bank})
+ else
+  found,carrier=Economy.Db('scalar',[[SELECT id FROM frontier_economy_accounts WHERE id=? AND owner_id=? AND owner_type=? AND account_type='bank' AND currency='USD']],{c.carrier_bank,c.carrier_id,c.carrier_type=='company' and 'business' or 'character'})
+ end
  if not found or not carrier then return false,'carrier_unavailable' end
  return Economy.Apply('trade:escrow','transfer',hold,tonumber(carrier),n,{key=id..':freight-pay',reason='NPC freight delivery paid',reference=id})
 end)
