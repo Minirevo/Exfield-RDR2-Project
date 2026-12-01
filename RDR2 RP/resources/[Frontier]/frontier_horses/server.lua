@@ -20,6 +20,21 @@ local function nearest(p,r)
  for id,s in pairs(C.sites) do local d=R.distance(p,s);if d<dist then best,dist=id,d end end
  return best
 end
+local function localStable(src)
+ local p=pos(src);local sites={};for id,s in pairs(C.sites) do sites[id]=s end
+ if GetResourceState('frontier_property')=='started' then
+  for _,s in ipairs(exports.frontier_property:TransportStables(src)) do sites[s.id]=s end
+ end
+ local best,dist=nil,math.huge
+ for id,s in pairs(sites) do local d=R.distance(p,s);if d<dist and d<=(s.private and 8 or C.reach) then best,dist=id,d end end
+ return best,sites
+end
+local function space(site,s,hid)
+ if not s.private then return true end
+ local n=tonumber(V("SELECT COUNT(*) FROM frontier_horses WHERE stable=? AND status<>'dead' AND id<>?",{site,hid or ''})) or s.horses
+ local reserved=tonumber(V("SELECT COUNT(*) FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=? AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.horse'))<>?",{site,hid or ''})) or s.horses
+ return n+reserved<s.horses
+end
 local function horse(id) return R.id(id) and S('SELECT * FROM frontier_horses WHERE id=?',{id}) end
 local function rec(h)
  local d=json.decode(h.record);d.gear=d.gear or {};d.name=h.name
@@ -45,7 +60,8 @@ local function run(src,fn)
  if not ok then print('[frontier_horses] Operation failed: '..tostring(e));if src then tell(src,e) end end
 end
 local function view(src,site)
- local p=pos(src);if not site or nearest(p,C.reach)~=site then views[src]=nil;return end
+ local current,sites=localStable(src);if not site or current~=site then views[src]=nil;return end
+ local location=sites[site]
  local who=cid(src);local ok,a=eco:GetCharacterAccounts(src);check(ok and a.characterId==who,'Cash unavailable')
  local list={}
  for _,h in ipairs(Q("SELECT * FROM frontier_horses WHERE status<>'dead' ORDER BY name,id")) do
@@ -62,8 +78,9 @@ local function view(src,site)
  for id,b in pairs(C.breeds) do
   offers[id]={name=b.name,model=b.model,price=b.price,genes=b.genes,appearance=C.appearance[b.model:lower()]}
  end
+ if location.private then offers={};listings={} end
  local v={site=site,who=who,ticket=uuid(),offers=offers};views[src]=v
- TriggerClientEvent(E..'view',src,{ticket=v.ticket,site=site,sites=C.sites,horses=list,breeds=offers,gear=gear,listings=listings,companies=companies,cash=a.cash.balance_minor,carePrice=C.carePrice,healPrice=C.healPrice,transferPrice=C.transferPrice})
+ TriggerClientEvent(E..'view',src,{ticket=v.ticket,site=site,sites=sites,private=location.private,capacity=location.horses,horses=list,breeds=offers,gear=gear,listings=listings,companies=companies,cash=a.cash.balance_minor,carePrice=C.carePrice,healPrice=C.healPrice,transferPrice=C.transferPrice})
 end
 local function finishOrder(o)
  local p=json.decode(o.payload);local amount,account=tonumber(o.amount),tonumber(o.account)
@@ -145,6 +162,7 @@ local function spawn(src,h)
  check(h and h.status=='stored' and allowed(src,h) and not assigned(h.id) and not pending(h.id),'Horse unavailable')
  local d=rec(h);check(R.ride(d),'An adult, healthy horse with a saddle is required')
  local p=check(pos(src),'Cannot retrieve here')
+ local _,sites=localStable(src);local home=sites[h.stable];if home and home.private then p=home.spawn end
  check(U("UPDATE frontier_horses SET status='out',record=?,updated=? WHERE id=? AND status='stored'",{json.encode(d),os.time(),h.id})==1,'Horse already in use')
  local token=uuid();local old={};for _,ped in ipairs(GetAllPeds()) do old[ped]=true end
  leases[src]={id=h.id,token=token,point={x=p.x+2,y=p.y,z=p.z+.2},model=h.model,untilTime=os.time()+C.spawnSeconds,old=old}
@@ -164,10 +182,11 @@ RegisterNetEvent(E..'spawnAck',function(token,net)
  end)
 end)
 RegisterNetEvent(E..'spawnFail',function(token) local src=source;run(src,function() if leases[src] and leases[src].token==token then store(src);tell(src,'Horse returned to its stable record; retry.') end end) end)
-RegisterNetEvent(E..'open',function()local src=source;run(src,function() view(src,check(nearest(pos(src),C.reach),'Approach a stable.')) end)end)
+RegisterNetEvent(E..'open',function()local src=source;run(src,function() view(src,check(localStable(src),'Approach a stable.')) end)end)
 RegisterNetEvent(E..'action',function(ticket,op,d)
  local src=source;run(src,function()
-  local v=views[src];check(v and v.ticket==ticket and v.who==cid(src) and nearest(pos(src),C.reach)==v.site,'Stable session expired')
+  local v=views[src];local current,sites=localStable(src);check(v and v.ticket==ticket and v.who==cid(src) and current==v.site,'Stable session expired')
+  local location=sites[v.site];check(not location.private or (op~='buy' and op~='buyRanch' and op~='gear' and op~='care' and op~='heal'),'NPC shop and services are only available at public stables')
   check(type(d)=='table','Invalid request')
   if op=='refresh' then return view(src,v.site) end
   if op~='buyRanch' then check(not S('SELECT id FROM ff_public_horse_sales WHERE id=?',{ticket:gsub('-','')}),'This ticket already has a ranch purchase. Refresh.') end
@@ -184,13 +203,14 @@ RegisterNetEvent(E..'action',function(ticket,op,d)
    local ok,e=inv:ShopBasket(cid(src),ticket,'previewGrant',basket);check(ok,e)
    local done,why=order(src,ticket,'gear',g.price,{basket=basket});tell(src,done and 'Equipment in satchel.' or why)
   elseif op=='board' then
-   local m=check(active[src],'No active horse');check(m.ped~=0 and DoesEntityExist(m.ped) and R.distance(GetEntityCoords(m.ped),C.sites[v.site])<=C.storeReach,'Bring your horse to the stable.')
-   store(src,v.site);tell(src,'Horse boarded.')
+   local m=check(active[src],'No active horse');check(m.ped~=0 and DoesEntityExist(m.ped) and R.distance(GetEntityCoords(m.ped),location)<=C.storeReach,'Bring your horse to the stable.')
+   check(space(v.site,location,m.id),'Stable horse capacity reached');store(src,v.site);tell(src,'Horse boarded.')
   else
    local h=check(horse(d.id),'Unknown horse');check(allowed(src,h) and not pending(h.id),'Horse unavailable')
    local r=rec(h)
    if op=='transfer' then
-    check(h.status=='stored' and not assigned(h.id) and C.sites[d.site] and d.site==v.site and h.stable~=v.site,'Select a boarded horse at another stable.')
+    check(h.status=='stored' and not assigned(h.id) and sites[d.site] and d.site==v.site and h.stable~=v.site,'Select a boarded horse at another stable.')
+    check(space(v.site,location,h.id),'Stable horse capacity reached')
     local ok,e=order(src,ticket,'transfer',C.transferPrice,{horse=h.id,stable=v.site,record=r});tell(src,ok and 'Horse transferred.' or e)
    else
     check(h.status=='stored' and h.stable==v.site and not assigned(h.id),'Horse must be boarded here and unassigned.')

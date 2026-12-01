@@ -111,6 +111,22 @@ function L.dealer(src)
     end
 end
 
+function L.storageYard(src)
+ local public=L.dealer(src);if public then return public end
+ if GetResourceState('frontier_property')=='started' then
+  local best,dist=nil,math.huge
+  for _,s in ipairs(L.P:TransportStables(src)) do
+   local d=math.min(L.dist(L.pos(src),s),L.dist(L.pos(src),s.spawn));if d<dist then best,dist=s,d end
+  end
+  return best
+ end
+end
+function L.stableSpace(s,wid)
+ if not s or not s.private then return true end
+ local n=tonumber(L.V("SELECT COUNT(*) FROM fl_wagons WHERE stable_id=? AND state<>'destroyed' AND id<>?",{s.id,wid or ''})) or s.wagons
+ local pending=tonumber(L.V("SELECT COUNT(*) FROM fl_jobs j LEFT JOIN fl_wagons w ON w.id=j.wagon_id WHERE j.state IN ('purchase','assemble') AND w.id IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(j.payload,'$.stable'))=? AND j.wagon_id<>?",{s.id,wid or ''})) or s.wagons
+ return n+pending<s.wagons
+end
 function L.horses(src)
  if GetResourceState('frontier_horses')~='started' then return {} end
  return exports.frontier_horses:DraftCandidates(src)

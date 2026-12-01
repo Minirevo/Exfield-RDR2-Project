@@ -151,13 +151,13 @@ function tradeContracts(){
 }
 function companies(parent){return label(parent,'Owner',select([{id:'',name:'Private character'},...rows(data.companies)]))}
 function registry(){
- heading(content,'Purchase wagon');const owner=companies(content);
+ heading(content,data.stable?.name||'Transport registry');if(data.stable?.private)content.append(el('p',rows(data.wagons).filter(w=>w.stable_id===data.stable.id).length+' / '+data.stable.wagons+' wagon spaces reserved'));const owner=companies(content);
  const models=Object.keys(data.models||{}).filter(k=>data.models[k]).map(k=>({id:k,name:data.definitions[k].name+' · '+money(data.prices[k])}));
- const m=label(content,'Wagon',select(models));content.append(btn('Purchase',()=>request('buy',{model:m.value,company:owner.value}),!models.length||!data.dealer));
+ const m=label(content,'Wagon',select(models));if(data.publicDealer){const bundle=btn('Purchase with draft team',()=>request('buy',{model:m.value,company:owner.value,team:true}),!models.length);const update=()=>{bundle.textContent='Purchase with draft team · '+money(Number(data.prices[m.value]||0)+(data.definitions[m.value]?.horses||0)*data.teamPrice)};m.onchange=update;update();content.append(btn('Purchase wagon only',()=>request('buy',{model:m.value,company:owner.value}),!models.length),bundle)}
  heading(content,'Registered wagons');
  for(const w of rows(data.wagons)){
-  const c=el('div',null,'card');content.append(c);c.append(el('h3',w.name+' · '+w.state),el('p',w.id+' · '+w.owner_type+' · Q'+w.quality+' · condition '+w.condition_value+'%'));
-  if(w.state==='stored'&&data.dealer){
+  const c=el('div',null,'card');content.append(c);c.append(el('h3',w.name+' · '+w.state),el('p',w.id+' · '+w.owner_type+' · '+(w.stable_id?'Home '+(w.stable_id===data.stable?.id?data.stable.name:w.stable_id):'No fixed home')+' · Q'+w.quality+' · condition '+w.condition_value+'%'));
+  if(w.state==='stored'&&data.dealer&&(!w.stable_id||w.stable_id===data.stable?.id)){
    const count=data.definitions[w.model]?.horses||2;const hs=[];
    for(let i=0;i<count;i++){
     const choices=[{id:'',name:'Select horse'},...rows(data.horses).filter(h=>!h.wagon_id||h.wagon_id===w.id).map(h=>({id:String(h.id),name:h.name+' · '+h.modelname+(h.wagon_id?' (assigned)':'')}))];
@@ -199,9 +199,9 @@ function contracts(records=rows(data.contracts)){
  }
 }
 function bench(){
- heading(content,'Assemble supply wagon');const owner=companies(content),source=label(content,'Component source',select(rows(data.stocks)));
+ heading(content,'Assemble supply wagon');const owner=companies(content),source=label(content,'Component source',select(rows(data.stocks)));const stable=label(content,'Finished wagon storage',select(rows(data.stables)));
  for(const [k,n] of Object.entries(data.assembly||{}))content.append(el('p',n+' × '+k.replaceAll('logistics_','').replaceAll('_',' ')));
- content.append(btn('Assemble wagon',()=>request('assemble',{model:'supplywagon',company:owner.value,route:source.value}),!source.value));
+ content.append(btn('Assemble wagon',()=>request('assemble',{model:'supplywagon',company:owner.value,route:source.value,stable:stable.value}),!source.value||!stable.value));
  heading(content,'Repair wagon');const wagons=rows(data.wagons).filter(x=>x.state==='world'&&x.repairQuote);
  const w=label(content,'Wagon',select(wagons.map(x=>({id:x.id,name:x.name+' · '+x.condition_value+'% · '+x.id.slice(0,8)}))));
  const quote=el('div');content.append(quote);

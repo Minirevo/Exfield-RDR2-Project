@@ -4,6 +4,7 @@ local opened,ticket=false,nil
 local mount,provisional=0,0
 local npcs,blips={},{}
 local previewSite,previewModels=nil,{}
+local openedLocation=nil
 local previewPed,previewCam,previewGeneration,previewHeading=0,nil,0,0
 local previewKey=nil
 local function notice(msg) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Stable',tostring(msg)) else TriggerEvent('chat:addMessage',{args={'Stable',tostring(msg)}}) end end
@@ -14,7 +15,7 @@ local function clearPreview()
  if previewCam then RenderScriptCams(false,false,0,true,true,0);DestroyCam(previewCam,false);previewCam=nil end
 end
 local function close()
- clearPreview();previewSite=nil;previewModels={}
+ clearPreview();previewSite=nil;previewModels={};openedLocation=nil
  opened=false;ticket=nil;SetNuiFocus(false,false);SendNUIMessage({type='close'})
 end
 local function near()
@@ -29,7 +30,7 @@ RegisterNetEvent(E..'notice',function(m)if source~=65535 then return end;if open
 RegisterNetEvent(E..'view',function(d)
  if source~=65535 then return end
  if previewSite and previewSite~=d.site then clearPreview() end
- previewSite=d.site;previewModels={}
+ previewSite=d.site;previewModels={};openedLocation=d.sites and d.sites[d.site]
  for id,h in pairs(d.breeds or {}) do previewModels['npc:'..id]={model=h.model,gear={}} end
  for _,h in ipairs(d.listings or {}) do
   if type(h.model)=='string' then previewModels['ranch:'..h.id]={model=h.model,gear=h.gear or {}} end
@@ -97,13 +98,14 @@ end)
 CreateThread(function()
  while true do
   if opened then
-   if not LocalPlayer.state.IsInSession or IsEntityDead(PlayerPedId()) or near()~=previewSite then close() end
+   if not LocalPlayer.state.IsInSession or IsEntityDead(PlayerPedId()) or (openedLocation and openedLocation.private and #(GetEntityCoords(PlayerPedId())-vector3(openedLocation.x,openedLocation.y,openedLocation.z))>8) or (not (openedLocation and openedLocation.private) and near()~=previewSite) then close() end
    Wait(500)
   else Wait(1000) end
  end
 end)
 RegisterNetEvent(E..'close',function()if source==65535 then close()end end)
 RegisterNUICallback('close',function(_,cb)close();cb({ok=true})end)
+RegisterNUICallback('wagons',function(_,cb)if not opened then cb({ok=false});return end;close();cb({ok=true});SetTimeout(150,function()ExecuteCommand('logistics')end)end)
 RegisterNUICallback('action',function(d,cb)if opened and ticket then TriggerServerEvent(E..'action',ticket,d.op,d.data or {});cb({ok=true})else cb({ok=false})end end)
 RegisterNetEvent(E..'spawn',function(d)
  if source~=65535 then return end
@@ -141,7 +143,7 @@ CreateThread(function()
  while true do
   local list={};local id=near()
   if id and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
-   local p=C.sites[id];list[1]={id=id,x=p.x,y=p.y,z=p.z,range=C.reach or 5,label=p.name,detail='Manage horses',icon='horse',event='frontier_interaction:stable'}
+   local p=C.sites[id];list[1]={id=id,x=p.x,y=p.y,z=p.z,range=C.reach or 5,label=p.name,detail='Manage horses and wagons',icon='horse',event='frontier_interaction:stable'}
   end
   exports.frontier_interaction:Publish(list);Wait(200)
  end

@@ -41,6 +41,7 @@ function request(src,action,d)
     end
     if action=='buySettlement' then
         if not s or s.status~='active' or not s.listing or not s.listing.active or owner(s,id) or occupied(s.id) or s.debt>0 then return end
+        if plotTransportBound(s) then return notice(src,'Resolve stable assets before selling this plot.') end
         if GetResourceState('frontier_business')=='started' and exports.frontier_business:PlotHasBusinessFixtures(s.id) then return notice(src,'Resolve registered commercial furniture before selling this plot.') end
         for fid,f in pairs(s.furniture or {}) do if C.Furniture[f.item].station and (GetResourceState('frontier_production')~='started' or exports.frontier_production:StationBound(fid)) then return notice(src,'Release production stations before transferring this plot.') end end
         if tonumber(d.price)~=s.listing.price then return end
@@ -168,6 +169,7 @@ function request(src,action,d)
     elseif action=='tax' and allowed(s,id,'finance') and s.debt>0 then
         local a=account(src,id); if a then queue({kind='tax',actor=id,src=src,sid=s.id,account=a,amount=s.debt}) end
     elseif action=='list' and owner(s,id) and s.debt==0 and not occupied(s.id) then
+        if plotTransportBound(s) then return notice(src,'Empty or relocate stable horses and wagons first.') end
         if plotHasContracts(s) then return notice(src,'Resolve construction contracts before listing the settlement') end
         if GetResourceState('frontier_business')=='started' and exports.frontier_business:PlotHasBusinessFixtures(s.id) then return notice(src,'Unregister commercial furniture before listing this plot.') end
         for fid,f in pairs(s.furniture or {}) do if C.Furniture[f.item].station and (GetResourceState('frontier_production')~='started' or exports.frontier_production:StationBound(fid)) then return notice(src,'Release production stations before transferring this plot.') end end
@@ -182,6 +184,7 @@ function request(src,action,d)
         s.listing.active=all; save()
     elseif action=='unlist' and owner(s,id) then s.listing=nil; save()
     elseif action=='abandon' and owner(s,id) and s.primary==id and not occupied(s.id) then
+        if plotTransportBound(s) then return notice(src,'Empty or relocate stable horses and wagons first.') end
         if plotHasContracts(s) then return notice(src,'Resolve construction contracts before abandoning the settlement') end
         if GetResourceState('frontier_business')=='started' and exports.frontier_business:PlotHasBusinessFixtures(s.id) then return notice(src,'Resolve registered commercial furniture before abandoning this plot.') end
         for fid,f in pairs(s.furniture or {}) do if C.Furniture[f.item].station and (GetResourceState('frontier_production')~='started' or exports.frontier_production:StationBound(fid)) then return notice(src,'Release production stations before transferring this plot.') end end
@@ -191,13 +194,15 @@ function request(src,action,d)
         if d.confirm~='ABANDON' then return end
         s.status='abandoned'; s.listing=nil; save()
     elseif action=='upgrade' and b and b.complete and allowed(s,id,'build') and not occupied(s.id) then
+        if transportBound(b) then return notice(src,'Empty the stable before upgrading.') end
         local e=C.Exteriors[b.exterior]; local n=type(d.exterior)=='string' and C.Exteriors[d.exterior]
         local i=b.interior and C.Interiors[b.interior]
         if not n or n.category~=e.category or n.slots<=e.slots or n.interior~=e.interior or not R.fits(s,b,n.radius,b.id) then return notice(src,'Invalid upgrade.') end
         b.exterior=d.exterior; b.radius=n.radius; b.capacity=R.capacity(n,i); b.value=n.value+(i and i.value or 0)
         b.stages=buildingStages(n,nil); b.stage=1; b.delivered={}; b.progress=0; b.complete=false; save()
-    elseif action=='move' and b and b.complete and allowed(s,id,'move') then if C.Exteriors[b.exterior].farm then return notice(src,'Farm structures cannot be moved in this release.') end; beginPreview(src,s,b,b.exterior,b.interior,'move')
+    elseif action=='move' and b and b.complete and allowed(s,id,'move') then if transportBound(b) then return notice(src,'Empty the stable before moving.') end; if C.Exteriors[b.exterior].farm then return notice(src,'Farm structures cannot be moved in this release.') end; beginPreview(src,s,b,b.exterior,b.interior,'move')
     elseif action=='demolish' and b and allowed(s,id,'demolish') and not occupied(s.id) and d.confirm=='DEMOLISH' then
+        if transportBound(b) then return notice(src,'Empty the stable before demolition.') end
         if contractLocked(b) then return notice(src,'Resolve the funded construction contract before demolition') end
         if C.Exteriors[b.exterior].farm and (GetResourceState('frontier_farming')~='started' or exports.frontier_farming:FacilityBound(b.id)) then return notice(src,'Release the farming facility first.') end
         if next(b.furniture) then return notice(src,'Recover legacy furniture at camp before demolition.') end

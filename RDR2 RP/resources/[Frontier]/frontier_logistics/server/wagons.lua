@@ -71,10 +71,12 @@ function L.assign(src, w, ids)
         w
         and L.right(src, w, 'trade')
         and w.state == 'stored'
-        and L.dealer(src)
+        and L.storageYard(src)
         and not L.wagonBusy(w.id),
-        'Store wagon at freight yard first'
+        'Store wagon at a stable first'
     )
+    local yard=L.storageYard(src)
+    L.check(not w.stable_id or w.stable_id=='' or w.stable_id==yard.id,'Visit the wagon home stable first')
 
     L.check(
         type(ids) == 'table'
@@ -762,9 +764,10 @@ function L.deploy(src,w)
         'Wagon not deployable'
     )
 
-    local yard=L.dealer(src)
+    local yard=L.storageYard(src)
 
-    L.check(yard,'Approach freight yard')
+    L.check(yard,'Approach a transport stable')
+    L.check(not w.stable_id or w.stable_id=='' or w.stable_id==yard.id,'Visit the wagon home stable first')
 
     local p=yard.spawn or yard
 
@@ -842,7 +845,7 @@ function L.store(src, w)
         'Approach stationary wagon at yard')
 
     local p = L.point(w)
-    local yard = L.dealer(src)
+    local yard = L.storageYard(src)
     L.check(p and yard and L.near(src,p,C.InteractionDistance),
         'Approach stationary wagon at yard')
     L.check(tonumber(w.stolen)==0,'Resolve stolen wagon report first')
@@ -851,9 +854,11 @@ function L.store(src, w)
         'Wagon outside yard')
 
     local ok, box = L.I:LogisticsRead(L.route(w.id))
-    L.check(ok and #box.slots==0 and #L.freight(w.id)==0,
-        'Unload all cargo first')
+    L.check(ok and #L.freight(w.id)==0 and not L.V("SELECT id FROM fl_contracts WHERE wagon_id=? AND state IN ('pay','xp') LIMIT 1",{w.id}),
+        'Finish active freight before storing')
+    L.check(L.stableSpace(yard,w.id),'Stable wagon capacity reached')
 
+    L.U("UPDATE fl_wagons SET stable_id=? WHERE id=?",{yard.id or '',w.id})
     setWagonState(w,'stored',p,GetEntityHeading(L.entities[w.id].vehicle))
     cleanup(w.id)
 end

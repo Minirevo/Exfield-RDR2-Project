@@ -180,7 +180,7 @@ local function interact(target)
     if interior then action('interior'); return end
     local d=target or nearest()
     if d then
-        if d.action=='farmManage' then TriggerEvent('frontier_farming:manageSign',d.bid) elseif d.action=='production' then TriggerEvent('frontier_production:stationOpen',d.sid,d.bid) elseif d.action=='wagonBench' then TriggerEvent('frontier_logistics:bench',d.sid,d.bid) else action(d.action,{sid=d.sid,bid=d.bid}) end
+        if d.action=='farmManage' then TriggerEvent('frontier_farming:manageSign',d.bid) elseif d.action=='production' then TriggerEvent('frontier_production:stationOpen',d.sid,d.bid) elseif d.action=='wagonBench' then TriggerEvent('frontier_logistics:bench',d.sid,d.bid) elseif d.action=='transportStable' then TriggerEvent('frontier_interaction:stable') else action(d.action,{sid=d.sid,bid=d.bid}) end
         return
     end
     local p=GetEntityCoords(PlayerPedId())
@@ -190,7 +190,7 @@ RegisterCommand('propertymenu',function()interact()end,false)
 AddEventHandler('frontier_interaction:property',function(d)
     if type(d)=='table' and d.shop then action('shop') else interact(d) end
 end)
-local promptNames={camp={'Settlement ledger','Manage land and construction','camp'},chest={'Camp storage','Open settlement chest','storage'},storageFixture={'Storage chest','Open inventory','storage'},fixture={'Sales counter','Browse goods','shop'},farmManage={'Farm facility','Manage crops or animals','farm'},production={'Production station','Craft and manage orders','production'},wagonBench={'Wagon bench','Wagon construction','wagon'},site={'Construction site','Deliver materials and build','site'}}
+local promptNames={transportStable={'Private stable','Manage horses and wagons','horse'},camp={'Settlement ledger','Manage land and construction','camp'},chest={'Camp storage','Open settlement chest','storage'},storageFixture={'Storage chest','Open inventory','storage'},fixture={'Sales counter','Browse goods','shop'},farmManage={'Farm facility','Manage crops or animals','farm'},production={'Production station','Craft and manage orders','production'},wagonBench={'Wagon bench','Wagon construction','wagon'},site={'Construction site','Deliver materials and build','site'}}
 CreateThread(function()
  while true do
   local list={}

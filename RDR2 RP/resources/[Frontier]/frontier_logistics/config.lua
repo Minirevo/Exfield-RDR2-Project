@@ -27,7 +27,7 @@ LogisticsConfig={
     
 Depots={
     {
-        name='Valentine freight yard',
+        name='Valentine freight yard',id='valentine',
         x=-366.0,
         y=789.0,
         z=116.2,
@@ -41,7 +41,7 @@ Depots={
         }
     },
     {
-        name='Blackwater freight yard',
+        name='Blackwater freight yard',id='blackwater',
         x=-864.5,
         y=-1367.0,
         z=43.3,

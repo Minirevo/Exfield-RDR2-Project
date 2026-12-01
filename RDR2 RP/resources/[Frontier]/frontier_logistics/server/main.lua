@@ -15,8 +15,14 @@ end
 local function newWagon(j,d)
  local def=C.Wagons[d.model];L.check(def,'Unknown wagon model')
  L.check(L.I:LogisticsEnsure(L.route(j.wagon_id),def.slots,def.grams),'Cargo container unavailable')
- L.U("INSERT IGNORE INTO fl_wagons(id,owner_type,owner_id,name,model,state,quality,condition_value,updated_at) VALUES(?,?,?,?,?,'stored',?,100,?)",{j.wagon_id,d.ownerType,d.ownerId,d.name,d.model,d.quality or 50,L.now()})
- L.jobState(j,'complete')
+ local tx={{query="INSERT IGNORE INTO fl_wagons(id,owner_type,owner_id,name,model,state,quality,condition_value,updated_at,stable_id) VALUES(?,?,?,?,?,'stored',?,100,?,?)",values={j.wagon_id,d.ownerType,d.ownerId,d.name,d.model,d.quality or 50,L.now(),d.stable or ''}}}
+ for i,h in ipairs(d.team or {}) do
+  local record={id=h,breed='shire',sex=i%2==1 and 'male' or 'female',age=345600,genes={speed=40,stamina=65,health=75},health=100,care=100,training=0,trainedAt=0,neglectSeconds=0,gear={}}
+  tx[#tx+1]={query="INSERT INTO frontier_horses(id,owner_type,owner_id,stable,status,model,name,record,updated) VALUES(?,?,?,?,'stored',?,?,?,?)",values={h,d.ownerType,d.ownerId,d.stable,C.HorseModel,'Dark Bay Shire',json.encode(record),L.now()}}
+  tx[#tx+1]={query='INSERT INTO fl_harnesses(horse_id,wagon_id,slot_no,character_id,provider_id,model) VALUES(?,?,?,?,?,?)',values={h,j.wagon_id,i-1,j.actor,'frontier',C.HorseModel}}
+ end
+ tx[#tx+1]={query="UPDATE fl_jobs SET state='complete',issue='' WHERE id=? AND state=?",values={j.id,j.state}}
+ L.check(MySQL.transaction.await(tx),'Wagon registration pending')
 end
 local function jobStep(j)
  local d=json.decode(j.payload)
@@ -55,7 +61,7 @@ local function workshop(src,v,d,repair)
  local route;for _,s in ipairs(benchStocks(src,p)) do if s.id==d.route then route=s.id end end
  L.check(route,'Select accessible component storage')
  local requirements=C.Assembly
- local wagon,typ,owner
+ local wagon,typ,owner,stable
  if repair then
   local w=L.wagon(d.wagon)
   L.check(w and L.right(src,w,'trade') and w.state=='world' and L.stationary(w) and L.dist(L.point(w),p)<=C.LoadDistance and not L.wagonBusy(w.id),'Bring your wagon to the construction bench')
@@ -64,11 +70,13 @@ local function workshop(src,v,d,repair)
   wagon=w.id;typ=w.owner_type;owner=w.owner_id;model=w.model
  else
   typ,owner=selectOwner(src,d.company);wagon=L.uuid()
+  for _,s in ipairs(L.P:TransportStables(src,v.sid)) do if s.id==d.stable then stable=s;break end end
+  L.check(stable and L.stableSpace(stable,wagon),'Select a completed private stable with a free wagon space on this property')
  end
  local items=needs(requirements)
  local key=L.uuid();local ok,preview=L.I:LogisticsConsume('lg:'..key..':parts',route,items,true)
  L.check(ok,preview)
- local data={ownerType=typ,ownerId=owner,model=model,name=C.Wagons[model].name,quality=preview.quality,route=route,needs=items,revision=preview.revision,condition=100}
+ local data={ownerType=typ,ownerId=owner,model=model,name=C.Wagons[model].name,quality=preview.quality,route=route,needs=items,revision=preview.revision,condition=100,stable=stable and stable.id or nil}
  L.U('INSERT INTO fl_jobs(id,kind,actor,wagon_id,state,payload,created_at) VALUES(?,?,?,?,?,?,?)',{key,repair and 'repair' or 'assemble',L.cid(src),wagon,repair and 'repair' or 'assemble',json.encode(data),L.now()})
 end
 local function inventoryView(src,v)
@@ -94,7 +102,7 @@ local function inventoryView(src,v)
   for _,w in ipairs(wagons) do
    if w.state=='world' then w.repairQuote=R.repairQuote(w.condition_value) end
   end
-  return {mode='bench',wagons=wagons,companies=L.B:LogisticsCompanies(L.cid(src)),assembly=C.Assembly,stocks=benchStocks(src,p)}
+  return {mode='bench',wagons=wagons,companies=L.B:LogisticsCompanies(L.cid(src)),assembly=C.Assembly,stocks=benchStocks(src,p),stables=L.P:TransportStables(src,v.sid)}
  else
   local stock=L.B:LogisticsStock(src,true);local origins={}
   for _,s in ipairs(stock) do
@@ -102,8 +110,9 @@ local function inventoryView(src,v)
     local ok,box=L.I:LogisticsRead('s_'..s.id);if ok then s.box=box;origins[#origins+1]=s end
    end
   end
-  L.check(L.dealer(src) or #origins>0,'Approach freight yard or authorized warehouse')
-  return {mode='registry',dealer=L.dealer(src)~=nil,wagons=L.ownerWagons(src),horses=L.horses(src),companies=L.B:LogisticsCompanies(L.cid(src)),models=C.EnabledModels,prices=C.PriceMinor,definitions=C.Wagons,contracts=L.contractView(src),stock=stock,origins=origins}
+  local yard=L.storageYard(src)
+  L.check(yard or #origins>0,'Approach a transport stable, freight yard or authorized warehouse')
+  return {mode='registry',dealer=yard~=nil,publicDealer=L.dealer(src)~=nil,stable=yard,teamPrice=6500,wagons=L.ownerWagons(src),horses=L.horses(src),companies=L.B:LogisticsCompanies(L.cid(src)),models=C.EnabledModels,prices=C.PriceMinor,definitions=C.Wagons,contracts=L.contractView(src),stock=stock,origins=origins}
  end
 end
 local function open(src,v)
@@ -142,8 +151,9 @@ RegisterNetEvent(L.E..'request',function(ticket,seq,a,d)
    elseif a=='buy' and v.mode=='registry' and L.dealer(src) then
     local model=d.model;L.check(C.EnabledModels[model],'Model not enabled')
     local typ,id=selectOwner(src,d.company);local bank=L.account(src,typ,id,'finance');L.check(bank,'Bank account unavailable')
-    local wagon=L.uuid()
-    L.newJob('buy',L.cid(src),wagon,{ownerType=typ,ownerId=id,model=model,name=C.Wagons[model].name,bank=bank,price=C.PriceMinor[model],quality=50},'purchase')
+    local wagon=L.uuid();local yard=L.dealer(src);local team={}
+    if d.team==true then for i=1,C.Wagons[model].horses do team[i]=L.uuid() end end
+    L.newJob('buy',L.cid(src),wagon,{ownerType=typ,ownerId=id,model=model,name=C.Wagons[model].name,bank=bank,price=C.PriceMinor[model]+#team*6500,quality=50,stable=yard.id,team=team},'purchase')
     return 'Purchase queued'
    elseif a=='assign' and v.mode=='registry' then L.assign(src,w,d.horses);return 'Harnesses updated'
    elseif a=='deploy' and v.mode=='registry' then L.deploy(src,w);return 'Deployment requested'
@@ -201,7 +211,7 @@ end,false)
 MySQL.ready(function()
  while not L.ready do
   local ok,err=pcall(function()
-   L.Q('SELECT id FROM fl_wagons LIMIT 1');L.Q('SELECT id FROM fl_jobs LIMIT 1');L.Q('SELECT id FROM fl_contracts LIMIT 1');L.Q('SELECT delivery_id FROM ft_wagon_deliveries LIMIT 1')
+   L.Q('SELECT stable_id FROM fl_wagons LIMIT 1');L.Q('SELECT id FROM fl_jobs LIMIT 1');L.Q('SELECT id FROM fl_contracts LIMIT 1');L.Q('SELECT delivery_id FROM ft_wagon_deliveries LIMIT 1')
    L.check(L.V("SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE() AND ROUTINE_NAME='frontier_inventory_logistics_commit_v1'" )==1 or tonumber(L.V("SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE() AND ROUTINE_NAME='frontier_inventory_logistics_commit_v1'"))==1,'Apply 002_inventory_atomic.sql')
    L.U("UPDATE fl_jobs SET state='cancelled',issue='Loading interrupted by restart' WHERE state='loading'")
    L.assignmentState()

@@ -67,3 +67,41 @@ exports('LogisticsBench',function(src,sid,fid)
   return {id=fid,plot=sid,name=s.name,x=f.x,y=f.y,z=f.z,heading=f.heading,owner=owner(s,cid(src)) and true or false}
  end
 end)
+
+-- Resolve private stable location and permission from the property record.
+exports('TransportStables',function(src,plot)
+ local caller=GetInvokingResource()
+ if (caller~='frontier_horses' and caller~='frontier_logistics') or not ready or busy or next(S.jobs) then return {} end
+ local who=cid(src);local p=position(src)
+ if not who or not p or p.bucket~=0 then return {} end
+ local out={}
+ for sid,s in pairs(S.settlements) do
+  if (not plot or plot==sid) and allowed(s,who,'work') and not s.listing and R.distance(p,s)<=s.radius+C.StreamDistance then
+   for _,b in pairs(s.buildings) do
+    local e=C.Exteriors[b.exterior]
+    if b.complete and e and e.transport then
+     local a=math.rad(b.heading or 0)
+     local point={id=b.id,plot=s.id,name=(s.name or 'Settlement')..' stable',x=b.x,y=b.y,z=b.z,heading=b.heading or 0,horses=e.transport.horses,wagons=e.transport.wagons,private=true,spawn={x=b.x-math.sin(a)*12,y=b.y+math.cos(a)*12,z=b.z,heading=b.heading or 0}}
+     if plot or close(src,point,8) or close(src,point.spawn,12) then out[#out+1]=point end
+    end
+   end
+  end
+ end
+ table.sort(out,function(a,b)return a.id<b.id end)
+ return out
+end)
+function transportBound(b)
+ local e=C.Exteriors[b.exterior];if not e or not e.transport then return false end
+ local ok,n=pcall(function()
+  return tonumber(MySQL.scalar.await([[SELECT
+   (SELECT COUNT(*) FROM frontier_horses WHERE stable=? AND status<>'dead')+
+   (SELECT COUNT(*) FROM fl_wagons WHERE stable_id=? AND state<>'destroyed')+
+   (SELECT COUNT(*) FROM fl_jobs WHERE state IN ('purchase','assemble') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=?)+
+   (SELECT COUNT(*) FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=?)]],{b.id,b.id,b.id,b.id}))
+ end)
+ return not ok or not n or n>0
+end
+function plotTransportBound(s)
+ for _,b in pairs(s.buildings) do if transportBound(b) then return true end end
+ return false
+end
