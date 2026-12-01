@@ -16,6 +16,7 @@ jobs:
           find . -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
           lua5.4 tests/rules.lua
           lua5.4 tests/integration_rules.lua
+          lua5.4 tests/employment_fleet.lua
           node --check html/app.js
       - name: Parse VORP horse integration
         working-directory: RDR2 RP/resources/[VORP]/vorp_stables

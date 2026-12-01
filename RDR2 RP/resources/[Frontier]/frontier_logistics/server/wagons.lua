@@ -33,6 +33,7 @@ local function cleanup(id)
 end
 
 function L.retireEmploymentWagon(id)
+ if L.spawnStatus then L.spawnStatus[id]=nil end
  local lease=L.leases[id]
  if lease and lease.token and lease.src then TriggerClientEvent(L.E..'spawnCancelled',lease.src,lease.token) end
  L.leases[id]=nil
@@ -149,7 +150,7 @@ function L.spawnLease(w, src)
         return
     end
 
-    local a = L.assignments(w.id)
+    local a = L.assignments(w.id,w)
 
     if #a ~= C.Wagons[w.model].horses then
         spawnStatus(
@@ -773,7 +774,7 @@ function L.deploy(src,w)
     )
 
     L.check(
-        #L.assignments(w.id)==C.Wagons[w.model].horses,
+        #L.assignments(w.id,w)==C.Wagons[w.model].horses,
         'Assign draft horses first'
     )
 

@@ -28,3 +28,6 @@ assert(R.repairQuote(39).logistics_axle==1 and R.repairQuote(39).logistics_wheel
 local ranked=R.dispatchRank({{id='far',point={x=100,y=0,z=0},deadline=200},{id='near',point={x=5,y=0,z=0},deadline=300},{id='near-urgent',point={x=5,y=0,z=0},deadline=220},{id='expired',point={x=0,y=0,z=0},deadline=100}}, {x=0,y=0,z=0},100)
 assert(#ranked==3 and ranked[1].id=='near-urgent' and ranked[2].id=='near' and ranked[3].id=='far')
 print('Market dispatch distance/deadline ranking passed')
+
+assert(not R.employmentTravelTime(1000,1));assert(not R.employmentTravelTime(1000,33));assert(R.employmentTravelTime(1000,34));assert(R.employmentTravelTime(0,5));assert(not R.employmentTravelTime(0,4));assert(not R.employmentTravelTime(100,7201));assert(not R.employmentTravelTime(-1,20));assert(not R.employmentTravelTime(math.huge,7200))
+print('Company freight minimum travel and maximum transit duration passed')

@@ -64,8 +64,13 @@ function L.acceptContract(src,w,id)
  L.check(ok and got and b.weight+f.weight<=b.weightLimit and #b.slots+#f.slots<=b.capacity,'Not enough free wagon capacity')
  local bank=L.account(src,w.owner_type,w.owner_id,'trade');L.check(bank,'Carrier account unavailable')
  local d=json.decode(c.payload)
- L.check(L.U("UPDATE fl_contracts SET state='pickup',carrier_type=?,carrier_id=?,carrier_bank=?,carrier_actor=?,wagon_id=?,deadline=?,employment_started=? WHERE id=? AND state='open' AND deadline>?",{w.owner_type,w.owner_id,bank,L.cid(src),w.id,c.customer_type=='market' and L.now()+(d.pickupSeconds or 43200) or c.deadline,w.owner_type=='employment' and L.now() or 0,c.id,L.now()})==1,'Contract no longer available')
- if w.owner_type=='employment' then L.U("UPDATE frontier_employment_shifts SET last_action=? WHERE id=? AND state='active'",{L.now(),w.owner_id}) end
+ local due=c.customer_type=='market' and L.now()+(d.pickupSeconds or 43200) or c.deadline
+ if w.owner_type=='employment' then
+  L.check(L.U("UPDATE fl_contracts SET state='pickup',carrier_type=?,carrier_id=?,carrier_bank=?,carrier_actor=?,wagon_id=?,deadline=?,employment_started=?,employment_picked=0,employment_delivered=0 WHERE id=? AND state='open' AND deadline>?",{w.owner_type,w.owner_id,bank,L.cid(src),w.id,due,L.now(),c.id,L.now()})==1,'Contract no longer available')
+  L.U("UPDATE frontier_employment_shifts SET last_action=? WHERE id=? AND state='active'",{L.now(),w.owner_id})
+ else
+  L.check(L.U("UPDATE fl_contracts SET state='pickup',carrier_type=?,carrier_id=?,carrier_bank=?,carrier_actor=?,wagon_id=?,deadline=? WHERE id=? AND state='open' AND deadline>?",{w.owner_type,w.owner_id,bank,L.cid(src),w.id,due,c.id,L.now()})==1,'Contract no longer available')
+ end
  L.broadcastWagon(w)
 end
 -- Opt-in dispatch for an existing licensed wagon. Does not fabricate orders, stock or a loan vehicle.
@@ -107,6 +112,7 @@ function L.contractAction(src,w,id,a)
   -- Cargo was frozen at order creation. Pickup associates the reserved hold with the physical wagon.
   if c.carrier_type=='employment' then
    L.check(L.U("UPDATE fl_contracts SET state='in_transit',employment_picked=?,deadline=? WHERE id=? AND state='pickup'",{L.now(),L.now()+7200,c.id})==1,'Assignment changed')
+   L.U("UPDATE frontier_employment_shifts SET last_action=? WHERE id=? AND state='active'",{L.now(),c.carrier_id})
   else update(c,'in_transit') end;L.broadcastWagon(w)
  elseif a=='deliver' then
   L.check(c.state=='in_transit' and nearStock(src,w,c,false),'Approach destination with the assigned wagon')

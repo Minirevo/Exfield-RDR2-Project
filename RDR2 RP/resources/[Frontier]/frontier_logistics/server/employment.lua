@@ -64,12 +64,24 @@ local function checkout(src,s)
  local a=L.employmentLease(s.id)
  if not a then
   L.check(not L.V('SELECT shift_id FROM fl_employment_leases WHERE shift_id=?',{s.id}),'This shift wagon has already been returned')
-  local wid=s.id:gsub('-','');local def=C.Wagons.supplywagon
+  -- Reuse an empty employer-owned wagon where possible. Keep historical leases for auditing.
+  local pooled=L.S("SELECT id FROM fl_wagons WHERE owner_type='employment' AND owner_id=? AND state='stored' ORDER BY id LIMIT 1",{s.employer})
+  local wid=pooled and pooled.id or s.id:gsub('-','');local def=C.Wagons.supplywagon
   L.check(L.id(wid) and L.I:LogisticsEnsure(L.route(wid),def.slots,def.grams),'Could not provision company cargo container')
-  L.check(MySQL.transaction.await({
-   {query="INSERT INTO fl_employment_leases(shift_id,wagon_id,worker,employer) VALUES(?,?,?,?)",values={s.id,wid,s.worker,s.employer}},
-   {query="INSERT INTO fl_wagons(id,owner_type,owner_id,name,model,state,locked,quality,condition_value,updated_at) VALUES(?,'employment',?,?,'supplywagon','stored',1,75,100,?)",values={wid,s.id,profile(s).name..' wagon',L.now()}}
-  }),'Could not provision company wagon')
+  local found,box=L.I:LogisticsRead(L.route(wid));L.check(found and #box.slots==0,'Company wagon cargo needs administrator recovery')
+  local tx
+  if pooled then
+   tx={
+    {query="INSERT INTO fl_employment_leases(shift_id,wagon_id,worker,employer) SELECT ?,id,?,? FROM fl_wagons WHERE id=? AND owner_type='employment' AND owner_id=? AND state='stored'",values={s.id,s.worker,s.employer,wid,s.employer}},
+    {query="UPDATE fl_wagons w JOIN fl_employment_leases l ON l.wagon_id=w.id AND l.shift_id=? AND l.returned_at=0 SET w.owner_id=?,w.locked=1,w.condition_value=100 WHERE w.id=? AND w.owner_type='employment' AND w.owner_id=? AND w.state='stored'",values={s.id,s.id,wid,s.employer}}
+   }
+  else
+   tx={
+    {query="INSERT INTO fl_employment_leases(shift_id,wagon_id,worker,employer) VALUES(?,?,?,?)",values={s.id,wid,s.worker,s.employer}},
+    {query="INSERT INTO fl_wagons(id,owner_type,owner_id,name,model,state,locked,quality,condition_value,updated_at) VALUES(?,'employment',?,?,'supplywagon','stored',1,75,100,?)",values={wid,s.id,profile(s).name..' wagon',L.now()}}
+   }
+  end
+  L.check(MySQL.transaction.await(tx),'Could not provision company wagon')
   a=L.employmentLease(s.id)
  end
  L.check(a and a.worker==s.worker,'Company lease unavailable')
@@ -156,12 +168,16 @@ exports('CloseEmploymentShift',function(id,worker)
   local c=currentFreight(a)
   if c and (c.state=='deliver' or c.state=='pay' or c.state=='xp') then return false,'Delivery settlement pending; retry in a moment' end
   if a.courier_phase=='settling' then settle(a.courier_id,id,'courier') end
+  local found,box=L.I:LogisticsRead(L.route(a.wagon_id));if not found or #box.slots~=0 then return false,'Company cargo needs administrator recovery before return' end
   L.check(MySQL.transaction.await({
    {query="UPDATE fl_contracts SET state='fallback',issue='Company duty ended; NPC fallback' WHERE carrier_type='employment' AND carrier_id=? AND state IN ('pickup','in_transit')",values={id}},
-   {query="UPDATE fl_wagons SET state='destroyed',updated_at=? WHERE id=? AND owner_type='employment' AND owner_id=?",values={L.now(),a.wagon_id,id}},
+   {query="UPDATE fl_wagons SET state='stored',owner_id=?,locked=1,stolen=0,condition_value=100,updated_at=? WHERE id=? AND owner_type='employment' AND owner_id=?",values={a.employer,L.now(),a.wagon_id,id}},
    {query="UPDATE fl_employment_leases SET returned_at=?,courier_phase='none',courier_id=NULL WHERE shift_id=? AND returned_at=0",values={L.now(),id}}
   }),'Fleet return failed')
   L.retireEmploymentWagon(a.wagon_id)
+  for _,player in pairs(L.Core:GetPlayers())do
+   local v=L.views[player.source];if v and v.mode=='employment' and v.actor==worker then L.views[player.source]=nil;TriggerClientEvent(L.E..'close',player.source) end
+  end
   return true
  end)
  L.busy=false

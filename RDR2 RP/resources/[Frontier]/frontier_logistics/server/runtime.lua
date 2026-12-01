@@ -115,13 +115,13 @@ function L.horses(src)
  if GetResourceState('frontier_horses')~='started' then return {} end
  return exports.frontier_horses:DraftCandidates(src)
 end
-function L.assignments(id)
- if L.employmentTeam then local team=L.employmentTeam(id);if team then return team end end
+function L.assignments(id,w)
+ if L.employmentTeam and (not w or w.owner_type=='employment') then local team=L.employmentTeam(id);if team then return team end end
  return L.Q('SELECT horse_id,slot_no,model,provider_id,character_id FROM fl_harnesses WHERE wagon_id=? ORDER BY slot_no',{id})
 end
 function L.ownerWagons(src)
  local who=L.cid(src);local out={}
- for _,w in ipairs(L.Q("SELECT * FROM fl_wagons WHERE state<>'destroyed' ORDER BY name,id")) do
+ for _,w in ipairs(L.Q("SELECT * FROM fl_wagons WHERE owner_type IN ('character','company') AND state<>'destroyed' ORDER BY name,id")) do
   if w.owner_type=='character' and w.owner_id==who or w.owner_type=='company' and L.right(src,w,'trade') then
    w.spawnStatus=(L.spawnStatus or {})[w.id];w.spawned=L.entities[w.id]~=nil;out[#out+1]=w
   end
