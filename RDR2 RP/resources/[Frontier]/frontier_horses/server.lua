@@ -305,6 +305,42 @@ exports('AssignDraftTeam',function(src,wagon,ids)
   check(MySQL.transaction.await(tx),'Assignment failed')
  end);busy=false;return ok,ok and 'Assigned' or tostring(e)
 end)
+-- Logistics has validated the live wagon, position, cargo and freight state.
+-- Take the same horse lock used by boarding/transfer, then move the wagon and
+-- all its registered draft horses in one transaction. No horse is duplicated.
+exports('StoreDraftWagon',function(src,wid,yard,point,heading)
+ if GetInvokingResource()~='frontier_logistics' or not ready or busy then return false,'Horse registry busy' end
+ busy=true
+ local ok,why=pcall(function()
+  local w=check(S("SELECT * FROM fl_wagons WHERE id=? AND state='world'",{wid}),'Wagon unavailable')
+  check(allowed(src,w) and w.owner_type~='employment','No wagon ownership')
+  check(type(yard)=='string' and (C.sites[yard] or R.id(yard)),'Invalid stable')
+  local site=C.sites[yard]
+  if not site then
+   for _,s in ipairs(exports.frontier_property:TransportStables(src)) do if s.id==yard then site=s;break end end
+  end
+  check(site,'Stable unavailable')
+  local team=Q('SELECT horse_id FROM fl_harnesses WHERE wagon_id=? ORDER BY slot_no',{wid})
+  local horses,new={},0
+  for _,row in ipairs(team) do
+   local h=check(horse(tostring(row.horse_id)),'Draft horse missing')
+   check(h.status=='stored' and h.owner_type==w.owner_type and h.owner_id==w.owner_id and not pending(h.id),'Draft horse unavailable')
+   if h.stable~=yard then new=new+1 end
+   horses[#horses+1]=h
+  end
+  if site.private and new>0 then
+   local occupied=tonumber(V("SELECT COUNT(*) FROM frontier_horses WHERE stable=? AND status IN ('stored','out')",{yard})) or site.horses
+   local reserved=tonumber(V("SELECT COUNT(*) FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=?",{yard})) or site.horses
+   check(occupied+reserved+new<=site.horses,'Not enough horse spaces for the draft team')
+  end
+  local tx={{query="UPDATE fl_wagons SET state='stored',x=?,y=?,z=?,heading=?,updated_at=?,stable_id=? WHERE id=? AND state='world'",values={point.x,point.y,point.z,heading,os.time(),yard,wid}}}
+  for _,h in ipairs(horses) do
+   tx[#tx+1]={query='UPDATE frontier_horses SET stable=? WHERE id=? AND status=\'stored\'',values={yard,h.id}}
+  end
+  check(MySQL.transaction.await(tx),'Storage transaction pending')
+ end)
+ busy=false;return ok,ok and 'Wagon and draft team boarded' or tostring(why)
+end)
 exports('DraftCandidates',function(src)
  if GetInvokingResource()~='frontier_logistics' or not ready then return {} end
  local out={}

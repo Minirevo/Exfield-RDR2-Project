@@ -858,7 +858,9 @@ function L.store(src, w)
         'Finish active freight before storing')
     L.check(L.stableSpace(yard,w.id),'Stable wagon capacity reached')
 
-    L.check(L.U("UPDATE fl_wagons SET state='stored',x=?,y=?,z=?,heading=?,updated_at=?,stable_id=? WHERE id=? AND state='world'",{p.x,p.y,p.z,GetEntityHeading(L.entities[w.id].vehicle),L.now(),yard.id or '',w.id})==1,'Wagon storage state changed')
+    L.check(GetResourceState('frontier_horses')=='started','Horse registry unavailable')
+    local ok,why=exports.frontier_horses:StoreDraftWagon(src,w.id,yard.id,p,GetEntityHeading(L.entities[w.id].vehicle))
+    L.check(ok,why)
     cleanup(w.id)
 end
 

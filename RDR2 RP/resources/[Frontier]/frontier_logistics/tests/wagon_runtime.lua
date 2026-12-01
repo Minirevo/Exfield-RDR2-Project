@@ -31,7 +31,10 @@ function L.U(sql,params)writes[#writes+1]={sql=sql,params=params};return 1 end
 L.I={LogisticsRead=function()return true,{slots=cargo} end}
 function RegisterNetEvent()end
 function CreateThread()end
-function exports()end
+function GetResourceState()return 'started' end
+exports=setmetatable({frontier_horses={StoreDraftWagon=function(_,src,wid,stable,p,heading)
+ writes[#writes+1]={sql="state='stored'",params={p.x,p.y,p.z,heading,100,stable,wid}};return true
+end}},{__call=function()end})
 function DoesEntityExist(e)return e~=nil and e~=0 end
 function DeleteEntity(e)deletes[#deletes+1]=e end
 function GetEntityHeading()return 292.16 end
