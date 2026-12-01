@@ -1,6 +1,7 @@
 local C=JobsConfig
 local E='frontier_jobs:'
 local ticket,opened,requested
+local farmToken,farmRequested
 local peds,blips,boards={},{},{}
 local attempts,spawnStatus={},{}
 local function radius(mode) return mode=='employer' and C.employerReach or C.reach end
@@ -10,6 +11,7 @@ local function close()
  ticket=nil;opened=false;requested=nil;SetNuiFocus(false,false);SendNUIMessage({type='close'})
 end
 local function open(mode,place)
+ if farmToken or farmRequested then return end
  requested=GetGameTimer();TriggerServerEvent(E..'open',mode,place)
 end
 RegisterNetEvent(E..'view',function(d)
@@ -23,6 +25,53 @@ end)
 RegisterNetEvent(E..'close',function() if source==65535 then close() end end)
 RegisterNUICallback('close',function(_,cb) close();cb({ok=true}) end)
 RegisterNUICallback('industryStart',function(_,cb) if not opened then cb({ok=false});return end;close();cb({ok=true});ExecuteCommand('industry') end)
+local function closeFarm()
+ farmToken=nil;farmRequested=nil
+ SetNuiFocus(false,false);SendNUIMessage({type='farmClose'})
+end
+local function startFarm()
+ if farmToken or farmRequested or opened or IsNuiFocused() then return end
+ farmRequested=GetGameTimer()
+ TriggerServerEvent(E..'farmStart')
+ local request=farmRequested
+ SetTimeout(15000,function()if farmRequested==request then farmRequested=nil;TriggerEvent('chat:addMessage',{args={'Employment','Farm did not respond; try again.'}}) end end)
+end
+RegisterCommand('farmwork',startFarm,false)
+RegisterNUICallback('farmStart',function(_,cb)if not opened then cb({ok=false});return end;close();cb({ok=true});startFarm() end)
+RegisterNetEvent(E..'farmTask',function(d)
+ if source~=65535 or type(d)~='table' then return end
+ if not farmToken and not farmRequested then TriggerServerEvent(E..'farmCancel',d.id);return end
+ if IsPedDeadOrDying(PlayerPedId(),true) or IsPedOnMount(PlayerPedId()) or IsPedInAnyVehicle(PlayerPedId(),false) or (not farmToken and IsNuiFocused()) then
+  TriggerServerEvent(E..'farmCancel',d.id);closeFarm();return
+ end
+ farmToken=d.id;farmRequested=nil;SetNuiFocus(true,true);SetNuiFocusKeepInput(false)
+ SendNUIMessage({type='farmTask',data=d})
+end)
+RegisterNetEvent(E..'farmStep',function(d)
+ if source==65535 and farmToken==d.id then SendNUIMessage({type='farmStep',data=d}) end
+end)
+RegisterNetEvent(E..'farmEnd',function(d)
+ if source~=65535 then return end
+ if farmToken or farmRequested then closeFarm() end
+ if d and d.message then TriggerEvent('chat:addMessage',{args={'Employment',d.message}}) end
+end)
+RegisterNUICallback('farmInput',function(d,cb)
+ if farmToken and d.id==farmToken then TriggerServerEvent(E..'farmInput',farmToken,d.step,d.key,d.edge);cb({ok=true}) else cb({ok=false}) end
+end)
+RegisterNUICallback('farmCancel',function(_,cb)
+ if farmToken then TriggerServerEvent(E..'farmCancel',farmToken) end
+ closeFarm();cb({ok=true})
+end)
+CreateThread(function()
+ while true do
+  if farmToken then
+   local p=PlayerPedId()
+   if IsPedDeadOrDying(p,true) or IsPedOnMount(p) or IsPedInAnyVehicle(p,false) then TriggerServerEvent(E..'farmCancel',farmToken);closeFarm() end
+  end
+  Wait(250)
+ end
+end)
+AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName() and (farmToken or farmRequested) then closeFarm() end end)
 RegisterNUICallback('action',function(d,cb)
  if opened and ticket then TriggerServerEvent(E..'action',ticket,d.op,d.data or {});cb({ok=true}) else cb({ok=false}) end
 end)

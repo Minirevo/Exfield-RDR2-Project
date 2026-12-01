@@ -28,3 +28,20 @@ body[data-frontier-ui="jobs"] #content .vacancy-list article{margin:0}
 #content .market-employer>details{border-top:1px solid #b59665;padding-top:7px}
 #content .market-filters{margin:12px 0}
 @media(max-width:850px){.jobs-layout{grid-template-columns:155px minmax(0,1fr)}body[data-frontier-ui="jobs"] #content{padding:14px}.market-filters{grid-template-columns:1fr}}
+
+body.farm-running>main{display:none!important}
+#farm-work:not([hidden]){display:flex;flex-direction:column;gap:12px;width:min(620px,90vw);padding:24px;border:2px solid #977144;background:linear-gradient(145deg,#493522,#241a11);color:#ecd7b2;box-shadow:0 12px 45px #0009;border-radius:5px;font-family:Georgia,serif}
+#farm-work .farm-head{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#c5a474}
+#farm-work h1,#farm-work h2,#farm-work p{margin:0;color:inherit}
+#farm-location,#farm-instruction,#farm-work footer{color:#c6ab83}
+#farm-summary{padding:10px 0;border-block:1px solid #8a693b;color:#b9d39b;font-size:14px}
+#farm-work .farm-task{display:flex;flex-direction:column;gap:14px;padding:18px;background:#1a120c88;border:1px solid #725537}
+#farm-keys{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;min-height:48px}
+#farm-keys span{display:grid;place-items:center;min-width:42px;height:44px;padding:0 8px;border:1px solid #ad8b59;background:#513a26;color:#e8d1a5;border-radius:4px;font-size:18px}
+#farm-keys .done{background:#38472b;color:#b9d39b;border-color:#78965a}
+#farm-keys .next{outline:2px solid #e5bf74;outline-offset:2px}
+#farm-meter{height:22px;position:relative;background:#16110b;border:1px solid #a58555;overflow:hidden}
+#farm-zone{position:absolute;height:100%;background:#60834b}
+#farm-marker{position:absolute;width:3px;height:100%;background:#f8dfab;left:0}
+#farm-feedback{min-height:20px;text-align:center;color:#e7c68b!important}
+#farm-work footer{font-size:12px;text-align:center;display:block}
