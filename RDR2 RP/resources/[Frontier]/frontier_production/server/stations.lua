@@ -168,11 +168,12 @@ local function start(src,st,p,owns,d,key)
   maker=p.plotName or 'Workshop',duration=duration,wage=npc and math.ceil(duration*ProductionConfig.WageMinor/ProductionConfig.WageIntervalSeconds) or 0,bank=bank}
  if npc then payload.outputs=R.outputs(r,n,skill.level,'npc',0,p.equipment,payload.maker) end
  if scope and scope.order then
-  local o=scope.order
+  local o=scope.order;check(tonumber(o.units_per_batch)==r.quantity and o.output_item==r.output,'Recipe changed; ask owner to recreate production order')
   -- The row-level condition guards against an owner closing an order between the view and insert.
   check(U([[INSERT INTO frontier_production_station_jobs(id,station_id,actor,mode,state,payload,created_at,company_order_id,company_order_units)
-   SELECT ?,?,?,?,'queued',?,?,id,? FROM fb_production_orders WHERE id=? AND company_id=? AND station_id=? AND state='open']],
-   {key,st.id,who,d.mode,json.encode(payload),now(),r.quantity*n,o.id,st.owner_id,st.id})==1,'Production order changed')
+   SELECT ?,?,?,?,'queued',?,?,o.id,? FROM fb_production_orders o WHERE o.id=? AND o.company_id=? AND o.station_id=? AND o.state='open'
+   AND o.target_units>=?+(SELECT COALESCE(SUM(j.company_order_units),0) FROM frontier_production_station_jobs j WHERE j.company_order_id=o.id AND j.state IN ('queued','reserve','manual','running','output','wage','return','xp','complete'))]],
+   {key,st.id,who,d.mode,json.encode(payload),now(),r.quantity*n,o.id,st.owner_id,st.id,r.quantity*n})==1,'Production order changed')
  else
   U("INSERT INTO frontier_production_station_jobs(id,station_id,actor,mode,state,payload,created_at) VALUES(?,?,?,?,'queued',?,?)",{key,st.id,who,d.mode,json.encode(payload),now()})
  end
@@ -365,6 +366,7 @@ RegisterNetEvent(E..'finish',function(k)
   local r=d.recipeSnapshot or C.recipes[d.recipe];check(r,'Recipe unavailable')
   local paid,why=labour(src,d.skill,d.batches,j.id)
   if not paid then state(j,'return',why);clearWork(src,why..'; ingredients will be returned');return end
+  if not canUse(src,st) then state(j,'return','Authorization changed');clearWork(src,'Workplace access changed; ingredients will be returned');return end
   local scores={};for batch=1,d.batches do scores[batch]=R.batchScore(w.scores,batch,w.rounds) end
   if r.quality=='weapon' then d.outputs=GunCraft.output(r,d.level,scores[1],d.equipment,d.maker,j.actor,w.scores)
   else d.outputs=R.outputs(r,d.batches,d.level,'manual',scores,d.equipment,d.maker) end

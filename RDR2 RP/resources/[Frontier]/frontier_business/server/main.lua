@@ -188,17 +188,19 @@ local function productionOrder(companyId,station)
 end
 local function workplaceCatalog(b,includeRecipes)
  if not workplaceReady or not b or b.status~='active' then return {} end
- local out={}
+ local out={};local grantCache={}
+ local function ownsPlot(grantor,plot)
+  local key=grantor..':'..plot;if grantCache[key]==nil then grantCache[key]=propertyOwner(grantor,plot) end;return grantCache[key]
+ end
  if GetResourceState('frontier_farming')=='started' then
- for _,f in ipairs(Q([[SELECT f.id,f.plot,f.kind,f.size,f.state,f.storage,g.grantor,n.label
+ for _,f in ipairs(Q([[SELECT f.id,f.plot,f.kind,f.size,f.state,f.storage,g.grantor,g.rights AS grant_rights,n.label
  FROM ff_facilities f JOIN fb_locations g ON g.company_id=f.owner_id AND g.property_id=f.plot
  LEFT JOIN fb_workplace_names n ON n.company_id=f.owner_id AND n.facility_id=f.id
  WHERE f.owner_type='company' AND f.owner_id=? ORDER BY f.plot,f.id]],{b.id}) or {})do
-  local g=S('SELECT rights FROM fb_locations WHERE company_id=? AND property_id=?',{b.id,f.plot})
-  local point=g and decode(g.rights).farm==true and propertyOwner(f.grantor,f.plot) and exports.frontier_property:CompanyWorkplace(f.plot,f.id,f.grantor)
+  local point=decode(f.grant_rights).farm==true and ownsPlot(f.grantor,f.plot) and exports.frontier_property:CompanyWorkplace(f.plot,f.id,f.grantor)
   if point then
    local st=decode(f.state)
-   local label=f.label or (point.plotName..' · '..f.size..' '..f.kind..' '..f.id:sub(1,6))
+   local label=f.label or ((point.plotName or 'Settlement')..' · '..f.size..' '..f.kind..' '..f.id:sub(1,6))
    out[#out+1]={id=f.id,plot=f.plot,kind=f.kind,size=f.size,name=label,point=point,storage=f.storage~=nil,
     crop=st.crop,species=st.species,growth=st.growth,water=st.water,feed=st.feed,health=st.health,
     dead=st.dead,fertilized=st.fertilized,products=st.products,manure=st.manure,animals=(st.male or 0)+(st.female or 0)+(st.young or 0)}
@@ -208,11 +210,11 @@ local function workplaceCatalog(b,includeRecipes)
  if GetResourceState('frontier_production')=='started' then
   for _,f in ipairs(Q("SELECT * FROM frontier_production_stations WHERE owner_type='company' AND owner_id=? ORDER BY plot_id,id",{b.id}) or {})do
    local g=S('SELECT * FROM fb_locations WHERE company_id=? AND property_id=?',{b.id,f.plot_id})
-   local point=g and decode(g.rights).production==true and propertyOwner(g.grantor,f.plot_id) and exports.frontier_property:CompanyWorkplace(f.plot_id,f.id,f.grantor)
+   local point=g and decode(g.rights).production==true and ownsPlot(g.grantor,f.plot_id) and exports.frontier_property:CompanyWorkplace(f.plot_id,f.id,f.grantor)
    if point and point.kind=='production' then
     local n=S('SELECT label FROM fb_workplace_names WHERE company_id=? AND facility_id=?',{b.id,f.id})
     local recipes=includeRecipes and exports.frontier_production:CompanyStationRecipes(point.stationKind) or nil
-    out[#out+1]={id=f.id,plot=f.plot_id,kind='production',size=point.stationKind,name=n and n.label or (point.plotName..' · '..point.name..' '..f.id:sub(1,6)),
+    out[#out+1]={id=f.id,plot=f.plot_id,kind='production',size=point.stationKind,name=n and n.label or ((point.plotName or 'Settlement')..' · '..point.name..' '..f.id:sub(1,6)),
      point=point,storage=f.input_stock~='' and f.output_stock~='',recipes=recipes,order=productionOrder(b.id,f.id)}
    end
   end
@@ -250,7 +252,9 @@ local function workplaceAction(src,who,b,a,d)
   local f=ownWorkplace(b,d.facility);requireThat(f and f.kind=='production','Select a registered company production station')
   if a=='productionOrderClose' then
    local o=f.order;requireThat(o and o.reserved==0,'Finish or cancel outstanding station jobs before closing')
-   U("UPDATE fb_production_orders SET state='closed' WHERE id=? AND state='open'",{o.id});log(b.id,who,'production_order_closed',{id=o.id});return 'Production order closed.'
+   requireThat(U([[UPDATE fb_production_orders o SET state='closed' WHERE id=? AND state='open'
+    AND NOT EXISTS(SELECT 1 FROM frontier_production_station_jobs j WHERE j.company_order_id=o.id AND j.state IN ('queued','reserve','manual','running','output','wage','return'))]],{o.id})==1,'Station order changed; refresh')
+   log(b.id,who,'production_order_closed',{id=o.id});return 'Production order closed.'
   end
   requireThat(not f.order,'Close the previous production order first')
   local recipe
@@ -271,6 +275,7 @@ local function workplaceAction(src,who,b,a,d)
   local old=rankPolicy(r.id);requireThat(old,'Enable workplace access control first')
   local f=ownWorkplace(b,d.facility);requireThat(f,'Workplace no longer belongs to this company or property grant')
   local entry,err=WR.entry(f.kind,d);requireThat(entry,err)
+  if entry.crop then local crops=exports.frontier_farming:CompanyCropOptions();requireThat(crops[entry.crop],'Select a valid crop') end
   old.facilities=old.facilities or {}
   old.facilities[f.id]=entry.allowed and entry or nil
   U('UPDATE fb_workplace_policies SET policy=? WHERE rank_id=?',{encode(old),r.id})
@@ -304,10 +309,21 @@ exports('CompanyWorkView',function(src)
  local policy=rankPolicy(e.rank_id)
  local out={company=b.name,rank=e.rank_name,wage=e.wage,scoped=policy~=nil,onDuty=dutyActive(who,e)==true,facilities={}}
  if not policy then return out end
+ local rights=decode(e.rights);local shareholder=isOwner(b.id,who)~=nil
+ local production={}
  for _,f in ipairs(workplaceCatalog(b))do
   local a=policy.facilities and policy.facilities[f.id]
-  if a and a.allowed and ((f.kind=='production' and productionGrant(who,f.plot,b.id,'production')) or (f.kind~='production' and farmGrant(b.id,who,f.plot))) then
-   f.entry=a;f.suggested=f.kind=='production' and (f.order and f.order.remaining>0 and 'produce' or nil) or WR.suggest(f,a);out.facilities[#out.facilities+1]=f
+  if a and a.allowed then
+   local can
+   if f.kind=='production' then
+    if production[f.plot]==nil then production[f.plot]=productionGrant(who,f.plot,b.id,'production')==true end
+    can=production[f.plot]
+   else can=shareholder or rights.farm==true end
+   if can then
+    f.entry=a
+    if f.kind=='production' then if f.order and f.order.remaining>0 then f.suggested='produce' end else f.suggested=WR.suggest(f,a) end
+    out.facilities[#out.facilities+1]=f
+   end
   end
  end
  return out
@@ -316,8 +332,12 @@ exports('CompanyDuty',function(src,on)
  if GetInvokingResource()~='frontier_jobs' or not ready or not workplaceReady then return false,'Workplace employment unavailable' end
  if busy then return false,'Business busy; retry' end
  local who=cid(src);local e=who and employee(who);local b=e and company(e.company_id)
- if not who or not e or not b or b.status~='active' or not rankPolicy(e.rank_id) then return false,'No scoped company rank' end
+ if not who then return false,'Character unavailable' end
  if not on then companyDuty[who]=nil;return true,'Company duty ended.' end
+ local policy=e and rankPolicy(e.rank_id)
+ if not e or not b or b.status~='active' or not policy then return false,'No scoped company rank' end
+ local has=false;for _,a in pairs(policy.facilities or {})do if a.allowed then has=true;break end end
+ if not has then return false,'Your rank has no assigned workplaces' end
  if S("SELECT id FROM frontier_employment_shifts WHERE active_worker=?",{who}) or S("SELECT id FROM frontier_jobs_contracts WHERE worker=? AND state IN ('active','loaning','delivering','paying','returning','submitted') LIMIT 1",{who}) then return false,'Finish your other active work first' end
  if cid(src)~=who then return false,'Character changed' end
  companyDuty[who]={src=src,company=e.company_id,rank=e.rank_id};return true,'Company duty started. Open My workplace assignments.'
@@ -387,6 +407,12 @@ local function handle(src,a,d)
   requireThat(allowed(b,who,'ranks') and str(d.name,60) and integer(d.level,1,1000) and integer(d.wage,0,100000),'Invalid rank')
   local r=rights(d.rights);if not isOwner(b.id,who) then local e=employee(who);requireThat(e and tonumber(e.level_no)>d.level,'Rank too high');for k in pairs(r) do requireThat(allowed(b,who,k),'Cannot grant permission') end end
   Q('INSERT INTO fb_ranks VALUES(?,?,?,?,?,?)',{uuid(),b.id,d.name,d.level,d.wage,encode(r)})
+ elseif a=='employeeRank' then
+  requireThat(isOwner(b.id,who),'Shareholder permission required')
+  local e=employee(d.target);local r=S('SELECT id FROM fb_ranks WHERE id=? AND company_id=?',{d.rank,b.id})
+  requireThat(e and e.company_id==b.id and r,'Select an employee and rank in this company')
+  requireThat(not dutyActive(d.target,e),'Employee must end company duty before changing rank')
+  U('UPDATE fb_employees SET rank_id=? WHERE character_id=? AND company_id=?',{r.id,d.target,b.id});log(b.id,who,'rank_changed',{target=d.target,rank=r.id});return 'Employee rank updated.'
  elseif a=='hire' then
   requireThat(allowed(b,who,'hire'),'Denied');local target=cid(tonumber(d.target) or 0)
   requireThat(target,'Player ID not online or no character loaded')
@@ -407,7 +433,7 @@ local function view(src)
  local list=Q([[SELECT DISTINCT c.* FROM fb_companies c LEFT JOIN fb_shares s ON s.company_id=c.id LEFT JOIN fb_employees e ON e.company_id=c.id WHERE s.character_id=? OR e.character_id=?]],{who,who})
  for _,b in ipairs(list) do
   b.owner=isOwner(b.id,who)~=nil;b.ranks=Q('SELECT * FROM fb_ranks WHERE company_id=?',{b.id})
-  b.licenses=Q("SELECT * FROM fb_licenses WHERE owner_type='company' AND owner_id=?",{b.id});b.locations=Q('SELECT * FROM fb_locations WHERE company_id=?',{b.id});b.receipts=(b.owner or allowed(b,who,'logs')) and Q("SELECT * FROM fb_receipts WHERE owner_type='company' AND owner_id=? AND hidden=0 ORDER BY created DESC LIMIT 100",{b.id}) or {};b.shares=shares(b.id);b.employees=Q('SELECT character_id,rank_id FROM fb_employees WHERE company_id=?',{b.id})
+  b.licenses=Q("SELECT * FROM fb_licenses WHERE owner_type='company' AND owner_id=?",{b.id});b.locations=Q('SELECT * FROM fb_locations WHERE company_id=?',{b.id});b.receipts=(b.owner or allowed(b,who,'logs')) and Q("SELECT * FROM fb_receipts WHERE owner_type='company' AND owner_id=? AND hidden=0 ORDER BY created DESC LIMIT 100",{b.id}) or {};b.shares=shares(b.id);b.employees=Q('SELECT character_id,rank_id,seconds_online FROM fb_employees WHERE company_id=?',{b.id});for _,staff in ipairs(b.employees)do local a=companyDuty[staff.character_id];staff.onDuty=a and a.company==b.id and a.rank==staff.rank_id and cid(a.src)==staff.character_id or false end
   b.proposals=Q("SELECT * FROM fb_proposals WHERE company_id=? AND status='open'",{b.id})
   -- Reuse the already loaded owner/employee authorization for this read-only view.
   local e=not b.owner and employee(who) or nil
@@ -425,6 +451,7 @@ local function view(src)
   if selected=='stock' and (b.owner or b.rights.stock) then stockView(b,who) end
   if selected=='workplaces' and b.owner then
    b.workplaceReady=workplaceReady;b.workplaces=workplaceCatalog(b,true);b.workplacePolicies={}
+   b.workplaceCrops=GetResourceState('frontier_farming')=='started' and exports.frontier_farming:CompanyCropOptions() or {}
    for _,r in ipairs(b.ranks)do local policy=rankPolicy(r.id);if policy then b.workplacePolicies[r.id]=policy end end
   end
   if b.owner or b.rights.finance then local ok,v=eco:GetAccountBalance(account(b));if ok then b.balance=v.balance_minor end end

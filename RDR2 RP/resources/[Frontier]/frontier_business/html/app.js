@@ -85,7 +85,7 @@ async function openRecruitment(b){
   if(!r.ok)status(r.message||'Employment management could not open.','error');
  }catch(e){status('Employment resource unavailable. Verify frontier_jobs is started.','error')}
 }
-function employees(p,b){intro(p,'Employees & ranks','Employment is voluntary, and wages are determined by the assigned rank.');let c=el('div',undefined,p,'columns'),s=panel(c,'Employees');const ranks=vals(b.ranks);for(const e of vals(b.employees)){let r=row(s,e.character_id,ranks.find(x=>x.id===e.rank_id)?.name||'Unknown rank');if(rights(b,'hire'))csubmit(r,'Dismiss',b,'fire',{target:e.character_id},{cls:'danger'})}if(!vals(b.employees).length)empty(s,'No employees yet.');
+function employees(p,b){intro(p,'Employees & ranks','Employment is voluntary, and wages are determined by the assigned rank.');let c=el('div',undefined,p,'columns'),s=panel(c,'Employees');const ranks=vals(b.ranks);for(const e of vals(b.employees)){let r=row(s,e.character_id,(ranks.find(x=>x.id===e.rank_id)?.name||'Unknown rank')+(e.onDuty?' · On duty':''));if(b.owner){const pick=select(r,'Change rank',ranks.map(x=>[x.id,x.name]),e.rank_id);csubmit(r,'Apply rank',b,'employeeRank',()=>({target:e.character_id,rank:pick.value}),{disabled:!!e.onDuty})}if(rights(b,'hire'))csubmit(r,'Dismiss',b,'fire',{target:e.character_id},{cls:'danger'})}if(!vals(b.employees).length)empty(s,'No employees yet.');
  if(rights(b,'hire')){s=panel(c,'Recruitment advertisements');button(s,'Manage job postings',()=>setTab('recruitment'));s=panel(c,'Invite employee');let target=field(s,'Online player ID','number'),rank=select(s,'Rank',ranks.map(r=>[r.id,r.name+' · '+money(r.wage)]));csubmit(s,'Send invitation',b,'hire',()=>({target:number(target),rank:rank.value}),{disabled:!ranks.length});if(!ranks.length)hint(s,'Create a rank before hiring.')}
  s=panel(p,'Existing ranks');for(const r of ranks)row(s,r.name,'Level '+r.level_no+' · '+money(r.wage)+' every 10 minutes · '+Object.keys(decode(r.rights)).filter(k=>decode(r.rights)[k]).map(label).join(', '));if(!ranks.length)empty(s,'No ranks configured.');
  if(rights(b,'ranks')){s=panel(p,'Create rank');let n=field(s,'Rank name'),level=field(s,'Hierarchy level','number','1'),w=field(s,'Paycheck per 10 minutes (USD)','number','0'),grid=el('div',undefined,s,'checks'),checks={};for(const k of vals(state.permissions))checks[k]=check(grid,k);csubmit(s,'Create rank',b,'rank',()=>({name:n.value,level:number(level),wage:amount(w),rights:Object.fromEntries(Object.entries(checks).map(([k,v])=>[k,v.checked]))}))}
@@ -105,8 +105,8 @@ function workplaces(p,b){
  const rank=select(top,'Employee rank',ranks.map(r=>[r.id,r.name]),workplaceRank);rank.onchange=()=>{workplaceRank=rank.value;render()};
  const fsel=select(top,'Workplace',list.map(f=>[f.id,f.name]),workplaceId);fsel.onchange=()=>{workplaceId=fsel.value;render()};
  const f=list.find(f=>f.id===workplaceId),r=ranks.find(r=>r.id===workplaceRank),policy=b.workplacePolicies?.[r.id],entry=policy?.facilities?.[f.id];
- const n=field(top,'Workplace name','text',f.name);csubmit(top,'Save workplace name',b,'workplaceName',()=>({facility:f.id,name:n.value.trim()}));
- hint(top,f.point.plotName+' · '+f.kind+' · '+(f.crop||f.species||'Empty')+' · '+f.point.x.toFixed(1)+', '+f.point.y.toFixed(1));
+ const n=field(top,'Workplace name','text',f.name.slice(0,60));csubmit(top,'Save workplace name',b,'workplaceName',()=>({facility:f.id,name:n.value.trim()}));
+ hint(top,f.point.plotName+' · '+f.kind+' · '+(f.crop||f.species||'Empty')+' · '+Number(f.point.x).toFixed(1)+', '+Number(f.point.y).toFixed(1));
  if(!decode(r.rights)[f.kind==='production'?'production':'farm'])hint(top,'This rank also needs the general '+(f.kind==='production'?'Production':'Farming')+' permission. Workplace access never overrides it.');
  if(f.kind==='production'){
   const orders=panel(p,'Production order — '+f.name),o=f.order;
@@ -114,14 +114,14 @@ function workplaces(p,b){
   else{const recipe=select(orders,'Recipe',vals(f.recipes).map(r=>[r.id,r.name+' · '+r.quantity+' per batch'])),batches=field(orders,'Target batches','number','10');csubmit(orders,'Create production order',b,'productionOrderCreate',()=>({facility:f.id,recipe:recipe.value,batches:number(batches)}),{disabled:recipe.disabled});}
   hint(orders,'Scoped employees work from linked company stock. Progress counts goods actually delivered by the station.');
  }
- if(!policy){hint(top,'Legacy rank: all company farm facilities allowed under existing property grants. Enabling scope denies all fields until explicitly assigned.');button(top,'Enable scoped access',()=>{if(confirm('Enable scoped access? Existing employees lose access to unassigned fields.'))act('workplaceEnable',{company:b.id,rank:r.id})},{action:true});return}
+ if(!policy){hint(top,'Legacy rank: all company farm facilities allowed under existing property grants. Enabling scope denies all fields until explicitly assigned.');button(top,'Enable scoped access',()=>{if(confirm('Enable scoped access? Existing employees lose access to unassigned farm facilities and production stations.'))act('workplaceEnable',{company:b.id,rank:r.id})},{action:true});return}
  const summary=panel(p,'Assigned workplaces');for(const v of list){const a=policy.facilities?.[v.id],rowEl=row(summary,v.name,a?.allowed?Object.keys(a.actions||{}).join(', ')+' · '+a.mode:'Not assigned');button(rowEl,'Edit',()=>{workplaceId=v.id;render()})}
  const edit=panel(p,'Permissions — '+f.name),allow=check(edit,'Allow this workplace',!!entry?.allowed);
  const actionNames={field:['plant','water','fertilize','harvest','clearCrop','fertilizer'],livestock:['water','feed','collect','manure','trainHorse','slaughter'],chicken:['water','feed','collect','manure','slaughter'],well:['fill'],production:['produce']};
  const grid=el('div',undefined,edit,'checks'),checks={};for(const k of actionNames[f.kind]||[])checks[k]=check(grid,k,entry?.actions?.[k]);
  const mode=select(edit,'Assignment style',[['free','Free work'],['auto','Automatic suggestions'],['manual','Manual instruction (only this action)']],entry?.mode||'free');
  const task=select(edit,'Manual task',(actionNames[f.kind]||[]).map(k=>[k,label(k)]),entry?.task||'');
- const crop=f.kind==='field'?field(edit,'Required crop when planting (optional crop ID)','text',entry?.crop||''):null;
+ const crop=f.kind==='field'?select(edit,'Required crop when planting',[['','Any permitted crop'],...Object.entries(b.workplaceCrops||{}).map(([k,v])=>[k,v])],entry?.crop||''):null;
  hint(edit,'Manual instructions are standing orders until changed. Automatic suggestions do not override permissions. Workers use linked stock through farm actions; withdrawal remains a separate rank right.');
  csubmit(edit,'Save permissions & work instruction',b,'workplaceSave',()=>({rank:r.id,facility:f.id,allowed:allow.checked,actions:Object.fromEntries(Object.entries(checks).map(([k,v])=>[k,v.checked])),mode:mode.value,task:task.value,crop:crop?.value.trim()||''}));
 }

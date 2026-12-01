@@ -92,7 +92,7 @@ RegisterNUICallback('waypoint',function(d,cb)
   Citizen.InvokeNative(0x3D3D15AF7BCAAF83,joaat('COLOR_RED'),true,true)
   Citizen.InvokeNative(0x64C59DD6834FA942,p.x+0.0,p.y+0.0,p.z+0.0,false)
   Citizen.InvokeNative(0x4426D65E029A4DC0,true)
-  routeTarget=p
+  routeTarget=p;workplaceTarget=nil
  end)
  if not ok then print('[frontier_jobs] GPS route failed: '..tostring(err)) end
  cb({ok=ok})

@@ -711,7 +711,7 @@ end
 local function run(src,fn)
  if not ready or busy then if src then notice(src,'Farming busy or unavailable') end;return end
  busy=true;local ok,err=pcall(fn);busy=false
- if not ok then if src then notice(src,err);if sessions[src] and sessions[src].phase~='slaughter' then unlock(src);TriggerClientEvent(E..'workEnd',src) end else print('[frontier_farming] '..tostring(err)) end end
+ if not ok then if src then notice(src,err);if sessions[src] then unlock(src);TriggerClientEvent(E..'workEnd',src) end else print('[frontier_farming] '..tostring(err)) end end
 end
 RegisterNetEvent(E..'action',function(a,d)
  local src=source;if type(a)~='string' or type(d)~='table' then return end
@@ -721,6 +721,10 @@ end)
 AddEventHandler('playerDropped',function() local src=source;unlock(src);waterWork[src]=nil;rate[src]=nil;CreateThread(function() if ready then while busy do Wait(100) end;run(nil,function() returnMount(src) end) end end) end)
 AddEventHandler('frontier:playerUnloaded',function(p) local src=p.source;unlock(src);waterWork[src]=nil;CreateThread(function() if ready then while busy do Wait(100) end;run(nil,function() returnMount(src) end) end end) end)
 CreateThread(function() while true do Wait(1000);for src,w in pairs(sessions) do if GetGameTimer()>w.expires then unlock(src);TriggerClientEvent(E..'workEnd',src) end end end end)
+exports('CompanyCropOptions',function()
+ if GetInvokingResource()~='frontier_business' then return {} end
+ local out={};for k,v in pairs(C.crops)do out[k]=v.name or k:gsub('_',' ') end;return out
+end)
 exports('FacilityBound',function(id) return not ready or busy or row(id)~=nil end)
 exports('DrainCompany',function(id)
  if GetInvokingResource()~='frontier_business' or not ready or busy then return false end
