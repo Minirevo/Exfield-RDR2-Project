@@ -1202,6 +1202,17 @@ local function activeRow(src,id,e,b,slot)
   loaded=active and s.rounds or rounds,quick=WR.count(e,def.ammo,3,4),bag=WR.count(b,def.ammo,1,b.slot_limit),
   equipped=active==true,condition=m.condition or 100}
 end
+-- Read-only HUD refresh, only for a currently leased weapon; no new client RPC.
+exports('GetHudWeaponReserve',function(src)
+ if GetInvokingResource()~='frontier_hud' then return nil end
+ local s=Inventory.WeaponSessions[src]
+ if not s or lease(src,s.token)~=s then return nil end
+ local id,e,b=weaponState(src)
+ if not id or lease(src,s.token)~=s or not boundWeapon(e,s) then return nil end
+ local row=activeRow(src,id,e,b,s.slot)
+ if row.serial~=s.instance then return nil end
+ return {serial=row.serial,name=row.name,quick=row.quick,bag=row.bag}
+end)
 RegisterNetEvent(events..'weaponDraw',function(token,slot,request)
  local src=source
  if type(token)~='string' or #token>80 or not WR.integer(slot,1,2) or not WR.integer(request,1,2147483646) then return end

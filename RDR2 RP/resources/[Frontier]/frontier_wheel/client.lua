@@ -22,7 +22,7 @@ local waitRelease,rawHeld,manual=false,false,false
 local rawAvailable=false
 local presses,releases=0,0
 local function trace(s) print('[frontier_wheel] '..s) end
-local function notice(s) TriggerEvent('chat:addMessage',{args={'Frontier Wheel',s}});trace(s) end
+local function notice(s) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Equipment',tostring(s)) else TriggerEvent('chat:addMessage',{args={'Frontier Wheel',s}}) end;trace(s) end
 local function callBool(name,...)
  local fn=_G[name]
  if type(fn)~='function' then return false end

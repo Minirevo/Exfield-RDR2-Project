@@ -74,9 +74,16 @@ local function toolFor(s,c,p)
  return {employment=s.id,instance='employment:'..s.id,item='gather_'..p.tool..'_job',kind=p.tool,name=p.name..' '..p.tool,
  metadata={quality=q,uses=100,maxUses=100,condition=100,yield=q>=80 and 1.25 or q>=55 and 1.0 or .85,manufacturer=p.name}}
 end
+local function hudTask(src,s,p)
+ if not src or not s or not p then return end
+ local quota=tonumber(s.quota) or 0
+ local temporary=s.kind=='temporary'
+ TriggerClientEvent('frontier_hud:task',src,{title=p.name,detail=temporary and 'Contract assignment' or 'On duty',current=temporary and (tonumber(s.contract_units) or 0) or (tonumber(s.units) or 0),total=temporary and quota or nil,earned=not temporary and (math.floor((tonumber(s.work_seconds) or 0)*(tonumber(s.hourly) or 0)/3600)+(tonumber(s.bonus) or 0)) or nil})
+end
 local function detach(src)
  if src then
   active[src]=nil
+  TriggerClientEvent('frontier_hud:task',src,false)
   if FarmWork then FarmWork.stop(src,'Duty ended') end
   if GetResourceState('frontier_inventory')=='started' then inv:EmploymentEquipment(src,false) end
  end
@@ -84,6 +91,7 @@ end
 local function attach(src,s,c,p)
  active[src]={id=s.id,who=s.worker,contract=c.id,profile=p,tool=not p.industrial and not p.farm and not p.freight and toolFor(s,c,p) or nil}
  inv:EmploymentEquipment(src,not p.industrial and not p.farm and not p.freight)
+ s.kind=c.kind;s.quota=c.quota;s.contract_units=c.units;hudTask(src,s,p)
 end
 local function advance(id)
  local s=S('SELECT * FROM frontier_employment_shifts WHERE id=?',{id})
@@ -392,7 +400,7 @@ function J.tick()
   if not s or s.state~='active' then detach(src)
   elseif who(src)~=a.who or not inv:GetJobsPosition(src) or now()-tonumber(s.last_action)>=(a.profile.freight and 7200 or 900) or (s.kind=='temporary' and tonumber(s.contract_units)>=tonumber(s.quota)) then
    local ok,msg=endShift(s,src);if ok then notice(src,msg) end
-  end
+  else hudTask(src,s,a.profile) end
  end
  for _,s in ipairs(Q("SELECT * FROM frontier_employment_shifts WHERE state IN ('funding','active','paying','refunding') AND next_attempt<=? ORDER BY next_attempt,id LIMIT 40",{now()}))do
   if not activeSession(s.id) then

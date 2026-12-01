@@ -3,7 +3,7 @@ local C=LogisticsConfig
 local ticket,opening,pending,activity
 local seq=0
 local spawned,crates,visuals={},{},{}
-local function tell(s)TriggerEvent('chat:addMessage',{args={'Logistics',tostring(s)}})end
+local function tell(s)if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Logistics',tostring(s)) else TriggerEvent('chat:addMessage',{args={'Logistics',tostring(s)}}) endend
 local function ui(d)SendNUIMessage(d)end
 local function delete(e)if e and e~=0 and DoesEntityExist(e) then DeleteEntity(e) end end
 local function model(name,limit)

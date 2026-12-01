@@ -1,10 +1,45 @@
 'use strict';
-const root=document.querySelector('#status'),wallet=document.querySelector('#wallet');
-const fields=[['health','Health','#b45849'],['endurance','Stamina','#c7ad67'],['hunger','Food','#aa8150'],['thirst','Drink','#6e9caa'],['energy','Energy','#8ea178'],['deadeye','Dead eye','#a78d9d']];
-const nodes={};
-for(const [key,label,color] of fields){const stat=document.createElement('div'),ring=document.createElement('div'),value=document.createElement('span'),name=document.createElement('small');stat.className='stat';ring.className='ring';ring.style.setProperty('--color',color);value.textContent='—';name.textContent=label;ring.append(value);stat.append(ring,name);root.append(stat);nodes[key]={stat,ring,value};}
-const money=v=>typeof v==='number'||typeof v==='string'&&v.trim()!==''?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(Number(v)/100):'—';
-window.addEventListener('message',({data:d})=>{if(d?.type==='hide'){root.hidden=wallet.hidden=true;return}if(d?.type!=='status')return;root.hidden=wallet.hidden=false;document.querySelector('#cash').textContent=money(d.cash);document.querySelector('#bank').textContent='Bank '+money(d.bank);
- for(const [key] of fields){const n=nodes[key];n.stat.style.display=key==='health'&&d.medical?'none':'';const v=typeof d[key]==='number'?Math.max(0,Math.min(100,d[key])):null;n.stat.classList.toggle('unknown',v===null);n.value.classList.toggle('low',v!==null&&v<=20);n.value.textContent=v===null?'—':String(v);n.ring.style.setProperty('--amount',(v??0)*3.6+'deg');}
+const $=id=>document.getElementById(id),hud=$('hud'),root=$('status'),nodes={};
+const fields=[
+ ['health','Health','#c47365','M12 20 4 12C-1 6 6 1 12 7c6-6 13-1 8 5z'],
+ ['endurance','Stamina','#d3b36c','M13 2 4 14h7l-1 8 10-13h-7z'],
+ ['hunger','Food','#c49860','M5 2v7m4-7v7M3 2v6q0 4 4 4v10M19 2q-5 5-5 11h5v9z'],
+ ['thirst','Water','#77b6c5','M12 2C9 7 4 11 4 16a8 8 0 0 0 16 0c0-5-5-9-8-14z'],
+ ['energy','Energy','#9caf79','M20 3a9 9 0 1 0 1 15A10 10 0 0 1 20 3z']
+];
+for(const [key,label,color,path] of fields){
+ const stat=document.createElement('div'),svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),shape=document.createElementNS(svg.namespaceURI,'path'),name=document.createElement('small'),value=document.createElement('span'),meter=document.createElement('div'),fill=document.createElement('i');
+ stat.className='stat';stat.style.setProperty('--color',color);svg.setAttribute('viewBox','0 0 24 24');shape.setAttribute('d',path);svg.append(shape);name.textContent=label;value.className='value';value.textContent='—';meter.className='meter';meter.append(fill);stat.append(svg,name,value,meter);root.append(stat);nodes[key]={stat,value,fill};
+}
+const valid=v=>typeof v==='number'&&Number.isFinite(v),number=v=>valid(v)?Math.max(0,Math.floor(v)):'—',money=v=>valid(v)||typeof v==='string'&&v.trim()!==''&&Number.isFinite(Number(v))?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(Number(v)/100):'—';
+const txt=(id,v)=>{$(id).textContent=v??'—'};
+const notifications=new Map();
+function removeNotice(key){const n=notifications.get(key);if(!n)return;clearTimeout(n.timer);n.el.remove();notifications.delete(key)}
+function notify(d){
+ if(typeof d.message!=='string'||!d.message.trim())return;
+ const title=String(d.title||'Frontier').slice(0,64),message=d.message.slice(0,280),key=title+'\n'+message;
+ if(notifications.has(key))return;
+ while(notifications.size>=3)removeNotice(notifications.keys().next().value);
+ const el=document.createElement('article'),seal=document.createElement('span'),heading=document.createElement('span'),body=document.createElement('span'),expiry=document.createElement('i');
+ el.className='notice'+(d.kind==='warning'?' warn':'');seal.className='seal';seal.textContent=d.kind==='warning'?'!':'✦';heading.className='eyebrow';heading.textContent=title.toUpperCase();body.className='message';body.textContent=message;expiry.className='expiry';el.append(seal,heading,body,expiry);$('notices').append(el);
+ notifications.set(key,{el,timer:setTimeout(()=>removeNotice(key),5000)});
+}
+function task(t){
+ $('task').hidden=!t;if(!t)return;
+ txt('task-title',t.title);txt('task-detail',t.detail);const total=valid(t.total)&&t.total>0?t.total:null,current=number(t.current);
+ txt('task-count',total?current+' / '+total+' units':current+' units worked');txt('task-earned',valid(t.earned)?money(t.earned):'');$('task-track').hidden=!total;$('task-track').firstElementChild.style.width=total&&valid(t.current)?Math.min(100,Math.max(0,t.current/total*100))+'%':'0%';
+}
+function weapon(w){
+ $('weapon').hidden=!w;if(!w)return;
+ txt('weapon-name',w.name);txt('loaded',number(w.loaded));txt('capacity','/ '+number(w.capacity));txt('quick',number(w.quick));txt('bag',number(w.bag));txt('reload',w.reloading?'RELOADING':'');
+ $('native-reserve').hidden=!(valid(w.nativeReserve)&&w.nativeReserve>0);txt('native-reserve',number(w.nativeReserve)+' rounds ready to chamber');
+}
+window.addEventListener('message',({data:d})=>{
+ if(d?.type==='hide'){hud.hidden=true;return}
+ if(d?.type==='reset'){hud.hidden=true;for(const k of notifications.keys())removeNotice(k);task(null);weapon(null);return}
+ if(d?.type==='notice'){notify(d);return}
+ if(d?.type!=='status')return;
+ hud.hidden=false;txt('cash',money(d.cash));txt('bank','Bank '+money(d.bank));task(d.task);weapon(d.weapon);
+ for(const [key] of fields){const n=nodes[key],v=valid(d[key])?Math.max(0,Math.min(100,d[key])):null;n.stat.hidden=key==='health'&&d.medical;n.stat.classList.toggle('unknown',v===null);n.stat.classList.toggle('low',v!==null&&v<=20);n.value.textContent=v===null?'—':Math.round(v);n.fill.style.width=(v??0)+'%'}
 });
-async function ready(){try{const r=await fetch('https://'+GetParentResourceName()+'/ready',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error('ready');await r.json();}catch{setTimeout(ready,500);}}ready();
+async function ready(){try{const r=await fetch('https://'+GetParentResourceName()+'/ready',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error('ready');await r.json()}catch{setTimeout(ready,500)}}ready();

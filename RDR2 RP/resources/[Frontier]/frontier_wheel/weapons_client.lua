@@ -10,7 +10,7 @@ local lastReport=0
 local function nextRequest() sequence=sequence%2147483646+1;return sequence end
 local function truth(v) return v==true or v==1 end
 local function log(s) print('[frontier_weapons] '..s) end
-local function notice(s) TriggerEvent('chat:addMessage',{args={'Frontier Weapons',s}});log(s) end
+local function notice(s) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Weapons',tostring(s)) else TriggerEvent('chat:addMessage',{args={'Frontier Weapons',s}}) end;log(s) end
 local function count(s)
  if not s or not DoesEntityExist(s.ped) then return 0 end
  return math.max(0,math.floor(tonumber(GetPedAmmoByType(s.ped,s.ammo)) or 0))
@@ -166,6 +166,13 @@ local function cleanResidual(p)
 end
 function W.active() return active~=nil or draw~=nil or release~=nil end
 exports('IsPersistentWeaponActive',W.active)
+-- Presentation only: live clip from the native, inventory reserve from the server.
+exports('GetHudWeapon',function()
+ local s=active
+ if not validPed(s) or not held(s) then return nil end
+ local d=R.models[s.item]
+ return {serial=s.serial,name=d and d.name or 'Firearm',loaded=clip(s),capacity=s.capacity,nativeReserve=math.max(0,count(s)-clip(s)),reloading=reload~=nil}
+end)
 function W.busy() return draw~=nil or release~=nil end
 function W.cancelReload()
  if reload and active and not reload.cancelled then

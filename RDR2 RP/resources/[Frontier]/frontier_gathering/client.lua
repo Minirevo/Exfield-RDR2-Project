@@ -18,7 +18,7 @@ local projectedKnifePed,knifeRetryAt=nil,0
 local carryModels={axe='p_axe02x',pickaxe='p_pickaxe01x',shovel='p_shovel01x'}
 local carryPed,lookupCursor,lookupAt,lookupOrigin=nil,1,0,nil
 local lookupCache={}
-local function notice(s)TriggerEvent('chat:addMessage',{args={'Gathering',s}})end
+local function notice(s)if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Gathering',tostring(s)) else TriggerEvent('chat:addMessage',{args={'Gathering',s}}) endend
 local function ui(d)SendNUIMessage(d)end
 local function usable()
  local ped=PlayerPedId()

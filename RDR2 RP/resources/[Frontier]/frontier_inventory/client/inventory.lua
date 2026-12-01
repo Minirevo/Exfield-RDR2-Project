@@ -10,7 +10,7 @@ local keyMapping = false
 local marker = 0x94FDAE17 -- prop_mk_cylinder
 
 local function notice(text)
-    TriggerEvent('chat:addMessage', { args = { 'Frontier Inventar', text } })
+    if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Inventory',tostring(text)) else TriggerEvent('chat:addMessage', { args = { 'Frontier Inventar', text } }) end
 end
 
 local function otherNuiFocused()

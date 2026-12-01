@@ -20,7 +20,7 @@ RegisterNetEvent(E..'view',function(d)
 end)
 RegisterNetEvent(E..'notice',function(msg)
  if source~=65535 then return end
- if opened then SendNUIMessage({type='notice',message=msg}) else TriggerEvent('chat:addMessage',{args={'Employment',msg}}) end
+ if opened then SendNUIMessage({type='notice',message=msg}) else if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Employment',tostring(msg)) else TriggerEvent('chat:addMessage',{args={'Employment',msg}}) end end
 end)
 RegisterNetEvent(E..'close',function() if source==65535 then close() end end)
 RegisterNUICallback('close',function(_,cb) close();cb({ok=true}) end)
@@ -35,7 +35,7 @@ local function startFarm()
  farmRequested=GetGameTimer()
  TriggerServerEvent(E..'farmStart')
  local request=farmRequested
- SetTimeout(15000,function()if farmRequested==request then farmRequested=nil;TriggerEvent('chat:addMessage',{args={'Employment','Farm did not respond; try again.'}}) end end)
+ SetTimeout(15000,function()if farmRequested==request then farmRequested=nil;if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Employment',tostring('Farm did not respond; try again.')) else TriggerEvent('chat:addMessage',{args={'Employment','Farm did not respond; try again.'}}) end end end)
 end
 RegisterCommand('farmwork',startFarm,false)
 RegisterNUICallback('farmStart',function(_,cb)if not opened then cb({ok=false});return end;close();cb({ok=true});startFarm() end)
@@ -54,7 +54,7 @@ end)
 RegisterNetEvent(E..'farmEnd',function(d)
  if source~=65535 then return end
  if farmToken or farmRequested then closeFarm() end
- if d and d.message then TriggerEvent('chat:addMessage',{args={'Employment',d.message}}) end
+ if d and d.message then if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Employment',tostring(d.message)) else TriggerEvent('chat:addMessage',{args={'Employment',d.message}}) end end
 end)
 RegisterNUICallback('farmInput',function(d,cb)
  if farmToken and d.id==farmToken then TriggerServerEvent(E..'farmInput',farmToken,d.step,d.key,d.edge);cb({ok=true}) else cb({ok=false}) end

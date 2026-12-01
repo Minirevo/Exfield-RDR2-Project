@@ -9,7 +9,14 @@ RegisterNetEvent('frontier_hud:balance',function(sequence)
  if not id then return end
  local ok,b=exports.frontier_economy:GetCharacterBalances(src)
  if ok and exports.frontier_core:GetPlayerCharacterId(src)==id then
-  TriggerClientEvent('frontier_hud:balance',src,sequence,{cash=b.cash,bank=b.bank,currency=b.currency})
+  local weapon
+  if GetResourceState('frontier_inventory')=='started' then
+   local read,v=pcall(function()return exports.frontier_inventory:GetHudWeaponReserve(src)end)
+   if read and type(v)=='table' then weapon=v end
+  end
+  if exports.frontier_core:GetPlayerCharacterId(src)==id then
+   TriggerClientEvent('frontier_hud:balance',src,sequence,{cash=b.cash,bank=b.bank,currency=b.currency,weapon=weapon})
+  end
  end
 end)
 AddEventHandler('playerDropped',function() last[source]=nil end)

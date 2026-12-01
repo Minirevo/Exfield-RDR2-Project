@@ -20,7 +20,7 @@ local function load(market)
         if focused then
             SendNUIMessage({ type = 'status', message = 'Der Markt antwortet gerade nicht.' })
         else
-            TriggerEvent('chat:addMessage', { args = { 'Frontier Handel', 'Kein Markt verfügbar. Ist dein Charakter geladen?' } })
+            if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Trade',tostring('Kein Markt verfügbar. Ist dein Charakter geladen?')) else TriggerEvent('chat:addMessage', { args = { 'Frontier Handel', 'Kein Markt verfügbar. Ist dein Charakter geladen?' } }) end
         end
     end)
 end
