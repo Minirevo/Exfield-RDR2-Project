@@ -110,7 +110,7 @@ RegisterNetEvent(E..'workplaceTarget',function(p,name)
 end)
 RegisterNetEvent(E..'workplaceOpen',function(id,plot,kind)
  if source~=65535 or not opened then return end
- close();SetTimeout(150,function()if kind=='production' then TriggerEvent('frontier_production:stationOpen',plot,id) else TriggerEvent('frontier_farming:manageSign',id) end end)
+ close();SetTimeout(150,function()if kind=='production' then TriggerEvent('frontier_production:stationOpen',plot,id) elseif kind=='construction' then TriggerEvent('frontier_property:openSite',plot,id) else TriggerEvent('frontier_farming:manageSign',id) end end)
 end)
 CreateThread(function()
  while true do

@@ -322,3 +322,5 @@ end)
 AddEventHandler('onClientResourceStop',function(r)
     if r==GetCurrentResourceName() then close();cancel(false);clear();for _,b in pairs(markers) do RemoveBlip(b) end end
 end)
+
+AddEventHandler('frontier_property:openSite',function(sid,bid)if not focused and not IsNuiFocused() then action('site',{sid=sid,bid=bid}) end end)

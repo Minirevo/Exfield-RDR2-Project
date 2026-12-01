@@ -77,10 +77,10 @@ function companyWork(p){
  if(!c.scoped){el('p','Your employer has not enabled workplace-specific permissions for this rank.',p);return}
  if(data.mode==='personal')btn(b,c.onDuty?'End company duty':'Enter company duty',()=>send(c.onDuty?'companyDutyEnd':'companyDutyStart'),!c.onDuty&&!!data.employment?.active);
  for(const f of MarketWorkFilters.list(c.facilities)){
-  const state=f.kind==='production'?(f.order?f.order.recipe_name+' · '+f.order.completed+' / '+f.order.target_units+' produced':'No open production order'):f.kind==='field'?(f.dead?'Crop lost':!f.crop?'Empty field':f.growth>=1?'Ready to harvest':Math.round(Number(f.growth||0)*100)+'% grown · '+(Number(f.water||0)/3600).toFixed(1)+'h water'):f.kind==='well'?'Water source':(f.animals||0)+' animals · '+(f.species||'Empty')+' · '+Math.floor(f.products||0)+' products';
+  const state=f.kind==='construction'?(f.stage+' · '+f.progress+' / '+f.seconds+' work units · '+cash(f.contract.amount)+' contract'):f.kind==='production'?(f.order?f.order.recipe_name+' · '+f.order.completed+' / '+f.order.target_units+' produced':'No open production order'):f.kind==='field'?(f.dead?'Crop lost':!f.crop?'Empty field':f.growth>=1?'Ready to harvest':Math.round(Number(f.growth||0)*100)+'% grown · '+(Number(f.water||0)/3600).toFixed(1)+'h water'):f.kind==='well'?'Water source':(f.animals||0)+' animals · '+(f.species||'Empty')+' · '+Math.floor(f.products||0)+' products';
   const x=article(p,f.name,state,f.entry.mode==='manual'?'Owner instruction: '+f.entry.task:f.entry.mode==='auto'?'Suggested next task: '+(f.suggested||'No urgent task'):'Free work');
   el('p','Allowed: '+Object.keys(f.entry.actions||{}).join(', ')+(f.entry.crop?' · Plant '+f.entry.crop:'')+(f.storage?'':' · No linked storage'),x).className='meta';
-  const r=actions(x);btn(r,'Mark workplace',()=>send('workplaceMark',{id:f.id}));btn(r,'Open nearby workplace',()=>send('workplaceOpen',{id:f.id}),f.kind==='production'&&!c.onDuty);
+  const r=actions(x);btn(r,'Mark workplace',()=>send('workplaceMark',{id:f.id}));btn(r,'Open nearby workplace',()=>send('workplaceOpen',{id:f.id}),(f.kind==='production'||f.kind==='construction')&&!c.onDuty);
  }
  if(!MarketWorkFilters.list(c.facilities).length)el('p','No workplaces assigned. Ask the owner to configure your rank.',p);
 }

@@ -17,7 +17,7 @@ function request(src,action,d)
         if s and not (s.listing and s.listing.active) and allowed(s,id,'storage') and close(src,{x=s.x+2,y=s.y,z=s.z},C.InteractionDistance) then inv:OpenStorage(src,chestId(s.id)) end; return
     end
     if action=='site' then
-        if b and s.status=='active' and close(src,b,C.InteractionDistance) and (allowed(s,id,'work') or allowed(s,id,'deliver')) then view(src,'site',s,b) end; return
+        if b and s.status=='active' and close(src,b,C.InteractionDistance) and (siteRight(s,b,id,'work') or siteRight(s,b,id,'deliver') or owner(s,id) or contractor(id,b,true)) then view(src,'site',s,b) else notice(src,'No construction permission at this site') end; return
     end
     if action=='fixture' or action=='storageFixture' then
         local f=s and s.furniture and s.furniture[d.bid]
@@ -106,14 +106,15 @@ function request(src,action,d)
     if action=='stopWork' then workers[src]=nil; return end
     if not s or s.status~='active' then return end
     if s.listing and s.listing.active and action~='unlist' and action~='approve' and action~='tax' then return notice(src,'Cancel the market listing before changing this settlement.') end
+    if action=='contractOffer' or action=='contractAccept' or action=='contractCancel' then return contractAction(src,s,b,id,action,d) end
     if action=='deliver' or action=='work' then
         if not b or b.complete or not close(src,b) then return end
         local stage=b.stages[b.stage]; if not stage then return end
-        if action=='deliver' and allowed(s,id,'deliver') then
+        if action=='deliver' and siteRight(s,b,id,'deliver') then
             local count=tonumber(d.quantity)
             if type(d.item)~='string' or not count or count%1~=0 or count<1 or count>(stage.materials[d.item] or 0)-(b.delivered[d.item] or 0) then return end
             queue({kind='deliver',actor=id,src=src,sid=s.id,bid=b.id,item=d.item,qty=count})
-        elseif action=='work' and allowed(s,id,'work') then
+        elseif action=='work' and siteRight(s,b,id,'work') then
             workers[src]={sid=s.id,bid=b.id,actor=id}; notice(src,'Construction work started; stay nearby with the required tools.')
         end
         return
@@ -165,6 +166,7 @@ function request(src,action,d)
     elseif action=='tax' and allowed(s,id,'finance') and s.debt>0 then
         local a=account(src,id); if a then queue({kind='tax',actor=id,src=src,sid=s.id,account=a,amount=s.debt}) end
     elseif action=='list' and owner(s,id) and s.debt==0 and not occupied(s.id) then
+        if plotHasContracts(s) then return notice(src,'Resolve construction contracts before listing the settlement') end
         if GetResourceState('frontier_business')=='started' and exports.frontier_business:PlotHasBusinessFixtures(s.id) then return notice(src,'Unregister commercial furniture before listing this plot.') end
         for fid,f in pairs(s.furniture or {}) do if C.Furniture[f.item].station and (GetResourceState('frontier_production')~='started' or exports.frontier_production:StationBound(fid)) then return notice(src,'Release production stations before transferring this plot.') end end
         for _,b in pairs(s.buildings) do if C.Exteriors[b.exterior].farm and (GetResourceState('frontier_farming')~='started' or exports.frontier_farming:FacilityBound(b.id)) then return notice(src,'Release farm facilities before listing.') end end
@@ -178,6 +180,7 @@ function request(src,action,d)
         s.listing.active=all; save()
     elseif action=='unlist' and owner(s,id) then s.listing=nil; save()
     elseif action=='abandon' and owner(s,id) and s.primary==id and not occupied(s.id) then
+        if plotHasContracts(s) then return notice(src,'Resolve construction contracts before abandoning the settlement') end
         if GetResourceState('frontier_business')=='started' and exports.frontier_business:PlotHasBusinessFixtures(s.id) then return notice(src,'Resolve registered commercial furniture before abandoning this plot.') end
         for fid,f in pairs(s.furniture or {}) do if C.Furniture[f.item].station and (GetResourceState('frontier_production')~='started' or exports.frontier_production:StationBound(fid)) then return notice(src,'Release production stations before transferring this plot.') end end
         for _,b in pairs(s.buildings) do if C.Exteriors[b.exterior].farm and (GetResourceState('frontier_farming')~='started' or exports.frontier_farming:FacilityBound(b.id)) then return notice(src,'Release farm facilities before abandoning.') end end
@@ -193,6 +196,7 @@ function request(src,action,d)
         b.stages=buildingStages(n,nil); b.stage=1; b.delivered={}; b.progress=0; b.complete=false; save()
     elseif action=='move' and b and b.complete and allowed(s,id,'move') then if C.Exteriors[b.exterior].farm then return notice(src,'Farm structures cannot be moved in this release.') end; beginPreview(src,s,b,b.exterior,b.interior,'move')
     elseif action=='demolish' and b and allowed(s,id,'demolish') and not occupied(s.id) and d.confirm=='DEMOLISH' then
+        if contractLocked(b) then return notice(src,'Resolve the funded construction contract before demolition') end
         if C.Exteriors[b.exterior].farm and (GetResourceState('frontier_farming')~='started' or exports.frontier_farming:FacilityBound(b.id)) then return notice(src,'Release the farming facility first.') end
         if next(b.furniture) then return notice(src,'Recover legacy furniture at camp before demolition.') end
         s.buildings[b.id]=nil; save()

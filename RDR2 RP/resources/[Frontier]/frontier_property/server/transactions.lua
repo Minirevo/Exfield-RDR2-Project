@@ -87,6 +87,14 @@ function process(j)
         s.debt=math.max(0,s.debt-j.amount)
         if s.debt==0 then s.overdue=nil end
         finishJob(j,'Tax paid.')
+    elseif j.kind=='constructionFund' then
+        if not debit(j) then return end
+        s.buildings[j.bid].contract=j.contract;finishJob(j,'Funded construction offer created.')
+    elseif j.kind=='constructionPay' or j.kind=='constructionRefund' then
+        local ok=eco:CreditAccount(j.account,j.amount,opts(j,j.kind))
+        if not ok then return end
+        local c=s.buildings[j.bid].contract;c.state=j.kind=='constructionPay' and 'paid' or 'cancelled';c.settledAt=os.time()
+        finishJob(j,j.kind=='constructionPay' and 'Construction company paid.' or 'Construction escrow refunded.')
     elseif j.kind=='deliver' then
         if not take(j) then return end
         local b=s.buildings[j.bid]

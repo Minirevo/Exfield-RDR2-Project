@@ -99,6 +99,7 @@ function workplaces(p,b){
  intro(p,'Workplaces & assignments','Scope each rank to individual registered company fields, enclosures, wells and production stations. Names are shared across ranks.');
  if(b.workplaces===undefined){csubmit(panel(p,'Workplace data'),'Load workplaces',b,'ledgerSection',{section:'workplaces'});return}
  if(!b.workplaceReady){empty(p,'Apply business migration 005_workplaces.sql.');return}
+ const contracts=vals(b.constructionContracts);if(contracts.length){const sec=panel(p,'Construction contracts');for(const c of contracts){row(sec,c.name,c.contract.state+' · '+money(c.contract.amount)+' · '+c.stage+' · '+Number(c.point.x).toFixed(0)+', '+Number(c.point.y).toFixed(0));hint(sec,c.contract.state==='offered'?'Visit the construction site to accept as shareholder.':'Assigned construction-rank employees find this site in My Jobs.');}}
  const list=vals(b.workplaces),ranks=vals(b.ranks);if(!list.length){empty(p,'No registered company farms on granted properties. Register facilities through the farm menu first.');return}
  if(!ranks.length){empty(p,'Create employee ranks first.');return}
  const top=panel(p,'Position and workplace');if(!ranks.some(r=>r.id===workplaceRank))workplaceRank=ranks[0].id;if(!list.some(f=>f.id===workplaceId))workplaceId=list[0].id;

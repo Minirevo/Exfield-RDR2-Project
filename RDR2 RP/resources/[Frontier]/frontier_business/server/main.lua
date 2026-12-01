@@ -298,6 +298,21 @@ exports('FarmWorkplaceView',function(id,who,plot,fid)
  local entry=policy and policy.facilities and policy.facilities[fid]
  return {name=n and n.label,scoped=scoped,entry=entry,onDuty=e and dutyActive(who,e) or false}
 end)
+exports('ConstructionCompanies',function()
+ if GetInvokingResource()~='frontier_property' or not ready then return {} end
+ return Q("SELECT id,name FROM fb_companies WHERE status='active' ORDER BY name LIMIT 200") or {}
+end)
+exports('ConstructionCompany',function(id)
+ if GetInvokingResource()~='frontier_property' or not ready then return nil end
+ local b=company(id);if b and b.status=='active' and account(b) then return {id=b.id,name=b.name,bank=account(b)} end
+end)
+exports('ConstructionAccess',function(id,who,manage)
+ if GetInvokingResource()~='frontier_property' or not ready then return false end
+ local b=company(id);if not b or b.status~='active' then return false end
+ if isOwner(id,who) then return true end
+ if manage then return false end
+ local e=employee(who);return e and e.company_id==id and decode(e.rights).construction==true and dutyActive(who,e) or false
+end)
 exports('CompanyDutyActive',function(who)
  if GetInvokingResource()~='frontier_jobs' then return false end
  return ready and workplaceReady and dutyActive(who,employee(who))==true
@@ -307,9 +322,11 @@ exports('CompanyWorkView',function(src)
  local who=cid(src);local e=who and employee(who)
  local b=e and company(e.company_id);if not b or b.status~='active' then return nil end
  local policy=rankPolicy(e.rank_id)
- local out={company=b.name,rank=e.rank_name,wage=e.wage,scoped=policy~=nil,onDuty=dutyActive(who,e)==true,facilities={}}
+ local rights=decode(e.rights)
+ local out={company=b.name,rank=e.rank_name,wage=e.wage,scoped=policy~=nil or rights.construction==true,onDuty=dutyActive(who,e)==true,facilities={}}
+ if rights.construction==true then for _,f in ipairs(exports.frontier_property:CompanyConstructionSites(b.id))do if f.contract.state=='active' then out.facilities[#out.facilities+1]=f end end end
  if not policy then return out end
- local rights=decode(e.rights);local shareholder=isOwner(b.id,who)~=nil
+ local shareholder=isOwner(b.id,who)~=nil
  local production={}
  for _,f in ipairs(workplaceCatalog(b))do
   local a=policy.facilities and policy.facilities[f.id]
@@ -335,8 +352,8 @@ exports('CompanyDuty',function(src,on)
  if not who then return false,'Character unavailable' end
  if not on then companyDuty[who]=nil;return true,'Company duty ended.' end
  local policy=e and rankPolicy(e.rank_id)
- if not e or not b or b.status~='active' or not policy then return false,'No scoped company rank' end
- local has=false;for _,a in pairs(policy.facilities or {})do if a.allowed then has=true;break end end
+ if not e or not b or b.status~='active' or (not policy and not decode(e.rights).construction) then return false,'No scoped company rank' end
+ local has=decode(e.rights).construction==true;for _,a in pairs(policy and policy.facilities or {})do if a.allowed then has=true;break end end
  if not has then return false,'Your rank has no assigned workplaces' end
  if S("SELECT id FROM frontier_employment_shifts WHERE active_worker=?",{who}) or S("SELECT id FROM frontier_jobs_contracts WHERE worker=? AND state IN ('active','loaning','delivering','paying','returning','submitted') LIMIT 1",{who}) then return false,'Finish your other active work first' end
  if cid(src)~=who then return false,'Character changed' end
@@ -450,7 +467,7 @@ local function view(src)
   end
   if selected=='stock' and (b.owner or b.rights.stock) then stockView(b,who) end
   if selected=='workplaces' and b.owner then
-   b.workplaceReady=workplaceReady;b.workplaces=workplaceCatalog(b,true);b.workplacePolicies={}
+   b.workplaceReady=workplaceReady;b.workplaces=workplaceCatalog(b,true);b.workplacePolicies={};b.constructionContracts=exports.frontier_property:CompanyConstructionSites(b.id)
    b.workplaceCrops=GetResourceState('frontier_farming')=='started' and exports.frontier_farming:CompanyCropOptions() or {}
    for _,r in ipairs(b.ranks)do local policy=rankPolicy(r.id);if policy then b.workplacePolicies[r.id]=policy end end
   end
@@ -543,7 +560,7 @@ end
 local function payroll()
  for _,p in pairs(core:GetPlayers()) do
   local who=p.frontierCharacterId;local e=employee(who)
-  if e then local b=company(e.company_id);if b and b.status=='active' and (not rankPolicy(e.rank_id) or dutyActive(who,e)) then
+  if e then local b=company(e.company_id);if b and b.status=='active' and ((not rankPolicy(e.rank_id) and not decode(e.rights).construction) or dutyActive(who,e)) then
    local seconds=tonumber(e.seconds_online)+10
    if seconds>=C.payInterval then
     local wage=tonumber(e.wage);local to=bank(who)

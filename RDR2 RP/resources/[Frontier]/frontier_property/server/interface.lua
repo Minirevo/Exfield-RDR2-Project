@@ -23,10 +23,12 @@ function view(src,kind,s,b)
             for fid,f in pairs(s.furniture or {}) do data.furniture[fid]={item=f.item} end
             for bid,x in pairs(s.buildings) do for fid,f in pairs(x.furniture) do data.legacyFurniture[fid]={item=f.item,bid=bid} end end
         end
-        data.buildings={}; for _,x in pairs(s.buildings) do
-            local info=buildingInfo(x); info.furniture=nil; data.buildings[#data.buildings+1]=info
-        end
-        if b then data.building=buildingInfo(b); if kind~='interior' then data.building.furniture=nil end end
+        data.buildings={}; if kind~='site' then for _,x in pairs(s.buildings) do
+            local info=buildingInfo(x); info.furniture=nil;info.contract=contractInfo(s,x,id); data.buildings[#data.buildings+1]=info
+        end end
+        if owner(s,id) and GetResourceState('frontier_business')=='started' then data.contractCompanies=exports.frontier_business:ConstructionCompanies() end
+        if b then data.building=buildingInfo(b);data.building.contract=contractInfo(s,b,id); if kind~='interior' then data.building.furniture=nil end end
+        if kind=='site' and b then data.settlement.rights.work=siteRight(s,b,id,'work');data.settlement.rights.deliver=siteRight(s,b,id,'deliver') end
     end
     if kind=='market' then
         for _,x in pairs(S.settlements) do if x.status=='active' and x.listing and x.listing.active then

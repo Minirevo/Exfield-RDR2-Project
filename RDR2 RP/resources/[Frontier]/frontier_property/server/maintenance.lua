@@ -3,7 +3,7 @@ function tick()
     local now=os.time(); local changed=false; local worked={}
     for src,w in pairs(workers) do
         local s=settlement(w.sid); local b=s and s.buildings[w.bid]
-        local valid=b and not b.complete and not (s.listing and s.listing.active) and allowed(s,cid(src),'work') and cid(src)==w.actor and close(src,b)
+        local valid=b and not b.complete and not (s.listing and s.listing.active) and siteRight(s,b,cid(src),'work') and cid(src)==w.actor and close(src,b)
         if valid then
             local stage=b.stages[b.stage]
             for k,n in pairs(stage.materials) do if (b.delivered[k] or 0)<n then valid=false end end
@@ -19,6 +19,12 @@ function tick()
         if not valid then workers[src]=nil; notice(src,'Construction paused: distance, permission, tools or materials.') end
     end
     for _,s in pairs(S.settlements) do if s.status=='active' then
+        for _,b in pairs(s.buildings)do local c=b.contract
+            if c and c.state=='active' and b.complete then c.state='settling';queue({kind='constructionPay',sid=s.id,bid=b.id,account=c.bank,amount=c.amount});return
+            elseif c and (c.state=='offered' or c.state=='active') and (now>=c.expires or (c.state=='offered' and b.complete) or (s.debt>0 and s.overdue and now-s.overdue>=C.TaxGrace)) then
+                c.state='refunding';queue({kind='constructionRefund',sid=s.id,bid=b.id,account=c.source,amount=c.amount});return
+            end
+        end
         if now>=s.nextTax then
             local periods=math.floor((now-s.nextTax)/C.TaxPeriod)+1
             if s.debt==0 then s.overdue=s.nextTax end

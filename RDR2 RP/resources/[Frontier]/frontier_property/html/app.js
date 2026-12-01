@@ -20,6 +20,11 @@ function propertyTabs(root,s){
  function show(label){lastTabs.set(s.id,label);for(const l of labels){panels[l].hidden=l!==label;buttons[l].setAttribute('aria-pressed',String(l===label))}root.scrollTop=0}
  nav.hidden=false;for(const label of labels){buttons[label]=button(nav,label,()=>show(label));panels[label]=node('div',undefined,root);panels[label].className='page'}show(active);return panels
 }
+function contractCard(parent,s,b){
+ const c=b.contract,a={sid:s.id,bid:b.id};const box=section(parent,'Construction contract');
+ if(c){node('p',c.companyName+' · '+money(c.amount)+' · '+c.state,box);if(c.canAccept)confirmInline(box,'Accept funded contract',()=>act('contractAccept',a));if(c.canCancel)confirmInline(box,'Cancel and refund escrow',()=>act('contractCancel',a));if(['offered','active','settling','refunding'].includes(c.state))return;}
+ if(s.owner&&!b.complete){const company=select(box,vals(state.contractCompanies).map(x=>[x.id,x.name])),amount=input(box,'number',25);amount.min=.01;amount.step=.01;node('p','Fixed company payment in dollars, held in escrow. Contractor uses the existing blueprint; materials already delivered stay with the site.',box);if(company.options.length)confirmInline(box,'Fund offer',()=>act('contractOffer',{...a,company:company.value,amount:Math.round(Number(amount.value)*100)}));else node('p','No active companies.',box)}
+}
 function render(){
  const root=$('content');root.replaceChildren();$('sections').replaceChildren();$('sections').hidden=true;const s=state.settlement,b=state.building;
  $('title').textContent=s?.name||({shop:'General store',market:'Global settlement market'}[state.kind]||'Frontier Property');
@@ -34,6 +39,7 @@ function render(){
  if(!s)return;
  if(state.kind==='site'&&b){
   const stage=Array.isArray(b.stages)?b.stages[b.stage-1]:b.stages[b.stage];if(!stage||b.complete){node('p','Construction finished.',root);return}
+  contractCard(root,s,b);
   node('h2',stage.label,root);node('p','Tools: '+vals(stage.tools).join(', '),root);
   const progress=node('progress',undefined,root);progress.max=stage.seconds;progress.value=b.progress;
   node('p',b.progress+' / '+stage.seconds+' seconds',root);
@@ -75,6 +81,7 @@ function render(){
   if(v.complete&&s.rights.move)button(r,'Relocate',()=>act('move',a));
   // Physical door locking is not implemented; do not expose a misleading lock button.
   if(v.complete&&s.rights.build){const choices=entries(state.catalogue).filter(([,n])=>n.category===e.category&&n.interior===e.interior&&n.slots>e.slots);if(choices.length){const up=select(r,choices.map(([k,n])=>[k,n.label]));confirmInline(r,'Upgrade',()=>act('upgrade',{...a,exterior:up.value}))}}
+  if(!v.complete||v.contract)contractCard(r,s,v);
   if(s.rights.demolish)confirmInline(r,'Demolish without refund',()=>act('demolish',{...a,confirm:'DEMOLISH'}));
  }
  if(s.owner){const sec=section(p.Finances,'Global market');const price=input(sec,'number',s.listing?.price||50000);node('span',' price in cents',sec);button(sec,'List settlement',()=>act('list',args({price:Number(price.value)})));if(s.listing){button(sec,'Approve sale',()=>act('approve',args()));button(sec,'Cancel listing',()=>act('unlist',args()))}confirmInline(p.Settings,'Abandon settlement',()=>act('abandon',args({confirm:'ABANDON'})))}
