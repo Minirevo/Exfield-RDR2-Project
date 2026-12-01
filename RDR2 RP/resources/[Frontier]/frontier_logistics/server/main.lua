@@ -73,6 +73,7 @@ local function workshop(src,v,d,repair)
 end
 local function inventoryView(src,v)
  local w=v.wagon and L.wagon(v.wagon)
+ if v.mode=='employment' then return L.employmentView(src) end
  if v.mode=='cargo' then
   if v.crate then
    local c=L.S('SELECT * FROM fl_crates WHERE id=?',{v.crate})
@@ -114,9 +115,11 @@ RegisterNetEvent(L.E..'open',function(mode,id,sid)
  L.run(src,function()
   L.check(L.pos(src),'Character unavailable')
   L.check(not L.loads[src] and not L.lockTests[src],'Finish current work')
+  if mode=='employment' then open(src,{mode='employment'});return end
   if mode=='wagon' then
    local w=L.wagon(id)
    L.check(w and w.state=='world' and L.near(src,L.point(w),C.InteractionDistance) and L.stationary(w),'Approach a stationary registered wagon')
+   if w.owner_type=='employment' then L.check(L.right(src,w,'trade'),'Company wagon assigned to another employee');open(src,{mode='employment'});return end
    open(src,{mode=L.access(src,w,'trade') and 'cargo' or 'locked',wagon=id})
   elseif mode=='crate' then L.check(L.id(id),'Invalid crate');open(src,{mode='cargo',crate=id})
   elseif mode=='bench' then L.check(L.id(id) and L.id(sid),'Invalid bench');open(src,{mode='bench',fid=id,sid=sid})
@@ -134,6 +137,8 @@ RegisterNetEvent(L.E..'request',function(ticket,seq,a,d)
    local snapshot=inventoryView(src,v)
    local w=v.wagon and L.wagon(v.wagon) or L.wagon(d.wagon)
    if a=='refresh' then return 'Updated'
+   elseif v.mode=='employment' then return L.employmentAction(src,a)
+   elseif w and w.owner_type=='employment' then error('Use Company freight work for employer equipment',0)
    elseif a=='buy' and v.mode=='registry' and L.dealer(src) then
     local model=d.model;L.check(C.EnabledModels[model],'Model not enabled')
     local typ,id=selectOwner(src,d.company);local bank=L.account(src,typ,id,'finance');L.check(bank,'Bank account unavailable')
@@ -217,6 +222,7 @@ MySQL.ready(function()
     local ok,err=pcall(jobStep,j);if not ok then L.U('UPDATE fl_jobs SET issue=? WHERE id=?',{tostring(err):sub(1,255),j.id}) end
    end
    L.contractTick()
+   if L.employmentTick then local ok,e=pcall(L.employmentTick);if not ok then L.tell(nil,e) end end
    -- Trade can reserve wagon cargo in its own worker; refresh visual state after that stock step.
    for wid,e in pairs(L.entities) do
     if e.tradeRefresh and not L.wagonBusy(wid) then local w=L.wagon(wid);if w then L.broadcastWagon(w) end;e.tradeRefresh=nil end

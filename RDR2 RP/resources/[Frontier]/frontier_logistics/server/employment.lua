@@ -94,7 +94,10 @@ function L.employmentView(src)
  end
  return {mode='employment',name=p.name,yard=y,wagon=w,wagonPoint=w and (L.point(w) or {x=w.x,y=w.y,z=w.z}) or nil,spawned=w and L.entities[w.id]~=nil or false,
   spawnStatus=w and L.spawnStatus and L.spawnStatus[w.id],task=task,canCheckout=atYard(src,s) and (not w or w.state=='stored'),
-  canDispatch=a and budgetOK(a) and not task and nearWagon(src,w) or false,canRetry=w and w.state=='world' and not L.entities[w.id] and L.near(src,w,C.StreamDistance) or false,
+  canDispatch=a and budgetOK(a) and not task and nearWagon(src,w) or false,
+  canPickup=task and task.phase=='pickup' and nearWagon(src,w,task.origin) or false,
+  canDeliver=task and (task.phase=='transit' or task.phase=='in_transit') and nearWagon(src,w,task.destination) and (c and L.employmentTransitValid(c) or (not c and L.R.employmentTravelTime(L.dist(y,p.courier),L.now()-tonumber(a.courier_picked)))) or false,
+  canRetry=w and w.state=='world' and not L.entities[w.id] and L.near(src,w,C.StreamDistance) or false,
   canRecover=w and w.state=='world' and atYard(src,s) and not task and not L.entities[w.id] and not L.leases[w.id] or false,
   shift={kind=s.kind,hourly=s.hourly,bonus=s.bonus,seconds=s.work_seconds,units=s.units,quota=s.quota,contractUnits=s.contract_units,budget=s.budget}}
 end

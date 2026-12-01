@@ -33,6 +33,8 @@ local function cleanup(id)
 end
 
 function L.retireEmploymentWagon(id)
+ local lease=L.leases[id]
+ if lease and lease.token and lease.src then TriggerClientEvent(L.E..'spawnCancelled',lease.src,lease.token) end
  L.leases[id]=nil
  if L.spawnModes then L.spawnModes[id]=nil end
  cleanup(id)

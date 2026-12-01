@@ -109,6 +109,9 @@ if MarketConfig then
    table.insert(C.merchants[m].products,item)
   end
  end
+ -- Freight service companies have wallets, not artificial commodity offers.
+ C.merchants.freight_valentine={region='valentine',name='Valentine Freight Company',kind='wholesale',products={}}
+ C.merchants.freight_blackwater={region='blackwater',name='Blackwater Freight Company',kind='wholesale',products={}}
  C.funding.hourlyPer100=650 -- Provisional per-capita operating allowance in cents; tune after load test.
  C.funding.seed={retail=15000,production=18000,wholesale=12000}
  C.v3={points=points,taskBatch=12,auctionBatch=12,reviewSeconds=900,productionSeconds=900,sourceSeconds=900,demandSeconds=900}

@@ -267,7 +267,7 @@ end
     assert((models[i+1]&0xffffffff)==(GetHashKey(d.horses[i].model)&0xffffffff),'Horse model changed during networking')
    end
    local timeout=GetGameTimer()+35000
-   while not s.accepted and GetGameTimer()<timeout do
+   while not s.accepted and not s.cancelled and GetGameTimer()<timeout do
    
 	local driver=GetPedInVehicleSeat(v,-1)
 
@@ -280,7 +280,7 @@ end
    end
    -- If ack was lost but state bag proves authoritative registration, retain the vehicle.
    if not s.accepted and Entity(v).state.frontierWagonId==d.id then s.accepted=true end
-   assert(s.accepted,'Server did not register network entities')
+   assert(s.accepted and not s.cancelled,'Server did not register network entities')
    FreezeEntityPosition(v,false)
    print('[frontier_logistics/spawn] Server registration accepted; wagon ready')
   end)
@@ -289,6 +289,7 @@ end
  end)
 end)
 RegisterNetEvent(E..'spawnAccepted',function(token)if source==65535 and spawned[token] then spawned[token].accepted=true end end)
+RegisterNetEvent(E..'spawnCancelled',function(token)if source==65535 and spawned[token] and not spawned[token].accepted then spawned[token].cancelled=true end end)
 RegisterNetEvent(E..'dismissAssigned',function()if source==65535 then TriggerEvent('frontier_logistics:dismissStableHorse') end end)
 RegisterNetEvent(E..'crates',function(list)
  if source~=65535 then return end
@@ -355,6 +356,7 @@ CreateThread(function()
  end
 end)
 RegisterCommand('freight',function()open('registry')end,false)
+RegisterCommand('freightwork',function()open('employment')end,false)
 RegisterCommand('logistics',function()
  if ticket then close();return end
  if nearest then open(nearest.mode,nearest.id) else open('registry') end

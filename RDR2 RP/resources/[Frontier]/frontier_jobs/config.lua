@@ -78,3 +78,10 @@ JobsConfig.farms={
 for site,p in pairs(JobsConfig.farms)do
  JobsConfig.employers[site]={name=p.name..' foreman',x=p.point.x,y=p.point.y,z=p.point.z,heading=p.heading,model='A_M_M_VALFARMER_01'}
 end
+
+-- Hiring foremen use the existing logistics yards, not arbitrary town offsets.
+JobsConfig.freight={
+ freight_valentine={name='Valentine Freight Company',x=-366.0,y=789.0,z=116.2,heading=90},
+ freight_blackwater={name='Blackwater Freight Company',x=-864.5,y=-1367.0,z=43.3,heading=0}
+}
+for id,p in pairs(JobsConfig.freight)do JobsConfig.employers[id]={name=p.name..' foreman',x=p.x,y=p.y,z=p.z,heading=p.heading,model='A_M_M_VALTOWNFOLK_01'} end

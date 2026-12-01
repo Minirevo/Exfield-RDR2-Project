@@ -76,7 +76,7 @@ function employment(p){
  const a=e.active;
  if(a){
   const pay=Math.floor(Number(a.work_seconds||0)*Number(a.hourly||0)/3600)+Number(a.bonus||0);
-  const x=article(p,a.name||a.employer,a.state==='active'?'On duty':'Settlement in progress',a.kind==='temporary'?(a.contract_units+' / '+a.quota+(a.farm?' tasks · ':' units · ')+cash(a.reward)+' on completion'):(cash(pay)+' earned this shift · '+a.units+(a.farm?' tasks completed':' units delivered')));
+  const x=article(p,a.name||a.employer,a.state==='active'?'On duty':'Settlement in progress',a.kind==='temporary'?(a.contract_units+' / '+a.quota+(a.freight?' deliveries · ':a.farm?' tasks · ':' units · ')+cash(a.reward)+' on completion'):(cash(pay)+' earned this shift · '+a.units+(a.freight?' deliveries completed':a.farm?' tasks completed':' units delivered')));
   x.className='duty-card';
   const b=actions(x);
   if(a.state==='active')btn(b,'End duty & collect pay',()=>send('v2End'));
@@ -84,6 +84,7 @@ function employment(p){
   if(a.site)waypoint(b,a.site);
   if(a.industrial&&a.state==='active'){btn(b,'Start continuous production',()=>post('industryStart').catch(()=>{$('status').textContent='Unable to start production.'}));el('p','Produce '+a.quantity+' × '+String(a.output||'goods').replace(/^(prod_|gather_)/,'').replace(/_/g,' ')+' per batch at the workplace. Company stock supplies materials.',x).className='meta';}
   if(a.farm&&a.state==='active'){btn(b,'Start farm work',()=>post('farmStart').catch(()=>{$('status').textContent='Unable to start farm work.'}));el('p','The foreman assigns changing field and livestock chores. Work at the farm location.',x).className='meta';}
+  if(a.freight&&a.state==='active'){btn(b,'Company freight work',()=>post('freightStart').catch(()=>{$('status').textContent='Unable to open freight work.'}));el('p','Your employer provides the wagon and draft horses. No personal transport licence required.',x).className='meta';}
   if(a.kind==='permanent')el('p','Base wages '+cash(pay-Number(a.bonus||0))+' · Completion / demand bonuses '+cash(a.bonus)+' · Paid when you end duty',x).className='meta';
   else el('p','Fixed assignment reward; no separate per-batch bonus.',x).className='meta';
   el('p',Math.floor(Number(a.work_seconds||0)/60)+' verified work minutes',x).className='meta';
@@ -91,7 +92,7 @@ function employment(p){
  const contracts=MarketWorkFilters.list(e.contracts);
  if(contracts.length)el('h3','Your contracts',p);
  for(const c of contracts){
-  const temporary=c.kind==='temporary',x=article(p,c.name+' — '+c.title,temporary?c.units+' / '+c.quota+(c.farm?' tasks · ':' units · ')+cash(c.reward)+' on completion':cash(c.hourly)+'/h + '+(c.farm?'task':'demand')+' bonuses',c.state==='hired'?(temporary?'Temporary assignment':'Permanent employment'):c.state),b=actions(x);
+  const temporary=c.kind==='temporary',x=article(p,c.name+' — '+c.title,temporary?c.units+' / '+c.quota+(c.freight?' deliveries · ':c.farm?' tasks · ':' units · ')+cash(c.reward)+' on completion':cash(c.hourly)+'/h + '+(c.freight?'delivery':c.farm?'task':'demand')+' bonuses',c.state==='hired'?(temporary?'Temporary assignment':'Permanent employment'):c.state),b=actions(x);
   if(!a&&c.state==='hired')btn(b,'Enter duty',()=>send('v2Start',{id:c.id}));
   if(c.site)waypoint(b,c.site);
   if(c.state==='hired'){
@@ -102,7 +103,7 @@ function employment(p){
   }else if(c.state==='resigning')el('p','Resignation payment pending. Refresh to check settlement.',x).className='meta';
   if(c.industrial&&!temporary)el('p','Current batch bonus: up to '+cash(c.batchBonus)+' (completion and demand; timing affects payout).',x).className='meta';
   const more=el('details',undefined,x);more.open=openDemand.has(c.id);more.ontoggle=()=>{if(more.open)openDemand.add(c.id);else openDemand.delete(c.id)};
-  el('summary',c.farm?'Contract details':'Contract details & current demand',more);
+  el('summary',(c.farm||c.freight)?'Contract details':'Contract details & current demand',more);
   el('p','Reputation '+c.reputation+'/100'+(c.farm?' · Work grade ':' · Tool quality ')+c.quality+' · Lifetime cash '+cash(c.earned),more).className='meta';
   el('p',Math.floor(Number(c.work_seconds||0)/60)+' verified minutes',more).className='meta';
   const list=el('div',undefined,more);list.className='demand-list';
@@ -116,10 +117,10 @@ function employers(p){
  if(e.unavailable){el('p','Employment unavailable; check the server migration.',p);return}
  const at=data.mode==='employer';
  el('p',at?'Choose a position at this employer.':'Choose an employer and mark the hiring location. Contracts must be signed at the foreman.',p);
- if(!at){const filter=select(p,'Work type',[['all','All employers'],['gathering','Gathering'],['industrial','Industrial production'],['farm','Agriculture']]);filter.value=employerType;filter.onchange=()=>{employerType=filter.value;selectedEmployer='';render()}}
+ if(!at){const filter=select(p,'Work type',[['all','All employers'],['gathering','Gathering'],['industrial','Industrial production'],['farm','Agriculture'],['freight','Logistics']]);filter.value=employerType;filter.onchange=()=>{employerType=filter.value;selectedEmployer='';render()}}
  const list=el('div',undefined,p);list.className='job-directory';
- for(const v of directory.filter(v=>at?v.site===data.place:employerType==='all'||(employerType==='farm'?v.farm:employerType==='industrial'?v.industrial:!v.industrial&&!v.farm))){
-  const x=article(list,v.name,v.location,(v.farm?'Agriculture · ':v.industrial?'Production · ':'')+(v.profession==='clay'?'Clay and sand':v.profession.replace(/_/g,' '))),controls=actions(x);
+ for(const v of directory.filter(v=>at?v.site===data.place:employerType==='all'||(employerType==='freight'?v.freight:employerType==='farm'?v.farm:employerType==='industrial'?v.industrial:!v.industrial&&!v.farm&&!v.freight))){
+  const x=article(list,v.name,v.location,(v.freight?'Logistics · ':v.farm?'Agriculture · ':v.industrial?'Production · ':'')+(v.profession==='clay'?'Clay and sand':v.profession.replace(/_/g,' '))),controls=actions(x);
   waypoint(controls,v.site);
   if(!at&&vacancies.some(r=>r.site===v.site))btn(controls,selectedEmployer===v.site?'Hide positions':'View positions',()=>{selectedEmployer=selectedEmployer===v.site?'':v.site;render();if(selectedEmployer)document.querySelector('.directory-selected')?.scrollIntoView({block:'nearest'})});
  }
@@ -130,7 +131,7 @@ function employers(p){
   el('h2',offered[0].employer+' — positions',group);
   const grid=el('div',undefined,group);grid.className='vacancy-list';
   for(const v of offered){
-   const x=article(grid,v.title,v.quota?v.quota+(v.farm?' tasks · ':' units · ')+cash(v.reward)+' on completion':cash(v.hourly)+'/h + bonuses',v.available+' positions · '+(v.eligible?'Eligible':'Requirements not met')),controls=actions(x);
+   const x=article(grid,v.title,v.quota?v.quota+(v.freight?' deliveries · ':v.farm?' tasks · ':' units · ')+cash(v.reward)+' on completion':cash(v.hourly)+'/h + bonuses',v.available+' positions · '+(v.eligible?'Eligible':'Requirements not met')),controls=actions(x);
    if(at)btn(controls,'Sign contract / apply',()=>send('v2Hire',{position:v.id}),!v.eligible||v.available<1);
    const more=el('details',undefined,x);el('summary','Requirements & equipment',more);el('p','Skill '+v.level+' · Reputation '+v.reputation+' · Tool quality '+v.quality,more);
   }
@@ -141,7 +142,7 @@ function employmentHistory(p){
  const e=data.employment||{};
  el('h2','Employment history',p);
  const rows=MarketWorkFilters.list(e.history);
- for(const c of rows)article(p,(MarketWorkFilters.list(e.employers).find(v=>v.site===c.employer)?.name||c.employer).replace(/_/g,' ')+' · '+c.kind,c.state+' · '+c.units+(c.profession==='farming'?' tasks · ':' units · ')+cash(c.earned)+' earned','Termination fee '+cash(c.penalty));
+ for(const c of rows)article(p,(MarketWorkFilters.list(e.employers).find(v=>v.site===c.employer)?.name||c.employer).replace(/_/g,' ')+' · '+c.kind,c.state+' · '+c.units+(c.profession==='transportation'?' deliveries · ':c.profession==='farming'?' tasks · ':' units · ')+cash(c.earned)+' earned','Termination fee '+cash(c.penalty));
  if(!rows.length)el('p','No finished employment contracts yet.',p);
 }
 function board(p){

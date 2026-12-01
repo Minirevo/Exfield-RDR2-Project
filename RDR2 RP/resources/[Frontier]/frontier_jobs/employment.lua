@@ -4,7 +4,7 @@ local J=EmploymentV2
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
 local core,inv,eco=exports.frontier_core,exports.frontier_inventory,exports.frontier_economy
 local C=JobsConfig
-local ready,industryReady,farmReady=false,false,false
+local ready,industryReady,farmReady,freightReady=false,false,false,false
 local active,bonusCache={},{}
 local nextRecovery=0
 local profiles={
@@ -32,6 +32,7 @@ for site,p in pairs(C.farms)do
  for _,item in ipairs({'farm_egg','farm_milk','farm_manure','farm_wool','farm_meat'})do goods[item]={p.merchant,240,15} end
  profiles[site]={employer=p.merchant,merchant=p.merchant,name=p.name,profession='farming',quota=12,reward=180,goods=goods,farm=true}
 end
+for site,p in pairs(C.freight)do profiles[site]={employer=site,name=p.name,profession='transportation',quota=2,reward=300,goods={},freight=true} end
 local positions={
  {id='assistant',name='Assistant',level=0,rep=0,hourly=120,quality=30,slots=8},
  {id='worker',name='Worker',level=10,rep=10,hourly=160,quality=55,slots=5},
@@ -81,8 +82,8 @@ local function detach(src)
  end
 end
 local function attach(src,s,c,p)
- active[src]={id=s.id,who=s.worker,contract=c.id,profile=p,tool=not p.industrial and not p.farm and toolFor(s,c,p) or nil}
- inv:EmploymentEquipment(src,not p.industrial and not p.farm)
+ active[src]={id=s.id,who=s.worker,contract=c.id,profile=p,tool=not p.industrial and not p.farm and not p.freight and toolFor(s,c,p) or nil}
+ inv:EmploymentEquipment(src,not p.industrial and not p.farm and not p.freight)
 end
 local function advance(id)
  local s=S('SELECT * FROM frontier_employment_shifts WHERE id=?',{id})
@@ -118,6 +119,12 @@ local function endShift(s,src)
  local a=src and active[src]
  if a then a.closing=true end
  if pending(s.worker) then if a then a.closing=false end;return false,'Finish current work or /gatherrecover first.' end
+ local profile=byEmployer(s.employer)
+ if profile and profile.freight then
+  if GetResourceState('frontier_logistics')~='started' then if a then a.closing=false end;return false,'Logistics unavailable; duty settlement will retry' end
+  local called,ok,msg=pcall(function()return exports.frontier_logistics:CloseEmploymentShift(s.id,s.worker)end)
+  if not called or not ok then if a then a.closing=false end;return false,called and msg or tostring(ok) end
+ end
  local n=U([[UPDATE frontier_employment_shifts s JOIN frontier_employment_contracts c ON c.id=s.contract_id
  SET s.payout=IF(c.kind='temporary',IF(c.units>=c.quota,c.reward,0),FLOOR(s.work_seconds*s.hourly/3600)+s.bonus),s.state='paying'
  WHERE s.id=? AND s.state='active']],{s.id})
@@ -143,12 +150,12 @@ end
 function J.view(src,v)
  if not ready then return {unavailable=true} end
  local out={contracts={},vacancies={},history={},employers={},active=false}
- for site,p in pairs(profiles)do if (not p.industrial or industryReady) and (not p.farm or farmReady) then out.employers[#out.employers+1]={site=site,name=p.name,profession=p.profession,location=C.employers[site].name,industrial=p.industrial,farm=p.farm} end end
+ for site,p in pairs(profiles)do if (not p.industrial or industryReady) and (not p.farm or farmReady) and (not p.freight or freightReady) then out.employers[#out.employers+1]={site=site,name=p.name,profession=p.profession,location=C.employers[site].name,industrial=p.industrial,farm=p.farm,freight=p.freight} end end
  table.sort(out.employers,function(a,b)return a.name<b.name end)
  local shift=openShift(v.who)
  if shift then
   out.active=shift
-  local p,site=byEmployer(shift.employer);if p then shift.name=p.name;shift.site=site;shift.industrial=p.industrial;shift.farm=p.farm;shift.recipe=p.recipe;shift.output=p.output;shift.quantity=p.quantity end
+  local p,site=byEmployer(shift.employer);if p then shift.name=p.name;shift.site=site;shift.industrial=p.industrial;shift.farm=p.farm;shift.freight=p.freight;shift.recipe=p.recipe;shift.output=p.output;shift.quantity=p.quantity end
   local c=S('SELECT kind,quota,units,reward FROM frontier_employment_contracts WHERE id=?',{shift.contract_id})
   if c then shift.kind=c.kind;shift.quota=c.quota;shift.contract_units=c.units;shift.reward=c.reward end
  end
@@ -156,20 +163,20 @@ function J.view(src,v)
  for _,c in ipairs(rows)do
   local p,site=byEmployer(c.employer)
   if p then
-   c.site=site;c.name=p.name;c.industrial=p.industrial;c.farm=p.farm;c.title=position(c.position_id).name;c.reputation=rep(v.who,p)
-   c.demand=p.farm and {} or refreshBonuses(p);if p.industrial then c.batchBonus=EmploymentRules.industryBonus(c.demand[p.output].bonus,p.quantity,40) end;c.fee=c.kind=='permanent' and EmploymentRules.fee(tonumber(c.hourly),tonumber(c.work_seconds)) or 0
+   c.site=site;c.name=p.name;c.industrial=p.industrial;c.farm=p.farm;c.freight=p.freight;c.title=position(c.position_id).name;c.reputation=rep(v.who,p)
+   c.demand=(p.farm or p.freight) and {} or refreshBonuses(p);if p.industrial then c.batchBonus=EmploymentRules.industryBonus(c.demand[p.output].bonus,p.quantity,40) end;c.fee=c.kind=='permanent' and EmploymentRules.fee(tonumber(c.hourly),tonumber(c.work_seconds)) or 0
    out.contracts[#out.contracts+1]=c
   end
  end
  out.history=Q([[SELECT c.id,c.employer,c.profession,c.kind,c.state,c.units,c.earned,c.penalty,c.work_seconds FROM frontier_employment_contracts c
  WHERE worker=? AND state NOT IN ('hired','resigning') ORDER BY created DESC LIMIT 25]],{v.who})
  if v.mode=='board' or v.mode=='employer' then
-  for site,p in pairs(profiles)do if (not p.industrial or industryReady) and (not p.farm or farmReady) and (v.mode=='board' or v.place==site) then
+  for site,p in pairs(profiles)do if (not p.industrial or industryReady) and (not p.farm or farmReady) and (not p.freight or freightReady) and (v.mode=='board' or v.place==site) then
    local ok,skill=exports.frontier_skills:GetSkill(src,p.profession);local level=ok and tonumber(skill.level) or -1
    local rating=rep(v.who,p)
    for _,pos in ipairs(positions)do
     local occupied=tonumber(V("SELECT COUNT(*) FROM frontier_employment_contracts WHERE employer=? AND position_id=? AND state IN ('hired','resigning')",{p.employer,pos.id})) or pos.slots
-    out.vacancies[#out.vacancies+1]={site=site,employer=p.name,profession=p.profession,farm=p.farm,id=pos.id,title=pos.name,level=pos.level,reputation=pos.rep,
+    out.vacancies[#out.vacancies+1]={site=site,employer=p.name,profession=p.profession,farm=p.farm,freight=p.freight,id=pos.id,title=pos.name,level=pos.level,reputation=pos.rep,
      hourly=pos.hourly,quality=pos.quality,available=math.max(0,pos.slots-occupied),eligible=level>=pos.level and rating>=pos.rep,
      quota=pos.id=='temporary' and p.quota or 0,reward=pos.id=='temporary' and p.reward or 0}
    end
@@ -187,6 +194,7 @@ function J.action(src,v,op,d)
   need(v.mode=='employer' and p and pos,'Visit the hiring foreman.')
   need(not p.industrial or industryReady,'Industrial employment unavailable; apply migration 004.')
   need(not p.farm or farmReady,'Farm employment unavailable; apply migration 005.')
+  need(not p.freight or (freightReady and GetResourceState('frontier_logistics')=='started'),'Freight employment unavailable; apply migration 006.')
   local ok,at=inv:GetJobsPosition(src);need(ok and JobsRules.near(at,C.employers[site],C.employerReach),'Visit the hiring foreman.')
   local got,skill=exports.frontier_skills:GetSkill(src,p.profession)
   need(got and skill.level>=pos.level and rep(id,p)>=pos.rep,'Skill or employer reputation too low.')
@@ -218,6 +226,7 @@ function J.action(src,v,op,d)
   local p=need(byEmployer(c.employer),'Employer unavailable.')
   need(not p.industrial or (industryReady and GetResourceState('frontier_production')=='started'),'Industrial employment unavailable.')
   need(not p.farm or farmReady,'Farm employment unavailable.')
+  need(not p.freight or (freightReady and GetResourceState('frontier_logistics')=='started'),'Freight employment unavailable.')
   local alive=inv:GetJobsPosition(src);need(alive,'Cannot enter duty right now.')
   local got,a=eco:GetCharacterAccounts(src);need(got and a.characterId==id,'Cash account unavailable.')
   local bank=tonumber(V("SELECT id FROM frontier_economy_accounts WHERE owner_type='market_merchant' AND owner_id=? AND account_type='bank' AND currency='USD'",{p.merchant or p.employer}))
@@ -229,7 +238,7 @@ function J.action(src,v,op,d)
   local s=S('SELECT * FROM frontier_employment_shifts WHERE id=?',{sid})
   if who(src)~=id or pending(id) then return 'Duty saved but not equipped. End duty and retry.' end
   attach(src,s,c,p)
-  return p.farm and 'On duty. Visit the farm foreman and select Start farm work or /farmwork.' or p.industrial and 'On duty. Travel to the workplace and use Start production in My Jobs or /industry.' or 'On duty. Company tool equipped; resources go directly to employer.'
+  return p.freight and 'On duty. Visit the freight yard and open Company freight work or /freightwork to collect your wagon and team.' or p.farm and 'On duty. Visit the farm foreman and select Start farm work or /farmwork.' or p.industrial and 'On duty. Travel to the workplace and use Start production in My Jobs or /industry.' or 'On duty. Company tool equipped; resources go directly to employer.'
  elseif op=='v2Quit' then
   need(not openShift(id),'End duty before resigning.')
   if c.kind=='temporary' then
@@ -258,7 +267,7 @@ exports('EmploymentHarvest',function(src,id,d,key,preview)
  JOIN frontier_employment_contracts c ON c.id=s.contract_id WHERE s.id=? AND s.worker=?]],{d.employment,id})
  if not s then return false,'employment_unavailable' end
  local p=byEmployer(s.employer)
- if not p or p.industrial or p.farm or d.kind~=p.tool then return false,'invalid_work' end
+ if not p or p.industrial or p.farm or p.freight or d.kind~=p.tool then return false,'invalid_work' end
  if preview then
   local a=active[src]
   if not a or a.closing or a.id~=s.id or s.state~='active' or a.who~=id then return false,'not_on_duty' end
@@ -318,6 +327,15 @@ function J.farmAssignment(src)
  local got,skill=exports.frontier_skills:GetSkill(src,'farming')
  return true,{shift=s.id,worker=a.who,merchant=p.merchant,name=p.name,kind=s.kind,remaining=remaining,quality=tonumber(s.quality),level=got and tonumber(skill.level) or 1}
 end
+exports('LogisticsAssignment',function(src)
+ if GetInvokingResource()~='frontier_logistics' or not ready or not freightReady then return false,'Freight employment unavailable' end
+ local a=active[src]
+ if not a or not a.profile.freight or a.closing or who(src)~=a.who then return false,'Enter freight company duty in My Jobs first' end
+ local s=S([[SELECT s.*,c.kind,c.quota,c.units AS contract_units FROM frontier_employment_shifts s
+ JOIN frontier_employment_contracts c ON c.id=s.contract_id WHERE s.id=? AND s.worker=? AND s.state='active' AND c.profession='transportation']],{a.id,a.who})
+ if not s or active[src]~=a or a.closing or who(src)~=a.who then return false,'Duty unavailable' end
+ return true,s
+end)
 exports('IndustrialAssignment',function(src)
  if GetInvokingResource()~='frontier_production' or not ready or not industryReady then return false,'Industrial employment unavailable' end
  local a=active[src]
@@ -341,7 +359,7 @@ exports('IndustrialAssignment',function(src)
 end)
 exports('IndustrialDuty',function(src)
  local r=GetInvokingResource();if r~='frontier_production' and r~='frontier_gathering' then return false end
- local a=active[src];return a and (a.profile.industrial==true or a.profile.farm==true) and who(src)==a.who or false
+ local a=active[src];return a and (a.profile.industrial==true or a.profile.farm==true or a.profile.freight==true) and who(src)==a.who or false
 end)
 AddEventHandler('playerDropped',function()active[source]=nil;if FarmWork then FarmWork.stop(source,'Disconnected',true) end end)
 AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName() then for src in pairs(active)do detach(src)end end end)
@@ -372,7 +390,7 @@ function J.tick()
  for src,a in pairs(active)do
   local s=S('SELECT s.*,c.kind,c.quota,c.units AS contract_units FROM frontier_employment_shifts s JOIN frontier_employment_contracts c ON c.id=s.contract_id WHERE s.id=?',{a.id})
   if not s or s.state~='active' then detach(src)
-  elseif who(src)~=a.who or not inv:GetJobsPosition(src) or now()-tonumber(s.last_action)>=900 or (s.kind=='temporary' and tonumber(s.contract_units)>=tonumber(s.quota)) then
+  elseif who(src)~=a.who or not inv:GetJobsPosition(src) or now()-tonumber(s.last_action)>=(a.profile.freight and 7200 or 900) or (s.kind=='temporary' and tonumber(s.contract_units)>=tonumber(s.quota)) then
    local ok,msg=endShift(s,src);if ok then notice(src,msg) end
   end
  end
@@ -394,6 +412,11 @@ MySQL.ready(function()
   local got,n=pcall(V,[[SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE() AND ROUTINE_NAME='frontier_employment_farm_finish' AND ROUTINE_TYPE='PROCEDURE']])
   farmReady=got and tonumber(n)==1
   if not farmReady then print('[frontier_jobs/v2] Farm employment disabled: apply sql/005_agricultural_employment.sql') end
+ end
+ if ready then
+  local got,n=pcall(V,[[SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE() AND ROUTINE_NAME='frontier_employment_transport_finish']])
+  freightReady=got and tonumber(n)==1
+  if not freightReady then print('[frontier_jobs/v2] Freight employment disabled: apply sql/006_logistics_employment.sql') end
  end
  if not ok then print('[frontier_jobs/v2] Apply sql/002_employment_v2.sql and 003_employment_gathering.sql: '..tostring(e)) else print('[frontier_jobs/v2] Gathering employment ready; industry='..tostring(industryReady)) end
 end)

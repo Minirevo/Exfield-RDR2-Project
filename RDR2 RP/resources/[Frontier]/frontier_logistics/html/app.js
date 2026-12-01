@@ -209,12 +209,38 @@ function bench(){
  w.onchange=update;update();
  content.append(btn('Repair to full condition',()=>request('repair',{wagon:w.value,model:'supplywagon',route:source.value}),!w.value||!source.value));
 }
+function employment(){
+ const s=data.shift||{},w=data.wagon,t=data.task;
+ const mark=(name,point)=>btn(name,()=>post('freightRoute',{point}).then(v=>status(v.ok?'GPS route marked. Close menu to travel.':'Could not mark route.')).catch(()=>status('Could not mark route.')),!point);
+ heading(content,data.name||'Company freight');
+ const pay=Math.floor(Number(s.seconds||0)*Number(s.hourly||0)/3600)+Number(s.bonus||0);
+ const summary=el('section',null,'card frontier-paper');content.append(summary);
+ summary.append(el('h3','Active employment shift'),el('p',s.kind==='temporary'?s.contractUnits+' / '+s.quota+' deliveries completed':money(pay)+' accrued wages · '+money(s.bonus||0)+' bonuses'),el('p',(s.units||0)+' deliveries this shift · Paid through My Jobs when duty ends','muted'));
+ const fleet=el('section',null,'card frontier-paper');content.append(fleet);heading(fleet,'Company wagon');
+ fleet.append(el('p','A supply wagon and two draft horses are provided for this shift. No ownership or personal licence required.','muted'));
+ if(!w||w.state==='stored'){
+  fleet.append(el('p',data.yard.name),mark('Mark freight yard',data.yard),btn('Collect company wagon',()=>request('checkout'),!data.canCheckout));
+ }else{
+  fleet.append(el('p',data.spawned?'Registered and ready':(data.spawnStatus||'Registration pending — refresh after spawning')),mark('Mark company wagon',data.wagonPoint));
+  if(!data.spawned)fleet.append(btn('Retry spawn',()=>request('retryCompany'),!data.canRetry),btn('Recover empty wagon at yard',()=>request('recoverCompany'),!data.canRecover));
+ }
+ const work=el('section',null,'card frontier-paper');content.append(work);heading(work,'Current assignment');
+ if(!t){work.append(el('p','Dispatch prioritizes real market shipments. If none are available, transport sealed company paperwork instead.','muted'),btn('Request next assignment',()=>request('nextEmployment'),!data.canDispatch));}
+ else{
+  work.append(el('h3',t.kind==='courier'?'Company courier · sealed documents':(t.units+' × '+String(t.item||'freight').replaceAll('_',' '))),el('p',(t.origin?.name||'Pickup')+' → '+(t.destination?.name||'Destination')),el('p',t.kind==='freight'?kg(t.grams)+' · Employer freight revenue '+money(t.reward):'Internal company delivery — no commercial goods generated','muted'));
+  if(t.phase==='pickup')work.append(mark('Mark pickup',t.origin),btn('Collect shipment',()=>request('employmentPickup'),!data.canPickup));
+  else if(['transit','in_transit'].includes(t.phase))work.append(mark('Mark destination',t.destination),btn('Deliver shipment',()=>request('employmentDeliver'),!data.canDeliver));
+  else work.append(el('p','Delivery settlement pending. Refresh to confirm wages and the next assignment.','muted'));
+  if(['pickup','transit','in_transit'].includes(t.phase))work.append(btn('Cancel assignment',()=>request('employmentCancel')));
+ }
+ content.append(btn('Refresh shift and wagon',()=>request('refresh')),el('p','End duty in /myjobs to return company equipment automatically. Unfinished freight is handled by the NPC fallback.','muted'));
+}
 function render(){
  if(!data)return;
- $('title').textContent=data.mode==='cargo'?(data.wagon?.name||'Recovery crate'):data.mode==='bench'?'Wagon construction':data.mode==='locked'?'Locked wagon':'Freight registry';
+ $('title').textContent=data.mode==='employment'?'Company freight work':data.mode==='cargo'?(data.wagon?.name||'Recovery crate'):data.mode==='bench'?'Wagon construction':data.mode==='locked'?'Locked wagon':'Freight registry';
  panel.classList.toggle('cargo-mode',data.mode==='cargo'&&cargoTab==='cargo');
  content.replaceChildren();
- if(data.mode==='cargo')cargo();else if(data.mode==='bench')bench();else if(data.mode==='locked'){
+ if(data.mode==='employment')employment();else if(data.mode==='cargo')cargo();else if(data.mode==='bench')bench();else if(data.mode==='locked'){
   content.append(el('p','Cargo is locked. Legal registration: '+data.wagon.id));if(data.manage)content.append(btn('Unlock cargo',()=>request('lock')));else content.append(btn('Pick cargo lock',()=>request('pick')));
  }else registry();
  $('refresh').disabled=pending||!!retry;$('retry').hidden=!retry;$('retry').disabled=pending;
