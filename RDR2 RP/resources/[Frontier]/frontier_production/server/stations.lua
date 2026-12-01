@@ -57,7 +57,7 @@ local function getCounts(src,stock)
 end
 local function recipes(kind)
  local out={}
- for _,v in pairs(C.recipes) do if v.station==kind then out[#out+1]=v end end
+ for _,v in pairs(C.recipes) do if v.station==kind then local copy={};for k,x in pairs(v)do copy[k]=x end;copy.qteMode=R.qteMode(v);out[#out+1]=copy end end
  table.sort(out,function(a,b)return a.name<b.name end);return out
 end
 local function snapshot(src,st,p,owns,manage)
@@ -322,7 +322,7 @@ RegisterNetEvent(E..'strike',function(k,round,pressedAt,edge,key)
  local q=w.challenges[round];local state=w.inputs[round] or {};w.inputs[round]=state
  local accepted,score,done,steps=R.qteInput(q,state,elapsed-(round-1)*w.roundMs,w.sweepMs,edge or 'down',key or 'SPACE')
  if not accepted then return end
- if w.industrial then w.attempted=true end
+ if w.industrial and (q.mode~='hold' or edge=='up') then w.attempted=true end
  w.scores[round]=score
  TriggerClientEvent(E..'strikeResult',src,k,round,score,done,steps)
 end)
