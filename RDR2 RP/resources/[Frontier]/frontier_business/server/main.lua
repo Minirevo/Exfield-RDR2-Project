@@ -365,7 +365,7 @@ local function handle(src,a,d)
   requireThat(office(src),'Visit a registry office');local l=C.licenses[d.category];requireThat(l,'Invalid license')
   if b then requireThat(allowed(b,who,'licenses'),'Denied') end
   local typ,id,from=b and 'company' or 'character',b and b.id or who,b and account(b) or bank(who)
-  requireThat(from,'Bank unavailable');local old=S('SELECT * FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=?',{typ,id,d.category});requireThat(not old or (tonumber(old.active)==0 and tonumber(old.debt)==0),'Already licensed or outstanding tax')
+  requireThat(from,'Bank unavailable');local old=S('SELECT * FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=?',{typ,id,d.category});requireThat(not old or ((old.active==false or tonumber(old.active)==0) and tonumber(old.debt)==0),'Already licensed or outstanding tax')
   job('license',{company=b and b.id,actor=who,ownerType=typ,owner=id,category=d.category,from=from,amount=l.fee});return
  elseif a=='hideReceipt' then if b then requireThat(allowed(b,who,'logs'),'Denied');U("UPDATE fb_receipts SET hidden=1 WHERE id=? AND owner_type='company' AND owner_id=?",{d.id,b.id}) else U("UPDATE fb_receipts SET hidden=1 WHERE id=? AND owner_type='character' AND owner_id=?",{d.id,who}) end;return
  elseif a=='grant' then
@@ -793,7 +793,7 @@ fixtureAction=function(src,who,a,d)
   if d.price==0 then U('DELETE FROM fb_prices WHERE fixture_id=? AND item_id=?',{id,d.item}) else Q('INSERT INTO fb_prices VALUES(?,?,?) ON DUPLICATE KEY UPDATE price=VALUES(price)',{id,d.item,d.price}) end
  elseif a=='fixtureBuy' then
   requireThat(f and validFixture(f) and f.kind=='counter' and integer(d.quantity,1,1000),'Invalid purchase')
-  if type(d.item)=='string' and d.item:match('^farm_') and not d.item:match('^farm_seed_') then local l=S('SELECT active FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=?',{f.owner_type,f.owner_id,'agriculture'});requireThat(l and tonumber(l.active)==1,'Agriculture license required') end
+  if type(d.item)=='string' and d.item:match('^farm_') and not d.item:match('^farm_seed_') then local l=S('SELECT category FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=? AND active=1',{f.owner_type,f.owner_id,'agriculture'});requireThat(l~=nil,'Agriculture license required') end
   local r=S('SELECT * FROM fb_prices WHERE fixture_id=? AND item_id=?',{id,d.item});requireThat(r and (stock(f)[d.item] or 0)>=d.quantity,'Stock unavailable')
   local from=bank(who);local to=f.owner_type=='company' and account(company(f.owner_id)) or bank(f.owner_id)
   requireThat(from and to and from~=to,'Invalid accounts')
@@ -1033,8 +1033,9 @@ end)
 
 productionGrant=function(who,sid,id,perm)
  local b=company(id);local g=S('SELECT * FROM fb_locations WHERE company_id=? AND property_id=?',{id,sid})
- local l=S("SELECT active FROM fb_licenses WHERE owner_type='company' AND owner_id=? AND category='manufacturing'",{id})
- return allowed(b,who,perm) and g and propertyOwner(g.grantor,sid) and decode(g.rights).production==true and l and tonumber(l.active)==1 or false
+ -- Filter active licenses in SQL: oxmysql may return BOOLEAN columns as Lua booleans.
+ local l=S("SELECT category FROM fb_licenses WHERE owner_type='company' AND owner_id=? AND category='manufacturing' AND active=1",{id})
+ return allowed(b,who,perm) and g and propertyOwner(g.grantor,sid) and decode(g.rights).production==true and l~=nil or false
 end
 exports('ProductionWorkplaceAccess',function(who,sid,id,fid,recipe,batches)
  if GetInvokingResource()~='frontier_production' or not ready then return false,nil,'Forbidden' end
@@ -1106,8 +1107,8 @@ exports('LogisticsCompanies',function(who)
  local out={}
  for _,b in ipairs(Q("SELECT id,name FROM fb_companies WHERE status='active'")) do
   if allowed(company(b.id),who,'trade') then
-   local l=S("SELECT active FROM fb_licenses WHERE owner_type='company' AND owner_id=? AND category='transport'",{b.id})
-   if l and tonumber(l.active)==1 then out[#out+1]={id=b.id,name=b.name} end
+   local l=S("SELECT category FROM fb_licenses WHERE owner_type='company' AND owner_id=? AND category='transport' AND active=1",{b.id})
+   if l then out[#out+1]={id=b.id,name=b.name} end
   end
  end
  return out
