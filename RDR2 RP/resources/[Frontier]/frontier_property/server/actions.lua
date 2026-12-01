@@ -273,6 +273,14 @@ exports('FarmBuilding',function(sid,bid,who)
     return {id=bid,plot=sid,x=b.x,y=b.y,z=b.z,heading=b.heading,kind=e.farm,size=e.size,width=e.width,length=e.length,personalOwner=s.primary,owned=owner(s,who)==true}
 end)
 
+-- Resolve company workplace identity from persisted property geometry, even when the employee is far away.
+exports('CompanyWorkplace',function(sid,bid,grantor)
+ if GetInvokingResource()~='frontier_business' or not ready then return nil end
+ local s=settlement(sid);local b=s and s.buildings[bid];local e=b and C.Exteriors[b.exterior]
+ if not s or not owner(s,grantor) or s.listing or not b or not b.complete or not e or not e.farm then return nil end
+ return {id=bid,plot=sid,plotName=s.name,x=b.x,y=b.y,z=b.z,heading=b.heading,kind=e.farm,size=e.size,width=e.width,length=e.length}
+end)
+
 -- Read-only ledger projection scoped to the caller's loaded character.
 exports('LedgerOwnedPlots',function(src)
  if GetInvokingResource()~='frontier_character' or not ready then error('Property registry unavailable') end

@@ -2,6 +2,9 @@ local C=BusinessConfig
 local core,eco,inv=exports.frontier_core,exports.frontier_economy,exports.frontier_inventory
 local Q,U,S=MySQL.query.await,MySQL.update.await,MySQL.single.await
 local ready,busy=false,false
+local workplaceReady=false
+local companyDuty={}
+local WR=BusinessWorkplaceRules
 local sessions={}
 local specialtyWanted,sectionWanted={},{}
 local fixtureAction,fixtureView,retailStep,fixtureInfo,receipt,tradeReceipts,tradeAction,tradeView,liquidate,stockView,historyView
@@ -162,11 +165,131 @@ local function rights(input)
  local out={};for _,k in ipairs(C.permissions) do if type(input)=='table' and input[k]==true then out[k]=true end end;return out
 end
 local function propertyOwner(who,sid) return tonumber(MySQL.scalar.await("SELECT COUNT(*) FROM fp_owners o JOIN fp_settlements s ON s.id=o.settlement_id WHERE o.character_id=? AND o.settlement_id=? AND s.status='active'",{who,sid}))==1 end
+-- Rank policies are opt-in for existing ranks. Once enabled, omitted facilities are denied.
+local function rankPolicy(rank)
+ if not workplaceReady then return nil end
+ local r=S('SELECT policy FROM fb_workplace_policies WHERE rank_id=?',{rank})
+ return r and decode(r.policy) or nil
+end
+local function farmGrant(id,who,plot)
+ if not ready or not allowed(company(id),who,'farm') then return false end
+ local g=S('SELECT * FROM fb_locations WHERE company_id=? AND property_id=?',{id,plot})
+ return g and propertyOwner(g.grantor,plot) and decode(g.rights).farm==true or false
+end
+local function workplaceCatalog(b)
+ if not workplaceReady or not b or b.status~='active' or GetResourceState('frontier_farming')~='started' then return {} end
+ local out={}
+ for _,f in ipairs(Q([[SELECT f.id,f.plot,f.kind,f.size,f.state,f.storage,g.grantor,n.label
+ FROM ff_facilities f JOIN fb_locations g ON g.company_id=f.owner_id AND g.property_id=f.plot
+ LEFT JOIN fb_workplace_names n ON n.company_id=f.owner_id AND n.facility_id=f.id
+ WHERE f.owner_type='company' AND f.owner_id=? ORDER BY f.plot,f.id]],{b.id}) or {})do
+  local g=S('SELECT rights FROM fb_locations WHERE company_id=? AND property_id=?',{b.id,f.plot})
+  local point=g and decode(g.rights).farm==true and propertyOwner(f.grantor,f.plot) and exports.frontier_property:CompanyWorkplace(f.plot,f.id,f.grantor)
+  if point then
+   local st=decode(f.state)
+   local label=f.label or (point.plotName..' · '..f.size..' '..f.kind..' '..f.id:sub(1,6))
+   out[#out+1]={id=f.id,plot=f.plot,kind=f.kind,size=f.size,name=label,point=point,storage=f.storage~=nil,
+    crop=st.crop,species=st.species,growth=st.growth,water=st.water,feed=st.feed,health=st.health,
+    dead=st.dead,fertilized=st.fertilized,products=st.products,manure=st.manure,animals=(st.male or 0)+(st.female or 0)+(st.young or 0)}
+  end
+ end
+ return out
+end
+local function ownWorkplace(b,id)
+ for _,f in ipairs(workplaceCatalog(b))do if f.id==id then return f end end
+end
+local function dutyActive(who,e)
+ local a=companyDuty[who]
+ return a and e and a.company==e.company_id and a.rank==e.rank_id and cid(a.src)==who and true or false
+end
+local function farmAccess(id,who,plot,fid,op,crop)
+ if not farmGrant(id,who,plot) then return false,'Company farm or plot permission missing' end
+ if isOwner(id,who) then return true,nil,false end
+ local e=employee(who)
+ if not e or e.company_id~=id then return false,'Employment unavailable' end
+ if not workplaceReady then return false,'Workplace permissions unavailable; apply migration 005' end
+ local policy=rankPolicy(e.rank_id)
+ if not policy then return true,nil,false end
+ local a=policy.facilities and policy.facilities[fid]
+ local ok,reason=WR.authorize(a,op,crop,dutyActive(who,e))
+ return ok,reason,true
+end
+local function workplaceAction(src,who,b,a,d)
+ requireThat(workplaceReady,'Apply business migration 005_workplaces.sql')
+ requireThat(b and b.status=='active' and isOwner(b.id,who),'Company shareholder permission required')
+ if a=='workplaceName' then
+  requireThat(ownWorkplace(b,d.facility) and str(d.name,60),'Select a registered company workplace and valid name')
+  U('INSERT INTO fb_workplace_names(company_id,facility_id,label) VALUES(?,?,?) ON DUPLICATE KEY UPDATE label=VALUES(label)',{b.id,d.facility,d.name})
+  log(b.id,who,'workplace_named',{facility=d.facility,name=d.name});return 'Workplace name saved.'
+ end
+ local r=S('SELECT * FROM fb_ranks WHERE id=? AND company_id=?',{d.rank,b.id})
+ requireThat(r,'Select a company rank')
+ if a=='workplaceEnable' then
+  U('INSERT IGNORE INTO fb_workplace_policies(rank_id,policy) VALUES(?,?)',{r.id,encode({facilities={}})})
+  log(b.id,who,'workplace_scope_enabled',{rank=r.id});return 'Scoped access enabled. Assign the fields and actions this rank may use.'
+ elseif a=='workplaceSave' then
+  local old=rankPolicy(r.id);requireThat(old,'Enable workplace access control first')
+  local f=ownWorkplace(b,d.facility);requireThat(f,'Workplace no longer belongs to this company or property grant')
+  local entry,err=WR.entry(f.kind,d);requireThat(entry,err)
+  old.facilities=old.facilities or {}
+  old.facilities[f.id]=entry.allowed and entry or nil
+  U('UPDATE fb_workplace_policies SET policy=? WHERE rank_id=?',{encode(old),r.id})
+  log(b.id,who,'workplace_policy_saved',{rank=r.id,facility=f.id,entry=entry})
+  return 'Workplace permissions and instructions saved.'
+ end
+ error('Unknown workplace action',0)
+end
+exports('FarmWorkplaceAccess',function(id,who,plot,fid,op,crop)
+ if GetInvokingResource()~='frontier_farming' then return false,'Forbidden' end
+ return farmAccess(id,who,plot,fid,op,crop)
+end)
+exports('FarmWorkplaceView',function(id,who,plot,fid)
+ if GetInvokingResource()~='frontier_farming' then return nil end
+ local ok,_,scoped=farmAccess(id,who,plot,fid)
+ if not ok then return nil end
+ local n=workplaceReady and S('SELECT label FROM fb_workplace_names WHERE company_id=? AND facility_id=?',{id,fid})
+ local e=scoped and employee(who)
+ local policy=e and rankPolicy(e.rank_id)
+ local entry=policy and policy.facilities and policy.facilities[fid]
+ return {name=n and n.label,scoped=scoped,entry=entry,onDuty=e and dutyActive(who,e) or false}
+end)
+exports('CompanyDutyActive',function(who)
+ if GetInvokingResource()~='frontier_jobs' then return false end
+ return dutyActive(who,employee(who))==true
+end)
+exports('CompanyWorkView',function(src)
+ if GetInvokingResource()~='frontier_jobs' or not ready or not workplaceReady then return nil end
+ local who=cid(src);local e=who and employee(who)
+ local b=e and company(e.company_id);if not b or b.status~='active' then return nil end
+ local policy=rankPolicy(e.rank_id)
+ local out={company=b.name,rank=e.rank_name,wage=e.wage,scoped=policy~=nil,onDuty=dutyActive(who,e)==true,facilities={}}
+ if not policy then return out end
+ for _,f in ipairs(workplaceCatalog(b))do
+  local a=policy.facilities and policy.facilities[f.id]
+  if a and a.allowed and farmGrant(b.id,who,f.plot) then
+   f.entry=a;f.suggested=WR.suggest(f,a);out.facilities[#out.facilities+1]=f
+  end
+ end
+ return out
+end)
+exports('CompanyDuty',function(src,on)
+ if GetInvokingResource()~='frontier_jobs' or not ready or not workplaceReady then return false,'Workplace employment unavailable' end
+ if busy then return false,'Business busy; retry' end
+ local who=cid(src);local e=who and employee(who);local b=e and company(e.company_id)
+ if not who or not e or not b or b.status~='active' or not rankPolicy(e.rank_id) then return false,'No scoped company rank' end
+ if not on then companyDuty[who]=nil;return true,'Company duty ended.' end
+ if S("SELECT id FROM frontier_employment_shifts WHERE active_worker=?",{who}) or S("SELECT id FROM frontier_jobs_contracts WHERE worker=? AND state IN ('active','loaning','delivering','paying','returning','submitted') LIMIT 1",{who}) then return false,'Finish your other active work first' end
+ if cid(src)~=who then return false,'Character changed' end
+ companyDuty[who]={src=src,company=e.company_id,rank=e.rank_id};return true,'Company duty started. Open My workplace assignments.'
+end)
+AddEventHandler('playerDropped',function()local src=source;for who,a in pairs(companyDuty)do if a.src==src then companyDuty[who]=nil end end end)
+AddEventHandler('frontier:playerUnloaded',function(p)for who,a in pairs(companyDuty)do if a.src==p.source then companyDuty[who]=nil end end end)
 local function handle(src,a,d)
  local who=cid(src);requireThat(who,'Load a character')
  if fixtureAction and fixtureAction(src,who,a,d) then return end
  if a=='trade' then return tradeAction(src,who,d) end
  local b=company(d.company)
+ if a=='workplaceName' or a=='workplaceEnable' or a=='workplaceSave' then return workplaceAction(src,who,b,a,d) end
  if a=='register' then
   requireThat(office(src),'Visit a registry office');requireThat(str(d.name,80) and str(d.description,255),'Invalid name or description')
   requireThat(not S('SELECT id FROM fb_companies WHERE name=?',{d.name}),'Name taken')
@@ -177,7 +300,7 @@ local function handle(src,a,d)
   local r=S('SELECT * FROM fb_ranks WHERE id=? AND company_id=?',{v.rank_id,v.company_id});local employer=company(v.company_id)
   requireThat(r and employer and employer.status=='active' and tonumber(r.wage)==tonumber(v.wage),'Terms changed')
   tx({sql('INSERT INTO fb_employees(character_id,company_id,rank_id) VALUES(?,?,?)',{who,v.company_id,r.id}),sql('DELETE FROM fb_invites WHERE target_id=?',{who})});log(v.company_id,who,'hired',{rank=r.id});return
- elseif a=='resign' then local e=employee(who);if e then U('DELETE FROM fb_employees WHERE character_id=?',{who});log(e.company_id,who,'resigned',{}) end;return
+ elseif a=='resign' then local e=employee(who);if e then U('DELETE FROM fb_employees WHERE character_id=?',{who});companyDuty[who]=nil;log(e.company_id,who,'resigned',{}) end;return
  elseif a=='license' then
   requireThat(office(src),'Visit a registry office');local l=C.licenses[d.category];requireThat(l,'Invalid license')
   if b then requireThat(allowed(b,who,'licenses'),'Denied') end
@@ -234,7 +357,7 @@ local function handle(src,a,d)
  elseif a=='fire' then
   requireThat(allowed(b,who,'hire'),'Denied');local e=employee(d.target);requireThat(e and e.company_id==b.id,'Employee missing')
   if not isOwner(b.id,who) then requireThat(tonumber(employee(who).level_no)>tonumber(e.level_no),'Rank too high') end
-  U('DELETE FROM fb_employees WHERE character_id=?',{d.target});log(b.id,who,'dismissed',{target=d.target})
+  U('DELETE FROM fb_employees WHERE character_id=?',{d.target});companyDuty[d.target]=nil;log(b.id,who,'dismissed',{target=d.target})
  elseif a=='payTax' then requireThat(allowed(b,who,'finance') and tonumber(b.debt)>0,'No tax due');job('tax',{company=b.id,actor=who,from=account(b),amount=tonumber(b.debt)})
  else error('Unknown action',0) end
 end
@@ -260,6 +383,10 @@ local function view(src)
    end
   end
   if selected=='stock' and (b.owner or b.rights.stock) then stockView(b,who) end
+  if selected=='workplaces' and b.owner then
+   b.workplaceReady=workplaceReady;b.workplaces=workplaceCatalog(b);b.workplacePolicies={}
+   for _,r in ipairs(b.ranks)do local policy=rankPolicy(r.id);if policy then b.workplacePolicies[r.id]=policy end end
+  end
   if b.owner or b.rights.finance then local ok,v=eco:GetAccountBalance(account(b));if ok then b.balance=v.balance_minor end end
   if selected=='history' and (b.owner or b.rights.logs) then historyView(b) end
  end
@@ -286,8 +413,8 @@ RegisterNetEvent('frontier_business:action',function(a,d,request)
  local ok,message=pcall(function()
   if a=='ledgerSection' then
    local b,who=company(d.company),cid(src)
-   local permission=({trade='trade',stock='stock',history='logs'})[d.section]
-   requireThat(b and who and permission and (isOwner(b.id,who) or allowed(b,who,permission)),'Permission required')
+   local permission=({trade='trade',stock='stock',history='logs',workplaces='ranks'})[d.section]
+   requireThat(b and who and permission and (isOwner(b.id,who) or (d.section~='workplaces' and allowed(b,who,permission))),'Permission required')
    sectionWanted[src]={company=b.id,name=d.section}
    if d.section~='trade' then specialtyWanted[src]=nil end
    return 'Section loaded.'
@@ -349,7 +476,7 @@ end
 local function payroll()
  for _,p in pairs(core:GetPlayers()) do
   local who=p.frontierCharacterId;local e=employee(who)
-  if e then local b=company(e.company_id);if b and b.status=='active' then
+  if e then local b=company(e.company_id);if b and b.status=='active' and (not rankPolicy(e.rank_id) or dutyActive(who,e)) then
    local seconds=tonumber(e.seconds_online)+10
    if seconds>=C.payInterval then
     local wage=tonumber(e.wage);local to=bank(who)
@@ -361,6 +488,8 @@ local function payroll()
 end
 MySQL.ready(function()
  requireThat(S('SELECT COUNT(*) AS n FROM fb_companies'),'Apply business migration');ready=true
+ workplaceReady=pcall(function() S('SELECT rank_id FROM fb_workplace_policies LIMIT 1');S('SELECT facility_id FROM fb_workplace_names LIMIT 1') end)
+ if not workplaceReady then print('[frontier_business] Apply 005_workplaces.sql; employee farm access disabled until migration') end
  CreateThread(function()
   local maintenance=0
   while true do Wait(1000);run(function()
