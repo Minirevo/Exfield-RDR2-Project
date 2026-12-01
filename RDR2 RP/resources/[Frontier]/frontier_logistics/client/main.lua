@@ -37,6 +37,37 @@ RegisterNetEvent(E..'result',function(token,n,d)
  pending=nil;d.type='result';d.seq=n;ui(d)
 end)
 RegisterNUICallback('close',function(_,cb)close();cb({ok=true})end)
+local freightRoute
+local function clearFreightRoute()
+ if not freightRoute then return end
+ freightRoute=nil
+ Citizen.InvokeNative(0x4426D65E029A4DC0,false)
+ Citizen.InvokeNative(0x9E0AB9AAEE87CE28)
+end
+RegisterNUICallback('freightRoute',function(d,cb)
+ local p=type(d)=='table' and d.point
+ if not ticket or type(p)~='table' then cb({ok=false});return end
+ for _,k in ipairs({'x','y','z'})do if type(p[k])~='number' or p[k]~=p[k] or math.abs(p[k])>20000 then cb({ok=false});return end end
+ local ok=pcall(function()
+  Citizen.InvokeNative(0x9E0AB9AAEE87CE28)
+  Citizen.InvokeNative(0x3D3D15AF7BCAAF83,joaat('COLOR_RED'),true,true)
+  Citizen.InvokeNative(0x64C59DD6834FA942,p.x+0.0,p.y+0.0,p.z+0.0,false)
+  Citizen.InvokeNative(0x4426D65E029A4DC0,true)
+  freightRoute=p
+ end)
+ cb({ok=ok})
+end)
+RegisterCommand('clearfreightroute',function()pcall(clearFreightRoute)end,false)
+CreateThread(function()
+ while true do
+  if freightRoute then
+   local p=GetEntityCoords(PlayerPedId())
+   if (p.x-freightRoute.x)^2+(p.y-freightRoute.y)^2+(p.z-freightRoute.z)^2<=100 then pcall(clearFreightRoute) end
+  end
+  Wait(1000)
+ end
+end)
+AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName() then pcall(clearFreightRoute) end end)
 RegisterNUICallback('request',function(d,cb)
  if not ticket or pending or type(d.action)~='string' or type(d.data)~='table' then cb({ok=false});return end
  if not (d.retry and d.seq==seq) then seq=seq+1 end

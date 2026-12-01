@@ -159,7 +159,8 @@ RegisterNetEvent(L.E..'request',function(ticket,seq,a,d)
    elseif a=='repair' and v.mode=='bench' then workshop(src,v,d,true);return 'Repair queued'
    elseif a=='tradeDeliver' and v.mode=='cargo' and v.wagon then return L.tradeDeliver(src,w,d.contract,d.quantity)
    elseif a=='createContract' and v.mode=='registry' then L.createContract(src,d);return 'Freight request queued'
-   elseif a=='acceptContract' and v.mode=='cargo' then L.acceptContract(src,w,d.contract);return 'Contract accepted'
+   elseif a=='dispatchNext' and v.mode=='cargo' and v.wagon then return L.dispatchNext(src,w)
+    elseif a=='acceptContract' and v.mode=='cargo' then L.acceptContract(src,w,d.contract);return 'Contract accepted'
    elseif (a=='pickup' or a=='deliver' or a=='returnFreight' or a=='abandonContract' or a=='stealFreight') and v.mode=='cargo' or a=='cancelContract' and v.mode=='registry' then L.contractAction(src,w,d.contract,a);return 'Contract updated'
    end
    error('Action unavailable',0)

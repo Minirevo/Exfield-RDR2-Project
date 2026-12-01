@@ -63,6 +63,27 @@ function L.acceptContract(src,w,id)
  L.check(L.U("UPDATE fl_contracts SET state='pickup',carrier_type=?,carrier_id=?,carrier_bank=?,carrier_actor=?,wagon_id=?,deadline=? WHERE id=? AND state='open' AND deadline>?",{w.owner_type,w.owner_id,bank,L.cid(src),w.id,c.customer_type=='market' and L.now()+(d.pickupSeconds or 43200) or c.deadline,c.id,L.now()})==1,'Contract no longer available')
  L.broadcastWagon(w)
 end
+-- Opt-in dispatch for an existing licensed wagon. Does not fabricate orders, stock or a loan vehicle.
+function L.dispatchNext(src,w)
+ L.check(w and w.state=='world' and L.right(src,w,'trade') and L.licensed(w.owner_type,w.owner_id),'Licensed carrier wagon required')
+ L.check(L.near(src,L.point(w),C.InteractionDistance) and L.stationary(w) and not L.wagonBusy(w.id),'Approach your stationary wagon')
+ L.check(#L.freight(w.id)==0,'Complete current freight before requesting another assignment')
+ local ok,b=L.I:LogisticsRead(L.route(w.id));L.check(ok,'Wagon cargo unavailable')
+ local rows=L.Q("SELECT id,payload,deadline FROM fl_contracts WHERE customer_type='market' AND state='open' AND deadline>? ORDER BY deadline,id LIMIT 40",{L.now()}) or {}
+ local candidates={}
+ for _,c in ipairs(rows)do
+  local decoded,d=pcall(json.decode,c.payload)
+  if decoded and type(d)=='table' then candidates[#candidates+1]={id=c.id,point=d.origin,deadline=c.deadline} end
+ end
+ for _,c in ipairs(L.R.dispatchRank(candidates,L.point(w),L.now()))do
+  local got,f=L.I:LogisticsRead(L.freightRoute(c.id))
+  if got and b.weight+f.weight<=b.weightLimit and #b.slots+#f.slots<=b.capacity then
+   L.acceptContract(src,w,c.id)
+   return 'Market freight assigned. Open Active deliveries to mark pickup.'
+  end
+ end
+ L.check(false,'No suitable market freight currently available')
+end
 function L.contractAction(src,w,id,a)
  local c=contract(id);L.check(c,'Contract unavailable')
  if a=='stealFreight' then
@@ -97,7 +118,7 @@ function L.contractView(src,w)
   local theft=w and c.wagon_id==w.id and c.state=='in_transit' and not L.right(src,w,'trade') and tonumber(w.locked)==0
   if c.state=='open' or customer or carrier or theft then
    local d=json.decode(c.payload);local origin=freightPoint(c,true);local dest=freightPoint(c,false)
-   out[#out+1]={id=c.id,state=c.state,origin=origin and origin.name or c.origin_id,destination=dest and dest.name or c.destination_id,
+   out[#out+1]={id=c.id,market=c.customer_type=='market',state=c.state,origin=origin and origin.name or c.origin_id,destination=dest and dest.name or c.destination_id,
     originPoint=origin,destinationPoint=dest,reward=c.reward,deadline=c.deadline,grams=d.grams,units=d.units,customer=customer,carrier=carrier==true,wagon=c.wagon_id,issue=c.issue,
     canSteal=theft==true,canAccept=w and c.state=='open' and tonumber(c.deadline)>L.now() and (c.customer_type~=w.owner_type or c.customer_id~=w.owner_id) and L.right(src,w,'trade') and L.licensed(w.owner_type,w.owner_id) or false}
   end

@@ -58,3 +58,21 @@ function R.repairQuote(condition)
  if condition>=40 then return {logistics_fittings=1,logistics_wheel=1} end
  return {logistics_fittings=2,logistics_wheel=2,logistics_axle=1}
 end
+
+-- Dispatch selection is deterministic and purely advisory; contract acceptance rechecks capacity and permissions.
+function R.dispatchRank(candidates,pos,now)
+ local out={}
+ for _,c in ipairs(candidates)do
+  local p=c.point;local due=tonumber(c.deadline)
+  if p and due and due>now and type(p.x)=='number' and type(p.y)=='number' and type(p.z)=='number' then
+   local dist=(pos.x-p.x)^2+(pos.y-p.y)^2+(pos.z-p.z)^2
+   out[#out+1]={id=c.id,distance=dist,deadline=due}
+  end
+ end
+ table.sort(out,function(a,b)
+  if a.distance~=b.distance then return a.distance<b.distance end
+  if a.deadline~=b.deadline then return a.deadline<b.deadline end
+  return a.id<b.id
+ end)
+ return out
+end

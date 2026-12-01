@@ -193,7 +193,8 @@ window.addEventListener('message',({data:d})=>{
     const mode={precision:'Precision',hold:'Controlled pressure',rhythm:'Two-beat rhythm',sequence:'Key sequence'}[challenge.mode];
     $('st-round').textContent=(d.stages?.[localRound-1]||('Batch '+batch+' / '+d.batches))+' · Stage '+localRound+' / '+d.rounds+' · '+mode;
    }
-   $('st-keys').replaceChildren(...challenge.keys.map((key,i)=>{const n=document.createElement('span');n.textContent=key;n.className=i<steps?'done':i===steps?'next':'';return n}));
+   const keySignature=round+':'+steps;
+   if(qte.keySignature!==keySignature){qte.keySignature=keySignature;$('st-keys').replaceChildren(...challenge.keys.map((key,i)=>{const n=document.createElement('span');n.textContent=key;n.className=i<steps?'done':i===steps?'next':'';return n}))}
    const hit=qte.hits[round],score=qte.results[round],expired=relative>d.sweepMs;
    const position=challenge.mode==='hold'?(input.down===undefined?0:Math.max(0,(relative-input.down)/d.sweepMs)):relative/d.sweepMs;
    $('st-marker').style.left=(hit===undefined?Math.min(1,position):hit)*100+'%';

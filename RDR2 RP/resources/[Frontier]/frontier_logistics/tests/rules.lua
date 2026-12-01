@@ -24,3 +24,7 @@ assert(R.repairQuote(80).logistics_fittings==1 and not R.repairQuote(80).logisti
 assert(R.repairQuote(79).logistics_wheel==1)
 assert(R.repairQuote(40).logistics_fittings==1)
 assert(R.repairQuote(39).logistics_axle==1 and R.repairQuote(39).logistics_wheel==2)
+
+local ranked=R.dispatchRank({{id='far',point={x=100,y=0,z=0},deadline=200},{id='near',point={x=5,y=0,z=0},deadline=300},{id='near-urgent',point={x=5,y=0,z=0},deadline=220},{id='expired',point={x=0,y=0,z=0},deadline=100}}, {x=0,y=0,z=0},100)
+assert(#ranked==3 and ranked[1].id=='near-urgent' and ranked[2].id=='near' and ranked[3].id=='far')
+print('Market dispatch distance/deadline ranking passed')
