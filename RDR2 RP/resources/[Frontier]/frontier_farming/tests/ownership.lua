@@ -1,0 +1,13 @@
+FarmConfig={};dofile('rules.lua');local R=FarmRules
+assert(not R.releaseReason(R.new('field',0)))
+assert(R.releaseReason({crop='wheat'}))
+assert(R.releaseReason({crop='wheat',dead=true}))
+assert(R.releaseReason({female=1}))
+assert(R.releaseReason({horses={{id='horse'}}}))
+assert(R.releaseReason({products=1}))
+assert(R.releaseReason({manure=1}))
+assert(not R.releaseReason({manure=.5}))
+assert(not R.transferReason({crop='wheat',female=2,products=1}))
+assert(R.transferReason({horses={{listed=10}}}))
+assert(not R.transferReason({horses={{listed=nil}}}))
+print('11 facility release and transfer rules passed')

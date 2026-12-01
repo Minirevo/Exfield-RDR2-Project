@@ -1,6 +1,15 @@
 FarmRules={}
 local R,C=FarmRules,FarmConfig
 function R.count(s) return (s.female or 0)+(s.male or 0)+(s.young or 0) end
+function R.releaseReason(s)
+ if s.crop then return 'Harvest or explicitly remove the planted crop before releasing.' end
+ if R.count(s)>0 or next(s.horses or {}) then return 'Remove all animals before releasing.' end
+ if (s.products or 0)>0 then return 'Collect remaining animal products before releasing.' end
+ if math.floor(s.manure or 0)>0 then return 'Collect remaining manure before releasing.' end
+end
+function R.transferReason(s)
+ for _,h in ipairs(s.horses or {})do if h.listed then return 'Unlist horses from sale before changing ownership.' end end
+end
 function R.new(kind,t) return {kind=kind,last=t,soil=100,growth=0,water=0,feed=0,health=100,female=0,male=0,young=0,products=0,manure=0,breedClock=0,productClock=0,matureClock=0,neglect=0} end
 function R.horseCounts(s)
  s.female,s.male,s.young=0,0,0

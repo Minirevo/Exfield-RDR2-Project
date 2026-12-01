@@ -102,12 +102,40 @@ function render(){
  for(const f of list){const b=el('button',f.workplace?.name||f.building.size+' '+f.building.kind,tabs);b.onclick=()=>{selected=f.building.id;render()};b.setAttribute('aria-pressed',String(f.building.id===selected))}
  const f=list.find(v=>v.building.id===selected);if(!f){farmTheme('field','Farm management','Completed facilities near you');el('p','No authorized completed farm facilities nearby.',root);return}
  const b=f.building;farmTheme(b.kind,b.kind==='field'?'Field ledger':b.kind==='well'?'Water supply':'Livestock ledger',human(b.size)+' '+human(b.kind)+' · nearby facility');el('h2',f.workplace?.name||human(b.size)+' '+human(b.kind),root);
- if(f.unbound){button(root,'Register personally','bind');el('label','Or company ID with farm grant',root);const i=el('input',null,root);button(root,'Register company','bind',()=>({company:i.value.trim()}));return}
+ if(f.unbound){
+  el('p','Unregistered facility. Register it to work here, or demolish it in the Property menu.',root);
+  const owners=select(root,[['','Private operation'],...(f.ownershipCompanies||[]).map(c=>[c.id,c.name])]);
+  button(root,'Register selected owner','bind',()=>({company:owners.value}));return
+ }
  const ownerLine=el('small',human(f.ownerType)+' · '+f.owner,root);ownerLine.className='farm-ref';const ref=el('small',' · Facility '+b.id,root);ref.className='farm-ref';
  const v=f.state;const field=b.kind==='field',animals=b.kind==='livestock'||b.kind==='chicken',horse=v.species==='horse';
  if(f.workplace?.scoped){const w=f.workplace;el('p',(!w.onDuty?'Off duty — read only':w.entry.mode==='manual'?'Owner instruction: '+human(w.entry.task):w.entry.mode==='auto'?'Automatic priorities · see My Jobs':'Free work within assigned permissions')+(w.entry.crop?' · Plant '+human(w.entry.crop):''),root).className='farm-ref';}
+ function confirmed(parent,label,message,action,extra,disabled=false){
+  const area=el('section',null,parent),first=el('button',label,area);first.disabled=disabled;
+  first.onclick=()=>{first.disabled=true;const details=el('p',message,area),yes=el('button','Confirm '+label.toLowerCase(),area),no=el('button','Cancel',area);yes.className='danger';
+   yes.onclick=()=>{yes.disabled=true;send(action,extra())};no.onclick=()=>{details.remove();yes.remove();no.remove();first.disabled=false}
+  };
+ }
+ function ownership(parent){
+  if(!f.manageOwnership){el('small','Ownership and release are reserved for the plot owner and facility owner/shareholder.',parent);return}
+  const section=el('section',null,parent);el('h2','Facility ownership',section);
+  const options=[['','Private operation'],...(f.ownershipCompanies||[]).map(c=>[c.id,c.name])];
+  if(f.ownerType==='company'&&!options.some(c=>c[0]===f.owner))options.push([f.owner,'Current company']);
+  const picker=select(section,options);picker.value=f.ownerType==='company'?f.owner:'';
+  el('p','Changing owner keeps crops, animals, growth and care. It unlinks the old chest; its contents stay with the original owner. Employee assignments must be configured again.',section);
+  if(f.transferReason)el('p',f.transferReason,section);
+  const transfer=el('div',null,section);
+  const showTransfer=()=>{transfer.replaceChildren();confirmed(transfer,'Change owner','Transfer this facility to the selected owner?', 'changeOwner',()=>({company:picker.value,confirm:'TRANSFER'}),f.pending||!!f.transferReason||picker.value===(f.ownerType==='company'?f.owner:''))};
+  picker.onchange=showTransfer;showTransfer();
+  const removal=el('section',null,parent);el('h2','Release for demolition',removal);
+  el('p',f.pending?'Finish current work or pending transaction first.':f.releaseReason||'Facility is empty and can be released. Then demolish it in Property.',removal);
+  if(field&&v.crop)confirmed(removal,'Remove planted crop','This permanently destroys the crop without yielding any goods. Only use this to clear the field.','discardCrop',()=>({confirm:'DISCARD'}),f.pending);
+  confirmed(removal,'Release facility','Unregister this empty facility. Linked storage and its contents are not deleted.','release',()=>({confirm:'RELEASE'}),f.pending||!!f.releaseReason);
+ }
+ if(f.managementOnly){el('p','Normal farming rights are unavailable. Ownership management only.',root);ownership(root);return}
  const labels=field?['Overview','Cultivation','Supplies','Harvest','Settings']:animals?['Overview','Animals','Supplies','Breeding','Production',...(horse?['Training','Sales']:[]),'Settings']:['Overview','Work','Settings'];
  const pgs=pages(root,b.id,labels);const overview=pgs.Overview,settings=pgs.Settings;
+ ownership(settings);
  const storage=el('section',null,settings);el('h2','Linked storage',storage);const s=select(storage,(f.stocks||[]).map(v=>[v.id,v.name]));s.value=f.storage||'';button(storage,'Link chest','link',()=>({storage:s.value}));if(f.storage)button(storage,'Unlink chest','unlink');el('p',(f.stocks||[]).find(x=>x.id===f.storage)?.name||f.storage||'No chest linked',storage);el('small','Tools go in personal inventory. Supplies and harvested goods use this chest.',storage);
  if(f.pending){$('notice').textContent='Pending transaction recovery. Actions disabled.';button(overview,'Refresh snapshot','open');return}
  let work=pgs.Work||pgs.Cultivation||pgs.Animals;
@@ -186,7 +214,7 @@ function render(){
    const update=()=>{qty.max=v[sex.value];const q=Number(qty.value);a.update(null,0,Number.isInteger(q)&&q>=1&&q<=v[sex.value],'Select 1–'+v[sex.value]+' adult '+sex.value+' animals')};qty.oninput=update;sex.onchange=update;update();
   }
  }else actionPanel(work,f,'Fill well water','fill',{tool:'bucket',output:'Deposits 10 farm water units into linked chest.'});
- const release=el('button','Release empty facility',settings);release.className='danger';release.disabled=!!restriction(f,'release');release.onclick=()=>{if(confirm('Release this empty facility?'))send('release')}
+
 }
 window.addEventListener('message', e => {
     const d = e.data;

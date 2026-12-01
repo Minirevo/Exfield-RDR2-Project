@@ -162,16 +162,38 @@ local function buyHorse(src,d)
  local ok,e=horseSaleStep(j);notice(src,ok and 'Horse certificate transferred' or ('Horse purchase: '..tostring(e)));horseMarket(src)
 end
 
+local function canManageOwnership(who,f,b)
+ return b and b.owned and (not f or (f.owner_type=='character' and f.owner_id==who) or
+  (f.owner_type=='company' and biz:CanManageFarmOwnership(who,f.owner_id))) or false
+end
+local function ownershipOptions(who,b)
+ return biz:FarmOwnershipOptions(who,b.plot) or {}
+end
+local function validTarget(who,b,company)
+ if company=='' then return 'character',who end
+ for _,c in ipairs(ownershipOptions(who,b))do if c.id==company then return 'company',c.id end end
+ error('Select a company you own with a valid farming property grant (workplace migration 005 required)',0)
+end
+local function clearWorkplace(tx,id,company)
+ tx[#tx+1]={query=[[UPDATE fb_workplace_policies p JOIN fb_ranks r ON r.id=p.rank_id
+ SET p.policy=JSON_REMOVE(p.policy,?) WHERE r.company_id=?]],values={'$.facilities."'..id..'"',company}}
+ tx[#tx+1]={query='DELETE FROM fb_workplace_names WHERE company_id=? AND facility_id=?',values={company,id}}
+end
 local function view(src,preferred)
  local result={}
  for _,b in ipairs(prop:GetFarmBuildings(src)) do if near(src,b) then
-  local f=row(b.id);local detail=prop:FarmBuilding(b.plot,b.id,cid(src))
-  if f and authorized(src,f,detail) then
-   local s=state(f);if not locked(f.id) then R.advance(s,os.time(),b.size);save(f,s) end
-   local counts,available=stockSnapshot(f)
-   local workplace=f.owner_type=='company' and biz:FarmWorkplaceView(f.owner_id,cid(src),f.plot,f.id) or nil
-   result[#result+1]={workplace=workplace,building=b,owner=f.owner_id,ownerType=f.owner_type,storage=f.storage,state=s,stocks=biz:FarmStock(cid(src),f.plot,f.owner_type,f.owner_id),counts=counts,stockAvailable=available,pending=not not locked(f.id)}
-  elseif not f and detail and detail.owned then result[#result+1]={building=b,unbound=true} end
+  local who=cid(src);local f=row(b.id);local detail=prop:FarmBuilding(b.plot,b.id,who)
+  local manage=canManageOwnership(who,f,detail)
+  local work=f and authorized(src,f,detail)
+  if f and (work or manage) then
+   local pendingWork=not not locked(f.id)
+   local s=state(f);if not pendingWork then R.advance(s,os.time(),b.size);save(f,s) end
+   local counts,available={},false
+   if work then counts,available=stockSnapshot(f) end
+   local workplace=work and f.owner_type=='company' and biz:FarmWorkplaceView(f.owner_id,who,f.plot,f.id) or nil
+   result[#result+1]={workplace=workplace,building=b,owner=f.owner_id,ownerType=f.owner_type,storage=f.storage,state=s,stocks=work and biz:FarmStock(who,f.plot,f.owner_type,f.owner_id) or {},counts=counts,stockAvailable=available,pending=pendingWork,
+    manageOwnership=manage,ownershipCompanies=manage and ownershipOptions(who,detail) or {},managementOnly=not work,releaseReason=R.releaseReason(s),transferReason=R.transferReason(s)}
+  elseif not f and detail and detail.owned then result[#result+1]={building=b,unbound=true,ownershipCompanies=ownershipOptions(who,detail)} end
  end end
  if preferred then
   local found=false;for _,v in ipairs(result) do if v.building.id==preferred then found=true;break end end
@@ -573,12 +595,45 @@ end
  if a=='bind' then
   check(not row(b.id),'Already registered')
   local detail=prop:FarmBuilding(b.plot,b.id,who);check(detail and detail.owned,'Only a plot owner can register a facility')
-  local typ,id='character',who
-  if type(d.company)=='string' and d.company~='' then typ,id='company',d.company;check(biz:FarmWorkplaceAccess(id,who,b.plot,b.id,'bind'),'Company farm registration permission required') end
+  local company=d.company or '';check(type(company)=='string','Invalid owner')
+  local typ,id=validTarget(who,detail,company)
   MySQL.insert.await('INSERT INTO ff_facilities(id,plot,owner_type,owner_id,kind,size,state) VALUES(?,?,?,?,?,?,?)',{b.id,b.plot,typ,id,b.kind,b.size,json.encode(R.new(b.kind,os.time()))})
   return view(src)
  end
- local f=row(b.id);check(f,'Register facility first');b=current(src,f,a,d.crop)
+ local f=row(b.id);check(f,'Register facility first')
+ if a=='changeOwner' or a=='release' or a=='discardCrop' then
+  local detail=prop:FarmBuilding(f.plot,f.id,who)
+  check(detail and near(src,detail) and canManageOwnership(who,f,detail),'Plot owner and facility owner/shareholder required')
+  check(not locked(f.id),'Finish current farm work, mounted horse or pending transaction first')
+  local s=state(f);R.advance(s,os.time(),f.size)
+  if a=='discardCrop' then
+   check(d.confirm=='DISCARD' and f.kind=='field' and s.crop,'Confirm removal of the planted crop')
+   s.crop=nil;s.growth=0;s.dead=false;s.fertilized=false;s.neglect=0;s.water=0;s.harvestRemaining=nil;s.seedRemaining=nil
+   save(f,s);view(src,b.id);return notice(src,'Crop removed without harvesting. Field can now be released.')
+  end
+  local tx={}
+  if a=='release' then
+   check(d.confirm=='RELEASE','Confirm facility release in the Settings tab')
+   local reason=R.releaseReason(s);check(not reason,reason)
+   tx[#tx+1]={query='DELETE FROM ff_facilities WHERE id=? AND owner_type=? AND owner_id=?',values={f.id,f.owner_type,f.owner_id}}
+   if f.owner_type=='company' then clearWorkplace(tx,f.id,f.owner_id) end
+   check(MySQL.transaction.await(tx),'Could not release facility')
+   check(not row(f.id),'Facility was not released; refresh')
+   view(src,b.id);return notice(src,'Facility released. You may now demolish it in Property or register it again.')
+  end
+  check(d.confirm=='TRANSFER' and type(d.company)=='string','Confirm ownership transfer in Settings')
+  local reason=R.transferReason(s);check(not reason,reason)
+  local typ,id=validTarget(who,detail,d.company)
+  check(typ~=f.owner_type or id~=f.owner_id,'Facility already has this owner')
+  tx[#tx+1]={query='UPDATE ff_facilities SET owner_type=?,owner_id=?,storage=NULL,state=? WHERE id=? AND owner_type=? AND owner_id=?',
+   values={typ,id,json.encode(s),f.id,f.owner_type,f.owner_id}}
+  if f.owner_type=='company' then clearWorkplace(tx,f.id,f.owner_id) end
+  if typ=='company' then clearWorkplace(tx,f.id,id) end
+  check(MySQL.transaction.await(tx),'Ownership transfer failed')
+  local updated=row(f.id);check(updated and updated.owner_type==typ and updated.owner_id==id,'Ownership changed; refresh')
+  view(src,b.id);return notice(src,'Owner changed. Existing crops, animals and progress retained. Link the new owner’s stock chest and assign employee permissions.')
+ end
+ b=current(src,f,a,d.crop)
  check(not locked(f.id),'Facility busy or pending transaction')
  local s=state(f)
  -- Keep the validated action snapshot stable for the five-round work session.
@@ -602,9 +657,6 @@ end
   MySQL.update.await('UPDATE ff_facilities SET storage=? WHERE id=?',{d.storage,f.id})
  elseif a=='unlink' then
   MySQL.update.await('UPDATE ff_facilities SET storage=NULL WHERE id=?',{f.id})
- elseif a=='release' then
-  check(not s.crop and R.count(s)==0 and s.products==0 and math.floor(s.manure)==0,'Empty facility before releasing')
-  MySQL.update.await('DELETE FROM ff_facilities WHERE id=?',{f.id})
  elseif a=='plant' then
   check(b.kind=='field' and not s.crop and C.crops[d.crop],'Invalid crop or occupied field');tool(src,'hoe')
   s.crop=d.crop;s.growth=0;s.dead=false;s.fertilized=false;s.neglect=0;s.water=0;s.harvestRemaining=nil;s.seedRemaining=nil

@@ -990,6 +990,22 @@ RegisterCommand('businessrecovery',function(src)
  report('Recovery is replay-only. Do not delete pending jobs or manually edit ledger balances.')
 end,false)
 
+exports('FarmOwnershipOptions',function(who,sid)
+ if GetInvokingResource()~='frontier_farming' or not ready or not workplaceReady or not propertyOwner(who,sid) then return {} end
+ local out={}
+ for _,b in ipairs(Q([[SELECT c.id,c.name,g.grantor,g.rights FROM fb_companies c
+ JOIN fb_shares sh ON sh.company_id=c.id AND sh.character_id=?
+ JOIN fb_locations g ON g.company_id=c.id AND g.property_id=?
+ WHERE c.status='active' ORDER BY c.name]],{who,sid}) or {})do
+  if propertyOwner(b.grantor,sid) and decode(b.rights).farm==true then out[#out+1]={id=b.id,name=b.name} end
+ end
+ return out
+end)
+exports('CanManageFarmOwnership',function(who,id)
+ if GetInvokingResource()~='frontier_farming' or not ready or not workplaceReady then return false end
+ local b=company(id)
+ return b and b.status=='active' and isOwner(id,who)~=nil or false
+end)
 exports('FarmStock',function(who,sid,typ,id)
  if GetInvokingResource()~='frontier_farming' or not ready then return {} end
  if typ=='character' and who~=id or typ=='company' and not allowed(company(id),who,'farm') then return {} end
