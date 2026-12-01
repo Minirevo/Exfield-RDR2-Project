@@ -174,3 +174,5 @@ RegisterNetEvent(E..'strikeResult',function(id,round,score,done,steps)
 end)
 RegisterNetEvent(E..'end',function(msg)if source==65535 then clear();if msg~='' then tell(msg) end end end)
 AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName() then close();clear() end end)
+
+CreateThread(function()while true do exports.frontier_interaction:Block(work~=nil and work~=false);Wait(150)end end)

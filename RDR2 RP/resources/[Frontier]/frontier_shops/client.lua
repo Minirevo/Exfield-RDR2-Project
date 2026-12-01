@@ -35,19 +35,15 @@ RegisterNUICallback('farmOrder',function(d,cb)
  if opened and ticket and type(d)=='table' then TriggerServerEvent(E..'farmOrder',ticket,d);cb({ok=true}) else cb({ok=false}) end
 end)
 local prompt,group
+AddEventHandler('frontier_interaction:shop',function()if not opened and not IsNuiFocused() then open() end end)
 CreateThread(function()
- group=GetRandomIntInRange(0,0xffffff);prompt=UiPromptRegisterBegin()
- UiPromptSetControlAction(prompt,0x760A9C6F);UiPromptSetText(prompt,VarString(10,'LITERAL_STRING','Browse shop'))
- UiPromptSetEnabled(prompt,true);UiPromptSetVisible(prompt,true);UiPromptSetStandardMode(prompt,true);UiPromptSetGroup(prompt,group,0);UiPromptRegisterEnd(prompt)
  while true do
-  local sleep=500
-  if not opened and LocalPlayer.state.IsInSession and not IsNuiFocused() then
-   local id=near()
-   if id then sleep=0;UiPromptSetActiveGroupThisFrame(group,VarString(10,'LITERAL_STRING',C.sites[id].name),0,0,0,0)
-    if UiPromptHasStandardModeCompleted(prompt,0) and (not requested or GetGameTimer()-requested>1500) then open() end
-   end
+  local list={}
+  if not opened and LocalPlayer.state.IsInSession and not IsNuiFocused() and (not requested or GetGameTimer()-requested>1500) then
+   local id=near();local p=id and C.sites[id]
+   if p then list[1]={id=id,x=p.x,y=p.y,z=p.z,range=C.reach,label=p.name,detail='Browse shop',icon='shop',event='frontier_interaction:shop'} end
   end
-  Wait(sleep)
+  exports.frontier_interaction:Publish(list);Wait(200)
  end
 end)
 local function remove(id) local p=peds[id];if p and DoesEntityExist(p) then DeleteEntity(p) end;peds[id]=nil end

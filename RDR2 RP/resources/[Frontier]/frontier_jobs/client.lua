@@ -220,22 +220,18 @@ RegisterCommand('jobmarkers',function()
  TriggerEvent('chat:addMessage',{args={'Employment',('Created %d employment map markers.'):format(count)}})
 end,false)
 end
+AddEventHandler('frontier_interaction:jobs',function(d)
+ if not opened and not IsNuiFocused() and d and (not requested or GetGameTimer()-requested>1500) then open(d.mode,d.id) end
+end)
 CreateThread(function()
- group=GetRandomIntInRange(0,0xffffff);prompt=UiPromptRegisterBegin()
- UiPromptSetControlAction(prompt,joaat('INPUT_CONTEXT_X'));UiPromptSetText(prompt,VarString(10,'LITERAL_STRING','Employment'))
- UiPromptSetEnabled(prompt,true);UiPromptSetVisible(prompt,true);UiPromptSetStandardMode(prompt,true);UiPromptSetGroup(prompt,group,0);UiPromptRegisterEnd(prompt)
  while true do
-  local sleep=500
-  if not opened and not IsNuiFocused() then
-   local mode,id=nearest()
-   if mode then
-    sleep=0;local p=(mode=='board' and C.boards or C.employers)[id]
-    UiPromptSetEnabled(prompt,true);UiPromptSetVisible(prompt,true)
-    UiPromptSetActiveGroupThisFrame(group,VarString(10,'LITERAL_STRING',p.name),0,0,0,0)
-    if UiPromptHasStandardModeCompleted(prompt,0) and (not requested or GetGameTimer()-requested>1500) then open(mode,id) end
-   end
+  local list={}
+  if not opened and not IsNuiFocused() and not farmToken and not farmRequested then
+   local mode,id=nearest();local p=mode and (mode=='board' and C.boards or C.employers)[id]
+   if p then list[1]={id=mode..':'..id,x=p.x,y=p.y,z=p.z,range=radius(mode),label=p.name,detail=mode=='board' and 'Find employment' or 'Employment office',icon='jobs',event='frontier_interaction:jobs',data={mode=mode,id=id}} end
   end
-  Wait(sleep)
+  exports.frontier_interaction:Block(farmToken~=nil and farmToken~=false)
+  exports.frontier_interaction:Publish(list);Wait(200)
  end
 end)
 CreateThread(function()

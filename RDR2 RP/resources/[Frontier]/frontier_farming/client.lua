@@ -418,19 +418,17 @@ CreateThread(function()
   end
  end
 end)
+-- Property publishes farm signs and wells. Do not duplicate them with a second broad G prompt.
+AddEventHandler('frontier_interaction:farmshop',function()if not focused and not IsNuiFocused() then TriggerServerEvent(E..'action','shop',{}) end end)
 CreateThread(function()
  while true do
-  local p=GetEntityCoords(PlayerPedId());local shop=false
-  if GetResourceState('frontier_shops')~='started' then
-   for _,q in ipairs(C.suppliers) do if #(p-vector3(q.x,q.y,q.z))<4 then shop=true;break end end
+  local list={}
+  if not focused and not IsNuiFocused() and GetResourceState('frontier_shops')~='started' then
+   local p=GetEntityCoords(PlayerPedId())
+   for i,q in ipairs(C.suppliers)do if #(p-vector3(q.x,q.y,q.z))<4 then list[#list+1]={id=tostring(i),x=q.x,y=q.y,z=q.z,range=4,label='Agricultural supplies',detail='Browse supplies',icon='shop',event='frontier_interaction:farmshop'} end end
   end
-  local farm=false
-  if not shop then for _,v in ipairs(world) do local b=v.b;if #(p-vector3(b.x,b.y,b.z))<math.max(b.width,b.length)/2+C.reach then farm=true;break end end end
-  if not focused and (shop or farm) and not (type(IsNuiFocused)=='function' and IsNuiFocused()) then
-   Wait(0);local msg=shop and 'Agricultural supplies: /farmshop or G' or 'Farm management: /farm or G'
-   SetTextScale(.30,.30);SetTextColor(255,255,255,255);SetTextCentre(true);DisplayText(CreateVarString(10,'LITERAL_STRING',msg),.5,.91)
-   if IsControlJustPressed(0,0x760A9C6F) then TriggerServerEvent(E..'action',shop and 'shop' or 'open',{}) end
-  else Wait(300) end
+  exports.frontier_interaction:Block(pendingSlaughter~=nil and pendingSlaughter~=false)
+  exports.frontier_interaction:Publish(list);Wait(200)
  end
 end)
 AddEventHandler('onClientResourceStop',function(r) if r==GetCurrentResourceName() then for _,h in pairs(suppliers) do DeleteEntity(h) end end end)

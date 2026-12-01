@@ -346,12 +346,12 @@ CreateThread(function()
    if type(info)=='table' and info.id then
     seen[v]=true;updateVisual(v,info)
     local dist=#(GetEntityCoords(v)-p)
-    if dist<distance then nearest={mode='wagon',id=info.id,name=info.name};distance=dist end
+    if dist<distance then nearest={mode='wagon',id=info.id,name=info.name,point=GetEntityCoords(v)};distance=dist end
    end
   end
   for v,entry in pairs(visuals) do if not seen[v] then for _,e in ipairs(entry.props) do delete(e) end;visuals[v]=nil end end
   for id,c in pairs(crates) do local d=c.data;local dist=#(vector3(d.x,d.y,d.z)-p)
-   if dist<distance then nearest={mode='crate',id=id,name='Recovery crate'};distance=dist end
+   if dist<distance then nearest={mode='crate',id=id,name='Recovery crate',point=d};distance=dist end
   end
  end
 end)
@@ -361,14 +361,17 @@ RegisterCommand('logistics',function()
  if ticket then close();return end
  if nearest then open(nearest.mode,nearest.id) else open('registry') end
 end,false)
+AddEventHandler('frontier_interaction:cargo',function(d)
+ if not ticket and not activity and not IsNuiFocused() and d and nearest and d.id==nearest.id then open(d.mode,d.id) end
+end)
 CreateThread(function()
  while true do
+  local list={}
   if nearest and not ticket and not activity and not IsNuiFocused() then
-   local str=CreateVarString(10,'LITERAL_STRING','[G] '..nearest.name..' - cargo')
-   SetTextScale(.32,.32);SetTextColor(255,255,255,255);SetTextCentre(true);DisplayText(str,.5,.84)
-   if IsControlJustPressed(0,0x760A9C6F) then open(nearest.mode,nearest.id) end
-   Wait(0)
-  else Wait(150) end
+   local p=nearest.point;list[1]={id=nearest.id,x=p.x,y=p.y,z=p.z,range=C.InteractionDistance,label=nearest.name or 'Wagon cargo',detail='Open cargo',icon='wagon',event='frontier_interaction:cargo',data={id=nearest.id,mode=nearest.mode}}
+  end
+  exports.frontier_interaction:Block(activity~=nil and activity~=false)
+  exports.frontier_interaction:Publish(list);Wait(150)
  end
 end)
 local function endActivity(message)

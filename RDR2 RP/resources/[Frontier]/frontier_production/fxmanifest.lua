@@ -11,3 +11,5 @@ ui_page 'html/index.html'
 files { 'html/index.html', 'html/style.css', 'html/app.js', 'html/stations.js', 'html/stations.css' }
 
 server_script 'server/market_recipes.lua'
+
+dependency 'frontier_interaction'

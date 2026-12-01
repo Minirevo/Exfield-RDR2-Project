@@ -233,29 +233,25 @@ local function spawnClerk(id,st)
  end
  SetModelAsNoLongerNeeded(hash)
 end
+AddEventHandler('frontier_interaction:hospital',function(d)
+ if playing() and not opened and not hospitalTicket and state and not state.down and not state.dead and d then hospitalOpen('station',d.id) end
+end)
 CreateThread(function()
- group=GetRandomIntInRange(0,0xffffff)
- prompt=UiPromptRegisterBegin()
- UiPromptSetControlAction(prompt,joaat('INPUT_CONTEXT_X'))
- UiPromptSetText(prompt,VarString(10,'LITERAL_STRING','Hospital service'))
- UiPromptSetEnabled(prompt,true);UiPromptSetVisible(prompt,true);UiPromptSetStandardMode(prompt,true)
- UiPromptSetGroup(prompt,group,0);UiPromptRegisterEnd(prompt)
  while true do
-  local sleep=500
+  local list={}
   if playing() then
    local pos=GetEntityCoords(PlayerPedId())
-   for id,st in pairs(HC.stations) do
+   for id,st in pairs(HC.stations)do
     local distance=(pos.x-st.x)^2+(pos.y-st.y)^2+(pos.z-st.z)^2
     if distance<=HC.spawnDistance^2 then
      if not peds[id] then spawnClerk(id,st) end
      if distance<=HC.reach^2 and not opened and not hospitalTicket and state and not state.down and not state.dead then
-      sleep=0;UiPromptSetActiveGroupThisFrame(group,VarString(10,'LITERAL_STRING',st.name),0,0,0,0)
-      if UiPromptHasStandardModeCompleted(prompt,0) then hospitalOpen('station',id) end
+      list[#list+1]={id=id,x=st.x,y=st.y,z=st.z,range=HC.reach,label=st.name,detail='Hospital services',icon='medical',event='frontier_interaction:hospital',data={id=id}}
      end
     else deleteClerk(id) end
    end
   else for id in pairs(peds) do deleteClerk(id) end end
-  Wait(sleep)
+  exports.frontier_interaction:Publish(list);Wait(250)
  end
 end)
 AddEventHandler('onClientResourceStop',function(r)

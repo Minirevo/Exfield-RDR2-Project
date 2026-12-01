@@ -136,11 +136,14 @@ end)
 RegisterNetEvent(E..'accepted',function(net)if source~=65535 then return end;mount=NetToPed(net);provisional=0;notice('Horse ready. /horsecall or /horsebags. Bring it to a stable to board.')end)
 RegisterNetEvent(E..'stored',function()if source~=65535 then return end;if provisional~=0 and DoesEntityExist(provisional) then DeleteEntity(provisional)end;provisional=0;mount=0 end)
 RegisterNetEvent(E..'follow',function(net)if source~=65535 then return end;local p=NetToPed(net);if p~=0 then pcall(Citizen.InvokeNative,0x6A071245EB0D1882,p,PlayerPedId(),-1,4.0,100.0,0,0)end end)
+AddEventHandler('frontier_interaction:stable',function()if not opened and not IsNuiFocused() then TriggerServerEvent(E..'open') end end)
 CreateThread(function()
- local group=GetRandomIntInRange(0,0xffffff);local prompt=UiPromptRegisterBegin();UiPromptSetControlAction(prompt,0x760A9C6F);UiPromptSetText(prompt,VarString(10,'LITERAL_STRING','Manage horses'));UiPromptSetEnabled(prompt,true);UiPromptSetVisible(prompt,true);UiPromptSetStandardMode(prompt,true);UiPromptSetGroup(prompt,group,0);UiPromptRegisterEnd(prompt)
  while true do
-  local id=near()
-  if id and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then UiPromptSetActiveGroupThisFrame(group,VarString(10,'LITERAL_STRING',C.sites[id].name),0,0,0,0);if UiPromptHasStandardModeCompleted(prompt,0) then TriggerServerEvent(E..'open');Wait(1000)end;Wait(0)else Wait(300)end
+  local list={};local id=near()
+  if id and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
+   local p=C.sites[id];list[1]={id=id,x=p.x,y=p.y,z=p.z,range=C.reach or 5,label=p.name,detail='Manage horses',icon='horse',event='frontier_interaction:stable'}
+  end
+  exports.frontier_interaction:Publish(list);Wait(200)
  end
 end)
 CreateThread(function()
