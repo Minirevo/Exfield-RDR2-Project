@@ -17,7 +17,7 @@ local function reply(playerSource, message)
     if playerSource == 0 then
         print(('[Frontier Wirtschaft] %s'):format(message))
     else
-        TriggerClientEvent('chat:addMessage', playerSource, { args = { 'Frontier Wirtschaft', message } })
+        if GetResourceState('frontier_hud')=='started' then TriggerClientEvent('frontier_hud:serverNotice',playerSource,'Economy',tostring(message)) else TriggerClientEvent('chat:addMessage', playerSource, { args = { 'Frontier Wirtschaft', message } }) end
     end
 end
 

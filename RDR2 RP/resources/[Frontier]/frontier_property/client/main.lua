@@ -5,7 +5,7 @@ local constructionWork=nil
 local world={claims={},objects={},markers={}}
 local interior,preview,inside,focused=nil,nil,nil,false
 local pendingMenu,menuSequence=nil,0
-local function notice(msg) TriggerEvent('chat:addMessage',{args={'Frontier Property',msg}}) end
+local function notice(msg) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Property',tostring(msg)) else TriggerEvent('chat:addMessage',{args={'Frontier Property',msg}}) end end
 local function close()
     pendingMenu=nil
     if focused then SetNuiFocus(false,false); focused=false end

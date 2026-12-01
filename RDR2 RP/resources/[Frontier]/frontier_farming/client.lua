@@ -35,7 +35,7 @@ local function startWork(action)
  pcall(function() TaskStartScenarioInPlace(ped,GetHashKey(scenario),-1,true,false,false,false) end)
 end
 
-local function notice(s) TriggerEvent('chat:addMessage',{args={'Farming',s}}) end
+local function notice(s) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Farming',tostring(s)) else TriggerEvent('chat:addMessage',{args={'Farming',s}}) end end
 RegisterCommand('farm',function() TriggerServerEvent(E..'action','open',{}) end,false)
 AddEventHandler('frontier_farming:manageSign',function(id)
  if not focused and not pendingSlaughter and not IsNuiFocused() then TriggerServerEvent(E..'action','openFacility',{id=id}) end

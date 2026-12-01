@@ -4,7 +4,7 @@ local viewId, requestId = 0, 0
 local focused = false
 
 local function notify(message)
-    TriggerEvent('chat:addMessage', { args = { 'Frontier Bank', message } })
+    if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Bank',tostring(message)) else TriggerEvent('chat:addMessage', { args = { 'Frontier Bank', message } }) end
 end
 
 local function close()

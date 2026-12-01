@@ -13,7 +13,7 @@ local function near()
 end
 local function open()
  if opened then return end
- local id=near();if not id then TriggerEvent('chat:addMessage',{args={'Shop','Visit a shop counter.'}});return end
+ local id=near();if not id then if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Shop',tostring('Visit a shop counter.')) else TriggerEvent('chat:addMessage',{args={'Shop','Visit a shop counter.'}}) end;return end
  requested=GetGameTimer();TriggerServerEvent(E..'open',id)
 end
 RegisterCommand('shop',open,false)
@@ -23,7 +23,7 @@ RegisterNetEvent(E..'view',function(d)
 end)
 RegisterNetEvent(E..'notice',function(m)
  if source~=65535 then return end
- if opened then SendNUIMessage({type='notice',message=m}) else TriggerEvent('chat:addMessage',{args={'Shop',m}}) end
+ if opened then SendNUIMessage({type='notice',message=m}) else if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Shop',tostring(m)) else TriggerEvent('chat:addMessage',{args={'Shop',m}}) end end
 end)
 RegisterNetEvent(E..'close',function() if source==65535 then close() end end)
 RegisterNUICallback('close',function(_,cb)close();cb({ok=true})end)

@@ -25,7 +25,7 @@ local function procedure(action, id, parent, actor, value, quote)
 end
 
 local function say(source, message)
-    TriggerClientEvent('chat:addMessage', source, { args = { 'Frontier Handel', message } })
+    if GetResourceState('frontier_hud')=='started' then TriggerClientEvent('frontier_hud:serverNotice',source,'Trade',tostring(message)) else TriggerClientEvent('chat:addMessage', source, { args = { 'Frontier Handel', message } }) end
 end
 
 local function command(name, callback)

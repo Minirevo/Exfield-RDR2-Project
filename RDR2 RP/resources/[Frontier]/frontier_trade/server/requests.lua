@@ -180,7 +180,7 @@ MySQL.ready(function()
 end)
 
 local function notify(source, text)
-    TriggerClientEvent('chat:addMessage', source, { args = { 'Frontier Handel', text } })
+    if GetResourceState('frontier_hud')=='started' then TriggerClientEvent('frontier_hud:serverNotice',source,'Trade',tostring(text)) else TriggerClientEvent('chat:addMessage', source, { args = { 'Frontier Handel', text } }) end
 end
 
 RegisterCommand('handelsgesuch', function(source, args)

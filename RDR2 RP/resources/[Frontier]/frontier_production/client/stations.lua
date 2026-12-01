@@ -4,7 +4,7 @@ local seq=0
 local previewRecipes,previewObject,previewCam,previewVersion={},nil,nil,0
 local previewRotation=0
 local previewAsset=nil
-local function tell(s)TriggerEvent('chat:addMessage',{args={'Production',tostring(s)}})end
+local function tell(s)if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Production',tostring(s)) else TriggerEvent('chat:addMessage',{args={'Production',tostring(s)}}) endend
 local function ui(d)SendNUIMessage(d)end
 local function stopPreview()
  previewVersion=previewVersion+1

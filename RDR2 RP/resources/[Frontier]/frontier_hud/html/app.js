@@ -13,11 +13,13 @@ for(const [key,label,color,path] of fields){
 }
 const valid=v=>typeof v==='number'&&Number.isFinite(v),number=v=>valid(v)?Math.max(0,Math.floor(v)):'—',money=v=>valid(v)||typeof v==='string'&&v.trim()!==''&&Number.isFinite(Number(v))?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(Number(v)/100):'—';
 const txt=(id,v)=>{$(id).textContent=v??'—'};
-const notifications=new Map();
+const notifications=new Map(),pending=new Map();
+function flush(){for(const d of pending.values())notify(d);pending.clear()}
 function removeNotice(key){const n=notifications.get(key);if(!n)return;clearTimeout(n.timer);n.el.remove();notifications.delete(key)}
 function notify(d){
  if(typeof d.message!=='string'||!d.message.trim())return;
  const title=String(d.title||'Frontier').slice(0,64),message=d.message.slice(0,280),key=title+'\n'+message;
+ if(hud.hidden){while(pending.size>=3&&!pending.has(key))pending.delete(pending.keys().next().value);pending.set(key,d);return}
  if(notifications.has(key))return;
  while(notifications.size>=3)removeNotice(notifications.keys().next().value);
  const el=document.createElement('article'),seal=document.createElement('span'),heading=document.createElement('span'),body=document.createElement('span'),expiry=document.createElement('i');
@@ -36,10 +38,10 @@ function weapon(w){
 }
 window.addEventListener('message',({data:d})=>{
  if(d?.type==='hide'){hud.hidden=true;return}
- if(d?.type==='reset'){hud.hidden=true;for(const k of notifications.keys())removeNotice(k);task(null);weapon(null);return}
+ if(d?.type==='reset'){hud.hidden=true;for(const k of notifications.keys())removeNotice(k);pending.clear();task(null);weapon(null);return}
  if(d?.type==='notice'){notify(d);return}
  if(d?.type!=='status')return;
- hud.hidden=false;txt('cash',money(d.cash));txt('bank','Bank '+money(d.bank));task(d.task);weapon(d.weapon);
+ hud.hidden=false;flush();txt('cash',money(d.cash));txt('bank','Bank '+money(d.bank));task(d.task);weapon(d.weapon);
  for(const [key] of fields){const n=nodes[key],v=valid(d[key])?Math.max(0,Math.min(100,d[key])):null;n.stat.hidden=key==='health'&&d.medical;n.stat.classList.toggle('unknown',v===null);n.stat.classList.toggle('low',v!==null&&v<=20);n.value.textContent=v===null?'—':Math.round(v);n.fill.style.width=(v??0)+'%'}
 });
 async function ready(){try{const r=await fetch('https://'+GetParentResourceName()+'/ready',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error('ready');await r.json()}catch{setTimeout(ready,500)}}ready();

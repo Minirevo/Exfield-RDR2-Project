@@ -72,9 +72,13 @@ CreateThread(function()
 end)
 RegisterNUICallback('ready',function(_,cb) ready=true;cb({ok=true}) end)
 -- Explicit opt-in local notifications; never intercept player chat.
-AddEventHandler('frontier_hud:notify',function(title,message,kind)
+local function notify(title,message,kind)
  if not ready or not enabled or not playing() or type(message)~='string' or message=='' then return end
  SendNUIMessage({type='notice',title=tostring(title or 'Frontier'):sub(1,64),message=message:sub(1,280),kind=kind})
+end
+AddEventHandler('frontier_hud:notify',notify)
+RegisterNetEvent('frontier_hud:serverNotice',function(title,message,kind)
+ if source==65535 then notify(title,message,kind) end
 end)
 RegisterNetEvent('frontier_hud:task',function(value)
  if source==65535 and playing() then task=type(value)=='table' and value or nil end

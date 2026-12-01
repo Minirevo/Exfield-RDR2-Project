@@ -3,7 +3,7 @@ local ready,shown,ticket=false,false,nil
 local opening,pending
 local viewId=0
 local function tell(text)
-    TriggerEvent('chat:addMessage',{args={'Frontier Produktion',text}})
+    if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Production',tostring(text)) else TriggerEvent('chat:addMessage',{args={'Frontier Produktion',text}}) end
 end
 local function close()
     if ticket then TriggerServerEvent(E..'close',ticket) end

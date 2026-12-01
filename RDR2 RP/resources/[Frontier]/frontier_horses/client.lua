@@ -6,7 +6,7 @@ local npcs,blips={},{}
 local previewSite,previewModels=nil,{}
 local previewPed,previewCam,previewGeneration,previewHeading=0,nil,0,0
 local previewKey=nil
-local function notice(msg) TriggerEvent('chat:addMessage',{args={'Stable',tostring(msg)}}) end
+local function notice(msg) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Stable',tostring(msg)) else TriggerEvent('chat:addMessage',{args={'Stable',tostring(msg)}}) end end
 local function clearPreview()
  previewGeneration=previewGeneration+1;previewKey=nil
  if previewPed~=0 and DoesEntityExist(previewPed) then DeletePed(previewPed) end
