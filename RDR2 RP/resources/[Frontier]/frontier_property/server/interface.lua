@@ -18,9 +18,10 @@ function view(src,kind,s,b)
         data.settlement.rights={}; for _,perm in ipairs(C.Permissions) do data.settlement.rights[perm]=allowed(s,id,perm)==true end
         if allowed(s,id,'members') then data.settlement.members=s.members; data.settlement.owners=s.owners end
         data.settlement.listing=s.listing
-        data.furniture={};data.legacyFurniture={}
+        data.furniture={};data.legacyFurniture={};data.furnitureCatalogue=C.Furniture
+        if kind=='camp' and owner(s,id) and GetResourceState('frontier_business')=='started' then data.facilities,data.facilityCompanies=facilityLedger(s,id) end
         if allowed(s,id,'furnish') then
-            for fid,f in pairs(s.furniture or {}) do data.furniture[fid]={item=f.item} end
+            for fid,f in pairs(s.furniture or {}) do data.furniture[fid]={item=f.item,name=C.Furniture[f.item].name,x=f.x,y=f.y,z=f.z,heading=f.heading} end
             for bid,x in pairs(s.buildings) do for fid,f in pairs(x.furniture) do data.legacyFurniture[fid]={item=f.item,bid=bid} end end
         end
         data.buildings={}; if kind~='site' then for _,x in pairs(s.buildings) do
@@ -55,3 +56,33 @@ exports('ShopCatalog',function()
  for id,d in pairs(C.Furniture) do out[id]={id=id,name=d.name,category=d.category or 'Furniture',buy=d.price} end
  return true,out
 end)
+
+-- Owner-facing ledger: use persisted registrations, not nearby object discovery.
+function facilityLedger(s,who)
+ local list,owners={},{}
+ local business=exports.frontier_business
+ local choices=business:PropertyFacilityCompanies(who,s.id) or {}
+ for _,c in ipairs(choices.all or {})do owners[c.id]=c.name end
+ local farm,production,fixtures={},{},{}
+ if GetResourceState('frontier_farming')=='started' then
+  for _,f in ipairs(MySQL.query.await('SELECT id,owner_type,owner_id,storage FROM ff_facilities WHERE plot=?',{s.id}) or {})do farm[f.id]=f end
+ end
+ if GetResourceState('frontier_production')=='started' then
+  for _,f in ipairs(MySQL.query.await('SELECT id,owner_type,owner_id,input_stock,output_stock FROM frontier_production_stations WHERE plot_id=?',{s.id}) or {})do production[f.id]=f end
+ end
+ for _,f in ipairs(MySQL.query.await('SELECT id,owner_type,owner_id,kind FROM fb_fixtures WHERE property_id=?',{s.id}) or {})do fixtures[f.id]=f end
+ local function append(id,name,kind,point,reg,online)
+  local company=reg and reg.owner_type=='company'
+  list[#list+1]={id=id,name=name,kind=kind,x=point.x,y=point.y,z=point.z,registered=reg~=nil,ownerType=reg and reg.owner_type,
+   ownerId=reg and reg.owner_id,ownerName=company and (owners[reg.owner_id] or 'Other company') or (reg and 'Private operation' or 'Unregistered'),
+   canAssign=online and (not reg or (company and choices.owned and choices.owned[reg.owner_id]==true) or (reg.owner_type=='character' and reg.owner_id==who)),
+   linked=reg and ((reg.storage and reg.storage~='') or (reg.input_stock and reg.input_stock~='' and reg.output_stock~='')) and true or false}
+ end
+ for id,b in pairs(s.buildings)do local e=C.Exteriors[b.exterior];if b.complete and e.farm then append(id,e.label,'farm',b,farm[id],GetResourceState('frontier_farming')=='started') end end
+ for id,f in pairs(s.furniture or {})do local d=C.Furniture[f.item]
+  if d.station then append(id,d.name,'production',f,production[id],GetResourceState('frontier_production')=='started')
+  elseif f.item=='property_storage' or f.item=='property_counter' then append(id,d.name,'storage',f,fixtures[id],false) end
+ end
+ table.sort(list,function(a,b)if a.kind==b.kind then return a.name<b.name end;return a.kind<b.kind end)
+ return list,choices
+end

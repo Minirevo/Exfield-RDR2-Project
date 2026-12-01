@@ -179,6 +179,30 @@ local function clearWorkplace(tx,id,company)
  SET p.policy=JSON_REMOVE(p.policy,?) WHERE r.company_id=?]],values={'$.facilities."'..id..'"',company}}
  tx[#tx+1]={query='DELETE FROM fb_workplace_names WHERE company_id=? AND facility_id=?',values={company,id}}
 end
+local function transferOwnership(who,f,detail,company)
+ local s=state(f);R.advance(s,os.time(),f.size)
+ local reason=R.transferReason(s);check(not reason,reason)
+ local typ,id=validTarget(who,detail,company)
+ if typ==f.owner_type and id==f.owner_id then return true end
+ local tx={{query='UPDATE ff_facilities SET owner_type=?,owner_id=?,storage=NULL,state=? WHERE id=? AND owner_type=? AND owner_id=?',values={typ,id,json.encode(s),f.id,f.owner_type,f.owner_id}}}
+ if f.owner_type=='company' then clearWorkplace(tx,f.id,f.owner_id) end
+ if typ=='company' then clearWorkplace(tx,f.id,id) end
+ check(MySQL.transaction.await(tx),'Ownership transfer failed')
+ local updated=row(f.id);check(updated and updated.owner_type==typ and updated.owner_id==id,'Ownership changed; refresh')
+ return true
+end
+exports('AssignPropertyFacility',function(src,sid,fid,company)
+ if GetInvokingResource()~='frontier_property' or not ready or busy then return false,'Farming busy or unavailable' end
+ busy=true
+ local ok,msg=pcall(function()
+  local who=cid(src);check(who and prop:OwnerAtCamp(src,sid),'Plot owner at camp required')
+  local detail=prop:FarmBuilding(sid,fid,who);check(detail and detail.owned,'Completed farm building required')
+  local f=row(fid);check(canManageOwnership(who,f,detail),'Facility ownership permission required')
+  if f then check(f.plot==sid and not locked(fid),'Facility is busy');transferOwnership(who,f,detail,company)
+  else local typ,id=validTarget(who,detail,company);MySQL.insert.await('INSERT INTO ff_facilities(id,plot,owner_type,owner_id,kind,size,state) VALUES(?,?,?,?,?,?,?)',{fid,sid,typ,id,detail.kind,detail.size,json.encode(R.new(detail.kind,os.time()))}) end
+ end);busy=false
+ return ok,ok and 'Assigned' or tostring(msg)
+end)
 local function view(src,preferred)
  local result={}
  for _,b in ipairs(prop:GetFarmBuildings(src)) do if near(src,b) then
@@ -622,15 +646,7 @@ end
    view(src,b.id);return notice(src,'Facility released. You may now demolish it in Property or register it again.')
   end
   check(d.confirm=='TRANSFER' and type(d.company)=='string','Confirm ownership transfer in Settings')
-  local reason=R.transferReason(s);check(not reason,reason)
-  local typ,id=validTarget(who,detail,d.company)
-  check(typ~=f.owner_type or id~=f.owner_id,'Facility already has this owner')
-  tx[#tx+1]={query='UPDATE ff_facilities SET owner_type=?,owner_id=?,storage=NULL,state=? WHERE id=? AND owner_type=? AND owner_id=?',
-   values={typ,id,json.encode(s),f.id,f.owner_type,f.owner_id}}
-  if f.owner_type=='company' then clearWorkplace(tx,f.id,f.owner_id) end
-  if typ=='company' then clearWorkplace(tx,f.id,id) end
-  check(MySQL.transaction.await(tx),'Ownership transfer failed')
-  local updated=row(f.id);check(updated and updated.owner_type==typ and updated.owner_id==id,'Ownership changed; refresh')
+  transferOwnership(who,f,detail,d.company)
   view(src,b.id);return notice(src,'Owner changed. Existing crops, animals and progress retained. Link the new owner’s stock chest and assign employee permissions.')
  end
  b=current(src,f,a,d.crop)

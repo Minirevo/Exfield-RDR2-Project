@@ -1007,6 +1007,29 @@ RegisterCommand('businessrecovery',function(src)
  report('Recovery is replay-only. Do not delete pending jobs or manually edit ledger balances.')
 end,false)
 
+exports('CanManagePropertyCompany',function(who,id)
+ if GetInvokingResource()~='frontier_production' or not ready then return false end
+ local b=company(id);return b and b.status=='active' and isOwner(id,who)~=nil or false
+end)
+exports('PropertyFacilityCompanies',function(who,sid)
+ if GetInvokingResource()~='frontier_property' or not ready or not workplaceReady or not propertyOwner(who,sid) then return {} end
+ local out={all={},owned={},farm={},production={}}
+ for _,b in ipairs(Q([[SELECT c.id,c.name,c.status,sh.character_id AS shareholder,g.rights,g.grantor
+ FROM fb_companies c LEFT JOIN fb_shares sh ON sh.company_id=c.id AND sh.character_id=?
+ LEFT JOIN fb_locations g ON g.company_id=c.id AND g.property_id=?
+ WHERE sh.character_id IS NOT NULL OR g.company_id IS NOT NULL ORDER BY c.name]],{who,sid}) or {})do
+  local item={id=b.id,name=b.name};out.all[#out.all+1]=item
+  if b.shareholder and b.status=='active' then
+   out.owned[b.id]=true
+   if b.grantor and propertyOwner(b.grantor,sid) then
+    local rights=decode(b.rights)
+    if rights.farm==true then out.farm[#out.farm+1]=item end
+    if rights.production==true and S("SELECT category FROM fb_licenses WHERE owner_type='company' AND owner_id=? AND category='manufacturing' AND active=1",{b.id}) then out.production[#out.production+1]=item end
+   end
+  end
+ end
+ return out
+end)
 exports('FarmOwnershipOptions',function(who,sid)
  if GetInvokingResource()~='frontier_farming' or not ready or not workplaceReady or not propertyOwner(who,sid) then return {} end
  local out={}

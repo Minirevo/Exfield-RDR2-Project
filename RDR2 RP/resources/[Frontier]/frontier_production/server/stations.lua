@@ -34,6 +34,43 @@ end
 local function ownerAccess(st,who,manage)
  return B:ProductionAccess(who,st.plot_id,st.owner_type,st.owner_id,manage)==true
 end
+local function assignOwner(who,st,company)
+ check(type(company)=='string','Invalid owner')
+ local typ,owner='character',who
+ if company~='' then
+  check(id(company) and B:ProductionAccess(who,st.plot_id,'company',company,true) and B:ProductionAccess(who,st.plot_id,'company',company,false),'Company manufacturing grant/license required')
+  typ,owner='company',company
+ end
+ if st.owner_type==typ and st.owner_id==owner then return end
+ check(count(st.id)==0,'Finish or cancel outstanding station jobs')
+ local tx={{query="UPDATE frontier_production_stations SET owner_type=?,owner_id=?,grantor=?,input_stock='',output_stock='',employee=0 WHERE id=?",values={typ,owner,who,st.id}}}
+ local function clear(companyId)
+  tx[#tx+1]={query="UPDATE fb_production_orders SET state='closed' WHERE company_id=? AND station_id=? AND state='open'",values={companyId,st.id}}
+  tx[#tx+1]={query="UPDATE fb_workplace_policies p JOIN fb_ranks r ON r.id=p.rank_id SET p.policy=JSON_REMOVE(p.policy,?) WHERE r.company_id=?",values={'$.facilities."'..st.id..'"',companyId}}
+  tx[#tx+1]={query='DELETE FROM fb_workplace_names WHERE company_id=? AND facility_id=?',values={companyId,st.id}}
+ end
+ if st.owner_type=='company' then clear(st.owner_id) end;if typ=='company' then clear(owner) end
+ check(MySQL.transaction.await(tx),'Station owner transfer failed')
+end
+exports('AssignPropertyStation',function(src,sid,fid,company)
+ if GetInvokingResource()~='frontier_property' or not ready or busy then return false,'Production busy or unavailable' end
+ busy=true
+ local ok,msg=pcall(function()
+  local who=cid(src);check(who and P:OwnerAtCamp(src,sid) and id(fid),'Plot owner at camp required')
+  check(P:ProductionStation(false,sid,fid),'Registered station geometry unavailable')
+  local st=row(fid)
+  if st then
+   check(st.plot_id==sid and (st.owner_type=='character' and st.owner_id==who or st.owner_type=='company' and B:CanManagePropertyCompany(who,st.owner_id)),'Station ownership permission required')
+   assignOwner(who,st,company)
+  else
+   local typ,owner='character',who
+   check(type(company)=='string','Invalid owner')
+   if company~='' then check(id(company) and B:ProductionAccess(who,sid,'company',company,true) and B:ProductionAccess(who,sid,'company',company,false),'Company manufacturing grant/license required');typ,owner='company',company end
+   U('INSERT INTO frontier_production_stations(id,plot_id,owner_type,owner_id,grantor) VALUES(?,?,?,?,?)',{fid,sid,typ,owner,who})
+  end
+ end);busy=false
+ return ok,ok and 'Assigned' or tostring(msg)
+end)
 local function canUse(src,st)
  local p=P:ProductionStation(src,st.plot_id,st.id,st.grantor)
  if not p then return nil end
@@ -266,13 +303,8 @@ local function action(src,st,p,owns,manage,name,d,key)
   local ok,why=I:MaintenanceService(src,p.kind,d.instance,'maint:'..key);check(ok,why);return 'Item serviced; identity and craftsmanship preserved'
  elseif name=='setup' then
   check(p.isOwner and manage and count(st.id)==0,'Plot owner and idle station required')
-  local company=d.company or '';check(type(company)=='string','Invalid company')
-  local typ,owner='character',who
-  if company~='' then
-   check(id(company) and B:ProductionAccess(who,st.plot_id,'company',company,true) and B:ProductionAccess(who,st.plot_id,'company',company,false),'Company manufacturing grant/license required')
-   typ,owner='company',company
-  end
-  U("UPDATE frontier_production_stations SET owner_type=?,owner_id=?,grantor=?,input_stock='',output_stock='',employee=0 WHERE id=?",{typ,owner,who,st.id})
+  check(st.owner_type=='character' and st.owner_id==who or st.owner_type=='company' and B:CanManagePropertyCompany(who,st.owner_id),'Station ownership permission required')
+  assignOwner(who,st,d.company or '')
   return 'Ownership updated; link stock again'
  elseif name=='link' then
   check(manage and owns and count(st.id)==0,'Only management may link an idle station')

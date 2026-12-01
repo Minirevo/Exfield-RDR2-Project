@@ -353,3 +353,17 @@ CreateThread(function()
   else Wait(100) end
  end
 end)
+
+RegisterNetEvent(E..'facilityRoute',function(p,label)
+ if source~=65535 or not R.point(p) then return end
+ pcall(function()Citizen.InvokeNative(0x9E0AB9AAEE87CE28);Citizen.InvokeNative(0x3D3D15AF7BCAAF83,joaat('COLOR_RED'),true,true);Citizen.InvokeNative(0x64C59DD6834FA942,p.x+0.0,p.y+0.0,p.z+0.0,false);Citizen.InvokeNative(0x4426D65E029A4DC0,true)end)
+ notice('Marked: '..tostring(label))
+end)
+RegisterNetEvent(E..'openFacility',function(sid,fid,kind,item)
+ if source~=65535 then return end;close()
+ SetTimeout(150,function()
+  if kind=='farm' then TriggerEvent('frontier_farming:manageSign',fid)
+  elseif kind=='production' then TriggerEvent('frontier_production:stationOpen',sid,fid)
+  else action(item=='property_storage' and 'storageFixture' or 'fixture',{sid=sid,bid=fid}) end
+ end)
+end)

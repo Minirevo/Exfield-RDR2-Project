@@ -15,8 +15,8 @@ function args(data={}){return {sid:state.settlement?.id,bid:state.building?.id,.
 function refresh(){if(!state)return;act(state.kind,args())}
 function confirmInline(parent,label,fn){const b=button(parent,label,()=>{b.textContent='Confirm '+label; b.onclick=()=>{b.disabled=true;fn()}})}
 function propertyTabs(root,s){
- const nav=$('sections'),labels=['Overview','Buildings','Construction','Members','Finances','Settings'],panels={},buttons={};
- let active=lastTabs.get(s.id)||'Overview';
+ const nav=$('sections'),labels=['Overview','Construction','Buildings','Furniture','Facilities','Members','Finances','Settings'],panels={},buttons={};
+ let active=lastTabs.get(s.id)||'Overview';if(!labels.includes(active))active='Overview';
  function show(label){lastTabs.set(s.id,label);for(const l of labels){panels[l].hidden=l!==label;buttons[l].setAttribute('aria-pressed',String(l===label))}root.scrollTop=0}
  nav.hidden=false;for(const label of labels){buttons[label]=button(nav,label,()=>show(label));panels[label]=node('div',undefined,root);panels[label].className='page'}show(active);return panels
 }
@@ -57,6 +57,23 @@ function render(){
   for(const [id,f] of entries(b.furniture)){const r=node('article',f.item,root);if(s.rights.furnish){button(r,'Move',()=>act('moveFurniture',args({fid:id})));button(r,'Pick up',()=>act('removeFurniture',args({fid:id})))}}return
  }
  const p=propertyTabs(root,s);
+ const shortcut=node('div',undefined,p.Overview);shortcut.className='property-cards';
+ for(const [label,sub] of [['Construction','Plan projects and funded contracts'],['Buildings','Existing structures and construction stages'],['Furniture','Place kits and decorate'],['Facilities','Register or transfer farm and production assets']]){const r=node('article',undefined,shortcut);node('h3',label,r);node('p',sub,r);button(r,'Open '+label.toLowerCase(),()=>[...$('sections').children].find(x=>x.textContent===label)?.click())}
+ const catalogue=section(p.Furniture,'Furniture & decoration');node('p','Select a kit already in your inventory. Fences support repeat placement and endpoint snapping.',catalogue);
+ const defs=entries(state.furnitureCatalogue),cat=select(catalogue,[['all','All categories'],...[...new Set(defs.map(([,d])=>d.category||'Furniture'))].sort().map(x=>[x,x])]),search=input(catalogue,'search','','Search furniture'),cards=node('div',undefined,catalogue);cards.className='property-cards';
+ const showFurniture=()=>{cards.replaceChildren();for(const [id,d] of defs.filter(([,d])=>(cat.value==='all'||d.category===cat.value)&&d.name.toLowerCase().includes(search.value.toLowerCase().trim()))){const r=node('article',undefined,cards);node('h3',d.name,r);node('p',(d.category||'Furniture')+' · '+d.grams/1000+' kg · '+money(d.price),r);if(d.snapLength)node('small','Repeat and snap placement',r);if(s.owner)button(r,'Place kit',()=>act('furniturePlace',args({item:id})));}};cat.onchange=showFurniture;search.oninput=showFurniture;showFurniture();
+ if(s.rights.furnish){const placed=section(p.Furniture,'Placed furniture');for(const [id,f] of entries(state.furniture)){const r=node('article',f.name||f.item,placed);button(r,'Move nearby',()=>act('moveFurniture',args({fid:id})));button(r,'Pick up nearby',()=>act('removeFurniture',args({fid:id})))}}
+ const facilities=section(p.Facilities,'Operational ownership');node('p','Assign completed fields and placed workshops from camp. Ownership changes preserve physical assets and crops; relink storage and configure staff rights afterwards. Chests retain their existing safe inventory-linking workflow.',facilities);
+ if(!s.owner)node('p','Only settlement owners can assign facility ownership.',facilities);
+ else {
+  for(const [kind,title] of [['farm','Farms & wells'],['production','Production stations'],['storage','Storage & retail']]){
+   const area=section(facilities,title),list=vals(state.facilities).filter(f=>f.kind===kind);if(!list.length){node('p','No facilities of this type.',area);continue}
+   const chosen=new Set();
+   if(kind!=='storage'){const ownerSelect=select(area,[['','Private operation'],...vals(state.facilityCompanies?.[kind]).map(c=>[c.id,c.name])]);const assign=button(area,'Assign selected facilities',()=>{if(!chosen.size)return;const confirm=node('div',undefined,area);node('p','Assign '+chosen.size+' facilities? Linked storage and employee assignments will be reset for changed owners.',confirm);button(confirm,'Confirm assignment',()=>act('facilityAssign',args({ids:[...chosen],company:ownerSelect.value,confirm:'ASSIGN'})));button(confirm,'Cancel',()=>confirm.remove());});assign.disabled=true;area._assign=assign;}
+   for(const f of list){const r=node('article',undefined,area);const l=node('label',undefined,r);if(kind!=='storage'){const cb=input(l,'checkbox');cb.disabled=!f.canAssign;cb.onchange=()=>{if(cb.checked)chosen.add(f.id);else chosen.delete(f.id);area._assign.disabled=!chosen.size||chosen.size>32;}}node('strong',f.name,l);node('p',f.ownerName+(f.linked?' · Storage linked':kind==='storage'?'':' · No linked storage'),r);button(r,'Mark on map',()=>act('facilityMark',args({id:f.id})));button(r,'Open nearby',()=>act('facilityOpen',args({id:f.id})));}
+  }
+ }
+
  const summary=node('div',undefined,p.Overview);summary.className='metrics';
  for(const [label,value] of [['Territory',s.radius+'m'],['Buildings',String(vals(state.buildings).length)],['Weekly tax',money(s.tax)],['Outstanding',money(s.debt)]]){const m=node('article',undefined,summary);node('small',label,m);node('strong',value,m)}
  if(s.rights.expand)confirmInline(p.Construction,'Expand +25m · '+money(s.expansion),()=>act('expand',args()));

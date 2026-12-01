@@ -106,6 +106,7 @@ function request(src,action,d)
     if action=='stopWork' then stopConstruction(src,'Construction stopped.'); return end
     if not s or s.status~='active' then return end
     if s.listing and s.listing.active and action~='unlist' and action~='approve' and action~='tax' then return notice(src,'Cancel the market listing before changing this settlement.') end
+    if action=='facilityAssign' or action=='facilityMark' or action=='facilityOpen' or action=='furniturePlace' then return propertyLedgerAction(src,s,id,action,d) end
     if action=='contractOffer' or action=='contractAccept' or action=='contractCancel' then return contractAction(src,s,b,id,action,d) end
     if action=='deliver' or action=='work' then
         if not b or b.complete or not close(src,b) then return end
@@ -298,3 +299,46 @@ exports('LedgerOwnedPlots',function(src)
  local out={};for _,p in pairs(S.settlements) do if owner(p,who) then out[#out+1]={name=p.name,radius=p.radius,status=p.status} end end
  table.sort(out,function(a,b)return tostring(a.name)<tostring(b.name)end);return out
 end)
+
+exports('OwnerAtCamp',function(src,sid)
+ local caller=GetInvokingResource()
+ if caller~='frontier_farming' and caller~='frontier_production' and caller~='frontier_business' then return false end
+ local s=ready and settlement(sid);local who=cid(src)
+ return s and owner(s,who) and not s.listing and nearCamp(src,s) and true or false
+end)
+function propertyLedgerAction(src,s,who,a,d)
+ if not nearCamp(src,s) or not owner(s,who) or s.listing then return notice(src,'Approach the camp as a property owner') end
+ if a=='furniturePlace' then
+  if type(d.item)~='string' or not C.Furniture[d.item] then return notice(src,'Select a valid furniture kit') end
+  beginPreview(src,s,nil,nil,nil,'furniture',nil,d.item);return
+ end
+ local function resolve(id)
+  if type(id)~='string' or #id~=32 then return end
+  local b=s.buildings[id];local e=b and C.Exteriors[b.exterior]
+  if b and b.complete and e and e.farm then return b,'farm',e.label end
+  local f=s.furniture[id];local v=f and C.Furniture[f.item]
+  if v and v.station then return f,'production',v.name end
+  if v and (f.item=='property_storage' or f.item=='property_counter') then return f,'storage',v.name end
+ end
+ if a=='facilityAssign' then
+  if d.confirm~='ASSIGN' or type(d.company)~='string' or type(d.ids)~='table' or #d.ids<1 or #d.ids>32 then return notice(src,'Select 1–32 facilities and confirm assignment') end
+  local done,failed,seen=0,{},{}
+  for _,fid in ipairs(d.ids)do
+   if type(fid)=='string' and not seen[fid] then
+    seen[fid]=true;local f,kind,label=resolve(fid)
+    local ok,result,msg=false,false,'Facility unavailable'
+    if f and kind=='farm' and GetResourceState('frontier_farming')=='started' then ok,result,msg=pcall(function()return exports.frontier_farming:AssignPropertyFacility(src,s.id,fid,d.company)end)
+    elseif f and kind=='production' and GetResourceState('frontier_production')=='started' then ok,result,msg=pcall(function()return exports.frontier_production:AssignPropertyStation(src,s.id,fid,d.company)end) end
+    if ok and result then done=done+1 else failed[#failed+1]=(label or 'Facility')..': '..tostring(ok and msg or result) end
+   end
+  end
+  view(src,'camp',s);return notice(src,done..' facility assignments saved.'..(#failed>0 and ' Failed: '..table.concat(failed,'; ') or ' Relink storage where needed.'))
+ end
+ local f,kind,label=resolve(d.id)
+ if not f then return notice(src,'Facility not available') end
+ if a=='facilityMark' then TriggerClientEvent(E..'facilityRoute',src,{x=f.x,y=f.y,z=f.z},label);return end
+ if a=='facilityOpen' then
+  if not close(src,f,kind=='farm' and math.min(20,math.max(C.Exteriors[f.exterior].width or 2,C.Exteriors[f.exterior].length or 2)/2+2) or C.InteractionDistance) then return notice(src,'Approach the marked facility first') end
+  TriggerClientEvent(E..'openFacility',src,s.id,d.id,kind,f.item);return
+ end
+end
