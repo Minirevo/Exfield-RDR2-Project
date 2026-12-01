@@ -225,7 +225,7 @@ function employment(){
   if(!data.spawned)fleet.append(btn('Retry spawn',()=>request('retryCompany'),!data.canRetry),btn('Recover empty wagon at yard',()=>request('recoverCompany'),!data.canRecover));
  }
  const work=el('section',null,'card frontier-paper');content.append(work);heading(work,'Current assignment');
- if(!t){work.append(el('p','Dispatch prioritizes real market shipments. If none are available, transport sealed company paperwork instead.','muted'),btn('Request next assignment',()=>request('nextEmployment'),!data.canDispatch));}
+ if(!t){work.append(el('p',data.budgetReached?'Shift pay limit or temporary quota reached. End duty in My Jobs.':'Dispatch prioritizes real market shipments. If none are available, transport sealed company paperwork instead.','muted'),btn('Request next assignment',()=>request('nextEmployment'),!data.canDispatch));if(!data.canDispatch&&!data.budgetReached)work.append(el('p','Collect and approach your stationary company wagon first. Refresh after arriving.','muted'));}
  else{
   work.append(el('h3',t.kind==='courier'?'Company courier · sealed documents':(t.units+' × '+String(t.item||'freight').replaceAll('_',' '))),el('p',(t.origin?.name||'Pickup')+' → '+(t.destination?.name||'Destination')),el('p',t.kind==='freight'?kg(t.grams)+' · Employer freight revenue '+money(t.reward):'Internal company delivery — no commercial goods generated','muted'));
   if(t.phase==='pickup')work.append(mark('Mark pickup',t.origin),btn('Collect shipment',()=>request('employmentPickup'),!data.canPickup));

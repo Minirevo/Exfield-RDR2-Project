@@ -71,6 +71,7 @@ local function checkout(src,s)
   local found,box=L.I:LogisticsRead(L.route(wid));L.check(found and #box.slots==0,'Company wagon cargo needs administrator recovery')
   local tx
   if pooled then
+   if L.entities[wid] or L.leases[wid] then L.retireEmploymentWagon(wid) end
    tx={
     {query="INSERT INTO fl_employment_leases(shift_id,wagon_id,worker,employer) SELECT ?,id,?,? FROM fl_wagons WHERE id=? AND owner_type='employment' AND owner_id=? AND state='stored'",values={s.id,s.worker,s.employer,wid,s.employer}},
     {query="UPDATE fl_wagons w JOIN fl_employment_leases l ON l.wagon_id=w.id AND l.shift_id=? AND l.returned_at=0 SET w.owner_id=?,w.locked=1,w.condition_value=100 WHERE w.id=? AND w.owner_type='employment' AND w.owner_id=? AND w.state='stored'",values={s.id,s.id,wid,s.employer}}
@@ -107,8 +108,9 @@ function L.employmentView(src)
  return {mode='employment',name=p.name,yard=y,wagon=w,wagonPoint=w and (L.point(w) or {x=w.x,y=w.y,z=w.z}) or nil,spawned=w and L.entities[w.id]~=nil or false,
   spawnStatus=w and L.spawnStatus and L.spawnStatus[w.id],task=task,canCheckout=atYard(src,s) and (not w or w.state=='stored'),
   canDispatch=a and budgetOK(a) and not task and nearWagon(src,w) or false,
+  budgetReached=a and not budgetOK(a) or false,
   canPickup=task and task.phase=='pickup' and nearWagon(src,w,task.origin) or false,
-  canDeliver=task and (task.phase=='transit' or task.phase=='in_transit') and nearWagon(src,w,task.destination) and (c and L.employmentTransitValid(c) or (not c and L.R.employmentTravelTime(L.dist(y,p.courier),L.now()-tonumber(a.courier_picked)))) or false,
+  canDeliver=task and (task.phase=='transit' or task.phase=='in_transit') and nearWagon(src,w,task.destination) and (c and tonumber(c.deadline)>L.now() and L.employmentTransitValid(c) or (not c and L.R.employmentTravelTime(L.dist(y,p.courier),L.now()-tonumber(a.courier_picked)))) or false,
   canRetry=w and w.state=='world' and not L.entities[w.id] and L.near(src,w,C.StreamDistance) or false,
   canRecover=w and w.state=='world' and atYard(src,s) and not task and not L.entities[w.id] and not L.leases[w.id] or false,
   shift={kind=s.kind,hourly=s.hourly,bonus=s.bonus,seconds=s.work_seconds,units=s.units,quota=s.quota,contractUnits=s.contract_units,budget=s.budget}}
@@ -147,7 +149,8 @@ function L.employmentAction(src,action)
    L.U("UPDATE fl_employment_leases SET courier_id=NULL,courier_phase='none' WHERE shift_id=? AND courier_phase IN ('pickup','transit')",{s.id});return 'Courier assignment cancelled.'
   elseif action=='employmentPickup' then
    L.check(a.courier_phase=='pickup' and nearWagon(src,w,yard(s)),'Bring the stationary company wagon to the yard')
-   L.U("UPDATE fl_employment_leases SET courier_phase='transit',courier_picked=? WHERE shift_id=? AND courier_phase='pickup'",{L.now(),s.id})
+   L.check(L.U("UPDATE fl_employment_leases SET courier_phase='transit',courier_picked=? WHERE shift_id=? AND courier_phase='pickup'",{L.now(),s.id})==1,'Assignment changed')
+   L.U("UPDATE frontier_employment_shifts SET last_action=? WHERE id=? AND state='active'",{L.now(),s.id})
    return 'Documents collected. Mark destination.'
   elseif action=='employmentDeliver' then
    L.check(a.courier_phase=='transit' and nearWagon(src,w,profile(s).courier) and L.R.employmentTravelTime(L.dist(yard(s),profile(s).courier),L.now()-tonumber(a.courier_picked)),'Travel to the destination with the company wagon')
@@ -164,7 +167,12 @@ exports('CloseEmploymentShift',function(id,worker)
  L.busy=true
  local ok,result,msg=pcall(function()
   local a=L.S('SELECT * FROM fl_employment_leases WHERE shift_id=? AND worker=?',{id,worker})
-  if not a or tonumber(a.returned_at)>0 then return true end
+  if not a then return true end
+  if tonumber(a.returned_at)>0 then
+   local w=L.wagon(a.wagon_id)
+   if w and w.owner_type=='employment' and w.owner_id==a.employer and w.state=='stored' and (L.entities[w.id] or L.leases[w.id]) then L.retireEmploymentWagon(w.id) end
+   return true
+  end
   local c=currentFreight(a)
   if c and (c.state=='deliver' or c.state=='pay' or c.state=='xp') then return false,'Delivery settlement pending; retry in a moment' end
   if a.courier_phase=='settling' then settle(a.courier_id,id,'courier') end

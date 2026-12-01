@@ -117,7 +117,7 @@ function L.contractAction(src,w,id,a)
  elseif a=='deliver' then
   L.check(c.state=='in_transit' and nearStock(src,w,c,false),'Approach destination with the assigned wagon')
   if c.carrier_type=='employment' then
-   L.check(L.employmentTransitValid(c),'Travel to the destination with the company wagon before unloading')
+   L.check(tonumber(c.deadline)>L.now() and L.employmentTransitValid(c),'Travel to the destination with the company wagon before the deadline')
    L.check(L.U("UPDATE fl_contracts SET state='deliver',employment_delivered=? WHERE id=? AND state='in_transit'",{L.now(),c.id})==1,'Assignment changed')
   else update(c,'deliver') end
  elseif a=='abandonContract' then
