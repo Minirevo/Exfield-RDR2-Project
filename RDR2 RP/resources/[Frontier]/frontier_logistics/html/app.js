@@ -93,23 +93,35 @@ function cargo(){
  if(!a||!others.length)return content.append(el('p','No other inventory accessible.'));
  if(!others.some(x=>x.id===selected))selected=others[0].id;
  if(cargoTab==='delivery'&&!hasWagonDeliveries())cargoTab='cargo';
- if(cargoTab==='work'&&!availableWagonWork().length)cargoTab='cargo';
+ if(cargoTab==='work'&&!data.manage)cargoTab='cargo';
  const tabs=el('nav',null,'cargo-tabs');
  for(const [id,name] of [['cargo','Cargo'],['registration','Wagon registration']]){
   if(id!=='cargo'&&!data.wagon)continue;
   const t=btn(name,()=>{cargoTab=id;render()},id!=='cargo'&&plan.length>0);t.setAttribute('aria-pressed',String(cargoTab===id));tabs.append(t);
  }
  if(hasWagonDeliveries())tabs.append(btn('Active deliveries',()=>{cargoTab='delivery';render()},plan.length>0));
- if(availableWagonWork().length)tabs.append(btn('Freight work',()=>{cargoTab='work';render()},plan.length>0));
+ if(data.wagon&&data.manage)tabs.append(btn('Freight work',()=>{cargoTab='work';render()},plan.length>0));
  content.append(tabs);
  if(cargoTab==='registration'&&data.wagon){
   const card=el('section',null,'card frontier-paper registry-card');content.append(card);heading(card,'Wagon registration');
   card.append(el('p',data.wagon.id+' · condition '+data.wagon.condition_value+'% · quality '+data.wagon.quality+'%'+(Number(data.wagon.stolen)?' · REPORTED STOLEN':'')));
   if(data.manage)card.append(btn(Number(data.wagon.locked)?'Unlock cargo':'Lock cargo',()=>request('lock'),plan.length>0),btn('Store empty wagon at yard',()=>request('store'),plan.length>0));
-  if(availableWagonWork().length)card.append(btn('Available freight work',()=>{cargoTab='work';render()},plan.length>0));return;
+  if(data.manage)card.append(btn('Freight dispatcher',()=>{cargoTab='work';render()},plan.length>0));return;
  }
  if(cargoTab==='delivery'&&data.wagon){tradeContracts();contracts(activeWagonContracts());return}
- if(cargoTab==='work'&&data.wagon){if(!activeWagonContracts().length&&availableWagonWork().some(c=>c.market)){heading(content,'Market dispatcher');content.append(el('p','Take the nearest suitable open market shipment using your licensed wagon.','muted'),btn('Assign next market freight',()=>request('dispatchNext')))}contracts(availableWagonWork());return}
+ if(cargoTab==='work'&&data.wagon&&data.manage){
+  heading(content,'Market dispatcher');
+  const d=data.dispatch;
+  const card=el('section',null,'card frontier-paper');content.append(card);
+  card.append(el('p','Request an existing market shipment. This is independent carrier work, not an employment contract.','muted'));
+  if(!d)card.append(el('p','Dispatcher status unavailable. Refresh or update the logistics resource.','muted'));
+  else if(!d.licensed)card.append(el('p','Transport licence required for this wagon owner.','danger'));
+  else if(d.active)card.append(el('p','Complete or return your current freight before requesting another assignment.','muted'),btn('Active deliveries',()=>{cargoTab='delivery';render()}));
+  else if(d.open===0)card.append(el('p','No open market shipments right now. NPC deliveries continue automatically when needed.','muted'));
+  else card.append(el('p',d.open+' open market shipments · wagon capacity checked on assignment.'));
+  card.append(btn('Assign next market freight',()=>request('dispatchNext'),!d||!d.licensed||d.active||d.open===0),btn('Refresh freight availability',()=>request('refresh')));
+  const offers=availableWagonWork();if(offers.length)contracts(offers);else content.append(el('p','No individual contracts available for this wagon.','muted'));return
+ }
  const toolbar=el('div',null,'cargo-toolbar');content.append(toolbar);const sel=select(others,selected);label(toolbar,'Nearby inventory',sel);sel.disabled=pending||!!retry;sel.onchange=()=>{selected=sel.value;cargoChoice=null;render()};
  const search=el('input');search.type='search';search.placeholder='Find cargo…';search.value=cargoSearch;search.oninput=()=>{cargoSearch=search.value;cargoPages.clear();const pos=search.selectionStart;render();const n=document.getElementById('cargo-search');n?.focus();try{n?.setSelectionRange(pos,pos)}catch{}};search.id='cargo-search';toolbar.append(search);
  const cols=el('div',null,'cargo-workspace');content.append(cols);pane(cols,box(selected),data.route);pane(cols,a,selected);

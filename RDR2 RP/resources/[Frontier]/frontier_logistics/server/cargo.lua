@@ -19,8 +19,16 @@ function L.cargoSnapshot(src,w,crate)
   end
  end
  local grams,slots=0,0;if not crate then grams,slots=L.freightCapacity(w.id) end
- return {mode='cargo',wagon=w,crate=crate,route=route,inventories=inventories,freightWeight=grams,freightSlots=slots,
-  manage=w and L.right(src,w,'trade') or false,locked=w and tonumber(w.locked)==1 or false}
+ local manage=w and L.right(src,w,'trade') or false
+ local dispatch
+ if manage then
+  local licensed=L.licensed(w.owner_type,w.owner_id)
+  local active=#L.freight(w.id)>0
+  local open=tonumber(L.V("SELECT COUNT(*) FROM fl_contracts WHERE customer_type='market' AND state='open' AND deadline>?",{L.now()})) or 0
+  dispatch={licensed=licensed,active=active,open=open}
+ end
+ return {dispatch=dispatch,mode='cargo',wagon=w,crate=crate,route=route,inventories=inventories,freightWeight=grams,freightSlots=slots,
+  manage=manage,locked=w and tonumber(w.locked)==1 or false}
 end
 function L.cargoAllowed(src,w,crate,plan)
  if crate then
