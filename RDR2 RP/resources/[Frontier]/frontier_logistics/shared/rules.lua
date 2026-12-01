@@ -76,3 +76,9 @@ function R.dispatchRank(candidates,pos,now)
  end)
  return out
 end
+
+-- Minimum plausible road travel time, not an idle reward or a client claim.
+function R.employmentTravelTime(distance,elapsed)
+ return type(distance)=='number' and distance>=0 and distance<math.huge and type(elapsed)=='number'
+  and elapsed>=math.max(5,math.ceil(distance/30)) and elapsed<=7200
+end
