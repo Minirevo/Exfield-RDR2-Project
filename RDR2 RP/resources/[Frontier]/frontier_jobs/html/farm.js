@@ -13,7 +13,7 @@
   $('farm-meter').hidden=task.mode==='sequence';
   $('farm-mode').textContent=task.mode==='pressure'?'CONTROLLED POURING':task.mode==='rhythm'?'WORK RHYTHM':'KEY SEQUENCE';
   $('farm-instruction').textContent=task.mode==='pressure'?'Hold Space, release inside the green zone. Repeat for each pour.':task.mode==='rhythm'?'Alternate A / D. Press the highlighted key as the marker enters green.':'Press the highlighted keys in order at a steady pace.';
-  $('farm-feedback').textContent=waiting?'Checking…':holding?'Release in the green zone':'Step '+Math.min(step,task.keys.length)+' / '+task.keys.length;
+  $('farm-feedback').textContent=waiting?'Checking…':holding?'Release in the green zone':task.mode==='rhythm'&&step===1?'Press A to start the rhythm':'Step '+Math.min(step,task.keys.length)+' / '+task.keys.length;
  }
  function tick(t){
   if(!task)return;

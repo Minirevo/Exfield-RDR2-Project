@@ -18,5 +18,6 @@ assert(not effect(R.describe('herbalism',0),'window'))
 assert(not effect(R.describe('gunsmithing',0),'npcQuality'))
 local doc=R.describe('doctoring',0);near(effect(doc,'perfect').maximum,60);near(effect(doc,'acceptable').maximum,50)
 assert(R.describe('transportation',0).status=='xp_only')
-for _,id in ipairs({'farming','husbandry','construction'})do assert(R.describe(id,0).status=='unlinked' and #R.describe(id,0).benefits==0)end
+assert(R.describe('farming',0).status=='active')
+for _,id in ipairs({'husbandry','construction'})do assert(R.describe(id,0).status=='unlinked' and #R.describe(id,0).benefits==0)end
 print('24 skill guides, exact progression thresholds, maximum level and verified modifiers passed')

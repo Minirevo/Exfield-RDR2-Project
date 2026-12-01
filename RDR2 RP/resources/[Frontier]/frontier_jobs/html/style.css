@@ -45,3 +45,5 @@ body.farm-running>main{display:none!important}
 #farm-marker{position:absolute;width:3px;height:100%;background:#f8dfab;left:0}
 #farm-feedback{min-height:20px;text-align:center;color:#e7c68b!important}
 #farm-work footer{font-size:12px;text-align:center;display:block}
+
+#farm-work:not([hidden]){margin:12vh auto 0;max-height:80vh;overflow:auto}

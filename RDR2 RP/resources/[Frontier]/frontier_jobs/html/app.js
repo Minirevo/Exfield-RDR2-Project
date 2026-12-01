@@ -91,7 +91,7 @@ function employment(p){
  const contracts=MarketWorkFilters.list(e.contracts);
  if(contracts.length)el('h3','Your contracts',p);
  for(const c of contracts){
-  const temporary=c.kind==='temporary',x=article(p,c.name+' — '+c.title,temporary?c.units+' / '+c.quota+(c.farm?' tasks · ':' units · ')+cash(c.reward)+' on completion':cash(c.hourly)+'/h + demand bonuses',c.state==='hired'?(temporary?'Temporary assignment':'Permanent employment'):c.state),b=actions(x);
+  const temporary=c.kind==='temporary',x=article(p,c.name+' — '+c.title,temporary?c.units+' / '+c.quota+(c.farm?' tasks · ':' units · ')+cash(c.reward)+' on completion':cash(c.hourly)+'/h + '+(c.farm?'task':'demand')+' bonuses',c.state==='hired'?(temporary?'Temporary assignment':'Permanent employment'):c.state),b=actions(x);
   if(!a&&c.state==='hired')btn(b,'Enter duty',()=>send('v2Start',{id:c.id}));
   if(c.site)waypoint(b,c.site);
   if(c.state==='hired'){
@@ -102,8 +102,8 @@ function employment(p){
   }else if(c.state==='resigning')el('p','Resignation payment pending. Refresh to check settlement.',x).className='meta';
   if(c.industrial&&!temporary)el('p','Current batch bonus: up to '+cash(c.batchBonus)+' (completion and demand; timing affects payout).',x).className='meta';
   const more=el('details',undefined,x);more.open=openDemand.has(c.id);more.ontoggle=()=>{if(more.open)openDemand.add(c.id);else openDemand.delete(c.id)};
-  el('summary','Contract details & current demand',more);
-  el('p','Reputation '+c.reputation+'/100 · Tool quality '+c.quality+' · Lifetime cash '+cash(c.earned),more).className='meta';
+  el('summary',c.farm?'Contract details':'Contract details & current demand',more);
+  el('p','Reputation '+c.reputation+'/100'+(c.farm?' · Work grade ':' · Tool quality ')+c.quality+' · Lifetime cash '+cash(c.earned),more).className='meta';
   el('p',Math.floor(Number(c.work_seconds||0)/60)+' verified minutes',more).className='meta';
   const list=el('div',undefined,more);list.className='demand-list';
   for(const [item,g] of Object.entries(c.demand||{}))el('p',item.replace(/_/g,' ')+' · stock '+g.stock+'/'+g.target+' · '+cash(g.bonus)+'/unit',list);
@@ -141,7 +141,7 @@ function employmentHistory(p){
  const e=data.employment||{};
  el('h2','Employment history',p);
  const rows=MarketWorkFilters.list(e.history);
- for(const c of rows)article(p,(MarketWorkFilters.list(e.employers).find(v=>v.site===c.employer)?.name||c.employer).replace(/_/g,' ')+' · '+c.kind,c.state+' · '+c.units+' units · '+cash(c.earned)+' earned','Termination fee '+cash(c.penalty));
+ for(const c of rows)article(p,(MarketWorkFilters.list(e.employers).find(v=>v.site===c.employer)?.name||c.employer).replace(/_/g,' ')+' · '+c.kind,c.state+' · '+c.units+(c.profession==='farming'?' tasks · ':' units · ')+cash(c.earned)+' earned','Termination fee '+cash(c.penalty));
  if(!rows.length)el('p','No finished employment contracts yet.',p);
 }
 function board(p){

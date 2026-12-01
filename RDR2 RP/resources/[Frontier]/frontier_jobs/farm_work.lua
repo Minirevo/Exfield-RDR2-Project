@@ -4,7 +4,7 @@ local F,R=FarmWork,FarmWorkRules
 local Q,V,U=MySQL.query.await,MySQL.scalar.await,MySQL.update.await
 local core=exports.frontier_core
 local E='frontier_jobs:'
-local sessions,locks,busy={}, {}, {}
+local sessions,locks,busy,lastStart={}, {}, {}, {}
 local function now()return os.time()end
 local function tell(src,msg)TriggerClientEvent(E..'farmEnd',src,{message=tostring(msg)})end
 local function current(src)return core:GetPlayerCharacterId(src)end
@@ -31,20 +31,22 @@ local function nextTask(src,w)
  local rows=Q('SELECT lane,crop,phase,ready_at,revision FROM frontier_employment_farm_lanes WHERE merchant=?',{a.merchant})
  local counts=Q('SELECT item_id,quantity FROM frontier_stock_quantities WHERE container_id=?',{'mkt_'..a.merchant})
  if not rows or not counts then return false,'Farm stock unavailable' end
+ if not V('SELECT 1 FROM frontier_inventory_containers WHERE id=?',{'mkt_'..a.merchant}) then return false,'Farm warehouse is not ready yet' end
  local stock,held={},{}
  for _,v in ipairs(counts)do stock[v.item_id]=tonumber(v.quantity) or 0 end
  for _,row in ipairs(rows)do if locks[a.merchant..':'..row.lane] then held[row.lane]=true end end
  local task=R.choose(rows,stock,held,w.last,now())
  if not task then return false,'No available chores right now. Try again shortly.' end
+ -- Reserve before yielding for needs/UUID so a second employee picks another lane.
+ local lock=a.merchant..':'..task.lane
+ if locks[lock] then return false,'Another worker claimed that task; start again.' end
+ w.task=task;w.merchant=a.merchant;locks[lock]=w
  local fit,why=exports.frontier_needs:CanWork(src,'farm_'..task.kind,1)
  if not fit then return false,why end
  local id=V('SELECT LOWER(UUID())')
  if not JobsRules.uuid(id) or w.cancelled or current(src)~=w.worker then return false,'Work unavailable' end
- local lock=a.merchant..':'..task.lane
- if locks[lock] then return false,'Another worker claimed that task; start again.' end
- w.previous=w.id;w.id=id;w.task=task;w.challenge=R.challenge(task,a.level);w.step=1;w.held=nil
- w.started=GetGameTimer();w.stepAt=w.started;w.merchant=a.merchant
- locks[lock]=w;sessions[src]=w
+ w.previous=w.id;w.id=id;w.challenge=R.challenge(task,a.level);w.step=1;w.held=nil
+ w.started=GetGameTimer();w.stepAt=w.started;sessions[src]=w
  TriggerClientEvent(E..'farmTask',src,{id=id,task=task.label,location=a.name,mode=w.challenge.mode,keys=w.challenge.keys,target=w.challenge.target,tolerance=w.challenge.tolerance,step=1,completed=w.completed,earned=w.earned,lastBonus=w.lastBonus or 0})
  return true
 end
@@ -78,6 +80,8 @@ end
 RegisterNetEvent(E..'farmStart',function()
  local src=source
  if sessions[src] or busy[src] then return end
+ local t=GetGameTimer();if lastStart[src] and t-lastStart[src]<750 then tell(src,'Wait a moment before restarting.');return end
+ lastStart[src]=t
  local worker=current(src);if not worker then return end
  local w={worker=worker,completed=0,earned=0}
  run(src,w,function()
@@ -89,6 +93,7 @@ end)
 RegisterNetEvent(E..'farmInput',function(id,index,key,edge)
  local src=source;local w=sessions[src]
  if not w or w.cancelled or busy[src] or id~=w.id or index~=w.step or current(src)~=w.worker then return end
+ if GetGameTimer()-w.started>30000 then F.stop(src,'Farm work timed out');return end
  local elapsed=GetGameTimer()-w.stepAt
  local status=R.input(w.challenge,w.step,edge,key,elapsed,w.held)
  if not status then F.stop(src,'Timing or sequence missed. Restart farm work when ready.');return end
@@ -108,6 +113,7 @@ RegisterNetEvent(E..'farmCancel',function(id)
  local src=source;local w=sessions[src] or busy[src]
  if w and (id==w.id or id==w.previous) then F.stop(src) end
 end)
+AddEventHandler('playerDropped',function()lastStart[source]=nil end)
 function F.tick()
  for src,w in pairs(sessions)do
   if not busy[src] and (current(src)~=w.worker or GetGameTimer()-w.started>30000 or GetGameTimer()-w.stepAt>6500) then F.stop(src,'Farm work timed out') end

@@ -157,11 +157,11 @@ function J.view(src,v)
   local p,site=byEmployer(c.employer)
   if p then
    c.site=site;c.name=p.name;c.industrial=p.industrial;c.farm=p.farm;c.title=position(c.position_id).name;c.reputation=rep(v.who,p)
-   c.demand=refreshBonuses(p);if p.industrial then c.batchBonus=EmploymentRules.industryBonus(c.demand[p.output].bonus,p.quantity,40) end;c.fee=c.kind=='permanent' and EmploymentRules.fee(tonumber(c.hourly),tonumber(c.work_seconds)) or 0
+   c.demand=p.farm and {} or refreshBonuses(p);if p.industrial then c.batchBonus=EmploymentRules.industryBonus(c.demand[p.output].bonus,p.quantity,40) end;c.fee=c.kind=='permanent' and EmploymentRules.fee(tonumber(c.hourly),tonumber(c.work_seconds)) or 0
    out.contracts[#out.contracts+1]=c
   end
  end
- out.history=Q([[SELECT c.id,c.employer,c.kind,c.state,c.units,c.earned,c.penalty,c.work_seconds FROM frontier_employment_contracts c
+ out.history=Q([[SELECT c.id,c.employer,c.profession,c.kind,c.state,c.units,c.earned,c.penalty,c.work_seconds FROM frontier_employment_contracts c
  WHERE worker=? AND state NOT IN ('hired','resigning') ORDER BY created DESC LIMIT 25]],{v.who})
  if v.mode=='board' or v.mode=='employer' then
   for site,p in pairs(profiles)do if (not p.industrial or industryReady) and (not p.farm or farmReady) and (v.mode=='board' or v.place==site) then
@@ -367,7 +367,7 @@ end)
 function J.tick()
  if not ready or now()<nextRecovery then return end
  nextRecovery=now()+15
- if farmReady and FarmWork then FarmWork.tick() end
+ if farmReady and FarmWork then local ok,err=pcall(FarmWork.tick);if not ok then print('[frontier_jobs/farm] Recovery: '..tostring(err)) end end
  -- Only active player sessions and indexed unsettled shifts; no NPC worker simulation.
  for src,a in pairs(active)do
   local s=S('SELECT s.*,c.kind,c.quota,c.units AS contract_units FROM frontier_employment_shifts s JOIN frontier_employment_contracts c ON c.id=s.contract_id WHERE s.id=?',{a.id})
