@@ -3,20 +3,32 @@ function tick()
     local now=os.time(); local changed=false; local worked={}
     for src,w in pairs(workers) do
         local s=settlement(w.sid); local b=s and s.buildings[w.bid]
-        local valid=b and not b.complete and not (s.listing and s.listing.active) and siteRight(s,b,cid(src),'work') and cid(src)==w.actor and close(src,b)
-        if valid then
-            local stage=b.stages[b.stage]
+        local valid=b and siteRight(s,b,cid(src),'work') and cid(src)==w.actor and close(src,b)
+        local stage=valid and b.stages[b.stage]
+        if stage then
             for k,n in pairs(stage.materials) do if (b.delivered[k] or 0)<n then valid=false end end
             if valid then for _,tool in ipairs(stage.tools) do local ok,has=inv:HasTool(src,tool); if not ok or not has then valid=false; break end end end
-            if valid and cid(src)==w.actor and close(src,b) and not worked[b.id] then
-                worked[b.id]=true; b.progress=b.progress+1; changed=true
+        else valid=false end
+        local clock=GetGameTimer()
+        if not valid or clock-w.lastHit>30000 then stopConstruction(src,'Construction paused: tools, materials, access, distance or inactivity.')
+        elseif not worked[b.id] then
+            worked[b.id]=true
+            if w.hit then
+                w.hit=false;b.progress=math.min(stage.seconds,b.progress+4);changed=true
                 if b.progress>=stage.seconds then
-                    b.stage=b.stage+1; b.progress=0; b.delivered={}
-                    if not b.stages[b.stage] then b.complete=true; workers[src]=nil; notice(src,'Building completed!') else notice(src,'Stage completed.') end
+                    b.stage=b.stage+1;b.progress=0;b.delivered={}
+                    if not b.stages[b.stage] then
+                        b.complete=true;stopConstruction(src,'Building completed!')
+                        local c=b.contract
+                        if c and c.state=='active' then c.state='settling';queue({kind='constructionPay',sid=s.id,bid=b.id,account=c.bank,amount=c.amount});return end
+                    else stopConstruction(src,'Stage completed. Deliver the next stage materials.') end
                 end
             end
+            if workers[src] and (not w.challenge or clock>w.challenge.started+2000) then
+                w.seq=w.seq+1;w.challenge={seq=w.seq,target=math.random(30,75)/100,started=clock+500};w.hit=false
+                TriggerClientEvent(E..'constructionChallenge',src,{seq=w.seq,target=w.challenge.target,lead=500,sweep=1600,width=.18,progress=b.progress,total=stage.seconds,label=stage.label})
+            end
         end
-        if not valid then workers[src]=nil; notice(src,'Construction paused: distance, permission, tools or materials.') end
     end
     for _,s in pairs(S.settlements) do if s.status=='active' then
         for _,b in pairs(s.buildings)do local c=b.contract

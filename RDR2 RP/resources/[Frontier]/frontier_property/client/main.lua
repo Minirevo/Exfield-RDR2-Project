@@ -1,6 +1,7 @@
 local C,R=PropertyConfig,PropertyRules
 local E='frontier_property:'
 local objects,markers={},{}
+local constructionWork=nil
 local world={claims={},objects={},markers={}}
 local interior,preview,inside,focused=nil,nil,nil,false
 local pendingMenu,menuSequence=nil,0
@@ -206,7 +207,7 @@ CreateThread(function()
     for i,shop in ipairs(C.Shops)do if atShop(pos,shop) then list[#list+1]={id='shop'..i,x=shop.x,y=shop.y,z=shop.z,range=C.ShopDistance,label=shop.name,detail='Browse supplies',event='frontier_interaction:property',data={shop=true},icon='shop'} end end
    end
   end
-  exports.frontier_interaction:Block(preview~=nil)
+  exports.frontier_interaction:Block(preview~=nil or constructionWork~=nil)
   exports.frontier_interaction:Publish(list);Wait(150)
  end
 end)
@@ -324,3 +325,31 @@ AddEventHandler('onClientResourceStop',function(r)
 end)
 
 AddEventHandler('frontier_property:openSite',function(sid,bid)if not focused and not IsNuiFocused() then action('site',{sid=sid,bid=bid}) end end)
+
+RegisterNetEvent(E..'constructionChallenge',function(d)
+ if source~=65535 then return end
+ constructionWork={seq=d.seq,target=d.target,width=d.width,sweep=d.sweep,started=GetGameTimer()+d.lead,progress=d.progress,total=d.total,label=d.label,expires=GetGameTimer()+6000}
+end)
+RegisterNetEvent(E..'constructionResult',function(seq,ok)
+ if source==65535 and constructionWork and constructionWork.seq==seq then constructionWork.result=ok and 'Good strike' or 'Missed — try again' end
+end)
+local function stopLocalConstruction()
+ constructionWork=nil;exports.frontier_interaction:Work(false);exports.frontier_interaction:Block(false)
+end
+RegisterNetEvent(E..'constructionEnd',function(msg)if source==65535 then stopLocalConstruction();notice(msg) end end)
+CreateThread(function()
+ while true do
+  local w=constructionWork
+  if w then
+   if GetGameTimer()>w.expires or IsPedDeadOrDying(PlayerPedId(),true) or IsNuiFocused() then stopLocalConstruction();action('stopWork')
+   else
+    local elapsed=GetGameTimer()-w.started
+    DisableControlAction(0,0xD9D0E1C0,true);DisableControlAction(0,0x156F7119,true)
+    if IsDisabledControlJustPressed(0,0x156F7119) then stopLocalConstruction();action('stopWork')
+    elseif not w.sent and elapsed>=0 and elapsed<=w.sweep and IsDisabledControlJustPressed(0,0xD9D0E1C0) then w.sent=true;TriggerServerEvent(E..'constructionStrike',w.seq,elapsed) end
+    if constructionWork then exports.frontier_interaction:Work({label=w.label,progress=w.progress,total=w.total,marker=math.max(0,math.min(1,elapsed/w.sweep)),target=w.target,width=w.width,result=w.result or (elapsed<0 and 'Ready...' or 'SPACE · Strike in the gold zone')}) end
+   end
+   Wait(0)
+  else Wait(100) end
+ end
+end)

@@ -427,7 +427,7 @@ CreateThread(function()
    local p=GetEntityCoords(PlayerPedId())
    for i,q in ipairs(C.suppliers)do if #(p-vector3(q.x,q.y,q.z))<4 then list[#list+1]={id=tostring(i),x=q.x,y=q.y,z=q.z,range=4,label='Agricultural supplies',detail='Browse supplies',icon='shop',event='frontier_interaction:farmshop'} end end
   end
-  exports.frontier_interaction:Block(pendingSlaughter~=nil and pendingSlaughter~=false)
+  exports.frontier_interaction:Block(working or (pendingSlaughter~=nil and pendingSlaughter~=false))
   exports.frontier_interaction:Publish(list);Wait(200)
  end
 end)

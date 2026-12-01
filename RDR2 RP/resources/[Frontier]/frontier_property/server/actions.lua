@@ -103,7 +103,7 @@ function request(src,action,d)
         end
         save(); notice(src,'Placement saved.'); return
     end
-    if action=='stopWork' then workers[src]=nil; return end
+    if action=='stopWork' then stopConstruction(src,'Construction stopped.'); return end
     if not s or s.status~='active' then return end
     if s.listing and s.listing.active and action~='unlist' and action~='approve' and action~='tax' then return notice(src,'Cancel the market listing before changing this settlement.') end
     if action=='contractOffer' or action=='contractAccept' or action=='contractCancel' then return contractAction(src,s,b,id,action,d) end
@@ -115,7 +115,8 @@ function request(src,action,d)
             if type(d.item)~='string' or not count or count%1~=0 or count<1 or count>(stage.materials[d.item] or 0)-(b.delivered[d.item] or 0) then return end
             queue({kind='deliver',actor=id,src=src,sid=s.id,bid=b.id,item=d.item,qty=count})
         elseif action=='work' and siteRight(s,b,id,'work') then
-            workers[src]={sid=s.id,bid=b.id,actor=id}; notice(src,'Construction work started; stay nearby with the required tools.')
+            for player,w in pairs(workers)do if player~=src and w.bid==b.id then return notice(src,'Another worker is already at this site') end end
+            workers[src]={sid=s.id,bid=b.id,actor=id,seq=0,lastHit=GetGameTimer()};TriggerClientEvent(E..'close',src);notice(src,'Construction work started. Complete the timing challenges.')
         end
         return
     end

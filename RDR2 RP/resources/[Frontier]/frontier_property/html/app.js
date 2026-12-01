@@ -42,9 +42,9 @@ function render(){
   contractCard(root,s,b);
   node('h2',stage.label,root);node('p','Tools: '+vals(stage.tools).join(', '),root);
   const progress=node('progress',undefined,root);progress.max=stage.seconds;progress.value=b.progress;
-  node('p',b.progress+' / '+stage.seconds+' seconds',root);
+  node('p',b.progress+' / '+stage.seconds+' work units',root);
   for(const [k,n] of entries(stage.materials)){const left=n-(b.delivered?.[k]||0);const r=node('article',k+' · '+(n-left)+' / '+n,root);if(left>0&&s.rights.deliver){const q=input(r,'number',Math.min(left,5));q.min=1;q.max=left;button(r,'Deliver',()=>act('deliver',args({item:k,quantity:Number(q.value)})))}}
-  if(s.rights.work)button(root,'Start work',()=>act('work',args()));button(root,'Stop work',()=>act('stopWork',args()));return
+  if(s.rights.work)button(root,'Start construction QTE',()=>act('work',args()));button(root,'Stop work',()=>act('stopWork',args()));return
  }
  if(state.kind==='furnitureMenu'){
   node('p','Use furniture from inventory anywhere on your settlement. Move or pick up nearby objects below.',root);

@@ -23,7 +23,7 @@ function plotHasContracts(s)
 end
 function contractor(id,b,manage)
  local c=b and b.contract
- return c and GetResourceState('frontier_business')=='started' and exports.frontier_business:ConstructionAccess(c.company,id,manage==true)==true or false
+ return id and c and GetResourceState('frontier_business')=='started' and exports.frontier_business:ConstructionAccess(c.company,id,manage==true)==true or false
 end
 function siteRight(s,b,id,perm)
  if not s or s.status~='active' or not b or b.complete or (s.listing and s.listing.active) then return false end
@@ -87,4 +87,17 @@ exports('CompanyConstructionSites',function(company)
   end
  end end
  return out
+end)
+
+function stopConstruction(src,msg)
+ workers[src]=nil;TriggerClientEvent(E..'constructionEnd',src,msg)
+end
+RegisterNetEvent(E..'constructionStrike',function(seq,elapsed)
+ local src=tonumber(source);local w=workers[src]
+ if not w or not w.challenge or w.hit or type(seq)~='number' or seq~=w.challenge.seq or type(elapsed)~='number' or elapsed%1~=0 then return end
+ local q=w.challenge;local observed=GetGameTimer()-q.started
+ if elapsed<0 or elapsed>1600 or observed-elapsed< -25 or observed-elapsed>math.max(100,math.min(350,GetPlayerPing(src)+120)) then return end
+ if q.attempted then return end;q.attempted=true
+ if math.abs(elapsed/1600-q.target)<=.18 then w.hit=true;w.lastHit=GetGameTimer();TriggerClientEvent(E..'constructionResult',src,seq,true)
+ else TriggerClientEvent(E..'constructionResult',src,seq,false) end
 end)

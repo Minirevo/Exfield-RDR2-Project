@@ -81,3 +81,12 @@ CreateThread(function()
   else Wait(100) end
  end
 end)
+
+local workOwner,workLast,workSend
+exports('Work',function(data)
+ local r=GetInvokingResource();if not r then return end
+ if not data then if workOwner==r then workOwner=nil;SendNUIMessage({type='work',data=false}) end;return end
+ if type(data)~='table' then return end
+ workOwner=r;workLast=GetGameTimer();if not workSend or workLast-workSend>=35 then workSend=workLast;SendNUIMessage({type='work',data=data}) end
+end)
+CreateThread(function()while true do if workOwner and GetGameTimer()-workLast>900 then workOwner=nil;SendNUIMessage({type='work',data=false}) end;Wait(250)end end)
