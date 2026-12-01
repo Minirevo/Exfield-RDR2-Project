@@ -9,10 +9,15 @@ on:
       - 'RDR2 RP/resources/**/frontier_gathering/**'
       - 'RDR2 RP/resources/**/frontier_needs/**'
       - 'RDR2 RP/resources/**/frontier_business/**'
+      - 'RDR2 RP/resources/**/frontier_property/**'
+      - 'RDR2 RP/resources/**/frontier_farming/**'
       - 'RDR2 RP/resources/**/frontier_economy/**'
       - '.github/workflows/frontier-jobs.yml'
   pull_request:
     paths:
+      - 'RDR2 RP/resources/**/frontier_business/**'
+      - 'RDR2 RP/resources/**/frontier_property/**'
+      - 'RDR2 RP/resources/**/frontier_farming/**'
       - 'RDR2 RP/resources/**/frontier_jobs/**'
       - 'RDR2 RP/resources/**/frontier_production/**'
       - 'RDR2 RP/resources/**/frontier_gathering/**'
@@ -31,9 +36,16 @@ jobs:
       - name: Lua and browser syntax
         working-directory: RDR2 RP/resources/[Frontier]
         run: |
-          find frontier_jobs frontier_inventory frontier_economy frontier_business frontier_gathering frontier_market frontier_needs frontier_production -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          find frontier_jobs frontier_inventory frontier_economy frontier_business frontier_gathering frontier_market frontier_needs frontier_production frontier_property frontier_farming -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
           node --check frontier_jobs/html/app.js
           node --check frontier_business/html/app.js
+          node --check frontier_farming/html/app.js
+          node --check frontier_production/html/stations.js
+      - name: Company workplace rules
+        working-directory: RDR2 RP/resources/[Frontier]/frontier_business
+        run: |
+          lua5.4 tests/workplaces.lua
+          lua5.4 tests/direct_chest.lua
       - name: Employment rules
         working-directory: RDR2 RP/resources/[Frontier]/frontier_jobs
         run: |
