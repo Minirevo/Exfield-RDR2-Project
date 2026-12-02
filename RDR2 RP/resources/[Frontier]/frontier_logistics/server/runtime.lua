@@ -32,7 +32,16 @@ function L.dist(a,b)
  return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2+(a.z-b.z)^2)
 end
 function L.near(src,p,r)return L.dist(L.pos(src),p)<=r end
-function L.wagon(id)return L.id(id) and L.S('SELECT * FROM fl_wagons WHERE id=?',{id}) end
+function L.rentalView(w)
+ if not w or not w.rental_id or w.rental_id=='' then return w end
+ local r=L.S("SELECT * FROM fl_transport_rentals WHERE id=? AND state='active'",{w.rental_id})
+ if not r then return nil end
+ w.legal_type,w.legal_id=w.owner_type,w.owner_id
+ w.owner_type,w.owner_id=r.renter_type,r.renter_id
+ w.rental={id=r.id,expires=tonumber(r.expires),rate=tonumber(r.rate),deposit=tonumber(r.deposit),home=r.home,private=tonumber(r.provider_bank)>0}
+ return w
+end
+function L.wagon(id)return L.id(id) and L.rentalView(L.S('SELECT * FROM fl_wagons WHERE id=?',{id})) end
 function L.route(id)return 'lg_w_'..id end
 function L.crateRoute(id)return 'lg_c_'..id end
 function L.freightRoute(id)return 'lg_f_'..id:gsub('-','') end
@@ -50,6 +59,7 @@ end
 function L.right(src,w,perm)
  local who=L.cid(src);if not who or not w then return false end
  if w.owner_type=='employment' then return (not perm or perm=='trade') and L.employmentAuthorized and L.employmentAuthorized(src,w.owner_id,w.id)~=nil end
+ if w.rental_id and w.rental_id~='' and not w.rental then return false end
  if w.owner_type=='character' then return w.owner_id==who end
  return L.B:HasCompanyPermission(w.owner_id,who,perm or 'trade')==true
 end
@@ -92,7 +102,7 @@ function L.newJob(kind,actor,wagon,payload,state)
  return id
 end
 function L.wagonBusy(id)
- return L.V("SELECT id FROM fl_jobs WHERE wagon_id=? AND state IN ('loading','commit','wreck','purchase','assemble','repair') LIMIT 1",{id})~=nil
+ return L.V("SELECT id FROM fl_jobs WHERE wagon_id=? AND state IN ('loading','commit','wreck','purchase','assemble','repair','transport_service','rent_extend') LIMIT 1",{id})~=nil
   or L.V("SELECT x.delivery_id FROM ft_wagon_deliveries x JOIN frontier_trade_deliveries d ON d.id=x.delivery_id WHERE x.wagon_id=? AND d.state='stock' LIMIT 1",{id})~=nil
   or (GetResourceState('frontier_market')=='started' and L.exchangeReady and L.V("SELECT id FROM frontier_market_exchange_orders WHERE wagon_id=? AND state IN ('pay','goods') LIMIT 1",{id})~=nil)
 end
@@ -124,7 +134,7 @@ end
 function L.stableSpace(s,wid)
  if not s or not s.private then return true end
  local n=tonumber(L.V("SELECT COUNT(*) FROM fl_wagons WHERE stable_id=? AND state<>'destroyed' AND id<>?",{s.id,wid or ''})) or s.wagons
- local pending=tonumber(L.V("SELECT COUNT(*) FROM fl_jobs j LEFT JOIN fl_wagons w ON w.id=j.wagon_id WHERE j.state IN ('purchase','assemble') AND w.id IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(j.payload,'$.stable'))=? AND j.wagon_id<>?",{s.id,wid or ''})) or s.wagons
+ local pending=tonumber(L.V("SELECT COUNT(*) FROM fl_jobs j LEFT JOIN fl_wagons w ON w.id=j.wagon_id WHERE ((j.state IN ('purchase','assemble') AND w.id IS NULL) OR (j.kind='transfer' AND j.state='transport_service' AND w.stable_id<>JSON_UNQUOTE(JSON_EXTRACT(j.payload,'$.stable')))) AND JSON_UNQUOTE(JSON_EXTRACT(j.payload,'$.stable'))=? AND j.wagon_id<>?",{s.id,wid or ''})) or s.wagons
  return n+pending<s.wagons
 end
 function L.horses(src)
@@ -137,9 +147,10 @@ function L.assignments(id,w)
 end
 function L.ownerWagons(src)
  local who=L.cid(src);local out={}
- for _,w in ipairs(L.Q("SELECT * FROM fl_wagons WHERE owner_type IN ('character','company') AND state<>'destroyed' ORDER BY name,id")) do
-  if w.owner_type=='character' and w.owner_id==who or w.owner_type=='company' and L.right(src,w,'trade') then
-   w.spawnStatus=(L.spawnStatus or {})[w.id];w.spawned=L.entities[w.id]~=nil;out[#out+1]=w
+ for _,raw in ipairs(L.Q("SELECT * FROM fl_wagons WHERE owner_type IN ('character','company') AND state<>'destroyed' ORDER BY name,id")) do
+  local w=L.rentalView(raw)
+  if w and (w.owner_type=='character' and w.owner_id==who or w.owner_type=='company' and L.right(src,w,'trade')) then
+   w.spawnStatus=(L.spawnStatus or {})[w.id];w.spawned=L.entities[w.id]~=nil;w.listed=L.V("SELECT id FROM fl_transport_offers WHERE active_asset=? AND state IN ('open','payment')",{w.id});out[#out+1]=w
   end
  end
  return out
@@ -160,7 +171,7 @@ function L.broadcastWagon(w)
  local ok,box=L.I:LogisticsRead(L.route(w.id));if not ok then return end
  local freight=0
  for _,c in ipairs(L.freight(w.id)) do if c.state=='in_transit' or c.state=='deliver' or c.state=='steal' then local ok,f=L.I:LogisticsRead(L.freightRoute(c.id));if ok then freight=freight+f.weight end end end
- Entity(e.vehicle).state:set('frontierWagon',{id=w.id,model=w.model,locked=tonumber(w.locked)==1,stolen=tonumber(w.stolen)==1,weight=box.weight+freight,limit=box.weightLimit,name=w.name},true)
+ Entity(e.vehicle).state:set('frontierWagon',{id=w.id,model=w.model,locked=tonumber(w.locked)==1,stolen=tonumber(w.stolen)==1,weight=box.weight+freight,limit=box.weightLimit,name=w.name,condition=tonumber(w.condition_value),team=L.C.Wagons[w.model].horses,rental=w.rental and w.rental.expires or nil},true)
 end
 
 -- Market exchange: legal owner/authorised company member only; no stolen or

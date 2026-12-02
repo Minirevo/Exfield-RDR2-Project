@@ -52,7 +52,7 @@ function L.createContract(src,d)
 end
 function L.acceptContract(src,w,id)
  local c=contract(id);L.check(c and c.state=='open' and tonumber(c.deadline)>L.now(),'Contract unavailable')
- L.check(w and w.state=='world' and L.right(src,w,'trade') and L.licensed(w.owner_type,w.owner_id),'Licensed carrier wagon required')
+ L.check(w and (not w.rental or w.rental.expires>L.now()) and w.state=='world' and L.right(src,w,'trade') and L.licensed(w.owner_type,w.owner_id),'Licensed carrier wagon with active rental required')
  L.check(L.near(src,L.point(w),C.InteractionDistance) and L.stationary(w) and not L.wagonBusy(w.id),'Approach your stationary wagon')
  L.check(c.customer_type~=w.owner_type or c.customer_id~=w.owner_id,'Cannot carry your own paid contract')
  if w.owner_type=='employment' then
@@ -75,7 +75,7 @@ function L.acceptContract(src,w,id)
 end
 -- Opt-in dispatch for an existing licensed wagon. Does not fabricate orders, stock or a loan vehicle.
 function L.dispatchNext(src,w)
- L.check(w and w.state=='world' and L.right(src,w,'trade') and L.licensed(w.owner_type,w.owner_id),'Licensed carrier wagon required')
+ L.check(w and (not w.rental or w.rental.expires>L.now()) and w.state=='world' and L.right(src,w,'trade') and L.licensed(w.owner_type,w.owner_id),'Licensed carrier wagon with active rental required')
  L.check(L.near(src,L.point(w),C.InteractionDistance) and L.stationary(w) and not L.wagonBusy(w.id),'Approach your stationary wagon')
  L.check(#L.freight(w.id)==0,'Complete current freight before requesting another assignment')
  if w.owner_type=='employment' then L.check(L.employmentCanDispatch(src,w.owner_id),'Complete current work or end duty') end
@@ -138,7 +138,7 @@ function L.contractView(src,w)
    local d=json.decode(c.payload);local origin=freightPoint(c,true);local dest=freightPoint(c,false)
    out[#out+1]={id=c.id,market=c.customer_type=='market',state=c.state,origin=origin and origin.name or c.origin_id,destination=dest and dest.name or c.destination_id,
     originPoint=origin,destinationPoint=dest,reward=c.reward,deadline=c.deadline,grams=d.grams,units=d.units,customer=customer,carrier=carrier==true,wagon=c.wagon_id,issue=c.issue,
-    canSteal=theft==true,canAccept=w and c.state=='open' and tonumber(c.deadline)>L.now() and (c.customer_type~=w.owner_type or c.customer_id~=w.owner_id) and L.right(src,w,'trade') and L.licensed(w.owner_type,w.owner_id) or false}
+    canSteal=theft==true,canAccept=w and (not w.rental or w.rental.expires>L.now()) and c.state=='open' and tonumber(c.deadline)>L.now() and (c.customer_type~=w.owner_type or c.customer_id~=w.owner_id) and L.right(src,w,'trade') and L.licensed(w.owner_type,w.owner_id) or false}
   end
  end
  return out

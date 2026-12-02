@@ -72,10 +72,13 @@ function L.assign(src, w, ids)
         and L.right(src, w, 'trade')
         and w.state == 'stored'
         and L.storageYard(src)
+        and not (w.rental_id and w.rental_id~='')
         and not L.wagonBusy(w.id),
         'Store wagon at a stable first'
     )
     local yard=L.storageYard(src)
+    L.check(not yard.private or yard.work,'Stable work permission required')
+    if L.transportListed then L.check(not L.transportListed(w.id),'Cancel the active listing first') end
     L.check(not w.stable_id or w.stable_id=='' or w.stable_id==yard.id,'Visit the wagon home stable first')
 
     L.check(
@@ -766,7 +769,8 @@ function L.deploy(src,w)
 
     local yard=L.storageYard(src)
 
-    L.check(yard,'Approach a transport stable')
+    L.check(yard and (not yard.private or yard.work or w.rental),'Approach an authorized transport stable')
+    if L.transportListed then L.check(not L.transportListed(w.id),'Cancel the active listing first') end
     L.check(not w.stable_id or w.stable_id=='' or w.stable_id==yard.id,'Visit the wagon home stable first')
 
     local p=yard.spawn or yard
@@ -856,6 +860,11 @@ function L.store(src, w)
     local ok, box = L.I:LogisticsRead(L.route(w.id))
     L.check(ok and #L.freight(w.id)==0 and not L.V("SELECT id FROM fl_contracts WHERE wagon_id=? AND state IN ('pay','xp') LIMIT 1",{w.id}),
         'Finish active freight before storing')
+    if w.rental then
+      L.check(L.rentalReturn(src,w,yard,box),'Rental return pending')
+      L.retireEmploymentWagon(w.id);return
+    end
+    L.check(not yard.private or yard.work,'Stable work permission required')
     L.check(L.stableSpace(yard,w.id),'Stable wagon capacity reached')
 
     L.check(GetResourceState('frontier_horses')=='started','Horse registry unavailable')
@@ -873,6 +882,10 @@ function L.wreck(w, p)
         return
     end
 
+    if w.rental_id and w.rental_id~='' then
+        -- Unreliable native zero-health must not destroy leased assets or cargo.
+        return
+    end
     if w.owner_type=='employment' then
         L.U("UPDATE fl_contracts SET state='fallback',issue='Company wagon lost; NPC fallback' WHERE wagon_id=? AND carrier_type='employment' AND state IN ('pickup','in_transit')",{w.id})
         L.U("UPDATE fl_wagons SET state='stored',condition_value=100,updated_at=? WHERE id=? AND state='world'",{L.now(),w.id})
