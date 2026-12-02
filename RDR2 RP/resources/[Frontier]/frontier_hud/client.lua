@@ -44,6 +44,22 @@ local function weapon()
  w.serial=nil
  return w
 end
+local warnedRental
+local function transport()
+ local p=PlayerPedId();local mount,vehicle
+ if type(GetMount)=='function' then mount=native('GetMount',p) end
+ if type(GetVehiclePedIsIn)=='function' then vehicle=native('GetVehiclePedIsIn',p,false) end
+ if vehicle and vehicle~=0 and DoesEntityExist(vehicle) then
+  local w=Entity(vehicle).state.frontierWagon
+  if type(w)=='table' then
+   if w.rental and type(GetCloudTimeAsInt)=='function' then local now=native('GetCloudTimeAsInt');if now and now>=w.rental and warnedRental~=w.id then warnedRental=w.id;TriggerEvent('frontier_hud:notify','Rental overdue','Finish your freight and return the wagon.','warning') end end
+   return {kind='wagon',name=w.name,weight=w.weight,limit=w.limit,condition=w.condition,team=w.team,rental=w.rental} end
+ end
+ if mount and mount~=0 and DoesEntityExist(mount) then
+  local d=Entity(mount).state.frontierHorseHud
+  if type(d)=='table' then return {kind='horse',name=d.name,health=d.health,care=d.care,training=d.training} end
+ end
+end
 local function needs()
  if GetResourceState('frontier_needs')~='started' then return {} end
  local ok,data=pcall(function() return exports.frontier_needs:GetState() end)
@@ -106,7 +122,7 @@ CreateThread(function()
     local n=needs()
     SendNUIMessage({type='status',cash=balances and balances.cash,bank=balances and balances.bank,
      medical=GetResourceState('frontier_medical')=='started',health=GetResourceState('frontier_medical')~='started' and pct(native('GetEntityHealth',p),native('GetEntityMaxHealth',p)) or nil,
-     weapon=weapon(),task=task,endurance=pct(n.stamina,1000),hunger=pct(n.hunger,1000),thirst=pct(n.thirst,1000),energy=pct(n.energy,1000),
+     weapon=weapon(),task=task,transport=transport(),endurance=pct(n.stamina,1000),hunger=pct(n.hunger,1000),thirst=pct(n.thirst,1000),energy=pct(n.energy,1000),
      dead=truth(IsEntityDead(p))})
    else SendNUIMessage({type='hide'}) end
   else SendNUIMessage({type='hide'}) end

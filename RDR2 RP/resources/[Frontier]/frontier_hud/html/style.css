@@ -23,3 +23,4 @@ body{margin:0;background:transparent;overflow:hidden;color:var(--ink);font:14px 
 .notice .seal{grid-row:1/3;text-align:center;color:var(--gold);font:21px Georgia}.notice .eyebrow{grid-column:2}.notice .message{grid-column:2;font:13px Arial,sans-serif;line-height:1.35;overflow-wrap:anywhere;margin-top:4px}.notice .expiry{position:absolute;bottom:0;left:0;height:2px;background:var(--gold);animation:expire 5s linear forwards}.notice.warn{border-left-color:#c17d5a}.notice.warn .seal{color:#c17d5a}
 @keyframes arrive{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:translateY(0)}}@keyframes expire{from{width:100%}to{width:0}}
 @media(max-height:650px){#wallet{top:16vh}#notices{top:3vh}.side{padding:8px 10px}#status{padding:6px 5px}}
+#transport{left:2.5vw;bottom:22vh;border-left:3px solid var(--gold)}#transport .meter{margin-top:8px}#transport-extra{margin-top:4px}

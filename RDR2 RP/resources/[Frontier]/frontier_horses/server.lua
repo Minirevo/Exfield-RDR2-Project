@@ -29,11 +29,14 @@ local function localStable(src)
  for id,s in pairs(sites) do local d=R.distance(p,s);if d<dist and d<=(s.private and 8 or C.reach) then best,dist=id,d end end
  return best,sites
 end
+local function draftReservations(site,wid)
+ return tonumber(V([[SELECT COUNT(*) FROM fl_harnesses a JOIN fl_jobs j ON j.wagon_id=a.wagon_id JOIN frontier_horses h ON h.id=a.horse_id WHERE j.kind='transfer' AND j.state='transport_service' AND JSON_UNQUOTE(JSON_EXTRACT(j.payload,'$.stable'))=? AND h.stable<>? AND j.wagon_id<>?]],{site,site,wid or ''}))
+end
 local function space(site,s,hid)
  if not s.private then return true end
  local n=tonumber(V("SELECT COUNT(*) FROM frontier_horses WHERE stable=? AND status IN ('stored','out') AND id<>?",{site,hid or ''})) or s.horses
  local reserved=tonumber(V("SELECT COUNT(*) FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=? AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.horse'))<>?",{site,hid or ''})) or s.horses
- return n+reserved<s.horses
+ return n+reserved+(draftReservations(site) or s.horses)<s.horses
 end
 local function horse(id) return R.id(id) and S('SELECT * FROM frontier_horses WHERE id=?',{id}) end
 local function rec(h)
@@ -179,6 +182,7 @@ RegisterNetEvent(E..'spawnAck',function(token,net)
   check(GetEntityModel(ped)==joaat(l.model) and GetEntityRoutingBucket(ped)==0 and R.distance(GetEntityCoords(ped),l.point)<12,'Horse validation failed')
   active[src].ped=ped;leases[src]=nil
   pcall(SetEntityOrphanMode,ped,2);Entity(ped).state:set('frontierHorse',l.id,true)
+  local hh=horse(l.id);if hh then local d=rec(hh);Entity(ped).state:set('frontierHorseHud',{name=hh.name,health=d.health,care=d.care,training=d.training or 0},true) end
   TriggerClientEvent(E..'accepted',src,net)
  end)
 end)
@@ -253,6 +257,7 @@ RegisterNetEvent(E..'care',function()
   local ok,e=inv:ShopBasket(cid(src),id,'previewTake',basket);check(ok,'One hay is required')
   r.care=math.min(100,r.care+(r.gear.brush and 25 or 15))
   local done,why=order(src,id,'equip',0,{horse=h.id,stable=h.stable,record=r,basket=basket})
+  if done then Entity(m.ped).state:set('frontierHorseHud',{name=h.name,health=r.health,care=r.care,training=r.training or 0},true) end
   tell(src,done and 'Horse fed and cared for.' or why)
  end)
 end)
@@ -342,7 +347,7 @@ exports('StoreDraftWagon',function(src,wid,yard,point,heading)
   if site.private and new>0 then
    local occupied=tonumber(V("SELECT COUNT(*) FROM frontier_horses WHERE stable=? AND status IN ('stored','out')",{yard})) or site.horses
    local reserved=tonumber(V("SELECT COUNT(*) FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=?",{yard})) or site.horses
-   check(occupied+reserved+new<=site.horses,'Not enough horse spaces for the draft team')
+   check(occupied+reserved+(draftReservations(yard,wid) or site.horses)+new<=site.horses,'Not enough horse spaces for the draft team')
   end
   local tx={{query="UPDATE fl_wagons SET state='stored',x=?,y=?,z=?,heading=?,updated_at=?,stable_id=? WHERE id=? AND state='world'",values={point.x,point.y,point.z,heading,os.time(),yard,wid}}}
   for _,h in ipairs(horses) do
@@ -416,7 +421,7 @@ MySQL.ready(function()
     elseif m.ped~=0 and GetEntityHealth(m.ped)<=0 then store(src,nil,true)
     elseif m.ped~=0 and os.time()-m.last>=60 then
      local h=horse(m.id);if h then local d=rec(h)
-      if R.distance(pos(src),GetEntityCoords(m.ped))<4 and GetEntitySpeed(m.ped)>2 then d.training=math.min(100,(d.training or 0)+(d.gear.stirrups and 1.2 or 1));d.care=math.max(0,d.care-.2);save(h,d) end
+      if R.distance(pos(src),GetEntityCoords(m.ped))<4 and GetEntitySpeed(m.ped)>2 then d.training=math.min(100,(d.training or 0)+(d.gear.stirrups and 1.2 or 1));d.care=math.max(0,d.care-.2);save(h,d);Entity(m.ped).state:set('frontierHorseHud',{name=h.name,health=d.health,care=d.care,training=d.training or 0},true) end
      end;m.last=os.time()
     end
    end
@@ -542,13 +547,17 @@ local function transferTeam(wid,site)
  end
  return rows
 end
-exports('TransportTransferCheck',function(src,wid,site)
+exports('TransportQueueTransfer',function(src,wid,site,jid,price,bank)
  if GetInvokingResource()~='frontier_logistics' or not ready or busy then return false,'Horse registry busy' end
- local ok,e=pcall(function()
+ busy=true;local ok,e=pcall(function()
   local location=C.sites[site]
   if not location then for _,s in ipairs(exports.frontier_property:TransportStables(src)) do if s.id==site and s.work then location=s;break end end end
-  check(location,'Destination unavailable');location.id=site;transferTeam(wid,location)
- end);return ok,ok and 'Destination eligible' or tostring(e)
+  check(location,'Destination unavailable');location.id=site
+  local w=check(S("SELECT * FROM fl_wagons WHERE id=? AND state='stored' AND rental_id=''",{wid}),'Wagon missing');check(allowed(src,w),'Wagon ownership required')
+  transferTeam(wid,location)
+  local payload=json.encode({ownerType=w.owner_type,ownerId=w.owner_id,bank=bank,price=price,stable=site})
+  check(U("INSERT INTO fl_jobs(id,kind,actor,wagon_id,state,payload,created_at) VALUES(?,'transfer',?,?,'transport_service',?,?)",{jid,cid(src),wid,payload,os.time()})==1,'Transfer reservation pending')
+ end);busy=false;return ok,ok and 'Transfer queued' or tostring(e)
 end)
 exports('TransportFinishTransfer',function(id)
  if GetInvokingResource()~='frontier_logistics' or not ready or busy then return false,'Horse registry busy' end
@@ -562,4 +571,10 @@ exports('TransportFinishTransfer',function(id)
   tx[#tx+1]={query="UPDATE fl_jobs SET state='complete',issue='' WHERE id=? AND state='transport_service'",values={id}}
   check(MySQL.transaction.await(tx),'Transfer pending')
  end);busy=false;return ok,ok and 'Transfer complete' or tostring(e)
+end)
+
+exports('TransportPublicSite',function(src)
+ if GetInvokingResource()~='frontier_logistics' or not ready then return nil end
+ local id=nearest(pos(src),C.reach);local s=id and C.sites[id]
+ if s then return {id=id,name=s.name,x=s.x,y=s.y,z=s.z,horseOnly=true} end
 end)

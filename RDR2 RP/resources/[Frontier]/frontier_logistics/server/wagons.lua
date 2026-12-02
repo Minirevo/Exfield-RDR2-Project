@@ -77,7 +77,7 @@ function L.assign(src, w, ids)
         'Store wagon at a stable first'
     )
     local yard=L.storageYard(src)
-    L.check(not yard.private or yard.work,'Stable work permission required')
+    L.check(not yard.horseOnly and (not yard.private or yard.work),'Stable work permission required')
     if L.transportListed then L.check(not L.transportListed(w.id),'Cancel the active listing first') end
     L.check(not w.stable_id or w.stable_id=='' or w.stable_id==yard.id,'Visit the wagon home stable first')
 
@@ -865,7 +865,7 @@ function L.store(src, w)
       L.check(L.rentalReturn(src,w,yard,box),'Rental return pending')
       L.retireEmploymentWagon(w.id);return
     end
-    L.check(not yard.private or yard.work,'Stable work permission required')
+    L.check(not yard.horseOnly and (not yard.private or yard.work),'Stable work permission required')
     L.check(L.stableSpace(yard,w.id),'Stable wagon capacity reached')
 
     L.check(GetResourceState('frontier_horses')=='started','Horse registry unavailable')
@@ -1096,6 +1096,7 @@ function L.worldTick()
                             )
 
                             e.wear = e.wear % 1
+                            e.publishPending=true
                         end
                     end
 

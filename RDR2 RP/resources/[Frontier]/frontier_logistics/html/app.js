@@ -159,7 +159,7 @@ function registry(){
  for(const w of rows(data.wagons)){
   const c=el('div',null,'card');content.append(c);c.append(el('h3',w.name+' · '+w.state),el('p',w.id+' · '+w.owner_type+' · '+(w.stable_id?'Home '+(w.stable_id===data.stable?.id?data.stable.name:w.stable_id):'No fixed home')+' · Q'+w.quality+' · condition '+w.condition_value+'%'));
   if(w.rental){c.append(el('p','Rental '+(Number(w.rental.expires)<=Number(data.transport?.now||0)?'OVERDUE':'expires '+new Date(w.rental.expires*1000).toLocaleString())));const ex=label(c,'Extend',select(rows(data.rentalHours).map(h=>({id:String(h),name:h+' hours'}))));c.append(btn('Extend rental',()=>request('extendRental',{wagon:w.id,hours:Number(ex.value)}),Number(w.rental.expires)<=Number(data.transport?.now||0)));if(w.state==='stored'&&w.stable_id===data.stable?.id)c.append(btn('Return unused rental',()=>request('returnRental',{wagon:w.id})));}
-  if(w.state==='stored'&&data.dealer&&(!w.stable_id||w.stable_id===data.stable?.id)&&!w.listed&&(!data.stable?.private||data.stable.work||w.rental)){
+  if(w.state==='stored'&&data.dealer&&!data.stable?.horseOnly&&(!w.stable_id||w.stable_id===data.stable?.id)&&!w.listed&&(!data.stable?.private||data.stable.work||w.rental)){
    const count=w.rental?0:data.definitions[w.model]?.horses||2;const hs=[];
    for(let i=0;i<count;i++){
     const choices=[{id:'',name:'Select horse'},...rows(data.horses).filter(h=>!h.wagon_id||h.wagon_id===w.id).map(h=>({id:String(h.id),name:h.name+' · '+h.modelname+(h.wagon_id?' (assigned)':'')}))];
@@ -170,8 +170,8 @@ function registry(){
   }
   if(w.state==='world'){c.append(el('p',w.spawnStatus|| (w.spawned?'Registered in world':'Waiting for spawn') ,'muted'));if(!w.spawned)c.append(btn('Retry spawn at saved location',()=>request('retrySpawn',{wagon:w.id})));c.append(el('p','Saved location: '+Number(w.x).toFixed(1)+', '+Number(w.y).toFixed(1),'muted'))}
   if(w.listed)c.append(el('p','Listed · reserved from use','muted'));
-  if(!w.rental&&!w.listed&&w.state==='stored'&&data.dealer&&w.stable_id!==data.stable?.id&&(!data.stable?.private||data.stable.work))c.append(btn('Transfer here '+money(data.transport?.transferPrice||500),()=>request('transferWagon',{wagon:w.id})));
-  if(!w.rental&&!w.listed&&w.state==='stored'&&w.stable_id===data.stable?.id&&data.dealer&&(!data.stable?.private||data.stable.manage&&data.stable.public)){
+  if(!w.rental&&!w.listed&&w.state==='stored'&&data.dealer&&!data.stable?.horseOnly&&w.stable_id!==data.stable?.id&&(!data.stable?.private||data.stable.work))c.append(btn('Transfer here '+money(data.transport?.transferPrice||500),()=>request('transferWagon',{wagon:w.id})));
+  if(!w.rental&&!w.listed&&w.state==='stored'&&w.stable_id===data.stable?.id&&data.dealer&&!data.stable?.horseOnly&&(!data.stable?.private||data.stable.manage&&data.stable.public)){
    const price=label(c,'Sale price (USD)',number(100,.01,1000));const target=label(c,'Optional buyer server ID',el('input'));
    c.append(btn('List wagon with team if assigned',()=>request('listAsset',{wagon:w.id,kind:'wagon',mode:'sale',price:Math.round(Number(price.value)*100),target:target.value,team:true})));
    if(data.stable?.private){const rate=label(c,'Hourly rent (USD)',number(2.5,.01,1000)),deposit=label(c,'Deposit (USD)',number(15,0,10000));c.append(btn('Offer for rent',()=>request('listAsset',{wagon:w.id,kind:'wagon',mode:'rent',price:Math.round(Number(rate.value)*100),deposit:Math.round(Number(deposit.value)*100),team:true})))}

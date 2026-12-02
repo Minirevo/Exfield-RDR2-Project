@@ -36,12 +36,17 @@ function weapon(w){
  txt('weapon-name',w.name);txt('loaded',number(w.loaded));txt('capacity','/ '+number(w.capacity));txt('quick',number(w.quick));txt('bag',number(w.bag));txt('reload',w.reloading?'RELOADING':'');
  $('native-reserve').hidden=!(valid(w.nativeReserve)&&w.nativeReserve>0);txt('native-reserve',number(w.nativeReserve)+' rounds ready to chamber');
 }
+function transport(t){
+ const panel=$('transport');if(!panel)return;panel.hidden=!t;if(!t)return;
+ txt('transport-kind',t.kind==='wagon'?'WAGON':'MOUNT');txt('transport-name',t.name);
+ if(t.kind==='wagon'){txt('transport-info',(Number(t.weight||0)/1000).toFixed(1)+' / '+(Number(t.limit||0)/1000).toFixed(1)+' kg');txt('transport-extra','Condition '+number(t.condition)+'% · Team '+number(t.team)+(t.rental?' · Rental':''));$('transport-fill').style.width=(t.limit>0?Math.min(100,t.weight/t.limit*100):0)+'%'}else{txt('transport-info','Health '+number(t.health)+'% · Care '+number(t.care)+'%');txt('transport-extra','Training '+number(t.training)+'%');$('transport-fill').style.width=Math.max(0,Math.min(100,Number(t.health)||0))+'%'}
+}
 window.addEventListener('message',({data:d})=>{
  if(d?.type==='hide'){hud.hidden=true;return}
- if(d?.type==='reset'){hud.hidden=true;for(const k of notifications.keys())removeNotice(k);pending.clear();task(null);weapon(null);return}
+ if(d?.type==='reset'){hud.hidden=true;for(const k of notifications.keys())removeNotice(k);pending.clear();task(null);weapon(null);transport(null);return}
  if(d?.type==='notice'){notify(d);return}
  if(d?.type!=='status')return;
- hud.hidden=false;flush();txt('cash',money(d.cash));txt('bank','Bank '+money(d.bank));task(d.task);weapon(d.weapon);
+ hud.hidden=false;flush();txt('cash',money(d.cash));txt('bank','Bank '+money(d.bank));task(d.task);weapon(d.weapon);transport(d.transport);
  for(const [key] of fields){const n=nodes[key],v=valid(d[key])?Math.max(0,Math.min(100,d[key])):null;n.stat.hidden=key==='health'&&d.medical;n.stat.classList.toggle('unknown',v===null);n.stat.classList.toggle('low',v!==null&&v<=20);n.value.textContent=v===null?'—':Math.round(v);n.fill.style.width=(v??0)+'%'}
 });
 async function ready(){try{const r=await fetch('https://'+GetParentResourceName()+'/ready',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error('ready');await r.json()}catch{setTimeout(ready,500)}}ready();

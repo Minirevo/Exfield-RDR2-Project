@@ -98,7 +98,7 @@ function transportBound(b)
   return tonumber(MySQL.scalar.await([[SELECT
    (SELECT COUNT(*) FROM frontier_horses WHERE stable=? AND status IN ('stored','out'))+
    (SELECT COUNT(*) FROM fl_wagons WHERE stable_id=? AND state<>'destroyed')+
-   (SELECT COUNT(*) FROM fl_jobs WHERE state IN ('purchase','assemble') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=?)+
+   (SELECT COUNT(*) FROM fl_jobs WHERE (state IN ('purchase','assemble') OR (kind='transfer' AND state='transport_service')) AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=?)+
    (SELECT COUNT(*) FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=?)+
    (SELECT COUNT(*) FROM fl_transport_offers WHERE stable=? AND state IN ('open','payment'))+
    (SELECT COUNT(*) FROM fl_transport_rentals WHERE home=? AND state IN ('active','returning'))]],{b.id,b.id,b.id,b.id,b.id,b.id}))

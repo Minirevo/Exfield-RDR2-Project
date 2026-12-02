@@ -128,8 +128,9 @@ function L.storageYard(src)
   for _,s in ipairs(L.P:TransportStables(src)) do
    local d=math.min(L.dist(L.pos(src),s),L.dist(L.pos(src),s.spawn));if d<dist then best,dist=s,d end
   end
-  return best
+  if best then return best end
  end
+ if GetResourceState('frontier_horses')=='started' then return exports.frontier_horses:TransportPublicSite(src) end
 end
 function L.stableSpace(s,wid)
  if not s or not s.private then return true end
@@ -167,6 +168,7 @@ function L.validateStorage(src,id,direction,w)
  return false
 end
 function L.broadcastWagon(w)
+ if w.rental_id and w.rental_id~='' and not w.rental then w=L.rentalView(w);if not w then return end end
  local e=L.entities[w.id];if not e or not DoesEntityExist(e.vehicle) then return end
  local ok,box=L.I:LogisticsRead(L.route(w.id));if not ok then return end
  local freight=0

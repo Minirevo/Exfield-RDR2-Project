@@ -63,7 +63,7 @@ end
 function L.rentalReturn(src,w,yard,box)
  local r=L.check(L.S("SELECT * FROM fl_transport_rentals WHERE id=? AND state='active'",{w.rental.id}),'Rental unavailable')
  local private=tonumber(r.provider_bank)>0
- L.check((private and yard.id==r.home) or (not private and not yard.private),'Return to issuing dealership or public yard for NPC rentals')
+ L.check((private and yard.id==r.home) or (not private and not yard.private and not yard.horseOnly),'Return to issuing dealership or public yard for NPC rentals')
  L.check(#box.slots==0 and noFreight(w),'Unload all cargo and finish freight before return')
  local refund,debt,revenue=R.rentalSettlement(r,L.now(),tonumber(w.condition_value))
  local tx={{query="UPDATE fl_transport_rentals SET state='returning',returned=?,refund=?,debt=?,provider_due=? WHERE id=? AND state='active'",values={L.now(),refund,debt,private and revenue or 0,r.id}}}
@@ -81,7 +81,7 @@ local function saleDetails(src,w,kind,id,yard,includeTeam)
  if kind=='horse' then
   local ok,h=H:TransportSaleDetails(src,id,yard.id);L.check(ok,h);return h
  end
- localWagon(src,w,yard)
+ L.check(not yard.horseOnly,'Wagon services require a freight yard');localWagon(src,w,yard)
  local team=L.assignments(w.id,w);L.check(#team==0 or includeTeam==true,'Clear draft assignment or include the entire team')
  local ids={};for _,a in ipairs(team)do ids[#ids+1]=tostring(a.horse_id)end
  if #ids>0 then local ok,why=H:TransportTeamSaleCheck(src,w.id,ids);L.check(ok,why) end
@@ -141,7 +141,7 @@ function L.transportActions.buyOffer(src,w,d,typ,id)
  return 'Purchase reserved. Refresh for settlement.'
 end
 function L.transportActions.publicRepair(src,w,d)
- local yard=here(src);L.check(not yard.private,'Public repair counter required');owns(src,w)
+ local yard=here(src);L.check(not yard.private and not yard.horseOnly,'Public repair counter required');owns(src,w)
  L.check(w.state=='stored' and w.stable_id==yard.id and not L.wagonBusy(w.id) and not L.transportListed(w.id),'Store unlisted wagon here first')
  local price=math.max(25,math.floor(C.PriceMinor[w.model]*(100-tonumber(w.condition_value))/200))
  L.check(tonumber(w.condition_value)<100,'Wagon already repaired')
@@ -149,12 +149,11 @@ function L.transportActions.publicRepair(src,w,d)
  return 'Repair queued'
 end
 function L.transportActions.transferWagon(src,w,d)
- local yard=here(src);owns(src,w)
+ local yard=here(src);owns(src,w);L.check(not yard.horseOnly,'Wagon services require a freight yard')
  L.check(w.state=='stored' and w.stable_id~=yard.id and not L.transportListed(w.id) and not L.wagonBusy(w.id) and noFreight(w) and tonumber(w.stolen)==0,'Store an unlisted wagon and finish freight first')
  L.check(not yard.private or yard.work,'Stable access required')
  L.check(L.stableSpace(yard,w.id),'No wagon space')
- local ok,why=H:TransportTransferCheck(src,w.id,yard.id);L.check(ok,why)
- L.newJob('transfer',L.cid(src),w.id,{ownerType=w.owner_type,ownerId=w.owner_id,bank=account(src,w.owner_type,w.owner_id),price=C.TransferMinor,stable=yard.id},'transport_service')
+ local ok,why=H:TransportQueueTransfer(src,w.id,yard.id,L.uuid(),C.TransferMinor,account(src,w.owner_type,w.owner_id));L.check(ok,why)
  return 'Transfer queued'
 end
 function L.transportActions.stableSetting(src,w,d)
@@ -184,6 +183,7 @@ function L.transportJob(j,d)
  end
  tx[#tx+1]={query="UPDATE fl_jobs SET state='complete',issue='' WHERE id=? AND state=?",values={j.id,j.state}}
  L.check(MySQL.transaction.await(tx),'Transport transaction pending')
+ if j.kind=='rentExtend' and L.entities[j.wagon_id] then L.entities[j.wagon_id].publishPending=true end
 end
 local nextTick=0
 function L.transportTick()
