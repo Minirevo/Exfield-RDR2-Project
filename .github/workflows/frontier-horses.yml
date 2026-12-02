@@ -19,3 +19,4 @@ jobs:
           find frontier_horses frontier_farming frontier_logistics frontier_inventory -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
           node --check frontier_horses/html/app.js
           cd frontier_horses && lua5.4 tests/rules.lua
+          cd ../frontier_logistics && lua5.4 tests/rules.lua && lua5.4 tests/transport.lua

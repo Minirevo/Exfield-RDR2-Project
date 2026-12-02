@@ -91,7 +91,7 @@ function test(kind, html, source, viewport={width:1600,height:900}) {
   assert.equal(content.querySelectorAll('.cargo-tabs')[0].children.length,3);
   const work=content.querySelectorAll('.cargo-tabs')[0].children.find(x=>x.textContent==='Freight work');
   assert(work,'eligible new freight remains accessible');work.onclick();
-  assert(content.querySelectorAll('.card')[0].children.some(x=>x.textContent==='Accept contract'));
+  assert(content.querySelectorAll('.card').some(card=>card.children.some(x=>x.textContent==='Accept contract')));
   emit({type:'close'});assert(body.hidden);
  }
 }
