@@ -32,7 +32,7 @@ end
 function R.rentalRefund(r,now,health)
  local unused=math.min(math.floor(r.fee/r.rate),math.floor(math.max(0,r.expires-now)/3600))
  local overdue=math.min(720,math.ceil(math.max(0,now-r.expires)/3600))
- local damage=math.floor(r.value*math.max(0,100-health)/100+.5)
+ local damage=math.floor(r.value*math.max(0,(r.initialHealth or 100)-health)/100+.5)
  local balance=r.deposit+unused*r.rate-overdue*r.rate-damage
  return math.max(0,balance),math.max(0,-balance)
 end

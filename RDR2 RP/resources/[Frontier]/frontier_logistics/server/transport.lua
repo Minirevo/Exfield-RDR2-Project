@@ -113,6 +113,7 @@ function L.transportActions.listAsset(src,w,d)
 end
 function L.transportActions.cancelOffer(src,w,d)
  local o=L.check(L.S("SELECT * FROM fl_transport_offers WHERE id=? AND state='open'",{d.id}),'Listing unavailable')
+ L.check(not (o.kind=='horse' and o.mode=='rent'),'Cancel horse hire in the stable rental showroom')
  L.check(account(src,o.seller_type,o.seller_id)==tonumber(o.seller_bank),'Seller permission required')
  L.U("UPDATE fl_transport_offers SET state='cancelled',active_asset=NULL WHERE id=? AND state='open'",{o.id})
  return 'Listing cancelled'
