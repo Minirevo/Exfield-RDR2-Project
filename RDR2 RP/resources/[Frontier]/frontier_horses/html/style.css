@@ -1,19 +1,81 @@
-*{box-sizing:border-box}body{margin:0;background:transparent;color:#e9dfcd;font:15px system-ui}body[hidden]{display:none}main{width:min(1080px,92vw);height:88vh;margin:6vh auto;border:1px solid #8c714c;border-radius:10px;overflow:hidden;background:#231f19;display:flex;flex-direction:column;box-shadow:0 12px 80px #000b}header,footer,nav{display:flex;align-items:center;gap:14px;padding:18px 24px;border-bottom:1px solid #675439}header>div{flex:1}h1,h2{font-family:Georgia,serif;margin:4px 0}small,footer,#status{color:#c8b697}header strong{font-size:24px;color:#d9bc81}button,input,select{font:inherit;color:inherit;background:#3c3124;border:1px solid #826b48;border-radius:5px;padding:9px 12px}button{cursor:pointer}button:disabled{opacity:.4;cursor:default}button.active{background:#b6985d;color:#201a13}button:hover:not(:disabled){border-color:#e3c788}#status{padding:8px 24px;min-height:32px}#content{overflow:auto;padding:12px 24px;flex:1;display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;align-content:start}article{border:1px solid #65533d;border-radius:8px;background:#30271f;padding:16px}article p{margin:8px 0;color:#cbbda6}article div{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px}meter{width:100%}footer{justify-content:space-between;border-top:1px solid #675439;border-bottom:0}.wide{grid-column:1/-1}label{display:block;margin:8px 0}
-/* Live showroom: leave the middle of the actual game camera unobstructed. */
-body.showroom main{width:100vw;height:100vh;margin:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible}
-body.showroom header{position:absolute;top:3vh;left:3vw;right:3vw;border:1px solid #8c714c;border-radius:8px;background:#231f19ed;padding:12px 20px}
-body.showroom nav{position:absolute;top:15vh;left:3vw;max-width:65vw;background:#231f19ed;border:1px solid #8c714c;border-radius:6px;padding:8px}
-body.showroom #status{position:absolute;top:23vh;left:3vw;max-width:40vw;background:#231f19db;border-radius:5px}
-body.showroom #status:empty{display:none}
-body.showroom #content{display:block;position:absolute;inset:0;pointer-events:none;overflow:visible;padding:0}
-body.showroom header,body.showroom nav,body.showroom #status,body.showroom footer{z-index:2}
-.marketCard{pointer-events:auto;position:absolute;top:23vh;right:3vw;width:min(330px,29vw);max-height:63vh;overflow:auto;padding:18px;background:#231f19f2}
-.marketCard h2{font-size:25px}.marketCard p{font-size:13px;line-height:1.4}
-.marketCard .statLabel{display:flex;justify-content:space-between;font-size:12px;margin-top:9px}
-.marketCard meter{height:9px;display:block;appearance:none}.marketCard meter::-webkit-meter-bar{background:#504235;border:0;border-radius:6px}.marketCard meter::-webkit-meter-optimum-value{background:#b6985d;border-radius:6px}
-.marketCard select{display:block;width:100%;margin-top:5px}.marketCard .horsePrice{color:#d9bc81;margin:16px 0}
-.showroomNav{pointer-events:auto;position:absolute;bottom:10vh;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:7px;background:#231f19ed;border:1px solid #8c714c;border-radius:7px;padding:9px;white-space:nowrap}
-.counter{padding:0 8px;color:#d9bc81;font-variant-numeric:tabular-nums}
-.previewStatus{position:absolute;bottom:18vh;left:50%;transform:translateX(-50%);background:#231f19db;padding:6px 10px;border-radius:5px}.previewStatus:empty{display:none}
-body.showroom footer{position:absolute;bottom:2vh;left:3vw;right:3vw;background:#231f19ed;border:1px solid #8c714c;border-radius:7px;padding:9px 18px}
-@media(max-height:740px){body.showroom header{padding:6px 14px}body.showroom nav{top:14vh}.marketCard{top:22vh;max-height:65vh;padding:12px}.marketCard h2{font-size:20px}.marketCard .statLabel{margin-top:5px}.marketCard p{margin:5px 0}.marketCard .horsePrice{margin:8px 0}}
+/* Transport showroom: no opaque background over the live game camera. */
+*{box-sizing:border-box}
+:root{--ink:#f0e2c6;--muted:#b7a58c;--gold:#c5a36b;--line:#6d5739;--panel:#201b16;--deep:#15120f}
+body[data-frontier-ui="horses"]{margin:0;color:var(--ink);font:14px Arial,sans-serif;background:transparent}
+body[hidden], [hidden]{display:none!important}
+#stable{display:flex;flex-direction:column;width:min(1240px,94vw);height:89vh;margin:5.5vh auto;background:linear-gradient(145deg,#272019,#15120f);border:1px solid var(--line);border-radius:5px;box-shadow:0 12px 70px #000b;overflow:hidden}
+#stable h1,#stable h2,#stable strong.horsePrice{font-family:Georgia,serif;font-weight:normal;margin:0;color:var(--ink);letter-spacing:.01em}
+#stable h1{font-size:clamp(23px,2.1vw,36px)}#stable h2{font-size:23px}
+#stable .masthead{display:flex;align-items:center;gap:22px;padding:14px 22px;border-bottom:1px solid var(--line);background:#201a15f5}
+#stable .brand{display:flex;align-items:center;gap:14px;flex:1}
+#stable .seal{width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--gold);outline:1px solid #6d5739;outline-offset:3px;color:var(--gold);font:30px Georgia,serif}
+#stable small,#stable .muted,#stable .meta{color:var(--muted);font-size:12px;line-height:1.45}
+#stable .brand small,#stable .eyebrow,#stable .wallet small{display:block;color:var(--gold);font:10px Arial,sans-serif;letter-spacing:1.7px;line-height:1.5;text-transform:uppercase}
+#stable .wallet{text-align:right}#stable .wallet strong{font:23px Georgia,serif;color:#ddc291}
+#stable button,#stable select,#stable input{font:inherit;background:#30261c;color:var(--ink);border:1px solid #806747;border-radius:3px;padding:9px 12px;outline:none}
+#stable button{cursor:pointer;transition:background .12s,border .12s}
+#stable button:hover:not(:disabled){background:#423321;border-color:var(--gold)}
+#stable button:disabled{opacity:.42;cursor:default}
+#stable .quiet{background:transparent;color:var(--muted);border-color:#5b4934}
+#stable .primary{background:#b5965f;color:#19130d;border-color:#d0b37b;font-weight:bold}
+#stable .primary:hover:not(:disabled){background:#ceb079;color:#19130d}
+#stable nav{display:flex;gap:3px;flex-wrap:wrap;padding:6px 14px;border-bottom:1px solid var(--line);background:#19150ff7}
+#stable nav button{border:0;border-bottom:2px solid transparent;border-radius:0;background:transparent;padding:12px 13px;color:var(--muted);font-size:13px;white-space:nowrap}
+#stable nav button span{font-size:9px;letter-spacing:1px;color:#8f7752;margin-right:5px}
+#stable nav button.active{border-bottom-color:var(--gold);color:#e7d0a2;background:#a4895420}
+#stable #status{min-height:0;padding:7px 22px;color:#e3c18b;font-size:12px;line-height:1.35}
+#stable #status:empty{display:none}
+#stable #content{flex:1;min-height:0;overflow:auto;display:block;padding:18px 22px}
+#stable footer{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding:10px 20px;background:#1a1611f5;color:var(--muted);font-size:11px}
+#stable footer .shortcut{letter-spacing:.9px}
+#stable .panel{border:1px solid var(--line);background:linear-gradient(135deg,#251e17f7,#17130ff7);border-radius:4px;padding:15px;box-shadow:0 6px 25px #0005}
+#stable .intro{margin-bottom:18px}#stable .intro h2{font-size:30px;margin:5px 0}#stable p{margin:6px 0;line-height:1.5}
+#stable .summary{display:flex;align-items:center;gap:15px;flex-wrap:wrap;color:var(--muted);margin-top:14px}#stable .summary .primary{margin-left:auto}
+#stable .owned-layout{display:grid;grid-template-columns:minmax(210px,29%) minmax(0,1fr);gap:14px}
+#stable .owned-list{display:flex;flex-direction:column;gap:7px;align-self:start}
+#stable .owned-detail .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 18px}
+#stable .owned-detail{min-width:0}#stable .actions,#stable .rename{display:flex;flex-wrap:wrap;gap:7px;margin:14px 0}
+#stable .rename input{flex:1;min-width:120px}
+#stable .gear-list,#stable .shop-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:9px;margin-top:8px}
+#stable .gear{padding:10px;background:#100e0b60;border:1px solid #5b4934;display:flex;flex-direction:column;gap:6px}
+#stable .equipment{display:flex;flex-direction:column;gap:8px}
+#stable .tags{display:flex;gap:5px;flex-wrap:wrap;margin:8px 0}
+#stable .tag{border:1px solid #9a7f51;color:#d9bd8a;background:#b5965f15;text-transform:uppercase;letter-spacing:.7px;font:10px Arial,sans-serif;padding:4px 7px;border-radius:2px}
+#stable .horse-name{font-size:clamp(25px,2.4vw,36px);margin:3px 0}
+#stable .stats{display:grid;gap:7px;margin:8px 0 12px}
+#stable .statline{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-bottom:5px}
+#stable .statline strong{font-variant-numeric:tabular-nums;color:#e1c590;font-size:11px}
+#stable .track{height:5px;background:#4b3b2b;border-radius:1px;overflow:hidden}#stable .track i{display:block;height:100%;background:linear-gradient(90deg,#8e7147,#d1b478)}
+#stable label{display:block;font-size:11px;color:var(--muted);margin:9px 0}
+#stable label select{display:block;width:100%;margin-top:5px}
+#stable .offer{display:block;width:100%;text-align:left;padding:9px 10px;background:#292117;min-width:0}
+#stable .offer.selected{border-left:3px solid var(--gold);background:#443320;border-color:#b99a66}
+#stable .offer-top{display:flex;justify-content:space-between;gap:7px;align-items:center}
+#stable .offer-top span{color:#d8b77c;white-space:nowrap;font-size:12px}
+#stable .offer strong{font:16px Georgia,serif;color:var(--ink)}
+#stable .offer small{display:block;font-size:10px;margin-top:4px;overflow-wrap:anywhere}
+#stable .offer-role{color:#bfa16b}
+#stable .stock-count{color:#bfa16b;font-size:11px;border-top:1px solid var(--line);padding-top:9px;margin-top:10px}
+#stable .horsePrice{display:block;font-size:30px;color:#d8b77c!important;margin:6px 0 10px}
+#stable .purchase{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}#stable .purchase .primary{width:100%;margin:4px 0 8px;padding:12px}
+#stable .bill{display:flex;justify-content:space-between;gap:7px;font-size:11px;color:var(--muted)}
+#stable details{font-size:12px;color:var(--muted);margin:10px 0}#stable .empty{padding:24px}
+body.showroom #stable{position:fixed;inset:0;width:100vw;height:100vh;margin:0;box-shadow:none;background:transparent;border:0;border-radius:0;overflow:visible}
+body.showroom #stable .masthead{position:absolute;left:2vw;right:2vw;top:2vh;z-index:3;border:1px solid var(--line);border-radius:4px;padding:10px 18px}
+body.showroom #stable nav{position:absolute;left:2vw;right:2vw;top:12vh;z-index:3;border:1px solid var(--line);border-radius:4px;padding:2px 9px}
+body.showroom #stable #content{position:absolute;inset:0;padding:0;overflow:visible;pointer-events:none}
+body.showroom #stable #status{position:absolute;left:30vw;right:30vw;top:20vh;z-index:4;text-align:center;background:#201b16ed;border:1px solid var(--line);border-radius:3px}
+body.showroom #stable .catalogue,body.showroom #stable .marketCard{position:absolute;top:21vh;bottom:13vh;pointer-events:auto;overflow:auto;scrollbar-width:thin}
+body.showroom #stable .catalogue{left:2vw;width:clamp(185px,21vw,290px)}
+body.showroom #stable .marketCard{right:2vw;width:clamp(245px,27vw,350px)}
+#stable .catalogue .offer-list{display:grid;gap:6px;margin-top:10px}
+#stable .catalogue h2{margin-top:4px}
+#stable .showroomNav{position:absolute;bottom:13vh;left:50%;transform:translateX(-50%);pointer-events:auto;display:flex;gap:7px;align-items:center;padding:7px;white-space:nowrap}
+#stable .counter{font-size:12px;color:var(--gold);font-variant-numeric:tabular-nums}
+#stable .square{font-size:20px;line-height:1;padding:5px 11px}
+#stable .nav-divider{width:1px;height:20px;background:var(--line)}
+#stable .previewStatus{position:absolute;bottom:21vh;left:50%;transform:translateX(-50%);padding:6px 10px;background:#201b16de;border-radius:3px}
+#stable .previewStatus:empty{display:none}
+body.showroom #stable footer{position:absolute;left:2vw;right:2vw;bottom:2vh;z-index:3;border:1px solid var(--line);border-radius:4px}
+@media(max-height:740px){body.showroom #stable .masthead{padding:6px 14px}#stable .seal{width:30px;height:30px;font-size:21px}#stable nav button{padding:7px 8px;font-size:12px}body.showroom #stable .catalogue,body.showroom #stable .marketCard{top:20vh;padding:10px}#stable .stats{gap:5px}#stable .statline{margin-bottom:3px}#stable .horsePrice{font-size:25px}#stable .horse-name{font-size:24px}}
+@media(max-width:950px){body.showroom #stable .catalogue{width:23vw;min-width:150px}body.showroom #stable .marketCard{width:30vw;min-width:205px}#stable .showroomNav{gap:3px}#stable .showroomNav button{font-size:11px;padding:6px}#stable nav button span{display:none}#stable .owned-layout{grid-template-columns:180px 1fr}}
