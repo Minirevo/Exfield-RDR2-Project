@@ -769,7 +769,8 @@ function L.deploy(src,w)
 
     local yard=L.storageYard(src)
 
-    L.check(yard and (not yard.private or yard.work or w.rental),'Approach an authorized transport stable')
+    L.check(yard and not yard.horseOnly and (not yard.private or yard.work or w.rental),'Approach an authorized transport stable')
+    L.check(not w.rental or w.rental.expires>L.now(),'Return the overdue stored rental')
     if L.transportListed then L.check(not L.transportListed(w.id),'Cancel the active listing first') end
     L.check(not w.stable_id or w.stable_id=='' or w.stable_id==yard.id,'Visit the wagon home stable first')
 

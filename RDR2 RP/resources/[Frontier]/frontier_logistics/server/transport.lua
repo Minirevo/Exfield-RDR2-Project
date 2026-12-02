@@ -39,6 +39,12 @@ function L.transportActions.rent(src,w,d,typ,id)
  L.newJob('rent',L.cid(src),L.uuid(),{ownerType=typ,ownerId=id,model=model,name='Rental '..C.Wagons[model].name,bank=account(src,typ,id),price=price,quality=50,stable=yard.id,team=team,rental=true,rate=offer.rate,deposit=offer.deposit,fee=fee,hours=d.hours,value=C.PriceMinor[model]},'purchase')
  return 'Rental queued. Refresh the registry to deploy your wagon.'
 end
+function L.transportActions.returnRental(src,w,d)
+ L.check(w and w.rental and L.right(src,w,'trade') and w.state=='stored' and not L.wagonBusy(w.id),'Stored rental unavailable')
+ local yard=here(src);L.check(yard.id==w.stable_id,'Visit rental home stable first')
+ local ok,box=L.I:LogisticsRead(L.route(w.id));L.check(ok,'Cargo unavailable')
+ L.rentalReturn(src,w,yard,box);return 'Rental returned; settlement queued'
+end
 function L.transportActions.extendRental(src,w,d)
  L.check(w and w.rental and L.right(src,w,'trade') and not L.wagonBusy(w.id),'Rental unavailable')
  local r=L.S("SELECT * FROM fl_transport_rentals WHERE id=? AND state='active'",{w.rental.id})

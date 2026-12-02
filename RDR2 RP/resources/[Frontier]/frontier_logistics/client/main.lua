@@ -37,6 +37,17 @@ RegisterNetEvent(E..'result',function(token,n,d)
  pending=nil;d.type='result';d.seq=n;ui(d)
 end)
 RegisterNUICallback('close',function(_,cb)close();cb({ok=true})end)
+RegisterNUICallback('horses',function(_,cb)close();cb({ok=true});SetTimeout(150,function()ExecuteCommand('stable')end)end)
+local placingStable
+RegisterNUICallback('stableSpawn',function(d,cb)
+ if not ticket or type(d.id)~='string' or #d.id~=32 then cb({ok=false});return end
+ placingStable={id=d.id,untilTime=GetGameTimer()+120000};close();cb({ok=true});tell('Walk to clear ground 8-35 m from your stable, then press G to save the spawn point.')
+end)
+AddEventHandler('frontier_interaction:stableSpawn',function()
+ if not placingStable then return end
+ local id=placingStable.id;placingStable=nil;TriggerServerEvent(E..'stableSpawn',id)
+end)
+RegisterCommand('cancelstablespawn',function()placingStable=nil;tell('Spawn placement cancelled')end,false)
 local freightRoute
 local function clearFreightRoute()
  if not freightRoute then return end
@@ -369,6 +380,12 @@ CreateThread(function()
   local list={}
   if nearest and not ticket and not activity and not IsNuiFocused() then
    local p=nearest.point;list[1]={id=nearest.id,x=p.x,y=p.y,z=p.z,range=C.InteractionDistance,label=nearest.name or 'Wagon cargo',detail='Open cargo',icon='wagon',event='frontier_interaction:cargo',data={id=nearest.id,mode=nearest.mode}}
+  end
+  if placingStable then
+   if GetGameTimer()>placingStable.untilTime or not LocalPlayer.state.IsInSession then placingStable=nil
+   elseif not ticket and not activity and not IsNuiFocused() then
+    local p=GetEntityCoords(PlayerPedId());list[#list+1]={id='stableSpawn',x=p.x,y=p.y,z=p.z,range=3,label='Save stable spawn point',detail='Use clear ground · /cancelstablespawn to cancel',icon='wagon',event='frontier_interaction:stableSpawn'}
+   end
   end
   exports.frontier_interaction:Block(activity~=nil and activity~=false)
   exports.frontier_interaction:Publish(list);Wait(150)
