@@ -25,10 +25,10 @@ MySQL={
 }
 dofile('specialty.lua')
 MarketSpecialty.step(wall,false)
-assert(counterRuns==1,'Counter scan failed')
+assert(counterRuns==0,'Legacy specialty worker must not duplicate V3 commodity demand')
 assert(not MarketSpecialty.overview().issue,'Specialty worker reported error')
 wall=wall+MarketConfig.specialty.pollSeconds
 MarketSpecialty.step(wall,false)
-assert(counterRuns==2,'Counter scan did not repeat')
+assert(counterRuns==0,'Legacy worker must remain disabled after another cycle')
 assert(not MarketSpecialty.overview().issue)
-print('Specialty worker supplies a numeric counter LIMIT and completes without an error')
+print('Specialty worker does not duplicate V3 counter demand and completes without an error')

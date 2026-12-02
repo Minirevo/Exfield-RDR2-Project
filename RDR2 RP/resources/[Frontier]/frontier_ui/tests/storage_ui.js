@@ -87,10 +87,9 @@ function test(kind, html, source, viewport={width:1600,height:900}) {
   const delivery=content.querySelectorAll('.cargo-tabs')[0].children.find(x=>x.textContent==='Active deliveries');
   assert(delivery,'assigned freight must retain delivery controls');delivery.onclick();
   assert(content.querySelectorAll('.card')[0].children.some(x=>x.textContent==='Collect at origin'));
-  emit({type:'open',data:{mode:'cargo',route:'wagon',wagon,inventories,contracts:[{id:'available',canAccept:true,state:'open',origin:'A',destination:'B',grams:100,reward:100}]}});
-  assert.equal(content.querySelectorAll('.cargo-tabs')[0].children.length,2);
-  content.querySelectorAll('.cargo-tabs')[0].children[1].onclick();
-  const work=content.querySelectorAll('.registry-card')[0].children.find(x=>x.textContent==='Available freight work');
+  emit({type:'open',data:{mode:'cargo',route:'wagon',wagon,inventories,manage:true,dispatch:{licensed:true,active:false,open:1},contracts:[{id:'available',canAccept:true,state:'open',origin:'A',destination:'B',grams:100,reward:100}]}});
+  assert.equal(content.querySelectorAll('.cargo-tabs')[0].children.length,3);
+  const work=content.querySelectorAll('.cargo-tabs')[0].children.find(x=>x.textContent==='Freight work');
   assert(work,'eligible new freight remains accessible');work.onclick();
   assert(content.querySelectorAll('.card')[0].children.some(x=>x.textContent==='Accept contract'));
   emit({type:'close'});assert(body.hidden);

@@ -53,7 +53,7 @@ end
 -- Routine servicing consumes fewer components than a major overhaul.
 function R.repairQuote(condition)
  condition=tonumber(condition)
- if not condition or condition~=condition or condition<=0 or condition>=100 then return nil end
+ if not condition or condition~=condition or condition<0 or condition>=100 then return nil end
  if condition>=80 then return {logistics_fittings=1} end
  if condition>=40 then return {logistics_fittings=1,logistics_wheel=1} end
  return {logistics_fittings=2,logistics_wheel=2,logistics_axle=1}
@@ -81,4 +81,20 @@ end
 function R.employmentTravelTime(distance,elapsed)
  return type(distance)=='number' and distance>=0 and distance<math.huge and type(elapsed)=='number'
   and elapsed>=math.max(5,math.ceil(distance/30)) and elapsed<=7200
+end
+
+function R.rentalQuote(rate,deposit,hours)
+ if not R.integer(rate,1,100000) or not R.integer(deposit,0,1000000) then return nil end
+ local valid=false;for _,n in ipairs(C.RentalHours) do if hours==n then valid=true end end
+ if not valid then return nil end
+ return rate*hours+deposit,rate*hours
+end
+function R.rentalSettlement(r,now,condition)
+ local rate,deposit=tonumber(r.rate),tonumber(r.deposit)
+ local remaining=math.min(math.floor(tonumber(r.fee)/rate),math.floor(math.max(0,tonumber(r.expires)-now)/3600))
+ local late=math.min(720,math.ceil(math.max(0,now-tonumber(r.expires))/3600))
+ local damage=math.max(0,tonumber(r.initial_condition)-condition)
+ local damageCost=math.floor(tonumber(r.value_minor)*damage/100+.5)
+ local refund=deposit+remaining*rate-late*rate-damageCost
+ return math.max(0,refund),math.max(0,-refund),math.max(0,tonumber(r.fee)-remaining*rate)+late*rate+damageCost
 end

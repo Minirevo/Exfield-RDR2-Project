@@ -76,12 +76,14 @@ exports('TransportStables',function(src,plot)
  if not who or not p or p.bucket~=0 then return {} end
  local out={}
  for sid,s in pairs(S.settlements) do
-  if (not plot or plot==sid) and allowed(s,who,'work') and not s.listing and R.distance(p,s)<=s.radius+C.StreamDistance then
+  if (not plot or plot==sid) and s.status=='active' and not s.listing and R.distance(p,s)<=s.radius+C.StreamDistance then
    for _,b in pairs(s.buildings) do
     local e=C.Exteriors[b.exterior]
-    if b.complete and e and e.transport then
+    if b.complete and e and e.transport and (allowed(s,who,'work') or (not plot and b.transport and b.transport.public)) then
      local a=math.rad(b.heading or 0)
      local point={id=b.id,plot=s.id,name=(s.name or 'Settlement')..' stable',x=b.x,y=b.y,z=b.z,heading=b.heading or 0,horses=e.transport.horses,wagons=e.transport.wagons,private=true,spawn={x=b.x-math.sin(a)*12,y=b.y+math.cos(a)*12,z=b.z,heading=b.heading or 0}}
+     local settings=b.transport or {};point.name=settings.name or point.name;point.spawn=settings.spawn or point.spawn
+     point.manage=owner(s,who) and true or false;point.work=allowed(s,who,'work') and true or false;point.public=settings.public==true
      if plot or close(src,point,8) or close(src,point.spawn,12) then out[#out+1]=point end
     end
    end
@@ -97,7 +99,9 @@ function transportBound(b)
    (SELECT COUNT(*) FROM frontier_horses WHERE stable=? AND status IN ('stored','out'))+
    (SELECT COUNT(*) FROM fl_wagons WHERE stable_id=? AND state<>'destroyed')+
    (SELECT COUNT(*) FROM fl_jobs WHERE state IN ('purchase','assemble') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=?)+
-   (SELECT COUNT(*) FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=?)]],{b.id,b.id,b.id,b.id}))
+   (SELECT COUNT(*) FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=?)+
+   (SELECT COUNT(*) FROM fl_transport_offers WHERE stable=? AND state IN ('open','payment'))+
+   (SELECT COUNT(*) FROM fl_transport_rentals WHERE home=? AND state IN ('active','returning'))]],{b.id,b.id,b.id,b.id,b.id,b.id}))
  end)
  return not ok or not n or n>0
 end
@@ -105,3 +109,31 @@ function plotTransportBound(s)
  for _,b in pairs(s.buildings) do if transportBound(b) then return true end end
  return false
 end
+
+exports('ConfigureTransportStable',function(src,id,mode,value)
+ if GetInvokingResource()~='frontier_logistics' or not ready or busy or next(S.jobs) then return false,'Property busy' end
+ local who,p=cid(src),position(src);if not who or not p or p.bucket~=0 then return false,'No character' end
+ for _,s in pairs(S.settlements) do
+  local b=s.buildings[id];local e=b and C.Exteriors[b.exterior]
+  if b and b.complete and e and e.transport and owner(s,who) and not s.listing then
+   if mode=='spawn' then
+    if not R.near(p,b,35) or R.distance(p,s)>s.radius-4 or R.distance(p,b)<8 or math.abs(p.z-b.z)>5 then return false,'Stand on clear ground 8-35 m from stable, inside plot' end
+    for other,x in pairs(s.buildings) do if other~=id and R.distance(p,x)<math.max(4,x.radius or 4) then return false,'Spawn overlaps another building' end end
+   elseif not close(src,b,8) then return false,'Approach the stable' end
+   if mode=='name' and (type(value)~='string' or #value<1 or #value>48 or value:find('[%c<>]') or not utf8.len(value)) then return false,'Invalid name' end
+   if mode=='public' and type(value)~='boolean' then return false,'Invalid setting' end
+   if mode~='spawn' and mode~='name' and mode~='public' then return false,'Invalid setting' end
+   if mode=='public' and not value and (MySQL.scalar.await("SELECT id FROM fl_transport_rentals WHERE home=? AND state='active' LIMIT 1",{id}) or MySQL.scalar.await("SELECT id FROM fl_transport_offers WHERE stable=? AND state IN ('open','payment') LIMIT 1",{id})) then return false,'Cancel offers and return active rentals first' end
+   busy=true;local ok,why=pcall(function()
+    b.transport=b.transport or {}
+    if mode=='spawn' then
+     local heading=GetEntityHeading(GetPlayerPed(src));b.transport.spawn={x=p.x,y=p.y,z=p.z,heading=heading}
+    elseif mode=='name' then b.transport.name=value else b.transport.public=value end
+    save()
+   end);busy=false
+   if not ok then pcall(load);return false,tostring(why) end
+   return true,'Stable settings saved'
+  end
+ end
+ return false,'Property owner required'
+end)

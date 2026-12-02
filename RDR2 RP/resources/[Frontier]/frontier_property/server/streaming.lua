@@ -23,7 +23,7 @@ function world(src)
                             obj(bid..':'..n,q.model,q.x,q.y,q.z,q.heading,part.farmSign and 'farmManage' or nil,sid,bid,false)
                             local o=data.objects[#data.objects];o.terrain=q.terrain;o.anchorZ=q.anchorZ;o.offsetZ=q.offsetZ
                             if part.farmSign or (e.farm=='well' and n==1) then o.interaction=2.5;o.action='farmManage';o.label=e.label end
-                            if e.transport and n==1 and allowed(s,cid(src),'work') then o.interaction=8;o.action='transportStable';o.label='Private stable' end
+                            if e.transport and n==1 and (allowed(s,cid(src),'work') or (b.transport and b.transport.public)) then o.interaction=8;o.action='transportStable';o.label='Private stable' end
                         end end
                     else obj(bid,C.Camp.site,b.x,b.y,b.z,b.heading,'site',sid,bid,true);data.objects[#data.objects].label=C.Exteriors[b.exterior].label..' · construction' end
                 end end

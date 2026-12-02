@@ -92,7 +92,9 @@ function request(src,action,d)
         if p.mode=='move' then
             if not b or not b.complete or occupied(s.id) or b.exterior~=p.exterior then return end
             -- Furniture is plot-owned and stays at its world position on relocation.
+            if transportBound(b) then return notice(src,'Empty the stable before moving.') end
             b.x,b.y,b.z,b.heading=d.x,d.y,d.z,d.heading%360
+            if b.transport then b.transport.spawn=nil end
         else
             local bid=uuid(); if i then
                 S.nextBucket=S.nextBucket+1

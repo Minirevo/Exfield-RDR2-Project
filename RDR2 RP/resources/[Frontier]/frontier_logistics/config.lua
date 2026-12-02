@@ -71,3 +71,12 @@ LogisticsConfig.Employment={
  freight_valentine={name='Valentine Freight Company',yard=1,courier={x=1417.818,y=268.0298,z=89.61942,name='Emerald Ranch depot'}},
  freight_blackwater={name='Blackwater Freight Company',yard=2,courier={x=-733.6,y=-1232.0,z=43.0,name='Blackwater fish buyer'}}
 }
+
+-- Prices in minor units. Native models remain gated by EnabledModels.
+LogisticsConfig.Rental={wagon03x={rate=75,deposit=500},wagon02x={rate=150,deposit=1000},supplywagon={rate=250,deposit=1500},wagon04x={rate=450,deposit=2500},logwagon={rate=500,deposit=3000}}
+LogisticsConfig.RentalHours={1,2,4,8,24}
+LogisticsConfig.TransferMinor=500
+LogisticsConfig.PriceMinor.wagon03x=3500
+LogisticsConfig.PriceMinor.wagon02x=7000
+LogisticsConfig.PriceMinor.wagon04x=20000
+LogisticsConfig.PriceMinor.logwagon=18000

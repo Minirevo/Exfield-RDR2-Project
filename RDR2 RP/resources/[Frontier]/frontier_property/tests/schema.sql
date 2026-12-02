@@ -21,3 +21,5 @@ END$$
 DELIMITER ;
 CALL fp_test_schema();
 DROP PROCEDURE fp_test_schema;
+
+CREATE TABLE IF NOT EXISTS fp_transport_settings (building_id CHAR(32) PRIMARY KEY,settings_json LONGTEXT NOT NULL CHECK(JSON_VALID(settings_json))) ENGINE=InnoDB;

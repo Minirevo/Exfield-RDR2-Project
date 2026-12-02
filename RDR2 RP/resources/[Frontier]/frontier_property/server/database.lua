@@ -24,6 +24,7 @@ local specs={
  {'fp_camps',{'settlement_id','storage_id'},1},
  {'fp_buildings',{'id','settlement_id','exterior','x','y','z','heading','radius','complete','locked','asset_value'},1},
  {'fp_build_contracts',{'building_id','contract_json'},1},
+ {'fp_transport_settings',{'building_id','settings_json'},1},
  {'fp_interiors',{'building_id','template_id','routing_bucket','capacity'},1},
  {'fp_plot_furniture',{'id','settlement_id','item_id','x','y','z','heading'},1},
  {'fp_furniture',{'id','building_id','item_id','x','y','z','heading'},1},
@@ -57,6 +58,7 @@ local function project(S)
         for bid,b in pairs(s.buildings) do
             put('fp_buildings',bid,bid,sid,b.exterior,b.x,b.y,b.z,b.heading,b.radius,b.complete and 1 or 0,b.locked and 1 or 0,b.value)
             if b.contract then put('fp_build_contracts',bid,bid,encode(b.contract)) end
+            if b.transport then put('fp_transport_settings',bid,bid,encode(b.transport)) end
             if b.interior then put('fp_interiors',bid,bid,b.interior,b.bucket,b.capacity) end
             for fid,f in pairs(b.furniture) do put('fp_furniture',fid,fid,bid,f.item,f.x,f.y,f.z,f.heading) end
             put('fp_construction',bid,bid,b.stage,b.progress)
@@ -89,6 +91,7 @@ function D.load()
         buildings[r.id]=b;S.settlements[r.settlement_id].buildings[r.id]=b
     end
     for _,r in ipairs(rows('fp_build_contracts')) do if buildings[r.building_id] then buildings[r.building_id].contract=decode(r.contract_json) end end
+    for _,r in ipairs(rows('fp_transport_settings')) do if buildings[r.building_id] then buildings[r.building_id].transport=decode(r.settings_json) end end
     for _,r in ipairs(rows('fp_interiors')) do local b=buildings[r.building_id];b.interior=r.template_id;b.bucket=num(r.routing_bucket);b.capacity=num(r.capacity) end
     for _,r in ipairs(rows('fp_plot_furniture')) do S.settlements[r.settlement_id].furniture[r.id]={item=r.item_id,x=num(r.x),y=num(r.y),z=num(r.z),heading=num(r.heading)} end
     for _,r in ipairs(rows('fp_furniture')) do buildings[r.building_id].furniture[r.id]={item=r.item_id,x=num(r.x),y=num(r.y),z=num(r.z),heading=num(r.heading)} end
