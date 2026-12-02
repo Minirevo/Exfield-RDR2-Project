@@ -39,7 +39,7 @@ local function horse(id) return R.id(id) and S('SELECT * FROM frontier_horses WH
 local function rec(h)
  local d=json.decode(h.record);d.gear=d.gear or {};d.name=h.name
  -- Foals continue to mature in public boarding, even if their owner is offline.
- d.age=(tonumber(d.age) or C.adultAge)+math.max(0,os.time()-(tonumber(h.updated) or os.time()))
+ local age=tonumber(d.age) or C.adultAge;d.age=math.max(age,math.min(C.adultAge,age+math.max(0,os.time()-(tonumber(h.updated) or os.time()))))
  return d
 end
 local function allowed(src,h)
@@ -48,6 +48,7 @@ end
 local function assigned(id) return V('SELECT wagon_id FROM fl_harnesses WHERE horse_id=?',{id}) end
 local function pending(id)
  return V("SELECT id FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.horse'))=? LIMIT 1",{id})
+  or V("SELECT id FROM fl_transport_offers WHERE active_asset=? AND state IN ('open','payment') LIMIT 1",{id})
 end
 local function save(h,d) U('UPDATE frontier_horses SET record=?,updated=? WHERE id=?',{json.encode(d),os.time(),h.id}) end
 local function run(src,fn)
@@ -80,7 +81,7 @@ local function view(src,site)
  end
  if location.private then offers={};listings={} end
  local v={site=site,who=who,ticket=uuid(),offers=offers};views[src]=v
- TriggerClientEvent(E..'view',src,{ticket=v.ticket,site=site,sites=sites,private=location.private,capacity=location.horses,horses=list,breeds=offers,gear=gear,listings=listings,companies=companies,cash=a.cash.balance_minor,carePrice=C.carePrice,healPrice=C.healPrice,transferPrice=C.transferPrice})
+ TriggerClientEvent(E..'view',src,{ticket=v.ticket,site=site,sites=sites,private=location.private,work=location.work,capacity=location.horses,horses=list,breeds=offers,gear=gear,listings=listings,companies=companies,cash=a.cash.balance_minor,carePrice=C.carePrice,healPrice=C.healPrice,transferPrice=C.transferPrice})
 end
 local function finishOrder(o)
  local p=json.decode(o.payload);local amount,account=tonumber(o.amount),tonumber(o.account)
@@ -99,8 +100,8 @@ local function finishOrder(o)
   U("UPDATE frontier_horse_orders SET state='failed' WHERE id=?",{o.id});return false,'Refunded'
  end
  if o.state~='apply' then return o.state=='done',o.state end
- if o.kind=='gear' or o.kind=='equip' then
-  local mode=o.kind=='gear' and 'grant' or 'take'
+ if o.kind=='gear' or o.kind=='equip' or o.kind=='unequip' then
+  local mode=(o.kind=='gear' or o.kind=='unequip') and 'grant' or 'take'
   local ok,e=inv:ShopBasket(o.actor,o.id,mode,p.basket)
   if not ok then
    if ({weight=true,slots=true,capacity=true,insufficient_stock=true,invalid_item=true,invalid_request=true,stack_conflict=true})[e] then
@@ -112,7 +113,7 @@ local function finishOrder(o)
  local statements={}
  if o.kind=='buy' then
   statements[#statements+1]={query='INSERT IGNORE INTO frontier_horses(id,owner_type,owner_id,stable,status,model,name,record,updated) VALUES(?,?,?,?,?,?,?,?,?)',values={p.horse,p.ownerType or 'character',p.ownerId or o.actor,p.stable,'stored',p.model,p.name,json.encode(p.record),os.time()}}
- elseif o.kind=='equip' or o.kind=='care' or o.kind=='transfer' then
+ elseif o.kind=='equip' or o.kind=='unequip' or o.kind=='care' or o.kind=='transfer' then
   statements[#statements+1]={query='UPDATE frontier_horses SET record=?,stable=?,updated=? WHERE id=?',values={json.encode(p.record),p.stable,os.time(),p.horse}}
  end
  statements[#statements+1]={query="UPDATE frontier_horse_orders SET state='done' WHERE id=?",values={o.id}}
@@ -152,7 +153,7 @@ local function store(src,site,dead)
   elseif m.ped and DoesEntityExist(m.ped) then
    local hp=GetEntityHealth(m.ped);if hp<=0 then dead=true;d.health=0 end
   end
-  U('UPDATE frontier_horses SET status=?,stable=?,record=?,updated=? WHERE id=?',{dead and 'dead' or 'stored',site or h.stable,json.encode(d),os.time(),h.id})
+  U('UPDATE frontier_horses SET status=?,stable=?,record=?,updated=? WHERE id=?',{'stored',site or h.stable,json.encode(d),os.time(),h.id})
  end
  delete(m.ped);active[src]=nil;leases[src]=nil
  TriggerClientEvent(E..'stored',src)
@@ -186,7 +187,8 @@ RegisterNetEvent(E..'open',function()local src=source;run(src,function() view(sr
 RegisterNetEvent(E..'action',function(ticket,op,d)
  local src=source;run(src,function()
   local v=views[src];local current,sites=localStable(src);check(v and v.ticket==ticket and v.who==cid(src) and current==v.site,'Stable session expired')
-  local location=sites[v.site];check(not location.private or (op~='buy' and op~='buyRanch' and op~='gear' and op~='care' and op~='heal'),'NPC shop and services are only available at public stables')
+  local location=sites[v.site];check(not location.private or location.work,'Stable access required for horse management')
+  check(not location.private or (op~='buy' and op~='buyRanch' and op~='gear' and op~='care' and op~='heal'),'NPC shop and services are only available at public stables')
   check(type(d)=='table','Invalid request')
   if op=='refresh' then return view(src,v.site) end
   if op~='buyRanch' then check(not S('SELECT id FROM ff_public_horse_sales WHERE id=?',{ticket:gsub('-','')}),'This ticket already has a ranch purchase. Refresh.') end
@@ -217,9 +219,18 @@ RegisterNetEvent(E..'action',function(ticket,op,d)
     if op=='retrieve' then spawn(src,h);views[src]=nil;return
     elseif op=='rename' then check(R.name(d.name),'Invalid name');U('UPDATE frontier_horses SET name=? WHERE id=?',{d.name,h.id})
     elseif op=='equip' then local ok,e=equip(src,h,d.item);tell(src,ok and 'Equipment fitted.' or e)
+    elseif op=='unequip' then
+     local item=check(r.gear[d.slot],'No fitted equipment');check(C.equipment[item],'Invalid equipment')
+     if d.slot=='bags' then check(tonumber(V('SELECT COUNT(*) FROM frontier_inventory_slots WHERE container_id=?',{'s_horse_'..h.id}))==0,'Empty the saddlebags first') end
+     local basket=json.encode({{id=item,quantity=1}});local ok,e=inv:ShopBasket(cid(src),ticket,'previewGrant',basket);check(ok,e)
+     r.gear[d.slot]=nil;local done,why=order(src,ticket,'unequip',0,{horse=h.id,stable=h.stable,record=r,basket=basket});tell(src,done and 'Equipment returned to satchel' or why)
+    elseif op=='feed' then
+     check(r.care<100,'Horse already cared for');local basket=json.encode({{id='farm_hay',quantity=1}});local ok,e=inv:ShopBasket(cid(src),ticket,'previewTake',basket);check(ok,'One hay is required')
+     r.care=math.min(100,r.care+(r.gear.brush and 25 or 15));local done,why=order(src,ticket,'equip',0,{horse=h.id,stable=h.stable,record=r,basket=basket});tell(src,done and 'Horse fed and groomed' or why)
     elseif op=='care' or op=='heal' then
+     local price=op=='care' and C.carePrice or (r.health<30 and math.floor((C.breeds[r.breed] and C.breeds[r.breed].price or 6500)*.35) or C.healPrice)
      if op=='care' then r.care=100 else r.health=100 end
-     local ok,e=order(src,ticket,'care',op=='care' and C.carePrice or C.healPrice,{horse=h.id,stable=h.stable,record=r});tell(src,ok and 'Service complete.' or e)
+     local ok,e=order(src,ticket,'care',price,{horse=h.id,stable=h.stable,record=r});tell(src,ok and 'Service complete.' or e)
     else error('Unknown stable action',0) end
    end
   end
@@ -293,7 +304,7 @@ exports('AssignDraftTeam',function(src,wagon,ids)
  if GetInvokingResource()~='frontier_logistics' or not ready or busy then return false,'Horse registry busy' end
  busy=true;local ok,e=pcall(function()
   local w=check(S("SELECT * FROM fl_wagons WHERE id=? AND state='stored'",{wagon}),'Store wagon first')
-  check(allowed(src,w),'No wagon ownership')
+  check(allowed(src,w) and (not w.rental_id or w.rental_id=='') and not V("SELECT id FROM fl_transport_offers WHERE active_asset=? AND state IN ('open','payment')",{wagon}),'Wagon is rented, listed or not yours')
   check(type(ids)=='table' and #ids<=4,'Invalid team')
   local tx={{query='DELETE FROM fl_harnesses WHERE wagon_id=?',values={wagon}}};local seen={}
   for i,id in ipairs(ids) do
@@ -369,7 +380,7 @@ MySQL.ready(function()
   local ok,e=pcall(function()
    startupStage='Checking horse SQL migration'
    Q('SELECT `id`,`record` FROM `frontier_horses` LIMIT 1')
-   Q('SELECT `id` FROM `frontier_horse_orders` LIMIT 1')
+   Q('SELECT `id` FROM `frontier_horse_orders` LIMIT 1');Q('SELECT id FROM fl_transport_offers LIMIT 1')
    startupStage='Checking harness SQL migration'
    local kind=V("SELECT LOWER(DATA_TYPE) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='fl_harnesses' AND COLUMN_NAME='horse_id'")
    check(kind=='varchar','Apply frontier_horses/sql/001_horses.sql including ALTER TABLE fl_harnesses (found '..tostring(kind)..')')
@@ -455,4 +466,100 @@ exports('MarketSpecialtyHorseTake',function(id)
  busy=false
  if not ran then return false,'database_error' end
  return ok,why
+end)
+
+local function transportHorseDetails(src,id,site)
+ local h=check(horse(id),'Horse not found');check(allowed(src,h) and h.status=='stored' and h.stable==site and not assigned(id) and not pending(id),'Board unassigned horse here first')
+ check(tonumber(V('SELECT COUNT(*) FROM frontier_inventory_slots WHERE container_id=?',{'s_horse_'..h.id}))==0,'Empty saddlebags first')
+ check(not V("SELECT id FROM frontier_market_specialty WHERE asset_id=? AND state IN ('open','pay','goods','settle','commission') LIMIT 1",{id}),'Cancel NPC specialty listing first')
+ local d=rec(h);return {name=h.name,model=h.model,ownerType=h.owner_type,ownerId=h.owner_id,genes=d.genes,health=d.health,age=d.age,training=d.training,gear=d.gear}
+end
+exports('TransportSaleDetails',function(src,id,site)
+ if GetInvokingResource()~='frontier_logistics' or not ready or busy then return false,'Horse registry busy' end
+ local ok,v=pcall(transportHorseDetails,src,id,site);return ok,v
+end)
+exports('TransportSaleCandidates',function(src,site)
+ if GetInvokingResource()~='frontier_logistics' or not ready or busy then return {} end
+ local out={}
+ for _,h in ipairs(Q("SELECT * FROM frontier_horses WHERE stable=? AND status='stored' ORDER BY name,id",{site})) do
+  local ok,d=pcall(transportHorseDetails,src,h.id,site);if ok then d.id=h.id;out[#out+1]=d end
+ end
+ return out
+end)
+exports('TransportListHorse',function(src,o)
+ if GetInvokingResource()~='frontier_logistics' or not ready or busy then return false,'Horse registry busy' end
+ busy=true;local ok,e=pcall(function()
+  local d=transportHorseDetails(src,o.asset,o.stable)
+  check(d.ownerType==o.ownerType and d.ownerId==o.ownerId,'Owner changed')
+  check(U([[INSERT INTO fl_transport_offers(id,asset_id,active_asset,kind,mode,stable,seller_type,seller_id,seller_bank,target_id,price,deposit,state,details,created)
+ VALUES(?,?,?,'horse','sale',?,?,?,?,?,?,0,'open',?,?)]],{o.id,o.asset,o.asset,o.stable,o.ownerType,o.ownerId,o.seller,o.target,o.price,json.encode(d),o.created})==1,'Listing unavailable')
+ end);busy=false;return ok,ok and 'Listed' or tostring(e)
+end)
+exports('TransportTeamSaleCheck',function(src,wid,ids)
+ if GetInvokingResource()~='frontier_logistics' or not ready or busy then return false,'Horse registry busy' end
+ local ok,e=pcall(function()
+  local w=check(S('SELECT * FROM fl_wagons WHERE id=?',{wid}),'Wagon missing')
+  for _,id in ipairs(ids) do
+   local h=check(horse(id),'Draft horse missing')
+   check(allowed(src,h) and h.owner_type==w.owner_type and h.owner_id==w.owner_id and h.status=='stored' and assigned(id)==wid and not pending(id) and R.draft(rec(h),h.model),'Draft team unavailable')
+   check(tonumber(V('SELECT COUNT(*) FROM frontier_inventory_slots WHERE container_id=?',{'s_horse_'..id}))==0,'Empty team saddlebags')
+   check(not V("SELECT id FROM frontier_market_specialty WHERE asset_id=? AND state IN ('open','pay','goods','settle','commission') LIMIT 1",{id}),'Cancel NPC specialty listing')
+  end
+ end);return ok,ok and 'Team eligible' or tostring(e)
+end)
+exports('TransportFinishSale',function(id)
+ if GetInvokingResource()~='frontier_logistics' or not ready or busy then return false,'Horse registry busy' end
+ busy=true;local ok,e=pcall(function()
+  local o=check(S("SELECT * FROM fl_transport_offers WHERE id=? AND state='payment' AND mode='sale'",{id}),'Sale unavailable')
+  local d=json.decode(o.details);check(C.sites[d.destination],'Invalid destination')
+  local tx={}
+  if o.kind=='horse' then
+   local h=check(horse(o.asset_id),'Horse missing')
+   check(h.owner_type==o.seller_type and h.owner_id==o.seller_id and h.status=='stored' and not assigned(h.id),'Horse changed')
+   tx[#tx+1]={query='UPDATE frontier_horses SET owner_type=?,owner_id=?,stable=? WHERE id=?',values={o.buyer_type,o.buyer_id,d.destination,h.id}}
+  else
+   local w=check(S("SELECT * FROM fl_wagons WHERE id=? AND state='stored' AND rental_id=''",{o.asset_id}),'Wagon missing')
+   check(w.owner_type==o.seller_type and w.owner_id==o.seller_id,'Owner changed')
+   tx[#tx+1]={query='UPDATE fl_wagons SET owner_type=?,owner_id=?,stable_id=?,locked=0 WHERE id=?',values={o.buyer_type,o.buyer_id,d.destination,w.id}}
+   for _,hid in ipairs(d.team or {}) do
+    local h=check(horse(hid),'Team horse missing');check(h.owner_type==o.seller_type and h.owner_id==o.seller_id and assigned(hid)==w.id and h.status=='stored','Draft team changed')
+    tx[#tx+1]={query='UPDATE frontier_horses SET owner_type=?,owner_id=?,stable=? WHERE id=?',values={o.buyer_type,o.buyer_id,d.destination,hid}}
+   end
+   tx[#tx+1]={query='UPDATE fl_harnesses SET character_id=? WHERE wagon_id=?',values={o.buyer_type=='character' and o.buyer_id or '',w.id}}
+  end
+  tx[#tx+1]={query="UPDATE fl_transport_offers SET state='done',active_asset=NULL WHERE id=? AND state='payment'",values={id}}
+  check(MySQL.transaction.await(tx),'Sale ownership settlement pending')
+ end);busy=false;return ok,ok and 'Sale settled' or tostring(e)
+end)
+local function transferTeam(wid,site)
+ local rows=Q("SELECT h.* FROM frontier_horses h JOIN fl_harnesses a ON a.horse_id=h.id WHERE a.wagon_id=?",{wid});local moving=0
+ for _,h in ipairs(rows) do check(h.status=='stored' and not pending(h.id),'Draft horse unavailable');if h.stable~=site.id then moving=moving+1 end end
+ if site.private then
+  local occupied=tonumber(V("SELECT COUNT(*) FROM frontier_horses WHERE stable=? AND status IN ('stored','out')",{site.id})) or site.horses
+  local reserved=tonumber(V("SELECT COUNT(*) FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.stable'))=?",{site.id})) or site.horses
+  local draft=tonumber(V([[SELECT COUNT(*) FROM fl_harnesses a JOIN fl_jobs j ON j.wagon_id=a.wagon_id JOIN frontier_horses h ON h.id=a.horse_id WHERE j.kind='transfer' AND j.state='transport_service' AND JSON_UNQUOTE(JSON_EXTRACT(j.payload,'$.stable'))=? AND h.stable<>? AND j.wagon_id<>?]],{site.id,site.id,wid})) or site.horses
+  check(occupied+reserved+draft+moving<=site.horses,'Not enough horse spaces for draft team')
+ end
+ return rows
+end
+exports('TransportTransferCheck',function(src,wid,site)
+ if GetInvokingResource()~='frontier_logistics' or not ready or busy then return false,'Horse registry busy' end
+ local ok,e=pcall(function()
+  local location=C.sites[site]
+  if not location then for _,s in ipairs(exports.frontier_property:TransportStables(src)) do if s.id==site and s.work then location=s;break end end end
+  check(location,'Destination unavailable');location.id=site;transferTeam(wid,location)
+ end);return ok,ok and 'Destination eligible' or tostring(e)
+end)
+exports('TransportFinishTransfer',function(id)
+ if GetInvokingResource()~='frontier_logistics' or not ready or busy then return false,'Horse registry busy' end
+ busy=true;local ok,e=pcall(function()
+  local j=check(S("SELECT * FROM fl_jobs WHERE id=? AND kind='transfer' AND state='transport_service'",{id}),'Transfer unavailable')
+  local d=json.decode(j.payload);local w=check(S("SELECT * FROM fl_wagons WHERE id=? AND state='stored' AND rental_id=''",{j.wagon_id}),'Wagon missing')
+  check(w.owner_type==d.ownerType and w.owner_id==d.ownerId,'Wagon owner changed')
+  local rows=Q("SELECT h.* FROM frontier_horses h JOIN fl_harnesses a ON a.horse_id=h.id WHERE a.wagon_id=?",{w.id})
+  local tx={{query='UPDATE fl_wagons SET stable_id=? WHERE id=?',values={d.stable,w.id}}}
+  for _,h in ipairs(rows) do check(h.status=='stored' and h.owner_type==w.owner_type and h.owner_id==w.owner_id,'Team changed');tx[#tx+1]={query='UPDATE frontier_horses SET stable=? WHERE id=?',values={d.stable,h.id}} end
+  tx[#tx+1]={query="UPDATE fl_jobs SET state='complete',issue='' WHERE id=? AND state='transport_service'",values={id}}
+  check(MySQL.transaction.await(tx),'Transfer pending')
+ end);busy=false;return ok,ok and 'Transfer complete' or tostring(e)
 end)

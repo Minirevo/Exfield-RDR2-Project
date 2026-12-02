@@ -937,6 +937,9 @@ liquidate=function(b,t)
  local expired=tonumber(b.liquidate_until)<=t
  local drained=exports.frontier_trade:DrainBusiness(b.id,expired)
  if not expired or not drained then return false end
+ if S("SELECT id FROM fl_transport_offers WHERE (seller_type='company' AND seller_id=? OR buyer_type='company' AND buyer_id=?) AND state='payment' LIMIT 1",{b.id,b.id}) then return false end
+ if S("SELECT id FROM fl_transport_rentals WHERE state IN ('active','returning','debt') AND (renter_type='company' AND renter_id=? OR provider_bank=?) LIMIT 1",{b.id,account(b)}) then return false end
+ U("UPDATE fl_transport_offers SET state='cancelled',active_asset=NULL WHERE seller_type='company' AND seller_id=? AND state='open'",{b.id})
  U("UPDATE frontier_market_specialty SET state='cancelled',completed_at=UTC_TIMESTAMP(),issue='Company closing' WHERE company=? AND state='open'",{b.id})
  U("UPDATE frontier_market_specialty SET state='refund',issue='Company closing; return buyer funds' WHERE company=? AND state='commission'",{b.id})
  if S("SELECT id FROM frontier_market_specialty WHERE company=? AND state IN ('pay','goods','settle','refund','commission') LIMIT 1",{b.id}) then return false end

@@ -78,7 +78,7 @@ function Economy.Apply(actor, kind, debitId, creditId, amount, options)
 
     if actor ~= 'trade:escrow' and actor ~= 'market:commerce' then
         -- Company accounts are not generic resource wallets. Business and the verified Trade escrow adapter are the only writers.
-        if actor ~= 'resource:frontier_business' then
+        if actor ~= 'resource:frontier_business' and actor ~= 'transport:journal' then
             local checked,company=Economy.Db('scalar',"SELECT COUNT(*) FROM frontier_economy_accounts WHERE id IN (?,?) AND owner_type='business'",{debitId,creditId})
             if not checked then return false,company end
             if tonumber(company)~=0 then return false,'forbidden' end
@@ -253,4 +253,39 @@ Economy.Export('TransferBusinessBatch',function(resource,job,from,payments,reser
     if not row or type(row.code)~='string' then return false,'database_error' end
     if row.code~='ok' then return false,row.code end
     return true,{operationId=row.operation_id,replayed=tonumber(row.replayed)==1}
+end)
+
+-- Journal-bound transport money movement. No caller-supplied amount or account.
+Economy.Export('TransportPayment',function(resource,id,stage)
+ if resource~='frontier_logistics' or type(id)~='string' or #id~=32 or not id:match('^[a-f0-9]+$') then return false,'forbidden' end
+ local function row(sql,args)
+  local ok,rows=Economy.Db('query',sql,args);if not ok then return nil end;return rows and rows[1]
+ end
+ local function bank(id,typ,owner)
+  local a=row('SELECT owner_type,owner_id,account_type FROM frontier_economy_accounts WHERE id=?',{id})
+  return a and a.owner_type==(typ=='company' and 'business' or 'character') and a.owner_id==owner and a.account_type=='bank'
+ end
+ local from,to,amount,kind
+ if stage=='job' then
+  local j=row("SELECT * FROM fl_jobs WHERE id=? AND state IN ('purchase','transport_service','rent_extend')",{id});if not j then return false,'invalid_order' end
+  local d=json.decode(j.payload)
+  if not ({buy=true,rent=true,privateRent=true,publicRepair=true,transfer=true,rentExtend=true})[j.kind] or not bank(d.bank,d.ownerType,d.ownerId) then return false,'invalid_account' end
+  from,to,amount,kind=tonumber(d.bank),0,tonumber(d.price),'debit'
+ elseif stage=='sale' then
+  local j=row("SELECT * FROM fl_transport_offers WHERE id=? AND state='payment' AND mode='sale'",{id});if not j then return false,'invalid_order' end
+  if not bank(j.buyer_bank,j.buyer_type,j.buyer_id) or not bank(j.seller_bank,j.seller_type,j.seller_id) then return false,'invalid_account' end
+  from,to,amount,kind=tonumber(j.buyer_bank),tonumber(j.seller_bank),tonumber(j.price),'transfer'
+ elseif stage=='refund' or stage=='debt' or stage=='provider' then
+  local j=row("SELECT * FROM fl_transport_rentals WHERE id=? AND state IN ('returning','debt')",{id});if not j then return false,'invalid_order' end
+  if not bank(j.renter_bank,j.renter_type,j.renter_id) then return false,'invalid_account' end
+  if stage=='refund' then from,to,amount,kind=0,tonumber(j.renter_bank),tonumber(j.refund),'credit'
+  elseif stage=='debt' then from,to,amount,kind=tonumber(j.renter_bank),0,tonumber(j.debt),'debit'
+  else
+   local a=row("SELECT account_type,owner_type FROM frontier_economy_accounts WHERE id=?",{j.provider_bank})
+   if not a or a.account_type~='bank' or (a.owner_type~='business' and a.owner_type~='character') then return false,'invalid_account' end
+   from,to,amount,kind=0,tonumber(j.provider_bank),tonumber(j.provider_due),'credit'
+  end
+ else return false,'invalid_stage' end
+ if amount==0 then return true end
+ return Economy.Apply('transport:journal',kind,from,to,amount,{key='transport:'..id..':'..stage,reason='Transport '..stage,reference=id})
 end)
