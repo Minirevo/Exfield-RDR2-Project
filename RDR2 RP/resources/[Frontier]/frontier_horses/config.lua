@@ -33,3 +33,21 @@ HorseConfig.appearance={
  a_c_horse_turkoman_darkbay={coat='Dark bay',pattern='Solid'},
  a_c_horse_americanstandardbred_black={coat='Black',pattern='Solid'}
 }
+
+-- Individual stock uses real coat models, not fictional tint values.
+HorseConfig.market={
+ intervalMin=1200,intervalMax=2400,
+ regions={valentine={size=9,weights={morgan=5,kentucky=5,shire=3,standardbred=2,turkoman=1}},rhodes={size=8,weights={morgan=3,kentucky=4,shire=6,standardbred=1,turkoman=1}},wapiti={size=6,weights={morgan=3,kentucky=5,shire=1,standardbred=2,turkoman=3}},saintdenis={size=12,weights={morgan=1,kentucky=2,shire=2,standardbred=5,turkoman=6}},strawberry={size=7,weights={morgan=4,kentucky=4,shire=1,standardbred=4,turkoman=3}},blackwater={size=10,weights={morgan=2,kentucky=4,shire=3,standardbred=4,turkoman=4}},tumbleweed={size=6,weights={morgan=5,kentucky=4,shire=2,standardbred=2,turkoman=1}}},
+ names={'Copper','Dusty','Juniper','Whiskey','Rowan','Ash','Sage','Oakley','Clover','Storm','Flint','Ember','Scout','Willow','Rusty','Maple','Raven','River','Biscuit','Buck','Pearl','Cinder','Hickory','Goldie'},
+ profiles={
+ morgan={tags={'Beginner','All-rounder'},handling=52,strength=40,coats={'a_c_horse_morgan_bay','a_c_horse_morgan_bayroan','a_c_horse_morgan_flaxenchestnut','a_c_horse_morgan_palomino'},rent=35,deposit=300},
+ kentucky={tags={'All-rounder','Traveller'},handling=55,strength=49,coats={'a_c_horse_kentuckysaddle_black','a_c_horse_kentuckysaddle_grey','a_c_horse_kentuckysaddle_chestnutpinto','a_c_horse_kentuckysaddle_silverbay'},rent=60,deposit=500},
+ shire={tags={'Draft horse','Workhorse'},handling=35,strength=86,coats={'a_c_horse_shire_darkbay'},rent=60,deposit=500},
+ standardbred={tags={'Scout','Racehorse'},handling=72,strength=46,coats={'a_c_horse_americanstandardbred_black','a_c_horse_americanstandardbred_buckskin','a_c_horse_americanstandardbred_palominodapple','a_c_horse_americanstandardbred_silvertailbuckskin'},rent=85,deposit=800},
+ turkoman={tags={'Traveller','Warhorse'},handling=68,strength=65,coats={'a_c_horse_turkoman_darkbay','a_c_horse_turkoman_gold','a_c_horse_turkoman_silver'},rent=150,deposit=1500}
+ }
+}
+local extra={morgan_bayroan={'Bay roan','Roan'},morgan_flaxenchestnut={'Flaxen chestnut','Solid'},morgan_palomino={'Palomino','Solid'},kentuckysaddle_grey={'Grey','Solid'},kentuckysaddle_chestnutpinto={'Chestnut pinto','Pinto'},kentuckysaddle_silverbay={'Silver bay','Solid'},americanstandardbred_buckskin={'Buckskin','Solid'},americanstandardbred_palominodapple={'Palomino dapple','Dapple'},americanstandardbred_silvertailbuckskin={'Silver tail buckskin','Solid'},turkoman_gold={'Gold','Solid'},turkoman_silver={'Silver','Solid'}}
+for id,a in pairs(extra) do HorseConfig.appearance['a_c_horse_'..id]={coat=a[1],pattern=a[2]} end
+HorseConfig.rentalHours={1,2,4,8,24}
+HorseConfig.breeds.shire.name='Shire'

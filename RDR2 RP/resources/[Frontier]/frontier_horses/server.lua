@@ -63,13 +63,37 @@ local function run(src,fn)
  busy=true;local ok,e=pcall(fn);busy=false
  if not ok then print('[frontier_horses] Operation failed: '..tostring(e));if src then tell(src,e) end end
 end
+
+local function marketStock(site)
+ local region=C.market.regions[site];if not region then return {} end
+ local now=os.time()
+ -- Failed payments release the exact reserved animal. Successful orders remove it.
+ U([[UPDATE frontier_horse_stock s JOIN frontier_horse_orders o ON o.id=s.order_id
+ SET s.state='open',s.order_id=NULL WHERE s.stable=? AND s.state='reserved' AND o.state='failed']],{site})
+ local due=tonumber(V('SELECT next_rotation FROM frontier_horse_stock_clock WHERE stable=?',{site}))
+ if due and due<=now then
+  local rows=Q("SELECT id FROM frontier_horse_stock WHERE stable=? AND state='open' ORDER BY created,id",{site})
+  for i=1,math.min(#rows,math.random(1,2)) do
+   local n=math.random(1,#rows);U("DELETE FROM frontier_horse_stock WHERE id=? AND state='open'",{rows[n].id});table.remove(rows,n)
+  end
+ end
+ if not due or due<=now then U('INSERT INTO frontier_horse_stock_clock(stable,next_rotation) VALUES(?,?) ON DUPLICATE KEY UPDATE next_rotation=VALUES(next_rotation)',{site,now+math.random(C.market.intervalMin,C.market.intervalMax)}) end
+ local count=tonumber(V("SELECT COUNT(*) FROM frontier_horse_stock WHERE stable=? AND state IN ('open','reserved')",{site})) or 0
+ for i=count+1,region.size do
+  local d=R.makeOffer(site);local id=uuid():gsub('-','')
+  U("INSERT INTO frontier_horse_stock(id,stable,data,state,created) VALUES(?,?,?,'open',?)",{id,site,json.encode(d),now})
+ end
+ local out={}
+ for _,row in ipairs(Q("SELECT id,data FROM frontier_horse_stock WHERE stable=? AND state='open' ORDER BY created,id",{site})) do local d=json.decode(row.data);d.appearance=C.appearance[d.model];out[row.id]=d end
+ return out
+end
 local function view(src,site)
  local current,sites=localStable(src);if not site or current~=site then views[src]=nil;return end
  local location=sites[site]
  local who=cid(src);local ok,a=eco:GetCharacterAccounts(src);check(ok and a.characterId==who,'Cash unavailable')
  local list={}
  for _,h in ipairs(Q("SELECT * FROM frontier_horses WHERE status<>'dead' ORDER BY name,id")) do
-  if allowed(src,h) then local d=rec(h);d.id=h.id;d.name=h.name;d.model=h.model;d.appearance=C.appearance[h.model:lower()];d.ownerType=h.owner_type;d.ownerId=h.owner_id;d.stable=h.stable;d.status=h.status;d.assigned=assigned(h.id);d.pending=not not pending(h.id);list[#list+1]=d end
+  if allowed(src,h) then local d=rec(h);d.tags=d.tags or (C.market.profiles[d.breed] and C.market.profiles[d.breed].tags);d.breedName=C.breeds[d.breed] and C.breeds[d.breed].name or d.breed;d.id=h.id;d.name=h.name;d.model=h.model;d.appearance=C.appearance[h.model:lower()];d.ownerType=h.owner_type;d.ownerId=h.owner_id;d.stable=h.stable;d.status=h.status;d.assigned=assigned(h.id);d.pending=not not pending(h.id);list[#list+1]=d end
  end
  local gear={};for id,d in pairs(C.equipment) do local ok,n=inv:GetItemCount(src,id);gear[id]={name=d.name,price=d.price,slot=d.slot,owned=ok and n or 0} end
  local listings,companies={},{}
@@ -78,13 +102,11 @@ local function view(src,site)
  local ok,c=pcall(function() return biz:HorseCompanies(who) end)
  if ok and type(c)=='table' then companies=c else print('[frontier_horses] Company purchases unavailable: '..tostring(c)) end
  for _,h in ipairs(listings) do if type(h.model)=='string' then h.appearance=C.appearance[h.model:lower()] end end
- local offers={}
- for id,b in pairs(C.breeds) do
-  offers[id]={name=b.name,model=b.model,price=b.price,genes=b.genes,appearance=C.appearance[b.model:lower()]}
- end
+ local offers=marketStock(site)
+ local rentals={};if not location.private then for _,k in ipairs({'morgan','kentucky','standardbred','turkoman'}) do local b,p=C.breeds[k],C.market.profiles[k];rentals[#rentals+1]={breed=k,name=b.name,model=b.model,genes=b.genes,tags=p.tags,rate=p.rent,deposit=p.deposit,appearance=C.appearance[b.model]} end end
  if location.private then offers={};listings={} end
  local v={site=site,who=who,ticket=uuid(),offers=offers};views[src]=v
- TriggerClientEvent(E..'view',src,{ticket=v.ticket,site=site,sites=sites,private=location.private,work=location.work,capacity=location.horses,horses=list,breeds=offers,gear=gear,listings=listings,companies=companies,cash=a.cash.balance_minor,carePrice=C.carePrice,healPrice=C.healPrice,transferPrice=C.transferPrice})
+ TriggerClientEvent(E..'view',src,{ticket=v.ticket,site=site,sites=sites,private=location.private,work=location.work,capacity=location.horses,horses=list,breeds=offers,rentals=rentals,rentalHours=C.rentalHours,now=os.time(),gear=gear,listings=listings,companies=companies,cash=a.cash.balance_minor,carePrice=C.carePrice,healPrice=C.healPrice,transferPrice=C.transferPrice})
 end
 local function finishOrder(o)
  local p=json.decode(o.payload);local amount,account=tonumber(o.amount),tonumber(o.account)
@@ -114,8 +136,15 @@ local function finishOrder(o)
   end
  end
  local statements={}
- if o.kind=='buy' then
+ if o.kind=='buy' or o.kind=='rent' then
   statements[#statements+1]={query='INSERT IGNORE INTO frontier_horses(id,owner_type,owner_id,stable,status,model,name,record,updated) VALUES(?,?,?,?,?,?,?,?,?)',values={p.horse,p.ownerType or 'character',p.ownerId or o.actor,p.stable,'stored',p.model,p.name,json.encode(p.record),os.time()}}
+   if p.offer then statements[#statements+1]={query="DELETE FROM frontier_horse_stock WHERE id=? AND order_id=? AND state='reserved'",values={p.offer,o.id}} end
+ elseif o.kind=='rentExtend' then
+  statements[#statements+1]={query='UPDATE frontier_horses SET record=?,updated=? WHERE id=?',values={json.encode(p.record),os.time(),p.horse}}
+ elseif o.kind=='rentReturn' then
+  local refund=tonumber(p.refund) or 0
+  if refund>0 then local ok,why=eco:CreditAccount(account,refund,{key='horse:'..o.id..':rental-return',reason='Horse rental refund',reference=o.id});if not ok then return false,why end end
+  statements[#statements+1]={query='DELETE FROM frontier_horses WHERE id=?',values={p.horse}}
  elseif o.kind=='equip' or o.kind=='unequip' or o.kind=='care' or o.kind=='transfer' then
   statements[#statements+1]={query='UPDATE frontier_horses SET record=?,stable=?,updated=? WHERE id=?',values={json.encode(p.record),p.stable,os.time(),p.horse}}
  end
@@ -132,7 +161,13 @@ local function order(src,id,kind,amount,payload)
  elseif amount>0 then check(a.cash.balance_minor>=amount,'Not enough cash') end
  local existing=S('SELECT * FROM frontier_horse_orders WHERE id=?',{id})
  if not existing then
-  U("INSERT INTO frontier_horse_orders(id,actor,kind,state,account,amount,payload,created) VALUES(?,?,?,'payment',?,?,?,?)",{id,who,kind,account,amount,json.encode(payload),os.time()})
+  if payload.offer then
+   check(V("SELECT id FROM frontier_horse_stock WHERE id=? AND stable=? AND state='open'",{payload.offer,payload.stable}),'This horse has already sold. Refresh the market.')
+   check(MySQL.transaction.await({
+    {query="UPDATE frontier_horse_stock SET state='reserved',order_id=? WHERE id=? AND state='open'",values={id,payload.offer}},
+    {query="INSERT INTO frontier_horse_orders(id,actor,kind,state,account,amount,payload,created) VALUES(?,?,?,'payment',?,?,?,?)",values={id,who,kind,account,amount,json.encode(payload),os.time()}}
+   }),'Horse reservation failed')
+  else U("INSERT INTO frontier_horse_orders(id,actor,kind,state,account,amount,payload,created) VALUES(?,?,?,'payment',?,?,?,?)",{id,who,kind,account,amount,json.encode(payload),os.time()}) end
   existing=S('SELECT * FROM frontier_horse_orders WHERE id=?',{id})
  end
  check(existing.actor==who,'Invalid order')
@@ -164,7 +199,7 @@ end
 local function spawn(src,h)
  check(not active[src] and not leases[src],'Board your current horse first')
  check(h and h.status=='stored' and allowed(src,h) and not assigned(h.id) and not pending(h.id),'Horse unavailable')
- local d=rec(h);check(R.ride(d),'An adult, healthy horse with a saddle is required')
+ local d=rec(h);check(not d.rental or d.rental.expires>os.time(),'Rental expired. Return the horse at a public stable.');check(R.ride(d),'An adult, healthy horse with a saddle is required')
  local p=check(pos(src),'Cannot retrieve here')
  local _,sites=localStable(src);local home=sites[h.stable];if home and home.private then p=home.spawn end
  check(U("UPDATE frontier_horses SET status='out',record=?,updated=? WHERE id=? AND status='stored'",{json.encode(d),os.time(),h.id})==1,'Horse already in use')
@@ -192,15 +227,24 @@ RegisterNetEvent(E..'action',function(ticket,op,d)
  local src=source;run(src,function()
   local v=views[src];local current,sites=localStable(src);check(v and v.ticket==ticket and v.who==cid(src) and current==v.site,'Stable session expired')
   local location=sites[v.site];check(not location.private or location.work,'Stable access required for horse management')
-  check(not location.private or (op~='buy' and op~='buyRanch' and op~='gear' and op~='care' and op~='heal'),'NPC shop and services are only available at public stables')
+  check(not location.private or (op~='buy' and op~='rent' and op~='rentReturn' and op~='rentExtend' and op~='buyRanch' and op~='gear' and op~='care' and op~='heal'),'NPC shop and services are only available at public stables')
   check(type(d)=='table','Invalid request')
   if op=='refresh' then return view(src,v.site) end
   if op~='buyRanch' then check(not S('SELECT id FROM ff_public_horse_sales WHERE id=?',{ticket:gsub('-','')}),'This ticket already has a ranch purchase. Refresh.') end
   if op=='buy' then
-   local b=check(v.offers[d.breed],'Unknown breed')
-   local id=ticket:gsub('-','');local name=b.name;local genes={};for k,n in pairs(b.genes) do genes[k]=n end
-   local record={id=id,breed=d.breed,sex=d.sex=='male' and 'male' or 'female',age=C.adultAge,genes=genes,health=100,care=100,training=0,trainedAt=0,neglectSeconds=0,gear={}}
-   local ok,e=order(src,ticket,'buy',b.price,{horse=id,stable=v.site,model=b.model,name=name,record=record,ownerType=type(d.company)=='string' and d.company~='' and 'company' or 'character',ownerId=type(d.company)=='string' and d.company~='' and d.company or cid(src)});tell(src,ok and 'Horse purchased and boarded.' or e)
+   check(not S('SELECT id FROM frontier_horse_orders WHERE id=?',{ticket}),'Order already submitted. Refresh.')
+   local row=check(S("SELECT data FROM frontier_horse_stock WHERE id=? AND stable=? AND state='open'",{d.offer,v.site}),'Horse no longer available. Refresh.')
+   local b=json.decode(row.data);check(v.offers[d.offer],'Refresh the market first')
+   local id=ticket:gsub('-','');local record={id=id,breed=b.breed,sex=b.sex,age=b.age,years=b.years,genes=b.genes,tags=b.tags,model=b.model,health=b.health,care=b.care,training=b.training,trainedAt=0,neglectSeconds=0,gear={}}
+   local ok,e=order(src,ticket,'buy',b.price,{offer=d.offer,horse=id,stable=v.site,model=b.model,name=b.name,record=record,ownerType=type(d.company)=='string' and d.company~='' and 'company' or 'character',ownerId=type(d.company)=='string' and d.company~='' and d.company or cid(src)});tell(src,ok and 'Horse purchased and boarded.' or e)
+  elseif op=='rent' then
+   check(not S('SELECT id FROM frontier_horse_orders WHERE id=?',{ticket}),'Order already submitted. Refresh.')
+   local b,p=C.breeds[d.breed],C.market.profiles[d.breed];check(b and p and d.breed~='shire','Rental breed unavailable')
+   local amount=check(R.rentalQuote(p.rent,p.deposit,d.hours),'Invalid rental duration')
+   local who=cid(src);check(not V([[SELECT id FROM frontier_horses WHERE owner_type='character' AND owner_id=? AND JSON_EXTRACT(record,'$.rental') IS NOT NULL LIMIT 1]],{who}),'Return your existing rental first')
+   check(not V([[SELECT id FROM frontier_horse_orders WHERE actor=? AND kind='rent' AND state IN ('payment','apply','refund') LIMIT 1]],{who}),'Rental already pending')
+   local id=ticket:gsub('-','');local record={id=id,breed=d.breed,model=b.model,sex='male',age=C.adultAge,years=5,genes=b.genes,tags=p.tags,health=100,care=100,training=0,gear={saddle='horse_saddle'},rental={rate=p.rent,deposit=p.deposit,fee=p.rent*d.hours,expires=os.time()+d.hours*3600,value=b.price}}
+   local ok,why=order(src,ticket,'rent',amount,{horse=id,stable=v.site,model=b.model,name='Rental '..b.name,record=record});tell(src,ok and 'Rental ready. Retrieve it under My horses.' or why)
   elseif op=='buyRanch' then
    check(not S('SELECT id FROM frontier_horse_orders WHERE id=?',{ticket}),'This ticket already has an order. Refresh.')
    local ok,e=exports.frontier_farming:BuyPublicHorse(src,d,v.site,ticket:gsub('-',''));tell(src,ok and 'Ranch horse purchased and boarded.' or e or 'Purchase pending. Refresh.')
@@ -210,10 +254,23 @@ RegisterNetEvent(E..'action',function(ticket,op,d)
    local done,why=order(src,ticket,'gear',g.price,{basket=basket});tell(src,done and 'Equipment in satchel.' or why)
   elseif op=='board' then
    local m=check(active[src],'No active horse');check(m.ped~=0 and DoesEntityExist(m.ped) and R.distance(GetEntityCoords(m.ped),location)<=C.storeReach,'Bring your horse to the stable.')
-   check(space(v.site,location,m.id),'Stable horse capacity reached');store(src,v.site);tell(src,'Horse boarded.')
+   local h=check(horse(m.id),'Horse unavailable');check(not rec(h).rental or not location.private,'Return rental horses at a public stable');check(space(v.site,location,m.id),'Stable horse capacity reached');store(src,v.site);tell(src,'Horse boarded.')
   else
    local h=check(horse(d.id),'Unknown horse');check(allowed(src,h) and not pending(h.id),'Horse unavailable')
    local r=rec(h)
+   if r.rental then
+    check(not location.private,'Public rental counter required')
+    if op=='rentExtend' then
+     check(r.rental.expires>os.time(),'Overdue rentals cannot be extended')
+     local amount=check(R.rentalQuote(r.rental.rate,0,d.hours),'Invalid rental duration')
+     r.rental.expires=r.rental.expires+d.hours*3600;r.rental.fee=r.rental.fee+amount
+     local ok,why=order(src,ticket,'rentExtend',amount,{horse=h.id,stable=h.stable,record=r});tell(src,ok and 'Rental extended.' or why);return view(src,v.site)
+    elseif op=='rentReturn' then
+     check(h.status=='stored' and h.stable==v.site,'Board the rental here first')
+     local refund,debt=R.rentalRefund(r.rental,os.time(),r.health)
+     local ok,why=order(src,ticket,'rentReturn',debt,{horse=h.id,stable=h.stable,refund=refund});tell(src,ok and 'Rental returned.' or why);return view(src,v.site)
+    else check(op=='retrieve' or op=='care' or op=='heal' or op=='feed','Rental equipment and ownership cannot be modified') end
+   end
    if op=='transfer' then
     check(h.status=='stored' and not assigned(h.id) and sites[d.site] and d.site==v.site and h.stable~=v.site,'Select a boarded horse at another stable.')
     check(space(v.site,location,h.id),'Stable horse capacity reached')
@@ -294,7 +351,7 @@ exports('ReturnRanch',function(src,facility,snapshot,capacity)
   local h=check(horse(m.id),'Horse unavailable');check(allowed(src,h) and h.status=='out' and not assigned(h.id) and not pending(h.id),'Horse unavailable')
   local f=check(S('SELECT * FROM ff_facilities WHERE id=?',{facility}),'Invalid enclosure')
   check(f.owner_type==h.owner_type and f.owner_id==h.owner_id and f.kind=='livestock','Horse and enclosure must have the same owner')
-  local d=rec(h);check(d.breed~='legacy','Legacy horses need breed mapping before ranch breeding')
+  local d=rec(h);check(not d.rental,'Rental horses cannot enter ranch breeding');check(d.breed~='legacy','Legacy horses need breed mapping before ranch breeding')
   local s=json.decode(snapshot);s.horses=s.horses or {}
   check(#s.horses<capacity,'Enclosure full')
   s.species='horse';s.horses[#s.horses+1]=d;s.female,s.male,s.young=0,0,0
@@ -385,7 +442,7 @@ MySQL.ready(function()
   local ok,e=pcall(function()
    startupStage='Checking horse SQL migration'
    Q('SELECT `id`,`record` FROM `frontier_horses` LIMIT 1')
-   Q('SELECT `id` FROM `frontier_horse_orders` LIMIT 1');Q('SELECT id FROM fl_transport_offers LIMIT 1')
+   Q('SELECT `id` FROM `frontier_horse_orders` LIMIT 1');Q('SELECT id FROM fl_transport_offers LIMIT 1');Q('SELECT id FROM frontier_horse_stock LIMIT 1');Q('SELECT stable FROM frontier_horse_stock_clock LIMIT 1')
    startupStage='Checking harness SQL migration'
    local kind=V("SELECT LOWER(DATA_TYPE) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='fl_harnesses' AND COLUMN_NAME='horse_id'")
    check(kind=='varchar','Apply frontier_horses/sql/001_horses.sql including ALTER TABLE fl_harnesses (found '..tostring(kind)..')')
@@ -477,7 +534,7 @@ local function transportHorseDetails(src,id,site)
  local h=check(horse(id),'Horse not found');check(allowed(src,h) and h.status=='stored' and h.stable==site and not assigned(id) and not pending(id),'Board unassigned horse here first')
  check(tonumber(V('SELECT COUNT(*) FROM frontier_inventory_slots WHERE container_id=?',{'s_horse_'..h.id}))==0,'Empty saddlebags first')
  check(not V("SELECT id FROM frontier_market_specialty WHERE asset_id=? AND state IN ('open','pay','goods','settle','commission') LIMIT 1",{id}),'Cancel NPC specialty listing first')
- local d=rec(h);return {name=h.name,model=h.model,ownerType=h.owner_type,ownerId=h.owner_id,genes=d.genes,health=d.health,age=d.age,training=d.training,gear=d.gear}
+ local d=rec(h);check(not d.rental,'Rental horses cannot be sold');return {name=h.name,model=h.model,ownerType=h.owner_type,ownerId=h.owner_id,genes=d.genes,health=d.health,age=d.age,training=d.training,gear=d.gear}
 end
 exports('TransportSaleDetails',function(src,id,site)
  if GetInvokingResource()~='frontier_logistics' or not ready or busy then return false,'Horse registry busy' end

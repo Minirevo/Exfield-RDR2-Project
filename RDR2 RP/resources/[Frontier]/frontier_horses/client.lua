@@ -32,6 +32,8 @@ RegisterNetEvent(E..'view',function(d)
  if previewSite and previewSite~=d.site then clearPreview() end
  previewSite=d.site;previewModels={};openedLocation=d.sites and d.sites[d.site]
  for id,h in pairs(d.breeds or {}) do previewModels['npc:'..id]={model=h.model,gear={}} end
+ for _,h in ipairs(d.rentals or {}) do previewModels['rent:'..h.breed]={model=h.model,gear={saddle='horse_saddle'}} end
+ for _,h in ipairs(d.horses or {}) do previewModels['owned:'..h.id]={model=h.model,gear=h.gear or {}} end
  for _,h in ipairs(d.listings or {}) do
   if type(h.model)=='string' then previewModels['ranch:'..h.id]={model=h.model,gear=h.gear or {}} end
  end
