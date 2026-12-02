@@ -123,7 +123,7 @@ exports('ConfigureTransportStable',function(src,id,mode,value)
    if mode=='name' and (type(value)~='string' or #value<1 or #value>48 or value:find('[%c<>]') or not utf8.len(value)) then return false,'Invalid name' end
    if mode=='public' and type(value)~='boolean' then return false,'Invalid setting' end
    if mode~='spawn' and mode~='name' and mode~='public' then return false,'Invalid setting' end
-   if mode=='public' and not value and (MySQL.scalar.await("SELECT id FROM fl_transport_rentals WHERE home=? AND state='active' LIMIT 1",{id}) or MySQL.scalar.await("SELECT id FROM fl_transport_offers WHERE stable=? AND state IN ('open','payment') LIMIT 1",{id})) then return false,'Cancel offers and return active rentals first' end
+   if mode=='public' and not value and (MySQL.scalar.await("SELECT id FROM frontier_horses WHERE stable=? AND JSON_EXTRACT(record,'$.rental.home') IS NOT NULL LIMIT 1",{id}) or MySQL.scalar.await("SELECT id FROM fl_transport_rentals WHERE home=? AND state='active' LIMIT 1",{id}) or MySQL.scalar.await("SELECT id FROM fl_transport_offers WHERE stable=? AND state IN ('open','payment') LIMIT 1",{id})) then return false,'Cancel offers and return active rentals first' end
    busy=true;local ok,why=pcall(function()
     b.transport=b.transport or {}
     if mode=='spawn' then

@@ -289,3 +289,16 @@ Economy.Export('TransportPayment',function(resource,id,stage)
  if amount==0 then return true end
  return Economy.Apply('transport:journal',kind,from,to,amount,{key='transport:'..id..':'..stage,reason='Transport '..stage,reference=id})
 end)
+
+-- Credit a private horse-hire provider only from the persisted return journal.
+Economy.Export('HorseHireProvider',function(resource,id)
+ if resource~='frontier_horses' or type(id)~='string' or #id~=36 or not id:match('^[a-f0-9%-]+$') then return false,'forbidden' end
+ local ok,rows=Economy.Db('query',"SELECT * FROM frontier_horse_orders WHERE id=? AND kind='rentReturn' AND state='apply'",{id})
+ local j=ok and rows and rows[1];if not j then return false,'invalid_order' end
+ local d=json.decode(j.payload);local amount=tonumber(d.providerDue)
+ if amount==0 then return true end
+ local found,accounts=Economy.Db('query',"SELECT owner_type,owner_id,account_type FROM frontier_economy_accounts WHERE id=?",{d.provider})
+ local a=found and accounts and accounts[1]
+ if not a or a.account_type~='bank' or a.owner_type~=(d.providerType=='company' and 'business' or 'character') or a.owner_id~=d.providerId then return false,'invalid_account' end
+ return Economy.Apply('transport:journal','credit',0,tonumber(d.provider),amount,{key='horse:'..id..':provider',reason='Private horse hire settlement',reference=id})
+end)

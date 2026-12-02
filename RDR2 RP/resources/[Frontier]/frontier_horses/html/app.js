@@ -15,7 +15,7 @@ function duration(p,selected,onchange){const n=select(p,'Rental duration · real
 function stopPreview(){if(previewKey!==null){previewKey=null;previewMessage='';post('previewStop').catch(()=>{})}}
 function choosePreview(h){if(previewKey===h.key)return;previewKey=h.key;previewMessage='Loading live preview…';if(!h.model){previewMessage='Appearance unavailable';return}post('previewHorse',{key:h.key}).then(r=>{if(!r.ok&&previewKey===h.key){previewMessage='3D preview unavailable';const n=$('previewStatus');if(n)n.textContent=previewMessage}}).catch(()=>{if(previewKey===h.key){previewMessage='3D preview unavailable';const n=$('previewStatus');if(n)n.textContent=previewMessage}})}
 function offers(){const all=[...Object.entries(data.breeds||{}).map(([id,h])=>({...h,id,key:'npc:'+id,source:'npc'})),...(data.listings||[]).map(h=>({...h,key:'ranch:'+h.id,source:'ranch'}))];return all.sort((a,b)=>a.price-b.price||a.key.localeCompare(b.key))}
-function displayOffers(){const all=tab==='rentals'?(data.rentals||[]).map(h=>({...h,key:'rent:'+h.breed,source:'rental'})):offers();return filter==='all'||tab==='rentals'?all:all.filter(h=>filter==='ranch'?h.source==='ranch':filter==='npc'?h.source==='npc':(h.tags||[]).includes(filter))}
+function displayOffers(){const all=tab==='rentals'?(data.rentals||[]).map(h=>({...h,key:'rent:'+(h.offer||h.breed),source:'rental'})):offers();return filter==='all'||tab==='rentals'?all:all.filter(h=>filter==='ranch'?h.source==='ranch':filter==='npc'?h.source==='npc':(h.tags||[]).includes(filter))}
 function move(step){if(busy||!data||!['market','rentals'].includes(tab))return;const rows=displayOffers();if(!rows.length)return;const i=rows.findIndex(h=>h.key===selectedKey);selectedKey=rows[(Math.max(0,i)+step+rows.length)%rows.length].key;render()}
 function showroom(root){
  const rows=displayOffers(),all=tab==='market'?offers():rows;
@@ -40,8 +40,8 @@ function showroom(root){
   eyebrow(purchase,'RENTAL TERMS');const dur=duration(purchase,rentalHours,v=>{rentalHours=v;render()});
   const bill=el('div',undefined,purchase,'bill');el('span','Hire · '+money(h.rate)+'/h',bill);el('span','Deposit · '+money(h.deposit),bill);
   el('strong',money(h.rate*Number(dur.value)+h.deposit),purchase,'horsePrice');
-  button(purchase,'Rent this horse',()=>send('rent',{breed:h.breed,hours:Number(dur.value)}),data.cash<h.rate*Number(dur.value)+h.deposit,'primary');
-  el('small','Return at a public stable. Unused full hours refunded; damage and overdue charges apply.',purchase,'muted');
+  if(h.own)button(purchase,'Withdraw hire offer',()=>send('cancelRental',{offer:h.offer}),false,'primary');else button(purchase,'Rent this horse',()=>send(h.offer?'rentPrivate':'rent',{offer:h.offer,breed:h.breed,hours:Number(dur.value)}),data.cash<h.rate*Number(dur.value)+h.deposit,'primary');
+  el('small',(h.offer?'Return to this dealership. ':'Return at a public stable. ')+'Unused full hours refunded; damage and overdue charges apply.',purchase,'muted');
  }else{
   eyebrow(purchase,h.source==='ranch'?'PLAYER RANCH SALE':'STABLE STOCK · ONE AVAILABLE');
   el('strong',money(h.price),purchase,'horsePrice');
@@ -55,10 +55,11 @@ function showroom(root){
  const nav=el('div',undefined,root,'showroomNav panel');button(nav,'‹',()=>move(-1),rows.length<=1,'square');el('span',(i+1)+' / '+rows.length,nav,'counter');button(nav,'›',()=>move(1),rows.length<=1,'square');el('span','',nav,'nav-divider');button(nav,'↶ Rotate',()=>post('previewRotate',{direction:'left'}),false,'quiet');button(nav,'Rotate ↷',()=>post('previewRotate',{direction:'right'}),false,'quiet');
  const st=el('small',previewMessage,root,'previewStatus');st.id='previewStatus';
 }
+function horsesForBoard(){return (data.horses||[]).some(h=>h.status==='out'&&h.rental?.home===data.site)}
 function owned(root){
  const intro=section(root,'Your stable register','Retrieve, care for and manage your registered mounts.');
  const localCount=(data.horses||[]).filter(h=>h.stable===data.site).length;
- const summary=el('div',undefined,intro,'summary');el('span',(data.horses||[]).length+' registered',summary);el('span',data.private?localCount+' / '+data.capacity+' spaces':localCount+' boarded here',summary);button(summary,'Board active horse',()=>send('board'),data.private&&!data.work,'primary');
+ const summary=el('div',undefined,intro,'summary');el('span',(data.horses||[]).length+' registered',summary);el('span',data.private?localCount+' / '+data.capacity+' spaces':localCount+' boarded here',summary);button(summary,'Board active horse',()=>send('board'),data.private&&!data.work&&!horsesForBoard(),'primary');
  const horses=data.horses||[];
  if(!horses.length){const empty=el('div',undefined,root,'empty panel');el('h2','Your first mount awaits',empty);el('p','Purchase or rent a horse at the public stable, or register an adult ranch horse.',empty);if(!data.private)button(empty,'Browse horse market',()=>changeTab('market'),false,'primary');return}
  if(!horses.some(h=>h.id===ownedKey))ownedKey=horses[0].id;
@@ -71,15 +72,16 @@ function owned(root){
  stats(a,h);stat(a,'Care',h.care);
  const cert=el('details',undefined,a);el('summary','Registration certificate',cert);el('p',h.id,cert);
  const controls=el('div',undefined,a,'actions');
- const authorized=!data.private||data.work;
+ const authorized=!data.private||data.work||h.rental?.home===data.site;
  const local=authorized&&h.status==='stored'&&h.stable===data.site&&!h.assigned&&!h.pending;
  if(h.rental){
   eyebrow(a,'RENTAL AGREEMENT');el('p',(h.rental.expires<=data.now?'OVERDUE · ':'Expires ')+new Date(h.rental.expires*1000).toLocaleString()+' · '+money(h.rental.rate)+'/h',a,'meta');
-  if(!data.private&&!h.pending){const dur=duration(a,4,()=>{});button(a,'Extend rental',()=>send('rentExtend',{id:h.id,hours:Number(dur.value)}),h.rental.expires<=data.now);if(local)button(a,'Return rental',()=>send('rentReturn',{id:h.id}),false,'primary')}
+  if((!data.private||h.rental.home===data.site)&&!h.pending){const dur=duration(a,4,()=>{});button(a,'Extend rental',()=>send('rentExtend',{id:h.id,hours:Number(dur.value)}),h.rental.expires<=data.now);if(local)button(a,'Return rental',()=>send('rentReturn',{id:h.id}),false,'primary')}
  }else if(authorized&&h.status==='stored'&&h.stable!==data.site&&!h.assigned&&!h.pending)button(controls,'Transfer here · '+money(data.transferPrice),()=>send('transfer',{id:h.id,site:data.site}));
  if(local){
   button(controls,'Retrieve horse',()=>send('retrieve',{id:h.id}),!h.gear?.saddle||h.health<30||h.age<345600||(h.rental&&h.rental.expires<=data.now),'primary');
-  if(!data.private){button(controls,'Feed & groom · '+money(data.carePrice),()=>send('care',{id:h.id}));button(controls,h.health<30?'Veterinary recovery':'Treatment · '+money(data.healPrice),()=>send('heal',{id:h.id}))}else if(!h.rental)button(controls,'Feed & groom · 1 hay',()=>send('feed',{id:h.id}));
+  if(!data.private){button(controls,'Feed & groom · '+money(data.carePrice),()=>send('care',{id:h.id}));button(controls,h.health<30?'Veterinary recovery':'Treatment · '+money(data.healPrice),()=>send('heal',{id:h.id}))}else button(controls,'Feed & groom · 1 hay',()=>send('feed',{id:h.id}));
+  if(!h.rental&&data.private&&data.manage&&data.public&&h.gear?.saddle&&!h.gear?.bags&&h.health>=90){const hire=el('div',undefined,a,'hire-list');eyebrow(hire,'DEALERSHIP HIRE');const rate=el('input',undefined,el('label','Hourly rate ($)',hire));rate.type='number';rate.min='.01';rate.step='.01';rate.value='.60';const deposit=el('input',undefined,el('label','Deposit ($)',hire));deposit.type='number';deposit.min='0';deposit.step='.01';deposit.value='5';button(hire,'List horse for hire',()=>send('listRental',{id:h.id,rate:Math.round(Number(rate.value)*100),deposit:Math.round(Number(deposit.value)*100)}),false,'primary')}
   if(!h.rental){const row=el('div',undefined,a,'rename');const input=el('input',undefined,row);input.value=h.name;input.maxLength=48;button(row,'Rename',()=>send('rename',{id:h.id,name:input.value}));eyebrow(a,'FITTED EQUIPMENT');const gear=el('div',undefined,a,'gear-list');for(const [id,g] of Object.entries(data.gear||{})){const item=el('div',undefined,gear,'gear');el('strong',g.name,item);const fitted=h.gear?.[g.slot]===id;el('small',fitted?'Fitted':g.owned+' in satchel',item);if(fitted)button(item,'Remove',()=>send('unequip',{id:h.id,slot:g.slot}));else if(!h.gear?.[g.slot])button(item,'Fit',()=>send('equip',{id:h.id,item:id}),!g.owned)}}
  }
 }
@@ -88,7 +90,7 @@ function render(){
  if(!data)return;
  const showroomMode=tab==='market'||tab==='rentals';document.body.classList.toggle('showroom',showroomMode);if(!showroomMode)stopPreview();
  $('title').textContent=data.sites[data.site].name;$('cash').textContent=money(data.cash);
- for(const b of $('tabs').querySelectorAll('button')){b.classList.toggle('active',b.dataset.tab===tab);if(b.dataset.tab&&b.dataset.tab!=='horses')b.hidden=!!data.private}
+ for(const b of $('tabs').querySelectorAll('button')){b.classList.toggle('active',b.dataset.tab===tab);if(b.dataset.tab&&b.dataset.tab!=='horses')b.hidden=!!data.private&&!(b.dataset.tab==='rentals'&&data.public)}
  $('footnote').textContent=tab==='market'?'Regional stock · refreshed on access · exact individual shown':tab==='rentals'?'Real-hour hire · fitted saddle included':data.private?'Private stable · '+data.capacity+' horse spaces':'Frontier transport registry';
  const p=$('content');p.replaceChildren();if(showroomMode)showroom(p);else if(tab==='horses')owned(p);else shop(p)
 }
@@ -98,4 +100,4 @@ $('refresh').onclick=()=>send('refresh');$('wagons').onclick=()=>{if(!busy)post(
 function close(){stopPreview();document.body.classList.remove('showroom');document.body.hidden=true;data=null;busy=false;selectedKey=null;ownedKey=null;clearTimeout(timer);post('close').catch(()=>{})}
 $('close').onclick=close;
 document.addEventListener('keydown',e=>{if(!data)return;if(e.key==='Escape')close();else if(['market','rentals'].includes(tab)&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName)){if(e.key==='ArrowLeft'){e.preventDefault();move(-1)}else if(e.key==='ArrowRight'){e.preventDefault();move(1)}}});
-window.addEventListener('message',e=>{const m=e.data;if(m.type==='view'){if(!data){tab=m.data.private?'horses':'market';selectedKey=null;ownedKey=null;marketOwner='';filter='all'}data=m.data;if(data.private)tab='horses';busy=false;clearTimeout(timer);document.body.hidden=false;render()}else if(m.type==='notice'){$('status').textContent=m.message;busy=false;clearTimeout(timer);render()}else if(m.type==='previewStatus'&&m.key===previewKey){previewMessage=m.ok?'':m.message;const n=$('previewStatus');if(n)n.textContent=previewMessage}else if(m.type==='close'){previewKey=null;previewMessage='';selectedKey=null;document.body.classList.remove('showroom');document.body.hidden=true;data=null;busy=false;clearTimeout(timer)}});
+window.addEventListener('message',e=>{const m=e.data;if(m.type==='view'){if(!data){tab=m.data.private?'horses':'market';selectedKey=null;ownedKey=null;marketOwner='';filter='all'}data=m.data;if(data.private&&!(tab==='rentals'&&data.public))tab='horses';busy=false;clearTimeout(timer);document.body.hidden=false;render()}else if(m.type==='notice'){$('status').textContent=m.message;busy=false;clearTimeout(timer);render()}else if(m.type==='previewStatus'&&m.key===previewKey){previewMessage=m.ok?'':m.message;const n=$('previewStatus');if(n)n.textContent=previewMessage}else if(m.type==='close'){previewKey=null;previewMessage='';selectedKey=null;document.body.classList.remove('showroom');document.body.hidden=true;data=null;busy=false;clearTimeout(timer)}});

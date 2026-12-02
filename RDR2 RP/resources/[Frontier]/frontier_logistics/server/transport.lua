@@ -123,6 +123,7 @@ function L.transportActions.buyOffer(src,w,d,typ,id)
  L.check((o.target_id=='' or o.target_id==L.cid(src)) and (o.seller_type~=typ or o.seller_id~=id),'Offer not available to this buyer')
  local bank=account(src,typ,id);L.check(bank~=tonumber(o.seller_bank),'Cannot buy your own offer')
  if o.mode=='rent' then
+  L.check(o.kind=='wagon','Hire horses in the stable rental showroom')
   eligibleRenter(src,typ,id)
   local price,fee=R.rentalQuote(tonumber(o.price),tonumber(o.deposit),d.hours);L.check(price,'Invalid duration')
   local asset=L.check(L.wagon(o.asset_id),'Wagon missing')
@@ -208,7 +209,7 @@ function L.transportView(src,yard)
  local who=L.cid(src);local out={offers={},horses={},debts={},now=L.now(),transferPrice=C.TransferMinor}
  for _,o in ipairs(L.Q("SELECT * FROM fl_transport_offers WHERE stable=? AND state IN ('open','payment') ORDER BY created DESC LIMIT 100",{yard.id})) do
   local own=o.seller_type=='character' and o.seller_id==who or o.seller_type=='company' and L.right(src,{owner_type='company',owner_id=o.seller_id},'trade')
-  if own or (o.state=='open' and (o.target_id=='' or o.target_id==who)) then
+  if not (o.kind=='horse' and o.mode=='rent') and (own or (o.state=='open' and (o.target_id=='' or o.target_id==who))) then
    out.offers[#out.offers+1]={id=o.id,kind=o.kind,mode=o.mode,price=tonumber(o.price),deposit=tonumber(o.deposit),state=o.state,details=json.decode(o.details),own=own==true}
   end
  end

@@ -32,7 +32,7 @@ RegisterNetEvent(E..'view',function(d)
  if previewSite and previewSite~=d.site then clearPreview() end
  previewSite=d.site;previewModels={};openedLocation=d.sites and d.sites[d.site]
  for id,h in pairs(d.breeds or {}) do previewModels['npc:'..id]={model=h.model,gear={}} end
- for _,h in ipairs(d.rentals or {}) do previewModels['rent:'..h.breed]={model=h.model,gear={saddle='horse_saddle'}} end
+ for _,h in ipairs(d.rentals or {}) do previewModels['rent:'..(h.offer or h.breed)]={model=h.model,gear=h.gear or {saddle='horse_saddle'}} end
  for _,h in ipairs(d.horses or {}) do previewModels['owned:'..h.id]={model=h.model,gear=h.gear or {}} end
  for _,h in ipairs(d.listings or {}) do
   if type(h.model)=='string' then previewModels['ranch:'..h.id]={model=h.model,gear=h.gear or {}} end
@@ -51,6 +51,7 @@ RegisterNUICallback('previewHorse',function(d,cb)
  local key=type(d)=='table' and d.key
  local h=type(key)=='string' and previewModels[key]
  local site=previewSite and C.sites[previewSite]
+ if not site and openedLocation and openedLocation.private and openedLocation.spawn then local p=openedLocation.spawn;local a=math.rad(p.heading or 0);site={preview={p.x,p.y,p.z,p.heading or 0},camera={p.x+5*math.cos(a),p.y+5*math.sin(a),p.z+1.6,-12,0,(p.heading or 0)+90}} end
  if not opened or not h or not site or type(h.model)~='string' or not h.model:lower():match('^a_c_horse_') or not site.preview or not site.camera then cb({ok=false});return end
  if previewKey==key and previewPed~=0 and DoesEntityExist(previewPed) then cb({ok=true});return end
  previewGeneration=previewGeneration+1;local generation=previewGeneration;previewKey=key
