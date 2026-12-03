@@ -14,7 +14,11 @@ local function nearby(src,branch)
  if not b or ped==0 or GetPlayerRoutingBucket(src)~=0 then return false end
  local p=GetEntityCoords(ped);return (p.x-b.x)^2+(p.y-b.y)^2+(p.z-b.z)^2<=C.reach^2
 end
-local function branchAt(src)for k in pairs(C.branches)do if nearby(src,k)then return k end end end
+local function threatened(branch)
+ if GetResourceState('frontier_outlaw')~='started' then return false end
+ local ok,on=pcall(function()return exports.frontier_outlaw:IsNpcThreatened('bank_'..branch)end);return ok and on==true
+end
+local function branchAt(src)for k in pairs(C.branches)do if nearby(src,k) and not threatened(k) then return k end end end
 local function capable(src)
  if not cid(src) then return false end
  if GetResourceState('frontier_medical')=='started' then
@@ -132,6 +136,7 @@ RegisterNetEvent(E..'action',function(ticket,req)
   if op=='refresh' then return sendView(src,branchAt(src),v.company)end
   if op=='account' then return sendView(src,branchAt(src),req.company)end
   check(v.branch and nearby(src,v.branch) and capable(src),'Visit a bank branch')
+  check(not threatened(v.branch),'Bank clerk is frightened; service suspended.')
   if op=='lookup' then local target=recipient(req.number);v.recipient=target;TriggerClientEvent(E..'recipient',src,target);return
   elseif op=='deposit' or op=='withdraw' or op=='transfer' then
    local owner,a=account(src,v.company,op=='deposit' and 'deposit' or 'withdraw')

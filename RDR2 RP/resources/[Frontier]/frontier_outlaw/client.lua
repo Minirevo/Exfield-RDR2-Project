@@ -7,6 +7,7 @@ local fearSignature=''
 local function setFear(value)
  fear=value
  local sig=value and value.stage or ''
+ if value and C.targets[value.town] and C.targets[value.town].kind=='bank' and sig=='complying' then sig='frightened' end
  if sig~=fearSignature then fearSignature=sig;SendNUIMessage({type='fearStage',stage=sig})end
 end
 local function close()
@@ -34,7 +35,7 @@ RegisterNUICallback('action',function(d,cb)
 end)
 AddEventHandler('frontier_interaction:outlawRaid',function(d)
  if raid or opened or IsNuiFocused() or not LocalPlayer.state.IsInSession or GetGameTimer()-requested<1500 then return end
- if type(d)~='table' or not C.towns[d.town] or not fear or fear.town~=d.town or fear.stage~='complying' then return end
+ if type(d)~='table' or not C.targets[d.town] or not C.targets[d.town].robbery or not fear or fear.town~=d.town or fear.stage~='complying' then return end
  requested=GetGameTimer();TriggerServerEvent(E..'startRaid',d.town,d.major==true)
 end)
 RegisterNetEvent(E..'fear',function(d)
@@ -73,12 +74,14 @@ CreateThread(function()
  while true do
   local list={};local p=GetEntityCoords(PlayerPedId())
   if not raid and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
-   for id,t in pairs(C.towns)do
+   for id,t in pairs(C.targets)do
     local live=GlobalState.frontierOutlawRaids or {}
-    if not live[id] and fear and fear.town==id and fear.stage=='complying' and (p.x-t.x)^2+(p.y-t.y)^2+(p.z-t.z)^2<=C.reach^2 then
+    if t.robbery and not live[id] and fear and fear.town==id and fear.stage=='complying' and (p.x-t.x)^2+(p.y-t.y)^2+(p.z-t.z)^2<=t.reach^2 then
      list[#list+1]={id='raid_1_minor_'..id,priority=1,x=t.x,y=t.y,z=t.z,range=C.reach,label='Demand money',detail='Shopkeeper is complying',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=false}}
      list[#list+1]={id='raid_2_major_'..id,priority=-1,x=t.x,y=t.y,z=t.z,range=C.reach,label='Demand larger payout',detail='Established gang · sheriff required',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=true}}
     end
+   end
+   for id,t in pairs(C.towns)do
     local c=t.contact;if (p.x-c.x)^2+(p.y-c.y)^2+(p.z-c.z)^2<=C.reach^2 then
     list[#list+1]={id=id,x=c.x,y=c.y,z=c.z,range=C.reach,label='Underworld contact',detail=t.name..' · black market',icon='person',event='frontier_interaction:outlawContact'}
    end end
@@ -96,14 +99,18 @@ local function aimingAt(ped)
  return ok and (res==true or res==1)
 end
 local function nearestStore()
- local pos=GetEntityCoords(PlayerPedId())
- for id,t in pairs(C.towns)do if (pos.x-t.x)^2+(pos.y-t.y)^2+(pos.z-t.z)^2<=C.reach^2 then return id end end
+ local pos=GetEntityCoords(PlayerPedId());local best,dist
+ for id,t in pairs(C.targets)do
+  local n=(pos.x-t.x)^2+(pos.y-t.y)^2+(pos.z-t.z)^2
+  if n<=t.reach^2 and (not dist or n<dist) and GetResourceState(t.resource)=='started' then best=id;dist=n end
+ end
+ return best
 end
 CreateThread(function()
  local town,ped,lastFind,lastSent,shot,wasShooting=nil,nil,-10000,-10000,false,false
  while true do
   local now=GetGameTimer()
-  if raid or opened or IsNuiFocused() or not LocalPlayer.state.IsInSession or GetResourceState('frontier_shops')~='started' then
+  if raid or opened or IsNuiFocused() or not LocalPlayer.state.IsInSession then
    town=nil;ped=nil;shot=false;wasShooting=false;setFear(nil);Wait(250)
   else
    if now-lastFind>=250 then
@@ -111,7 +118,7 @@ CreateThread(function()
     local nextTown=nearestStore()
     if nextTown~=town then setFear(nil);shot=false;wasShooting=false;town=nextTown end
     ped=nil
-    if town then local ok,target=pcall(function()return exports.frontier_shops:GetIntimidationTarget(town)end);if ok then ped=target end end
+    if town then local ok,target=pcall(function()return exports[C.targets[town].resource]:GetIntimidationTarget(town)end);if ok then ped=target end end
    end
    if town and ped and DoesEntityExist(ped) then
     local aiming=aimingAt(ped)

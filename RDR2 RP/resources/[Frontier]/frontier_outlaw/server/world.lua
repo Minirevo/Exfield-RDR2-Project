@@ -50,8 +50,8 @@ function W.seed()
   end
  end
 end
-function W.dispatch(town,description)
- local p=C.towns[town];if not p then return end
+function W.dispatch(town,description,location)
+ local p=location or C.towns[town];if not p then return end
  if GetResourceState('frontier_sheriff')=='started' then
   pcall(function()exports.frontier_sheriff:ReportCrime('underworld',description,{x=p.x,y=p.y,z=p.z})end)
  end

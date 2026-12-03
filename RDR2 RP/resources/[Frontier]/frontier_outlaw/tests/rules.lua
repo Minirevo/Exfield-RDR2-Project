@@ -39,3 +39,8 @@ assert(not R.canDemand(64,65,100,3000,true))
 assert(not R.canDemand(80,65,3001,3000,true))
 assert(not R.canDemand(80,65,100,3000,false))
 assert(R.canDemand(80,65,100,3000,true))
+
+assert(OutlawConfig.targets.valentine.robbery and OutlawConfig.targets.valentinegunstore.robbery)
+assert(OutlawConfig.targets.valentinegunstore.threshold>OutlawConfig.targets.valentine.threshold)
+assert(OutlawConfig.targets.bank_valentine.robbery==false and OutlawConfig.targets.bank_valentine.resource=='frontier_bank')
+for id,v in pairs(OutlawConfig.targets)do assert(OutlawConfig.towns[v.town] and v.reach>0 and v.threshold<=100,id)end

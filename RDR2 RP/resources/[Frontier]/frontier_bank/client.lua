@@ -2,6 +2,13 @@ local C=FrontierBankConfig
 local E='frontier_bank:'
 local opened,ticket,view=false,nil,nil
 local npcs,blips={},{}
+local reacting={}
+local function threatened(id)local a=GlobalState.frontierOutlawThreats or {};return a['bank_'..id]==true end
+exports('GetIntimidationTarget',function(site)
+ if GetInvokingResource()~='frontier_outlaw' or type(site)~='string' then return nil end
+ local id=site:match('^bank_(.+)$');local ped=id and npcs[id]
+ if ped and DoesEntityExist(ped) then return ped end
+end)
 local function nearest()
  local p=GetEntityCoords(PlayerPedId())
  for k,b in pairs(C.branches)do if (p.x-b.x)^2+(p.y-b.y)^2+(p.z-b.z)^2<=C.reach^2 then return k end end
@@ -10,7 +17,7 @@ local function close()
  if ticket then TriggerServerEvent(E..'close',ticket)end
  opened=false;ticket=nil;view=nil;SetNuiFocus(false,false);SetNuiFocusKeepInput(false);SendNUIMessage({type='close'})
 end
-local function open()if not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then TriggerServerEvent(E..'open')end end
+local function open()local id=nearest();if id and threatened(id) then return end;if not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then TriggerServerEvent(E..'open')end end
 RegisterCommand('bank',open,false)
 AddEventHandler('frontier_interaction:bankDesk',open)
 RegisterNetEvent(E..'view',function(data)
@@ -47,16 +54,24 @@ CreateThread(function()
      if ok and ped and DoesEntityExist(ped) then npcs[id]=ped;pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true);SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true);FreezeEntityPosition(ped,true)end
      SetModelAsNoLongerNeeded(h)
     end
-   elseif dist>6400 and npcs[id] then DeleteEntity(npcs[id]);npcs[id]=nil end
+   elseif dist>6400 and npcs[id] then DeleteEntity(npcs[id]);npcs[id]=nil;reacting[id]=nil end
   end
   Wait(1500)
  end
 end)
 CreateThread(function()
  while true do
-  local id=nearest();if opened and (not LocalPlayer.state.IsInSession or view.branch and id~=view.branch)then close()end
+  local id=nearest();if opened and (not LocalPlayer.state.IsInSession or view.branch and (id~=view.branch or threatened(id)))then close()end
+  for branch,ped in pairs(npcs)do if DoesEntityExist(ped) then
+   local active=threatened(branch)
+   if active and not reacting[branch] then
+    reacting[branch]=true;pcall(ClearPedTasks,ped)
+    local ok=false;if type(TaskHandsUp)=='function' then ok=pcall(TaskHandsUp,ped,-1,0,-1,true)end
+    if not ok then pcall(Citizen.InvokeNative,0xF2EAB31979A7F910,ped,-1,0,-1,true)end
+   elseif not active and reacting[branch] then reacting[branch]=nil;pcall(ClearPedTasks,ped);pcall(TaskStandStill,ped,-1)end
+  end end
   local list={}
-  if id and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then local b=C.branches[id];list[1]={id=id,x=b.x,y=b.y,z=b.z,range=C.reach,label=b.name..' National Bank',detail='Accounts · loans · safe deposit',icon='bank',event='frontier_interaction:bankDesk'}end
+  if id and not threatened(id) and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then local b=C.branches[id];list[1]={id=id,x=b.x,y=b.y,z=b.z,range=C.reach,label=b.name..' National Bank',detail='Accounts · loans · safe deposit',icon='bank',event='frontier_interaction:bankDesk'}end
   exports.frontier_interaction:Publish(list);Wait(200)
  end
 end)

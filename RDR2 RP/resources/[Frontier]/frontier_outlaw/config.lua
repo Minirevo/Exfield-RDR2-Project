@@ -54,3 +54,23 @@ OutlawConfig={
  traits={'Ambitious','Loyal','Vindictive','Cautious','Opportunistic','Ruthless'},
  ranks={[1]='Associate',[2]='Member',[3]='Captain',[4]='Leader'}
 }
+
+-- Managed NPC targets are separate from the regional crime ledger.
+-- Positions mirror Frontier Shops and Bank counters; no native handles are sent to the server.
+local C=OutlawConfig
+C.targets={}
+for id,t in pairs(C.towns)do
+ C.targets[id]={town=id,name=t.name..' General Store',kind='general',resource='frontier_shops',x=t.x,y=t.y,z=t.z,reach=C.reach,robbery=true,threshold=C.intimidation.profiles[id].threshold}
+end
+local function target(id,town,name,kind,x,y,z,reach,threshold,robbery)
+ C.targets[id]={town=town,name=name,kind=kind,resource=kind=='bank' and 'frontier_bank' or 'frontier_shops',x=x,y=y,z=z,reach=reach,threshold=threshold,robbery=robbery}
+end
+target('valentinegunstore','valentine','Valentine Gunsmith','gunsmith',-280.4646,779.0331,119.254,5,85,true)
+target('saintdgunstore','saintdenis','Saint Denis Gunsmith','gunsmith',2716.73,-1285.27,49.63,5,85,true)
+target('rhodesgunstore','rhodes','Rhodes Gunsmith','gunsmith',1323.04,-1321.56,77.889,5,80,true)
+target('annesburggunstore','vanhorn','Annesburg Gunsmith','gunsmith',2948.16,1318.79,44.82,5,85,true)
+target('tumbleweedgunstore','tumbleweed','Tumbleweed Gunsmith','gunsmith',-5506.42,-2964.27,-0.64,5,85,true)
+target('bank_valentine','valentine','Valentine Bank','bank',-308.02,773.82,116.7,4,70,false)
+target('bank_blackwater','blackwater','Blackwater Bank','bank',-813.18,-1277.60,43.68,4,80,false)
+target('bank_saintdenis','saintdenis','Saint Denis Bank','bank',2644.08,-1292.21,52.29,4,75,false)
+target('bank_rhodes','rhodes','Rhodes Bank','bank',1294.14,-1303.06,77.04,4,65,false)
