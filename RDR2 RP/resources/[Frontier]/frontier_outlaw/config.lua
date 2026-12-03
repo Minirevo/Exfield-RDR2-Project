@@ -1,0 +1,51 @@
+OutlawConfig={
+ reach=5, gangFee=5000, maxGangs=24,maxMembers=12, maxTreasury=100000,
+ tickSeconds=900, protectionSeconds=3600, protectionMin=60, protectionFame=100,
+ robberySeconds=35, robberyCooldown=1800, majorPolice=1,
+ -- All positions are in-game locations; contact counters are provisional.
+ towns={
+ valentine={name='Valentine',x=-324.628,y=803.9818,z=116.88,contact={x=-335.77,y=762.88,z=116.54},reserve=1200,region='New Hanover'},
+ rhodes={name='Rhodes',x=1330.227,y=-1293.41,z=76.021,contact={x=1323.04,y=-1321.56,z=77.889},reserve=1000,region='Lemoyne'},
+ strawberry={name='Strawberry',x=-1789.66,y=-387.918,z=159.32,contact={x=-1807.03,y=-348.47,z=164.65},reserve=800,region='West Elizabeth'},
+ blackwater={name='Blackwater',x=-784.7386,y=-1321.73,z=42.884,contact={x=-752.75,y=-1288.88,z=43.39},reserve=1500,region='West Elizabeth'},
+ saintdenis={name='Saint Denis',x=2824.863,y=-1319.74,z=45.755,contact={x=2821.29,y=-1327.54,z=46.56},reserve=1800,region='Lemoyne'},
+ vanhorn={name='Van Horn',x=3025.42,y=561.791,z=43.722,contact={x=3025.42,y=561.791,z=43.722},reserve=850,region='New Hanover'},
+ armadillo={name='Armadillo',x=-3687.34,y=-2623.53,z=-13.43,contact={x=-3624.7,y=-2601.96,z=-13.34},reserve=650,region='New Austin'},
+ tumbleweed={name='Tumbleweed',x=-5485.7,y=-2938.08,z=-0.299,contact={x=-5506.42,y=-2964.27,z=-0.64},reserve=750,region='New Austin'}
+ },
+ gangs={
+ odriscoll={name="O'Driscolls",specialty='theft',towns={valentine=65,strawberry=45,vanhorn=20}},
+ raiders={name='Lemoyne Raiders',specialty='arms',towns={rhodes=65,saintdenis=15}},
+ del_lobo={name='Del Lobos',specialty='smuggling',towns={armadillo=65,tumbleweed=65,blackwater=25}},
+ syndicate={name='Saint Denis Syndicate',specialty='forgery',towns={saintdenis=65,vanhorn=40,blackwater=35}}
+ },
+ goods={
+ outlaw_material={name='Underground workshop supplies',price=35,grams=250,max=80,kind='supply'},
+ outlaw_moonshine={name='Illicit moonshine',price=140,grams=500,max=40,kind='bootlegging'},
+ outlaw_opium={name='Contraband opium parcel',price=320,grams=150,max=20,kind='smuggling'},
+ outlaw_tonic={name='Unlicensed tonic',price=180,grams=200,max=30,kind='bootlegging'},
+ outlaw_forged_notes={name='Counterfeit notes (prop)',price=180,grams=20,max=30,kind='forgery'},
+ outlaw_documents={name='Forged papers (prop)',price=650,grams=50,max=12,kind='forgery'},
+ outlaw_jewels={name='Stolen jewellery',price=480,grams=120,max=15,kind='theft'},
+ outlaw_bonds={name='Stolen bonds',price=900,grams=30,max=8,kind='theft'},
+ outlaw_arms={name='Unregistered arms crate',price=2200,grams=2500,max=6,kind='arms'},
+ outlaw_ammo={name='Restricted ammunition crate',price=350,grams=750,max=18,kind='arms'},
+ outlaw_tobacco={name='Contraband tobacco',price=65,grams=150,max=50,kind='smuggling'},
+ outlaw_pelts={name='Illicit pelt bundle',price=260,grams=800,max=20,kind='theft'},
+ outlaw_gold={name='Stolen gold parcel',price=1200,grams=400,max=8,kind='theft'},
+ outlaw_letters={name='Intercepted correspondence',price=500,grams=20,max=12,kind='forgery'}
+ },
+ -- Abstract fictional crafting. No real-world recipes, currency or functional forged IDs.
+ recipes={
+ moonshine={label='Bootlegger workshop',item='outlaw_moonshine',cost=3,out=2,seconds=50,skill='bootlegging'},
+ tonic={label='Underground apothecary',item='outlaw_tonic',cost=4,out=2,seconds=60,skill='bootlegging'},
+ papers={label='Forgery workshop',item='outlaw_documents',cost=10,out=1,seconds=80,skill='forgery'},
+ notes={label='Counterfeit prop workshop',item='outlaw_forged_notes',cost=4,out=2,seconds=50,skill='forgery'},
+ arms={label='Underground arms workshop',item='outlaw_arms',cost=35,out=1,seconds=120,skill='forgery'},
+ ammo={label='Restricted supplies workshop',item='outlaw_ammo',cost=7,out=1,seconds=65,skill='forgery'}
+ },
+ firstNames={'Silas','Elias','Ruth','Clara','Jasper','Mabel','Amos','Nora','Caleb','Ivy','Edgar','Mae'},
+ surnames={'Crowley','Holt','Graves','Mercer','Reed','Bishop','Ward','Kane','Voss','Blackwood'},
+ traits={'Ambitious','Loyal','Vindictive','Cautious','Opportunistic','Ruthless'},
+ ranks={[1]='Associate',[2]='Member',[3]='Captain',[4]='Leader'}
+}

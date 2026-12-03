@@ -543,7 +543,7 @@ end, false)
 trusted('GetTradeItemDefinition', function(owner, item)
     if owner ~= 'frontier_trade' and owner ~= 'frontier_business' then return false, 'forbidden' end
     local definition = Inventory.Id(item, 48) and Inventory.items[item]
-    if not definition then return false, 'invalid_item' end
+    if not definition or item:match('^outlaw_') then return false, 'invalid_item' end
     return true, { id = item, name = definition.name, transferable = definition.transfer }
 end)
 
@@ -2098,4 +2098,32 @@ trusted('SheriffInventory',function(resource,mode,src,dept,key,extra)
   return Inventory.Commit(key,actor,fp,b,ev)
  end
  return false,'invalid_action'
+end)
+
+-- Contraband operations have a durable server order, never a client-authored item list.
+trusted('OutlawInventory',function(resource,src,id)
+ if resource~='frontier_outlaw' or type(id)~='string' or #id~=32 or not id:match('^[a-f0-9]+$') then return false,'forbidden' end
+ local who=core:GetPlayerCharacterId(src)
+ if not who or Inventory.Session(src)~=who or inFlight[src] or Inventory.AmmoRecoveryBusy[who] then return false,'unavailable' end
+ local ok,j=Inventory.Db('single',"SELECT actor,changes FROM fo_orders WHERE id=? AND actor=? AND state='items'",{id,who})
+ if not ok or not j then return false,'invalid_order' end
+ local key='outlaw:'..id;local actor='resource:frontier_outlaw';local fp=json.encode({'outlaw',who,id})
+ local checked,replay=Inventory.Replay(key,actor,fp);if not checked then return false,replay end;if replay then return true,key end
+ local got,box=Inventory.Player(src,who);if not got then return false,box end
+ local lines=json.decode(j.changes)
+ if type(lines)~='table' or #lines>8 then return false,'invalid_request' end
+ for _,v in ipairs(lines)do
+  local d=type(v.item)=='string' and v.item:match('^outlaw_') and Inventory.items[v.item]
+  if not d or not d.stackable or type(v.count)~='number' or v.count%1~=0 or v.count==0 or math.abs(v.count)>100 then return false,'invalid_item' end
+  if v.count<0 then
+   local left=-v.count
+   for slot=1,box.slot_limit do local row=box.slots[slot];if row and row.item==v.item and row.metadata==d.metadata then
+    local n=math.min(left,row.quantity);local taken,err=Inventory.Take(box,slot,n);if not taken then return false,err end
+    left=left-n;if left==0 then break end
+   end end
+   if left>0 then return false,'quantity' end
+  else local put,why=Inventory.Place(box,{item=v.item,quantity=v.count,metadata=d.metadata});if not put then return false,why end end
+ end
+ if Inventory.Session(src)~=who then return false,'character' end
+ return Inventory.Commit(key,actor,fp,box)
 end)

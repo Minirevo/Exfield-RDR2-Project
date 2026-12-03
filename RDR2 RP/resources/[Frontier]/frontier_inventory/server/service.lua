@@ -114,6 +114,10 @@ end
 function Inventory.Storage(source, id)
     if not Inventory.Id(id, 48) then return false, 'invalid_request' end
     if id:match('^law_') then return false,'forbidden' end
+    if id:match('^gang_') then
+        local ok,allowed=pcall(function()return GetResourceState('frontier_outlaw')=='started' and exports.frontier_outlaw:CanAccessHideout(source,id)end)
+        if not ok or allowed~=true then return false,'forbidden' end
+    end
     if id:match('^bankbox_') then
         local ok,allowed=pcall(function()return GetResourceState('frontier_bank')=='started' and exports.frontier_bank:CanAccessBox(source,id)end)
         if not ok or allowed~=true then return false,'forbidden' end

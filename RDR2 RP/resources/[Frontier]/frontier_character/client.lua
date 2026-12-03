@@ -19,6 +19,7 @@ local actions={
  medicalbills={resource='frontier_medical',command='medicalbills',closeRoute='hospitalClose'},
  lawbills={resource='frontier_sheriff',command='lawbills'},
  sheriff={resource='frontier_sheriff',command='sheriff'},
+ outlaw={resource='frontier_outlaw',command='outlaw'},
  bank={resource='frontier_bank',command='bank'},
 }
 local pages={character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,settings=true}
