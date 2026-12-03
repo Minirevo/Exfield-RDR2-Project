@@ -95,6 +95,7 @@ end
 local function bankStaff(src)
  local d=duty[src];return d and d.id==cid(src) and d or nil
 end
+exports('IsOnDuty',function(src)return bankStaff(src)~=nil end)
 local function sendView(src,branch,company)
  local owner,a=account(src,company,'view');local who=a.characterId;local staff=S('SELECT * FROM fbank_staff WHERE character_id=? AND active=1',{who})
  local ok,bank=eco:GetAccountBalance(owner.bank);check(ok,'Bank account unavailable')

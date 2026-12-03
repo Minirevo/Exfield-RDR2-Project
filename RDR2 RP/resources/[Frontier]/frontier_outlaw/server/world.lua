@@ -69,8 +69,8 @@ function W.tick(now)
  local byId={};for _,g in ipairs(all)do byId[g.id]=g end
  local market=Q('SELECT * FROM fo_market')
  for _,m in ipairs(market)do local d=C.goods[m.item];if d then
-  local s=math.min(d.max,tonumber(m.stock)+math.random(1,math.max(1,math.floor(d.max*.15))))
-  local demand=math.min(d.max,tonumber(m.demand)+math.random(1,math.max(1,math.floor(d.max*.15))))
+  local s=math.min(d.max,math.max(0,tonumber(m.stock)+math.random(1,math.max(1,math.floor(d.max*.15)))-math.random(0,math.max(1,math.floor(d.max*.1)))))
+  local demand=math.min(d.max,math.max(0,tonumber(m.demand)+math.random(1,math.max(1,math.floor(d.max*.15)))-math.random(0,math.max(1,math.floor(d.max*.1)))))
   rows[#rows+1]=W.sql('UPDATE fo_market SET stock=?,demand=? WHERE town=? AND item=?',{s,demand,m.town,m.item})
  end end
  for _,t in ipairs(towns)do
@@ -100,7 +100,8 @@ function W.tick(now)
  -- One bounded strategic action per NPC faction, never a continuously spawned population.
  for _,g in ipairs(npcs)do
   local options={};for _,t in ipairs(towns)do if C.towns[t.id] then options[#options+1]=t end end
-  local t=options[math.random(#options)];local rival=leaders[t.id]
+  local preferred={};for _,t in ipairs(options)do if ((scores[t.id] or {})[g.id] or 0)>0 then preferred[#preferred+1]=t end end
+  local t=#preferred>0 and math.random(100)<=70 and preferred[math.random(#preferred)] or options[math.random(#options)];local rival=leaders[t.id]
   local own=(scores[t.id] or {})[g.id] or 0
   local relation=rival and rival.id~=g.id and W.relation(g.id,rival.id) or nil
   local leader=S("SELECT * FROM fo_nemeses WHERE gang_id=? AND state='active' ORDER BY rank_no DESC,leadership DESC LIMIT 1",{g.id})

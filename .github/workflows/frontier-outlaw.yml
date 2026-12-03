@@ -1,0 +1,24 @@
+name: Frontier Outlaw checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  outlaw:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4 mariadb-server
+      - working-directory: RDR2 RP/resources/[Frontier]
+        run: |
+          find frontier_outlaw frontier_inventory frontier_economy frontier_skills frontier_bank frontier_character -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          node --check frontier_outlaw/html/app.js
+          node --check frontier_character/html/app.js
+          cd frontier_outlaw && lua5.4 tests/rules.lua
+      - working-directory: RDR2 RP/resources/[Frontier]
+        run: |
+          sudo service mariadb start
+          sudo mariadb -e 'CREATE DATABASE outlaw_ci'
+          sudo mariadb outlaw_ci < frontier_outlaw/sql/001_outlaw.sql
+          sudo mariadb outlaw_ci < frontier_outlaw/sql/001_outlaw.sql
+          sudo mariadb outlaw_ci < frontier_outlaw/tests/schema.sql

@@ -555,7 +555,7 @@ local function tradeMove(owner, delivery, character, item, quantity, taking)
     if owner ~= 'frontier_trade' then return false, 'forbidden' end
     if not tradeUuid(delivery) or not Inventory.Id(character,64) or not Inventory.Id(item,48) or not Inventory.Int(quantity,1000) then return false,'invalid_request' end
     local definition=Inventory.items[item]
-    if not definition or not definition.transfer then return false,'invalid_item' end
+    if not definition or not definition.transfer or item:match('^outlaw_') then return false,'invalid_item' end
     local key=delivery..(taking and ':stock' or ':claim')
     local actor='resource:'..owner
     local fingerprint=json.encode({delivery,character,item,quantity,taking})

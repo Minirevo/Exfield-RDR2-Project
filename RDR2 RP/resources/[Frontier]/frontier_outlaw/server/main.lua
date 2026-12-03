@@ -54,7 +54,7 @@ local function wallet(src)
  local ok,a=eco:GetCharacterAccounts(src);check(ok and a.characterId==cid(src),'Cash account unavailable');return a.cash.id
 end
 local function order(src,town,kind,changes,delta,opts,extra)
- local who=cid(src);check(not active(who),'Finish or collect your existing operation first')
+ local who=check(cid(src),'Character unavailable');check(not active(who),'Finish or collect your existing operation first')
  opts=opts or {};local m=membership(who);local g=m and m.gang_id or ''
  local id=opts.id or W.uid();local now=os.time();local state=opts.wait and 'waiting' or delta<0 and 'debit' or #changes>0 and 'items' or delta>0 and 'credit' or 'finalize'
  local rows=extra or {}
@@ -153,14 +153,14 @@ local function view(src)
  local data={ticket=ticket,town=town or false,raid=raid or false,now=os.time(),towns=towns,townConfig=C.towns,gangs=gangs,influence=influence,relations=rel,nemeses=nem,member=m or false,fee=C.gangFee,ranks=C.ranks,police=police(),majorPolice=C.majorPolice,goods=C.goods,recipes=C.recipes,order=active(who) or false}
  -- Never reveal player identities or personal crime history to the general public.
  for _,g in ipairs(gangs)do if not m or g.id~=m.gang_id then g.leader=nil;g.treasury=nil end end
- data.history=Q("SELECT CASE WHEN gang_id LIKE 'f\\_%' THEN '' ELSE gang_id END AS gang_id,town,npc_id,kind,detail,created FROM fo_history ORDER BY id DESC LIMIT 80")
+ data.history=Q("SELECT CASE WHEN LEFT(gang_id,2)='f_' THEN '' ELSE gang_id END AS gang_id,town,npc_id,kind,detail,created FROM fo_history ORDER BY id DESC LIMIT 80")
  data.contracts=Q("SELECT id,gang_id,origin,destination,item,quantity,reward,state,expires,IF(actor=?,'self','') AS assigned FROM fo_contracts WHERE state='open' OR (actor=? AND state IN ('accepted','settling')) ORDER BY created DESC LIMIT 30",{who,who})
  data.invite=S('SELECT i.*,g.name FROM fo_invites i JOIN fo_gangs g ON g.id=i.gang_id WHERE i.character_id=? AND i.expires>?',{who,os.time()}) or false
  data.bounties=Q("SELECT * FROM fo_bounties WHERE state='open' ORDER BY created DESC LIMIT 30")
  if town then
   data.market=Q('SELECT * FROM fo_market WHERE town=? ORDER BY item',{town})
   for _,x in ipairs(data.market)do x.buy,x.sell=R.price(C.goods[x.item].price,tonumber(x.stock),tonumber(x.demand),C.goods[x.item].max)end
-  data.counts={};for item in pairs(C.goods)do local ok,n=inv:GetItemCount(src,item);data.counts[item]=ok and n or 0 end
+  data.counts={};local ok,box=inv:GetInventory(src);if ok then for _,v in pairs(box.slots or {})do if C.goods[v.item] then data.counts[v.item]=(data.counts[v.item] or 0)+v.quantity end end end
   data.nearby={}
   for _,p in pairs(core:GetPlayers())do if p.source~=src and near(p.source,position(src),4) then data.nearby[#data.nearby+1]={source=p.source,name=p.name}end end
  end
@@ -183,7 +183,7 @@ local function market(src,req,town,buy)
  collect(src)
 end
 local function createGang(src,req,town)
- check(not membership(cid(src)),'Already in a gang')
+ check(not membership(cid(src)) and not active(cid(src)),'Already in a gang or active operation')
  check(R.text(req.name,3,48),'Invalid gang name')
  check(({theft=true,arms=true,smuggling=true,forgery=true,bootlegging=true})[req.specialty],'Choose a specialty')
  check(tonumber(V("SELECT COUNT(*) FROM fo_gangs WHERE kind='player'"))<C.maxGangs,'Gang registry is full')
@@ -276,6 +276,11 @@ RegisterNetEvent(E..'action',function(ticket,req)
     check(target.character_id~=who and tonumber(target.rank_no)<4 and not active(target.character_id),'Cannot modify that member')
     if op=='kick' then U('DELETE FROM fo_members WHERE character_id=?',{target.character_id})
     else check(R.int(req.rank,1,3),'Invalid rank');U('UPDATE fo_members SET rank_no=? WHERE character_id=?',{req.rank,target.character_id})end
+   elseif op=='transferLeadership' then
+    local m=rank(who,4);check(m.kind=='player' and not active(who),'Finish outstanding operations first')
+    local t=check(S('SELECT * FROM fo_members WHERE character_id=? AND gang_id=? AND rank_no>=2 AND rank_no<4',{req.id,m.gang_id}),'Choose an established member')
+    check(not active(t.character_id),'Member has a pending operation')
+    W.tx({W.sql('UPDATE fo_members SET rank_no=3 WHERE character_id=?',{who}),W.sql('UPDATE fo_members SET rank_no=4 WHERE character_id=?',{t.character_id}),W.sql('UPDATE fo_gangs SET leader=? WHERE id=?',{t.character_id,m.gang_id})})
    elseif op=='leave' then
     local m=rank(who,1);check(tonumber(m.rank_no)<4 and not active(who),'Leader cannot abandon a gang; finish operations first')
     U('DELETE FROM fo_members WHERE character_id=?',{who})
@@ -325,7 +330,7 @@ RegisterNetEvent(E..'action',function(ticket,req)
      local a,b=R.feud(m.gang_id,r.id)
      W.tx({W.sql('UPDATE fo_gangs SET treasury=treasury-200 WHERE id=?',{m.gang_id}),W.sql('UPDATE fo_relations SET feud=GREATEST(0,CAST(feud AS SIGNED)-25),pact_until=?,updated=? WHERE gang_a=? AND gang_b=?',{os.time()+3600,os.time(),a,b})})
     elseif op=='bounty' then
-     check(r.kind=='npc' and tonumber(relation.feud)>=50,'Bounties target NPC rival organisations only')
+     check(r.kind=='npc' and tonumber(relation.feud)>=50 and m.kind=='player','Bounties target NPC rival organisations only')
      local n=check(R.int(req.amount,100,5000) and req.amount,'Invalid bounty');check(tonumber(m.treasury)>=n,'Insufficient treasury')
      check(not V("SELECT id FROM fo_bounties WHERE issuer=? AND target=? AND state='open'",{m.gang_id,r.id}),'Bounty already posted')
      W.tx({W.sql('UPDATE fo_gangs SET treasury=treasury-? WHERE id=?',{n,m.gang_id}),W.sql('INSERT INTO fo_bounties(id,issuer,target,amount,created) VALUES(?,?,?,?,?)',{W.uid(),m.gang_id,r.id,n,os.time()})})
