@@ -119,7 +119,7 @@ exports('CanAccessBox',function(src,id)
  if not ready or type(id)~='string' or not id:match('^bankbox_[a-f0-9]+$') or #id~=40 then return false end
  local who=cid(src);if not who then return false end
  local b=S("SELECT branch,paid_until FROM fbank_boxes WHERE id=? AND character_id=? AND state='active'",{id:sub(9),who})
- return b~=nil and tonumber(b.paid_until)>os.time() and nearby(src,b.branch)
+ return b~=nil and tonumber(b.paid_until)>os.time() and nearby(src,b.branch) and not threatened(b.branch)
 end)
 exports('CompanyHasLoan',function(id)
  if GetInvokingResource()~='frontier_business' then return true end

@@ -8,7 +8,8 @@ local function setFear(value)
  fear=value
  local sig=value and value.stage or ''
  if value and C.targets[value.town] and C.targets[value.town].kind=='bank' and sig=='complying' then sig='frightened' end
- if sig~=fearSignature then fearSignature=sig;SendNUIMessage({type='fearStage',stage=sig})end
+ local target=value and C.targets[value.town];local signature=(value and value.town or '')..':'..sig
+ if signature~=fearSignature then fearSignature=signature;SendNUIMessage({type='fearStage',stage=sig,kind=target and target.kind or 'general'})end
 end
 local function close()
  if ticket then TriggerServerEvent(E..'close',ticket)end
