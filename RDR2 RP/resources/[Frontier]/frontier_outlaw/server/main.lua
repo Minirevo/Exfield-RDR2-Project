@@ -416,13 +416,13 @@ MySQL.ready(function()
     local got,why=inv:RegisterItem(id,{name=d.name,description='Fictional underworld commodity; restricted trading.',category='Contraband',grams=d.grams,maxStack=math.max(10,d.max),metadata='{"contraband":true}',usable=false,store=true,transfer=true,drop=true})
     check(got,why)
    end
+   -- Fail only uncompleted robbery timers; preserve durable credit/finalization orders.
+   U("UPDATE fo_orders SET state='failed',active_actor=NULL WHERE kind='robbery' AND state='waiting'")
+   publishRaids()
    ready=true
   end)
   if not ok then print('[frontier_outlaw] Startup: '..tostring(e));Wait(5000)end
  end
- -- Unfinished timed raids never resume after a server/resource restart.
- U("UPDATE fo_orders SET state='failed',active_actor=NULL WHERE kind='robbery' AND state='waiting'")
- publishRaids()
  print('[frontier_outlaw] Ready')
  CreateThread(function()
   while true do Wait(1000);if ready and not busy and next(raids) then run(nil,function()
@@ -430,12 +430,15 @@ MySQL.ready(function()
    for town,a in pairs(raids)do
     local j=S('SELECT * FROM fo_orders WHERE id=?',{a.id})
     if not j or j.state~='waiting' then endRaid(town,a.id,j and j.state~='failed')
-    elseif a.disconnected or cid(a.src)~=a.actor or not capable(a.src) or not near(a.src,C.towns[town]) or a.major and police()<C.majorPolice then
-     finish(j,false,'Left the area, incapacitated, disconnected or law requirement lost')
-    elseif now>=tonumber(j.available_at) then
-     local ok,why=advance(j,a.src)
-     -- The completed waiting stage is durable; a pending credit is retried by the journal worker.
-     if j.state~='waiting' then endRaid(town,a.id,true);if not ok then tell(a.src,'Raid complete. Payment journal pending.')end end
+    else
+     local connected=not a.disconnected and cid(a.src)==a.actor
+     local step=R.raidStep(now,tonumber(j.available_at),connected,connected and near(a.src,C.towns[town]),connected and capable(a.src),not a.major or police()>=C.majorPolice)
+     if step=='abort' then finish(j,false,'Left the area, incapacitated, disconnected or law requirement lost')
+     elseif step=='complete' then
+      local ok,why=advance(j,a.src)
+      -- Payment is idempotent and can finish later if the database is temporarily unavailable.
+      if j.state~='waiting' then endRaid(town,a.id,true);if not ok then tell(a.src,'Raid complete. Payment journal pending.')end end
+     end
     end
    end
   end)end end

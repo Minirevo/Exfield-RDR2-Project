@@ -1,7 +1,7 @@
 local C=OutlawConfig
 local E='frontier_outlaw:'
 local opened,ticket=false,nil
-local raid,requested=nil,0
+local raid,requested=nil,-10000
 local function close()
  if ticket then TriggerServerEvent(E..'close',ticket)end
  opened=false;ticket=nil;SetNuiFocus(false,false);SetNuiFocusKeepInput(false);SendNUIMessage({type='close'})
@@ -11,6 +11,7 @@ RegisterCommand('outlaw',open,false)
 AddEventHandler('frontier_interaction:outlawContact',open)
 RegisterNetEvent(E..'view',function(data)
  if source~=65535 then return end
+ if raid then TriggerServerEvent(E..'close',data.ticket);return end
  if not opened and IsNuiFocused() then TriggerServerEvent(E..'close',data.ticket);return end
  opened=true;ticket=data.ticket;SetNuiFocus(true,true);SendNUIMessage({type='view',data=data})
 end)
@@ -62,9 +63,10 @@ CreateThread(function()
   if not raid and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
    for id,t in pairs(C.towns)do
     local live=GlobalState.frontierOutlawRaids or {}
+    local aiming=type(IsPlayerFreeAiming)=='function' and IsPlayerFreeAiming(PlayerId())
     if not live[id] and (p.x-t.x)^2+(p.y-t.y)^2+(p.z-t.z)^2<=C.reach^2 then
-     list[#list+1]={id='raid_minor_'..id,x=t.x,y=t.y,z=t.z,range=C.reach,label='Rob store',detail='Minor raid · no menu',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=false}}
-     list[#list+1]={id='raid_major_'..id,x=t.x,y=t.y,z=t.z,range=C.reach,label='Major store raid',detail='Established gang · sheriff required',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=true}}
+     list[#list+1]={id='raid_1_minor_'..id,priority=aiming and 1 or -1,x=t.x,y=t.y,z=t.z,range=C.reach,label='Rob store',detail='Minor raid · no menu',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=false}}
+     list[#list+1]={id='raid_2_major_'..id,priority=aiming and 0 or -2,x=t.x,y=t.y,z=t.z,range=C.reach,label='Major store raid',detail='Established gang · sheriff required',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=true}}
     end
     local c=t.contact;if (p.x-c.x)^2+(p.y-c.y)^2+(p.z-c.z)^2<=C.reach^2 then
     list[#list+1]={id=id,x=c.x,y=c.y,z=c.z,range=C.reach,label='Underworld contact',detail=t.name..' · black market',icon='person',event='frontier_interaction:outlawContact'}

@@ -12,6 +12,6 @@ function R.rank(targets,p,cam,forward)
    out[#out+1]={target=t,distance=dist,score=dist/math.max(1,t.range)*.65+(1-dot)*1.5}
   end
  end
- table.sort(out,function(a,b)if a.score==b.score then return a.target.key<b.target.key end;return a.score<b.score end)
+ table.sort(out,function(a,b)if a.score==b.score then local ap,bp=a.target.priority or 0,b.target.priority or 0;if ap~=bp then return ap>bp end;return a.target.key<b.target.key end;return a.score<b.score end)
  return out
 end

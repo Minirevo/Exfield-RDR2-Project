@@ -13,6 +13,11 @@ function R.feudLabel(n)return n>=90 and 'Leadership challenge' or n>=75 and 'Ope
 function R.standing(n)return n>=600 and 'Notorious' or n>=300 and 'Established' or n>=100 and 'Outlaw' or n>=25 and 'Known' or 'Unknown'end
 function R.protection(share,fame,heat)return share>=60 and fame>=100 and heat<75 end
 function R.policeAllowed(major,count,min)return not major or count>=min end
+function R.raidStep(now,deadline,connected,nearby,capable,law)
+ if not connected or not nearby or not capable or not law then return 'abort' end
+ if now>deadline+90 then return 'abort' end
+ return now>=deadline and 'complete' or 'wait'
+end
 function R.raidStatus(reserve,nextRaid,now)
  if nextRaid>now then return 'cooldown',nextRaid-now end
  if reserve<100 then return 'depleted',0 end

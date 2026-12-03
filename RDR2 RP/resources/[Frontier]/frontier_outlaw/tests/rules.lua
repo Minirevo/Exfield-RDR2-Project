@@ -16,3 +16,16 @@ assert(R.raidStatus(1200,0,100)=='available')
 local state,seconds=R.raidStatus(1200,160,100);assert(state=='cooldown' and seconds==60)
 assert(R.raidStatus(99,0,100)=='depleted')
 assert(R.npcRaidAmount(200,350,175)==25 and R.npcRaidAmount(100,350,175)==0 and R.npcRaidAmount(1200,350,175)==350)
+
+assert(R.raidStep(10,20,true,true,true,true)=='wait')
+assert(R.raidStep(20,20,true,true,true,true)=='complete')
+assert(R.raidStep(20,20,true,false,true,true)=='abort')
+assert(R.raidStep(20,20,false,true,true,true)=='abort')
+assert(R.raidStep(20,20,true,true,false,true)=='abort')
+assert(R.raidStep(20,20,true,true,true,false)=='abort')
+assert(R.raidStep(111,20,true,true,true,true)=='abort')
+dofile('../frontier_interaction/rules.lua')
+local function target(key,priority)return {key=key,x=0,y=0,z=0,range=5,priority=priority}end
+local pos={x=0,y=1,z=0};local forward={x=0,y=-1,z=0}
+local ranked=FrontierInteractionRules.rank({target('raid',-1),target('shop',0)},pos,pos,forward);assert(ranked[1].target.key=='shop')
+ranked=FrontierInteractionRules.rank({target('raid',1),target('shop',0)},pos,pos,forward);assert(ranked[1].target.key=='raid')

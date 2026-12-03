@@ -11,7 +11,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y lua5.4 mariadb-server
       - working-directory: RDR2 RP/resources/[Frontier]
         run: |
-          find frontier_outlaw frontier_inventory frontier_economy frontier_skills frontier_bank frontier_character -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          find frontier_outlaw frontier_inventory frontier_economy frontier_skills frontier_bank frontier_character frontier_shops frontier_interaction -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
           node --check frontier_outlaw/html/app.js
           node --check frontier_character/html/app.js
           cd frontier_outlaw && lua5.4 tests/rules.lua
