@@ -109,7 +109,7 @@ local function commitContainers(key, actor, fingerprint, routine, ...)
     local changes = {}
     local v3=false
     for _,c in ipairs({...}) do if c.bulk or c.commercial then v3=true end end
-    local delta=v3 or InventoryConfig.DeltaCommits~=false
+    local delta=v3 or (actor~='resource:frontier_sheriff' and InventoryConfig.DeltaCommits~=false)
     for _,container in ipairs({...}) do
         local before=originals[container]
         if not before or before.revision~=container.revision then delta=false;break end
@@ -227,6 +227,6 @@ function Inventory.CommitLogistics(key,fingerprint,...)
 end
 
 function Inventory.CommitSheriff(key,fingerprint,...)
- local count=select('#',...);if count<1 or count>4 then return false,'invalid_request' end
+ local count=select('#',...);if count<1 or count>8 then return false,'invalid_request' end
  return commitContainers(key,'resource:frontier_sheriff',fingerprint,'CALL frontier_inventory_logistics_commit_v1(?,?,?,?)',...)
 end

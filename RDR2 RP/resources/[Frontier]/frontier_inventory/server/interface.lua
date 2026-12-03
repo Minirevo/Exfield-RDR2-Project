@@ -1996,6 +1996,46 @@ trusted('SheriffInventory',function(resource,mode,src,dept,key,extra)
  local character=core:GetPlayerCharacterId(src)
  if not character or not Inventory.Id(character,64) then return false,'character' end
  if mode=='reset' then resetWeapon(src,'Law enforcement restraint or armoury return');clearEquipped(src);return true end
+ if mode=='dutyReady' or mode=='dutySwap' then
+  if inFlight[src] or Inventory.WeaponSessions[src] or Inventory.AmmoWrites[character] or Inventory.AmmoRecoveryBusy[character] or Inventory.AmmoRecovered[src]~=character then return false,'Holster weapons and wait for ammunition recovery' end
+  if mode=='dutyReady' then return true end
+  local found,j=Inventory.Db('single',"SELECT l.*,m.locker_id FROM fs_duty_loadouts l JOIN fs_members m ON m.character_id=l.character_id WHERE l.character_id=? AND l.department=? AND l.operation_id=? AND l.phase IN ('entering','leaving')",{character,dept,extra})
+  if not found or not j or key~='lawswap:'..j.operation_id then return false,'Invalid loadout journal' end
+  local actor='resource:frontier_sheriff';local fp=json.encode({'duty_swap',character,dept,j.operation_id,j.phase})
+  local verified,replay=Inventory.Replay(key,actor,fp);if not verified then return false,replay end;if replay then return true,key end
+  local changes={}
+  local definitions={{'p_','player',Config.Slots,Config.WeightGrams},{'e_','storage',4,10000},{'b_','storage',Config.BeltSlots,Config.BeltWeightGrams},{'r_','storage',200,100000000}}
+  for _,d in ipairs(definitions)do
+   local id=d[1]..character
+   local ok,live=Inventory.Load(id)
+   if not ok and live=='not_found' then
+    ok,live=Inventory.Ensure(id,d[2],d[3],d[4]);if ok then ok,live=Inventory.Load(id) end
+   end
+   if not ok then return false,live end
+   local stash='lawhold_'..d[1]..j.locker_id
+   local made,why=Inventory.Ensure(stash,'storage',live.slot_limit,live.weight_limit);if not made then return false,why end
+   local loaded,saved=Inventory.Load(stash);if not loaded then return false,saved end
+   for _,box in ipairs({live,saved})do for _,row in pairs(box.slots)do
+    local meta=json.decode(row.metadata);if meta.checkout then return false,'Ammunition recovery pending' end
+   end end
+   if j.phase=='entering' and tonumber(j.first_swap)==1 then
+    -- First-time migration: existing issued service gear stays in duty slots.
+    if next(saved.slots) then return false,'Unexpected existing loadout; administrator review required' end
+    for slot,row in pairs(live.slots)do if lawMeta(row)~=dept then saved.slots[slot]=row;live.slots[slot]=nil end end
+   else
+    live.slots,saved.slots=saved.slots,live.slots
+   end
+   changes[#changes+1]=live;changes[#changes+1]=saved
+  end
+  if core:GetPlayerCharacterId(src)~=character or Inventory.WeaponSessions[src] or Inventory.AmmoRecoveryBusy[character] or Inventory.AmmoWrites[character] then return false,'Character or inventory changed' end
+  local ok,why=Inventory.CommitSheriff(key,fp,table.unpack(changes))
+  if ok and core:GetPlayerCharacterId(src)==character then
+   clearEquipped(src);wheelViews[src]=nil
+   TriggerClientEvent(events..'weaponReset',src,'Duty loadout changed')
+   if views[src] then views[src]=nil;TriggerClientEvent(events..'close',src) end
+  end
+  return ok,why
+ end
  local fp=json.encode({'law',mode,character,dept,extra or false})
  local actor='resource:frontier_sheriff'
  local ok,replay=Inventory.Replay(key,actor,fp);if not ok then return false,replay end;if replay then return true,key end

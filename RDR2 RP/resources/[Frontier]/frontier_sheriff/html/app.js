@@ -21,8 +21,8 @@ function desk(p){
  const m=el('div',undefined,p,'metrics');metric(m,'Rank',rankName(data.duty?.rank||data.member?.rank_no));metric(m,'Duty status',data.duty?'On duty':'Off duty');
  if(data.department){metric(m,'Department treasury',money(data.balance));metric(m,'Salary / 10 min',money(data.ranks?.[data.duty?.rank||data.member?.rank_no]?.salary))}
  if(data.mode==='office'&&data.former)button(p,'Surrender former service gear',()=>send('surrenderGear'),false,'quiet');
- if(data.mode==='office'&&data.member){const a=card(p,'Duty counter','Service equipment is returned to the department locker when clocking out. Holster your weapons first.');
- button(a,data.duty?'End duty & return gear':'Enter duty',()=>send('duty'),!data.duty&&data.member.department!==data.site,'primary');if(!data.duty&&data.member.department===data.site)button(a,'Return issued gear',()=>send('surrenderGear'),false,'quiet')}
+ if(data.mode==='office'&&data.member){const a=card(p,'Duty counter','Personal satchel, equipment, toolbelt and ammunition are stored while on duty. Clocking out restores them exactly and saves the separate duty loadout. Holster your weapons first.');
+ button(a,data.duty?'End duty & return gear':'Enter duty',()=>send('duty'),!data.duty&&(data.member.department!==data.site||data.loadoutPending),'primary');if(!data.duty&&data.member.department===data.site)button(a,'Return issued gear',()=>send('surrenderGear'),false,'quiet')}
  if(data.duty){const a=card(p,'Active operations','All sheriff offices share criminal records.');const g=el('div',undefined,a,'row');button(g,'Case registry',()=>choose('cases'));button(g,'Field custody',()=>choose('field'));button(g,'Dispatch',()=>choose('dispatch'))}
  const c=card(p,'Report a crime','An on-duty officer receives your location and report.');const reason=field(c,'Description','','textarea');button(c,'Submit report',()=>{if(reason.value.trim().length<3)return;post('report',{description:reason.value}).catch(()=>{});reason.value=''},false,'primary');
 }

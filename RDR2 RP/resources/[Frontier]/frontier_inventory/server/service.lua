@@ -39,7 +39,7 @@ function Inventory.Session(source)
     if not Inventory.Id(id, 64) then return nil, 'character' end
     if Inventory.RecoveryEnforced and Inventory.AmmoRecovered[source]~=id then return nil,'not_ready' end
     if Inventory.restricted[source] then return nil, 'restricted' end
-    if Inventory.SheriffCheck('IsRestrained',source) then return nil,'restricted' end
+    if Inventory.SheriffCheck('IsRestrained',source) or Inventory.SheriffCheck('IsLoadoutTransition',source) then return nil,'restricted' end
     local position = Inventory.Position(source)
     if not position then return nil, 'character' end
     local health = GetEntityHealth(position.ped)
