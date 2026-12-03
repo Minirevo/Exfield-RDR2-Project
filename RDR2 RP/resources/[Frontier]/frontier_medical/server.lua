@@ -566,7 +566,7 @@ local function announce(call,except)
  for src in pairs(board.duty) do
   if src~=except and src~=call.source and responderReady(src) and GetPlayerRoutingBucket(src)==call.bucket then
    count=count+1
-   notify(src,('Emergency #%d: unconscious patient (ID %d). /medicaccept %d'):format(call.number,call.source,call.number))
+   notify(src,('Emergency #%d: unconscious patient (ID %d). Open /medicdesk or /medicaccept %d'):format(call.number,call.source,call.number))
   end
  end
  call.lastNotice=GetGameTimer()
@@ -621,7 +621,7 @@ dispatchClear=function(src)
 end
 dispatchTick=function()
  for src in pairs(board.duty) do
-  if board.duty[src]~=cid(src) or not medic(src) then board.duty[src]=nil end
+  if board.duty[src]~=cid(src) or not medic(src) then board.duty[src]=nil;H.dutyStation[src]=nil;H.dutySince[src]=nil end
  end
  for _,call in pairs(board.calls) do
   local v=downPatient(call.source)
@@ -656,17 +656,17 @@ local function setDuty(src,mode,station)
  if not medic(src) then return notify(src,'Medic licence or temporary medic access required.') end
  mode=mode or (board.duty[src] and 'off' or 'on')
  if mode=='off' then
-  board.duty[src]=nil;H.dutyStation[src]=nil
+  board.duty[src]=nil;H.dutyStation[src]=nil;H.dutySince[src]=nil
   for _,call in pairs(board.calls) do if call.responder==src then releaseCall(call,'medic off duty') end end
   notify(src,'You are off duty.');return true
  end
  if mode~='on' then return notify(src,'Usage: /medicduty on|off') end
  if not capable(src) then return notify(src,'You must be conscious to go on duty.') end
  if board.duty[src]==cid(src) then return true end
- board.duty[src]=cid(src);H.dutyStation[src]=station or 'field';notify(src,'You are on duty. Use /mediccalls to see open emergencies.')
+ board.duty[src]=cid(src);H.dutyStation[src]=station or 'field';H.dutySince[src]=os.time();notify(src,'You are on duty. Open /medicdesk for the emergency board.')
  for _,call in pairs(board.calls) do
   if not call.responder and call.bucket==GetPlayerRoutingBucket(src) and downPatient(call.source) then
-   notify(src,('Emergency #%d: unconscious patient (ID %d). /medicaccept %d'):format(call.number,call.source,call.number))
+   notify(src,('Emergency #%d: unconscious patient (ID %d). Open /medicdesk or /medicaccept %d'):format(call.number,call.source,call.number))
   end
  end
  return true
@@ -678,7 +678,7 @@ RegisterCommand('medicduty',function(src,args)
 end,false)
 RegisterCommand('mediccalls',function(src)
  if src<=0 then return end
- if not responderReady(src) then return notify(src,'Go on duty with /medicduty on first.') end
+ if not responderReady(src) then return notify(src,'Register for duty at a hospital first.') end
  local count=0
  for _,call in pairs(board.calls) do
   if call.bucket==GetPlayerRoutingBucket(src) and downPatient(call.source) then
@@ -687,10 +687,10 @@ RegisterCommand('mediccalls',function(src)
  end
  if count==0 then notify(src,'No active emergencies in your area.') end
 end,false)
-RegisterCommand('medicaccept',function(src,args)
+local function acceptCall(src,id)
  if src<=0 then return end
- if not responderReady(src) then return notify(src,'Go on duty with /medicduty on first.') end
- local number=tonumber(args[1]);local call=number and D.find(board,number)
+ if not responderReady(src) then return notify(src,'Register for duty at a hospital first.') end
+ local number=tonumber(id);local call=number and number%1==0 and number>0 and D.find(board,number)
  local v=call and downPatient(call.source)
  if not v or not D.same(call,v.id,v.state.life,GetPlayerRoutingBucket(call.source)) then return notify(src,'Emergency no longer available.') end
  local ok,why=D.claim(board,call,src,cid(src),GetPlayerRoutingBucket(src))
@@ -699,14 +699,17 @@ RegisterCommand('medicaccept',function(src,args)
  marker(src,call);notify(src,('Emergency #%d accepted. Patient marked on your map. Use /medical %d when nearby.'):format(call.number,call.source))
  TriggerClientEvent(E..'dispatchPatient',call.source,true,'A medic has accepted your emergency call.')
  notify(call.source,'A medic has accepted your emergency call.')
-end,false)
-RegisterCommand('medicrelease',function(src)
+ return true
+end
+RegisterCommand('medicaccept',function(src,args)acceptCall(src,args[1])end,false)
+local function releaseAssignedCall(src)
  if src<=0 then return end
  for _,call in pairs(board.calls) do
   if call.responder==src and call.responderId==cid(src) then releaseCall(call,'medic released the call');return end
  end
  notify(src,'You have no assigned emergency.')
-end,false)
+end
+RegisterCommand('medicrelease',releaseAssignedCall,false)
 local function clear(src)
  dispatchClear(src);H.clear(src)
  local o=operations[src]
@@ -722,7 +725,7 @@ AddEventHandler('playerDropped',function() clear(tonumber(source) or source) end
 AddEventHandler('frontier:playerUnloaded',function(p) clear(p.source) end)
 H.init({db=db,cid=cid,medic=medic,testing=testing,ace=ace,capable=capable,nearby=nearby,validView=validView,notify=notify,
  duty=function(src) return board.duty[src]~=nil and board.duty[src]==cid(src) and medic(src) end,setDuty=setDuty,
- snapshot=snapshot,legacy=legacy,position=position,views=views,working=working,board=board})
+ snapshot=snapshot,legacy=legacy,position=position,views=views,working=working,board=board,responderReady=responderReady,acceptCall=acceptCall,releaseCall=releaseAssignedCall})
 MySQL.ready(function()
  while not ready do
   ready=db('query','SELECT character_id FROM frontier_medical_state LIMIT 0')~=nil and db('query','SELECT request_key FROM frontier_medical_treatments LIMIT 0')~=nil and db('query','SELECT request_key FROM frontier_medical_operations LIMIT 0')~=nil and H.schema()

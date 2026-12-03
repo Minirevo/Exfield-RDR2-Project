@@ -58,8 +58,9 @@ local function close()
 end
 RegisterNetEvent(E..'notice',function(msg)
  if source~=65535 or type(msg)~='string' then return end
- TriggerEvent('chat:addMessage',{args={'Medical',msg}});print('[frontier_medical] '..msg)
- if opened then SendNUIMessage({type='notice',message=msg}) end
+ if opened or hospitalTicket then SendNUIMessage({type='notice',message=msg})
+ elseif GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Medical',msg)
+ else TriggerEvent('chat:addMessage',{args={'Medical',msg}}) end
 end)
 RegisterNetEvent(E..'state',function(v)
  if source~=65535 or not playing() or type(v)~='table' then return end
@@ -170,6 +171,7 @@ local function hospitalOpen(mode,station)
  TriggerServerEvent(E..'hospitalOpen',mode,station)
 end
 RegisterCommand('medicalbills',function() hospitalOpen('patient') end,false)
+RegisterCommand('medicdesk',function() hospitalOpen('field') end,false)
 RegisterCommand('medicalreports',function() hospitalOpen('police') end,false)
 RegisterNetEvent(E..'hospitalView',function(d)
  if source~=65535 or not playing() or opened or not state or state.down or state.dead or type(d)~='table' or type(d.ticket)~='string' then return end
@@ -195,9 +197,8 @@ RegisterNUICallback('hospitalAction',function(d,cb)
 end)
 RegisterNUICallback('hospitalDispatch',function(d,cb)
  if hospitalTicket and type(d)=='table' then
-  if d.action=='release' then ExecuteCommand('medicrelease')
-  elseif d.action=='accept' and type(d.number)=='number' and d.number%1==0 and d.number>0 then ExecuteCommand('medicaccept '..d.number) end
-  TriggerServerEvent(E..'hospitalAction',hospitalTicket,'refresh')
+  if d.action=='release' then TriggerServerEvent(E..'hospitalAction',hospitalTicket,'releaseCall')
+  elseif d.action=='accept' and type(d.number)=='number' and d.number%1==0 and d.number>0 then TriggerServerEvent(E..'hospitalAction',hospitalTicket,'acceptCall',d.number) end
  end
  cb({ok=true})
 end)
@@ -246,7 +247,7 @@ CreateThread(function()
     if distance<=HC.spawnDistance^2 then
      if not peds[id] then spawnClerk(id,st) end
      if distance<=HC.reach^2 and not opened and not hospitalTicket and state and not state.down and not state.dead then
-      list[#list+1]={id=id,x=st.x,y=st.y,z=st.z,range=HC.reach,label=st.name,detail='Hospital services',icon='medical',event='frontier_interaction:hospital',data={id=id}}
+      list[#list+1]={id=id,x=st.x,y=st.y,z=st.z,range=HC.reach,label=st.name,detail='Duty desk · equipment · records',icon='medical',event='frontier_interaction:hospital',data={id=id}}
      end
     else deleteClerk(id) end
    end

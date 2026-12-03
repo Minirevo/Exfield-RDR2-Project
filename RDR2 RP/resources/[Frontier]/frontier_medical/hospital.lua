@@ -1,5 +1,5 @@
 -- Hospital service uses the same durable account/receipt APIs as the rest of Frontier.
-FrontierHospital={dutyStation={}}
+FrontierHospital={dutyStation={},dutySince={}}
 local H,C,R=FrontierHospital,FrontierHospitalConfig,FrontierHospitalRules
 local core,eco,inv=exports.frontier_core,exports.frontier_economy,exports.frontier_inventory
 local E='frontier_medical:'
@@ -30,6 +30,7 @@ end
 local function allowed(src,v)
  if not ready or A.legacy() or not A.capable(src) or A.cid(src)~=v.actor then return false end
  if v.mode=='station' then return A.medic(src) and nearStation(src,v.station) end
+ if v.mode=='field' then return A.medic(src) and A.duty(src) end
  if v.mode=='police' then return isPolice(src) end
  return v.mode=='patient'
 end
@@ -229,8 +230,9 @@ local function invoiceDetail(src,v,id)
 end
 local function view(src,v,search,before)
  if sessions[src]~=v or not allowed(src,v) then return end
- local rows,more=invoiceRows(v,search,before)
- local payload={ticket=v.ticket,mode=v.mode,station=v.station,name=v.mode=='station' and C.stations[v.station].name or v.mode=='police' and 'Medical debt reports' or 'My medical invoices',invoices=rows,more=more}
+ local rows,more={},false
+ if v.mode~='field' then rows,more=invoiceRows(v,search,before) end
+ local payload={ticket=v.ticket,mode=v.mode,station=v.station,name=v.mode=='station' and C.stations[v.station].name or v.mode=='field' and 'Medical field desk' or v.mode=='police' and 'Medical debt reports' or 'My medical invoices',invoices=rows,more=more}
  if v.mode=='station' then
   payload.duty=A.duty(src)==true;payload.supplies=C.supplies;payload.kits=C.kits;payload.owned={}
   payload.unbilled=query('query',[[SELECT MIN(request_key) AS charge_key,MIN(patient_name) AS patient_name,life,COUNT(*) AS count,SUM(price_minor) AS amount_minor,MIN(created_at) AS created_at
@@ -240,8 +242,22 @@ local function view(src,v,search,before)
   local ok2,history=eco:GetAccountTransactions(account,30);if ok2 then payload.ledger=history end
   payload.orders=query('query',[[SELECT id,doctor_name,hospital,amount_minor,status,created_at,items_json,debit_receipt FROM frontier_medical_supply_orders ORDER BY created_at DESC,id DESC LIMIT 40]]) or {}
   payload.pending=query('scalar',"SELECT COUNT(*) FROM frontier_medical_supply_orders WHERE doctor=? AND status IN ('pending','paid')",{v.actor})
-  payload.calls={}
-  for _,call in pairs(A.board.calls) do if call.bucket==GetPlayerRoutingBucket(src) then payload.calls[#payload.calls+1]={number=call.number,patient=call.source,assigned=call.responder~=nil,mine=call.responder==src} end end
+ end
+ if v.mode=='station' or v.mode=='field' then
+  payload.duty=A.duty(src)==true;payload.dutySince=H.dutySince[src];payload.dutyStation=C.stations[H.dutyStation[src]] and C.stations[H.dutyStation[src]].name or 'Field service'
+  payload.now=os.time();payload.calls={};payload.availableMedics=0
+  local pos=A.position(src)
+  for other in pairs(A.board.duty)do if A.responderReady(other) and GetPlayerRoutingBucket(other)==GetPlayerRoutingBucket(src) then payload.availableMedics=payload.availableMedics+1 end end
+  -- Call identities and locations are visible only to registered responders.
+  if payload.duty then
+   for _,call in pairs(A.board.calls)do
+    if call.bucket==GetPlayerRoutingBucket(src) then
+     local distance=pos and call.pos and math.floor(math.sqrt((pos.x-call.pos.x)^2+(pos.y-call.pos.y)^2+(pos.z-call.pos.z)^2)) or nil
+     payload.calls[#payload.calls+1]={number=call.number,patient=call.source,assigned=call.responder~=nil,mine=call.responder==src,distance=distance}
+    end
+   end
+   table.sort(payload.calls,function(a,b)if a.mine~=b.mine then return a.mine end;if a.assigned~=b.assigned then return not a.assigned end;return a.number<b.number end)
+  end
  end
  if sessions[src]==v and allowed(src,v) then TriggerClientEvent(E..'hospitalView',src,payload) end
 end
@@ -255,13 +271,13 @@ local function run(src,fn)
  if characterLocks[actor]==lock then characterLocks[actor]=nil end
  if not ok then print('[frontier_medical] Hospital request failed: '..tostring(err));A.notify(src,'Hospital request could not be confirmed. Refresh before retrying.') end
 end
-function H.clear(src) sessions[src]=nil;locks[src]=nil;last[src]=nil;H.dutyStation[src]=nil end
+function H.clear(src) sessions[src]=nil;locks[src]=nil;last[src]=nil;H.dutyStation[src]=nil;H.dutySince[src]=nil end
 function H.isOpen(src) local v=sessions[src];return v and allowed(src,v) or false end
 function H.init(context)
  A=context
  RegisterNetEvent(E..'hospitalOpen',function(mode,station)
   local src=source
-  if mode~='station' and mode~='patient' and mode~='police' then return end
+  if mode~='station' and mode~='field' and mode~='patient' and mode~='police' then return end
   run(src,function()
    local v={actor=A.cid(src),mode=mode,station=type(station)=='string' and station or nil}
    if not v.actor or not allowed(src,v) or A.views[src] or A.working[src] then return A.notify(src,'Hospital access unavailable.') end
@@ -280,8 +296,12 @@ function H.init(context)
   if not v or v.ticket~=ticket or not allowed(src,v) then return end
   run(src,function()
    if sessions[src]~=v or not allowed(src,v) then return end
+   if v.mode=='field' and action~='refresh' and action~='acceptCall' and action~='releaseCall' then return end
    if action=='detail' then return invoiceDetail(src,v,id)
-   elseif action=='duty' and v.mode=='station' then A.setDuty(src,A.duty(src) and 'off' or 'on',v.station)
+   elseif action=='dutyOn' and v.mode=='station' then A.setDuty(src,'on',v.station)
+   elseif action=='dutyOff' and v.mode=='station' then A.setDuty(src,'off',v.station)
+   elseif action=='acceptCall' and (v.mode=='station' or v.mode=='field') and A.duty(src) then A.acceptCall(src,id)
+   elseif action=='releaseCall' and (v.mode=='station' or v.mode=='field') and A.duty(src) then A.releaseCall(src)
    elseif (action=='kit' or action=='item') and v.mode=='station' then order(src,v,action,type(id)=='string' and id or '',count)
    elseif action=='collect' and v.mode=='station' then collect(src,v)
    elseif (action=='issueFromCharge' or action=='waiveFromCharge') and v.mode=='station' and A.duty(src) and not A.testing(src) then
