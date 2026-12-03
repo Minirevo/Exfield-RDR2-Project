@@ -7,3 +7,5 @@ Apply sql/001_bank.sql with FXServer stopped, after existing economy/business/in
 - Admin: add_ace group.admin frontier.bank.admin allow; bankappoint <server ID> <branch> <1 clerk|2 manager>; bankdismiss <server ID>. Salaries $0.50/$0.80 each 10 real minutes while on duty at branch. NPC self-service is always available, regardless of staffing. Managers cannot approve their own or affiliated-company applications. No direct account balance editing.
 - No robbery, physical cash vault or outlaw integration.
 - Live checks: two clients verify offline FN transfer, same-account rejection, remote action denial, company permissions, loan approval/replay, partial/full repayment, safe box isolation and expiry, NPC/marker positioning and focus handoff. No native RedM testing performed by CI.
+
+CI includes an actual economy procedure test for deposits, transfers, loan credit, repayment and rent, with repeated request keys to check exactly-once balances. It does not simulate RedM clients or validate every permission pathway.

@@ -229,6 +229,7 @@ MySQL.ready(function()
   for _,j in ipairs(Q("SELECT id FROM fbank_payments WHERE state='pending' ORDER BY created LIMIT 30"))do settle(j.id)end
   if now>=nextLate then
    nextLate=now+60
+   U([[UPDATE fbank_loans l JOIN fb_companies c ON c.id=l.owner_id SET l.state='cancelled',l.active_account=NULL WHERE l.owner_type='business' AND l.state='review' AND c.status<>'active']])
    U([[UPDATE fbank_loans SET late=1 WHERE state='active' AND late=0 AND paid<LEAST(total,FLOOR(GREATEST(0,CAST(? AS SIGNED)-CAST(started AS SIGNED))/86400)*installment)]],{now})
   end
   for src,d in pairs(duty)do

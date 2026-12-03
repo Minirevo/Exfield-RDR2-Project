@@ -20,5 +20,7 @@ jobs:
           sudo service mariadb start
           sudo mariadb -e 'CREATE DATABASE bank_ci'
           sudo mariadb bank_ci < frontier_economy/sql/migrations/001_create_economy_tables.sql
+          sudo mariadb bank_ci < frontier_economy/sql/migrations/002_create_economy_routine.sql
           sudo mariadb bank_ci < frontier_bank/sql/001_bank.sql
           sudo mariadb bank_ci < frontier_bank/sql/001_bank.sql
+          sudo mariadb bank_ci < frontier_bank/tests/journal.sql
