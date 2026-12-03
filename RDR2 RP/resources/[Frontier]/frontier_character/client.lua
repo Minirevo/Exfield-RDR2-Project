@@ -19,7 +19,7 @@ local actions={
  medicalbills={resource='frontier_medical',command='medicalbills',closeRoute='hospitalClose'},
  lawbills={resource='frontier_sheriff',command='lawbills'},
  sheriff={resource='frontier_sheriff',command='sheriff'},
- bank={resource='frontier_economy',command='frontier_bank',closeRoute='bankClose'},
+ bank={resource='frontier_bank',command='bank'},
 }
 local pages={character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,settings=true}
 local function send(d)SendNUIMessage(d)end

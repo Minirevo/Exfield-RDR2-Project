@@ -276,7 +276,8 @@ RegisterNetEvent(Bank.Event .. 'request', function(viewId, request, ticket, acti
             local ok, value = Economy.GetCharacterTransactions(playerSource, data)
             result = ok and { ok = true, history = historyRows(value) } or errorResult(value)
         elseif validCounter(sequence) and (action == 'deposit' or action == 'withdraw' or action == 'transfer') then
-            result = mutate(playerSource, view, action, sequence, data)
+            -- The legacy terminal is read-only. Physical bank branches own money movement.
+            result = {ok=false,message='Visit a Frontier National Bank branch to move money.'}
         else
             result = errorResult('invalid_request')
         end

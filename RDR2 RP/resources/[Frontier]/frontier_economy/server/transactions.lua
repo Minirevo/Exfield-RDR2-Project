@@ -82,7 +82,7 @@ function Economy.Apply(actor, kind, debitId, creditId, amount, options)
 
     if actor ~= 'trade:escrow' and actor ~= 'market:commerce' then
         -- Company accounts are not generic resource wallets. Business and the verified Trade escrow adapter are the only writers.
-        if actor ~= 'resource:frontier_business' and actor ~= 'transport:journal' then
+        if actor ~= 'resource:frontier_business' and actor ~= 'transport:journal' and actor ~= 'bank:journal' then
             local checked,company=Economy.Db('scalar',"SELECT COUNT(*) FROM frontier_economy_accounts WHERE id IN (?,?) AND owner_type='business'",{debitId,creditId})
             if not checked then return false,company end
             if tonumber(company)~=0 then return false,'forbidden' end
@@ -326,4 +326,29 @@ Economy.Export('SheriffPayment',function(resource,id)
  elseif j.kind=='bounty' and treasury(a) and personal(b,'bank') then kind='transfer'
  else return false,'invalid_account' end
  return Economy.Apply('sheriff:journal',kind,debit,credit,tonumber(j.amount),{key='law:'..id,reason='Sheriff '..j.kind,reference=id})
+end)
+
+-- Only durable bank orders may debit/credit customer or business accounts.
+Economy.Export('BankPayment',function(resource,id)
+ if resource~='frontier_bank' or type(id)~='string' or #id~=32 or not id:match('^[a-f0-9]+$') then return false,'forbidden' end
+ local ok,j=Economy.Db('single',"SELECT * FROM fbank_payments WHERE id=? AND state='pending'",{id})
+ if not ok or not j then return false,'invalid_order' end
+ local a,b=tonumber(j.debit_id),tonumber(j.credit_id)
+ local found,rows=Economy.Db('query',"SELECT id,owner_type,owner_id,account_type FROM frontier_economy_accounts WHERE id IN (?,?) AND currency='USD'",{a,b})
+ if not found then return false,rows end
+ local debit,credit
+ for _,row in ipairs(rows)do if tonumber(row.id)==a then debit=row end;if tonumber(row.id)==b then credit=row end end
+ local function own(x,typ)return x and x.owner_type=='character' and x.owner_id==j.actor and x.account_type==typ end
+ local function bank(x)return x and x.account_type=='bank' and (x.owner_type=='character' or x.owner_type=='business') end
+ local function borrower(x)return bank(x) and x.owner_type==j.owner_type and x.owner_id==j.owner_id end
+ local kind
+ if j.kind=='deposit' and own(debit,'cash') and borrower(credit) then kind='transfer'
+ elseif j.kind=='withdraw' and borrower(debit) and own(credit,'cash') then kind='transfer'
+ elseif j.kind=='transfer' and borrower(debit) and bank(credit) then kind='transfer'
+ elseif j.kind=='loan' and a==0 and borrower(credit) then kind='credit'
+ elseif j.kind=='repay' and borrower(debit) and b==0 then kind='debit'
+ elseif j.kind=='rent' and own(debit,'bank') and b==0 then kind='debit'
+ elseif j.kind=='salary' and a==0 and own(credit,'cash') then kind='credit'
+ else return false,'invalid_account' end
+ return Economy.Apply('bank:journal',kind,a,b,tonumber(j.amount),{key='fbank:'..id,reason=j.reason,reference=j.reference_id})
 end)

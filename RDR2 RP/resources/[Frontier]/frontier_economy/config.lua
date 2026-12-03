@@ -4,6 +4,7 @@ EconomyConfig = {
         frontier_hud = true,
         frontier_medical = true,
         frontier_sheriff = true,
+        frontier_bank = true,
         frontier_jobs = true,
         frontier_shops = true,
         frontier_horses = true,

@@ -933,6 +933,11 @@ end
 
 -- Final liquidation is restartable at every state transition. Never delete a paid customer purchase.
 liquidate=function(b,t)
+ -- Never distribute/close a company account while a bank loan is unsettled.
+ if GetResourceState('frontier_bank')=='started' then
+  local ok,bound=pcall(function()return exports.frontier_bank:CompanyHasLoan(b.id)end)
+  if not ok or bound then return false end
+ end
  tx({sql('DELETE FROM fb_employees WHERE company_id=?',{b.id}),sql("UPDATE fb_licenses SET active=0 WHERE owner_type='company' AND owner_id=? AND active=1",{b.id}),sql('DELETE FROM fb_invites WHERE company_id=?',{b.id}),sql("UPDATE fb_proposals SET status='expired' WHERE company_id=? AND status='open'",{b.id})})
  local expired=tonumber(b.liquidate_until)<=t
  local drained=exports.frontier_trade:DrainBusiness(b.id,expired)
@@ -1243,4 +1248,16 @@ exports('MarketSpecialtySeller',function(id,category,fid)
  if not f or f.owner_type~='company' or f.owner_id~=id or f.kind~=(category=='commodity' and 'counter' or 'storage') then return nil end
  local p=validFixture(f);if not p then return nil end
  return {bank=account(b),name=b.name,x=p.x,y=p.y,z=p.z}
+end)
+
+-- Banking uses the existing company permission model, not a second ownership list.
+exports('BankCompanies',function(who)
+ if GetInvokingResource()~='frontier_bank' or not ready then return {} end
+ local out={}
+ for _,b in ipairs(Q([[SELECT DISTINCT c.* FROM fb_companies c LEFT JOIN fb_shares s ON s.company_id=c.id LEFT JOIN fb_employees e ON e.company_id=c.id WHERE (s.character_id=? OR e.character_id=?) AND c.status IN ('active','liquidating')]],{who,who}))do
+  local owner=isOwner(b.id,who)~=nil
+  local finance=allowed(b,who,'finance') or owner
+  if finance then out[#out+1]={id=b.id,name=b.name,account=account(b),status=b.status,deposit=allowed(b,who,'deposit') or owner,withdraw=allowed(b,who,'withdraw') or owner,borrow=b.status=='active' and owner,repay=owner or allowed(b,who,'finance')} end
+ end
+ return out
 end)
