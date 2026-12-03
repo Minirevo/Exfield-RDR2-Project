@@ -1,0 +1,82 @@
+'use strict';
+const $=id=>document.getElementById(id), rows=x=>Array.isArray(x)?x:Object.values(x||{}), money=n=>'$'+(Number(n||0)/100).toFixed(2), date=n=>new Date(Number(n)*1000).toLocaleString();
+let data,tab='desk',busy=false,timer,selectedCase=null,searchData=null,fieldTarget='',draft={};
+function el(tag,t,p,c){const n=document.createElement(tag);if(t!==undefined&&t!==null)n.textContent=String(t);if(c)n.className=c;if(p)p.append(n);return n}
+function button(p,t,fn,off=false,c=''){const b=el('button',t,p,c);b.type='button';b.disabled=busy||off;b.onclick=fn;return b}
+function post(route,d={}){return fetch('https://'+GetParentResourceName()+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(r=>r.json())}
+function send(op,detail={}){if(busy)return;busy=true;$('status').textContent='Processing…';render();clearTimeout(timer);timer=setTimeout(()=>{busy=false;$('status').textContent='No confirmation. Refresh before retrying.';render()},12000);post('action',{op,...detail}).then(r=>{if(!r.ok){busy=false;render()}}).catch(()=>{busy=false;render()})}
+function heading(p,t,d){el('div','FRONTIER LAW',p,'eyebrow');el('h2',t,p);if(d)el('p',d,p,'muted')}
+function card(p,t,d){const a=el('article',undefined,p,'card');if(t)el('h3',t,a);if(d)el('p',d,a,'muted');return a}
+function field(p,t,v='',type='text'){const l=el('label',t,p),n=el(type==='textarea'?'textarea':'input',undefined,l);if(type!=='textarea')n.type=type;n.value=v;return n}
+function select(p,t,opts,v){const l=el('label',t,p),n=el('select',undefined,l);for(const [id,label] of opts)el('option',label,n).value=String(id);if(opts.some(x=>String(x[0])===String(v)))n.value=String(v);return n}
+function metric(p,label,v){const a=el('div',undefined,p,'metric');el('small',label,a);el('strong',v,a)}
+function table(p,headers,records){const t=el('table',undefined,p,'table'),head=el('tr',undefined,t);for(const h of headers)el('th',h,head);for(const record of records){const r=el('tr',undefined,t);for(const value of record){const c=el('td',undefined,r);if(typeof value==='function')value(c);else c.textContent=value??''}}return t}
+function rank(){return Number(data.duty?.rank||0)}
+function rankName(n){return data.ranks?.[n]?.name||'Civilian'}
+function caseOptions(){return [['','Select case'],...rows(data.cases).filter(c=>c.status==='open').map(c=>[c.id,c.title+' · '+(c.suspect_name||'Unidentified')])]}
+function nearOptions(){return [['','Select nearby character'],...rows(data.nearby).map(p=>[p.source,p.name+' (#'+p.source+')'])]}
+function empty(p,t){el('div',t,p,'empty')}
+function desk(p){
+ heading(p,data.mode==='field'?'Field operations':'Department desk','Duty, pay, public services and operational status.');
+ const m=el('div',undefined,p,'metrics');metric(m,'Rank',rankName(data.duty?.rank||data.member?.rank_no));metric(m,'Duty status',data.duty?'On duty':'Off duty');
+ if(data.department){metric(m,'Department treasury',money(data.balance));metric(m,'Salary / 10 min',money(data.ranks?.[data.duty?.rank||data.member?.rank_no]?.salary))}
+ if(data.mode==='office'&&data.member){const a=card(p,'Duty counter','Service equipment is returned to the department locker when clocking out. Holster your weapons first.');
+ button(a,data.duty?'End duty & return gear':'Enter duty',()=>send('duty'),!data.duty&&data.member.department!==data.site,'primary')}
+ if(data.duty){const a=card(p,'Active operations','All sheriff offices share criminal records.');const g=el('div',undefined,a,'row');button(g,'Case registry',()=>choose('cases'));button(g,'Field custody',()=>choose('field'));button(g,'Dispatch',()=>choose('dispatch'))}
+ const c=card(p,'Report a crime','An on-duty officer receives your location and report.');const reason=field(c,'Description','','textarea');button(c,'Submit report',()=>{if(reason.value.trim().length<3)return;post('report',{description:reason.value}).catch(()=>{});reason.value=''},false,'primary');
+}
+function armoury(p){heading(p,'Department armoury','Purchases use department funds. Returned equipment retains its existing instances.');
+ const m=el('div',undefined,p,'metrics');metric(m,'Treasury',money(data.balance));metric(m,'Hourly spending limit',money(data.ranks?.[rank()]?.limit));
+ const r=el('div',undefined,p,'row');button(r,'Retrieve stored service gear',()=>send('retrieveGear'),!data.duty,'primary');button(r,'Collect paid order',()=>send('collect'),!data.duty);
+ el('h3','Prepared loadouts',p);const kits=el('div',undefined,p,'grid');
+ for(const [id,k] of Object.entries(data.kits||{})){const a=card(kits,k.label);let cost=0;for(const [item,count] of Object.entries(k.items)){const def=data.supplies[item];if(!def)continue;const q=Math.max(0,Math.min(count,def.max-(data.owned?.[item]||0)));cost+=q*def.price;el('p',def.label+' × '+count,a,'muted')}el('div',money(cost)+' · missing equipment',a,'price');button(a,'Purchase loadout',()=>send('supply',{kind:'kit',id}),rank()<k.rank||cost<=0,'primary')}
+ el('h3','Individual supplies',p);const grid=el('div',undefined,p,'grid');for(const [id,s] of Object.entries(data.supplies||{})){const a=card(grid,s.label,money(s.price)+' each · '+(data.owned?.[id]||0)+' issued / '+s.max);const n=field(a,'Quantity',Math.min(1,Math.max(0,s.max-(data.owned?.[id]||0))),'number');n.min='1';n.max=String(s.max);button(a,'Purchase',()=>send('supply',{kind:'item',id,count:Number(n.value)}),rank()<s.rank||(data.owned?.[id]||0)>=s.max)}
+ if(rows(data.orders).length){el('h3','Supply order history',p);table(p,['Date','Amount','Status','Receipt'],rows(data.orders).map(o=>[date(o.created),money(o.amount),o.state,o.id.slice(0,8)]))}
+}
+function cases(p){heading(p,'Criminal case registry','Record reports and evidence; unidentified suspects may be assigned later.');
+ const create=card(p,'Open case');const l=el('div',undefined,create,'inline'),title=field(l,'Case title'),t=select(l,'Suspect (optional)',nearOptions());const desc=field(create,'Description','','textarea');button(create,'Create case',()=>send('case',{title:title.value,description:desc.value,target:t.value?Number(t.value):undefined}),false,'primary');
+ const all=rows(data.cases);if(!all.length)return empty(p,'No criminal cases recorded.');
+ if(!all.some(c=>c.id===selectedCase))selectedCase=all[0].id;
+ const layout=el('div',undefined,p,'split'),list=el('aside',undefined,layout,'list');for(const c of all){const b=button(list,c.title,()=>{selectedCase=c.id;render()},false,c.id===selectedCase?'selected':'');el('small',(c.suspect_name||'Unidentified')+' · '+c.status,b)}
+ const c=all.find(c=>c.id===selectedCase),a=card(layout,c.title);el('div',c.status,a,'pill');el('p',(c.suspect_name||'Unidentified')+' · '+c.department+' · '+date(c.created),a,'muted');el('p',c.description,a);el('small','Case '+c.id,a);
+ if(c.status==='open'){
+  if(!c.suspect){const who=select(a,'Identify nearby suspect',nearOptions());button(a,'Assign suspect',()=>send('assignSuspect',{case:c.id,target:Number(who.value)}),!rows(data.nearby).length)}
+  const note=field(a,'Add investigation note','','textarea');button(a,'Save note',()=>send('note',{case:c.id,description:note.value}));
+  if(c.suspect&&rank()>=2){el('hr',undefined,a);el('h3','Issue fine',a);const rr=el('div',undefined,a,'inline'),amount=field(rr,'Amount ($)','5','number'),why=field(rr,'Reason');button(a,'Issue payment request',()=>send('fine',{case:c.id,amount:Math.round(Number(amount.value)*100),reason:why.value}),false,'primary')}
+  if(c.suspect&&rank()===4){el('hr',undefined,a);el('h3','Warrant',a);const rr=el('div',undefined,a,'inline'),kind=select(rr,'Type',[['arrest','Arrest'],['search','Search']]),reason=field(rr,'Reason'),bounty=field(rr,'Advertised bounty ($)','0','number');button(a,'Issue warrant',()=>send('warrant',{case:c.id,kind:kind.value,reason:reason.value,bounty:Math.round(Number(bounty.value)*100)}),false,'primary')}
+  if(rank()===4)button(a,'Close case',()=>send('closeCase',{case:c.id}),false,'quiet');
+ }
+ el('hr',undefined,a);el('h3','Investigation notes',a);for(const n of rows(data.notes).filter(n=>n.case_id===c.id)){const r=el('div',undefined,a,'record');el('small',date(n.created),r);el('p',n.body,r)}
+ el('h3','Evidence',a);const evidence=rows(data.evidence).filter(x=>x.case_id===c.id);if(evidence.length)table(a,['Item','Qty','Reason','Status'],evidence.map(e=>[e.item_id,e.quantity,e.reason,e.state]));else el('p','No evidence registered.',a,'muted');
+}
+function fieldOps(p){
+ heading(p,'Field custody','Select a nearby character and a recorded case. Bring detained suspects to an office before sentencing.');
+ const a=card(p,'Detention & escort');const who=select(a,'Nearby character',nearOptions(),fieldTarget);who.onchange=()=>fieldTarget=who.value;const c=select(a,'Case',caseOptions(),selectedCase);
+ const act=(op,extra={})=>{fieldTarget=who.value;selectedCase=c.value||selectedCase;send(op,{target:Number(who.value),case:c.value,...extra})};
+ const r=el('div',undefined,a,'row');button(r,'Handcuff',()=>act('cuff'),!rows(data.nearby).length,'primary');button(r,'Release cuffs',()=>act('uncuff'));button(r,'Toggle escort',()=>act('escort'));button(r,'Search inventory',()=>act('search'),rank()<2);
+ if(rank()>=2){const g=el('div',undefined,a,'inline'),mins=field(g,'Sentence (real online minutes)','10','number'),why=field(g,'Sentencing reason');mins.min='1';mins.max='90';button(a,'Commit to prison',()=>act('jail',{minutes:Number(mins.value),reason:why.value}),false,'danger')}
+ if(searchData){const x=card(p,'Search results · #'+searchData.target,'Select an item, quantity and reason. Evidence is moved, not deleted. Refresh search after a change.');
+ const reason=field(x,'Reason for confiscation');table(x,['Item','Location','Qty','Action'],rows(searchData.rows).map(e=>[e.name,e.container==='p'?'Satchel':e.container==='e'?'Equipment':'Toolbelt',e.quantity,td=>{const q=field(td,'Amount',1,'number');q.min='1';q.max=String(e.quantity);button(td,'Confiscate',()=>send('seize',{target:searchData.target,container:e.container,slot:e.slot,item:e.item,instance:e.instance,revision:e.revision,quantity:Number(q.value),reason:reason.value}),!!e.department||rank()<2,'danger')}]))}
+ el('h3','Custody register',p);const cs=rows(data.custody);if(cs.length)table(p,['Case','Status','Remaining','Action'],cs.map(c=>[rows(data.cases).find(x=>x.id===c.case_id)?.suspect_name||c.suspect,c.status,c.status==='jailed'?Math.ceil(c.remaining/60)+' min':'Temporary detention',td=>{if(rank()===4)button(td,'Release',()=>send('pardon',{id:c.suspect}),false,'quiet')} ]));else empty(p,'No active custody records.')
+}
+function warrants(p){heading(p,'Wanted board','Active warrants are shared between departments. Bounties are advertised for the future outlaw/bounty system.');
+ const w=rows(data.warrants||data.wanted);if(!w.length)return empty(p,'No warrants recorded.');
+ for(const o of w){const a=card(p,o.suspect_name,o.department+' · '+o.kind+' · '+(o.status||'active'));el('p',o.reason,a);if(Number(o.bounty)>0)el('div','Advertised bounty '+money(o.bounty),a,'price');if(rank()===4&&o.status==='active')button(a,'Cancel warrant',()=>send('cancelWarrant',{id:o.id}),false,'quiet')}
+}
+function fines(p){heading(p,'Fines & receipts','Fines are paid from your bank into the issuing department treasury. Outstanding fines remain on record.');
+ const own=rows(data.fines);if(!own.length)empty(p,'No personal fines.');for(const f of own){const a=card(p,money(f.amount)+' · '+f.reason,f.department+' · Issued by '+f.officer_name+' · '+date(f.created));el('div',f.status==='pending'&&f.due_at<data.now?'Overdue':f.status,a,'pill');if(f.status==='pending')button(a,'Pay from bank',()=>send('pay',{id:f.id}),false,'primary');if(f.paid_at)el('p','Paid '+date(f.paid_at)+' · '+f.id,a,'muted')}
+ if(data.issuedFines){el('h3','Department fine register',p);table(p,['Suspect','Reason','Amount','Status','Action'],rows(data.issuedFines).map(f=>[f.suspect_name,f.reason,money(f.amount),f.status,td=>{if(rank()===4&&f.status==='pending')button(td,'Cancel',()=>send('cancelFine',{id:f.id}),false,'quiet')}]))}
+}
+function staff(p){heading(p,'Personnel registry','Sheriffs recruit and promote staff at their own office. An officer must be off duty before dismissal.');
+ const a=card(p,'Appoint officer');const who=select(a,'Nearby character',nearOptions()),r=select(a,'Rank',[[1,'Recruit'],[2,'Deputy'],[3,'Senior Deputy']]);button(a,'Appoint / change rank',()=>send('hire',{target:Number(who.value),rank:Number(r.value)}),rank()!==4||!rows(data.nearby).length,'primary');
+ table(p,['Name','Rank','Status','Action'],rows(data.staff).map(m=>[m.name,rankName(m.rank_no),Number(m.active)?'Active':'Dismissed',td=>{if(rank()===4&&Number(m.rank_no)<4&&Number(m.active))button(td,'Dismiss',()=>send('dismiss',{id:m.character_id}),false,'danger')}]))
+}
+function dispatch(p){heading(p,'Dispatch board','Reports contain the reported location and description, not a magically identified perpetrator.');
+ const calls=rows(data.dispatch);if(!calls.length)return empty(p,'No current calls.');for(const c of calls){const a=card(p,c.category+' · '+c.status,date(c.created));el('p',c.description,a);if(c.status==='open')button(a,'Accept & mark location',()=>send('dispatchAccept',{id:c.id}),false,'primary');else if(c.responder===data.duty?.id)button(a,'Close call',()=>send('dispatchClose',{id:c.id}),false,'quiet')}
+}
+function pages(){let a=[['desk','Desk'],['fines','Fines'],['warrants','Wanted board']];if(data.mode==='bills')return a.slice(1);if(data.duty){if(data.mode==='office'&&data.site===data.department)a.splice(1,0,['armoury','Armoury']);a.splice(1,0,['cases','Cases'],['field','Custody'],['dispatch','Dispatch']);if(data.mode==='office'&&data.site===data.department&&rank()===4)a.push(['staff','Personnel'])}return a}
+function choose(next){if(!busy){tab=next;render()}}
+function render(){if(!data)return;$('title').textContent=data.name;$('duty').textContent=data.duty?'ON DUTY · '+rankName(data.duty.rank):data.member?'OFF DUTY':'CIVILIAN';$('balance').replaceChildren();if(data.department){el('small','TREASURY',$('balance'));el('strong',money(data.balance),$('balance'))}const nav=$('tabs');nav.replaceChildren();const a=pages();if(!a.some(x=>x[0]===tab))tab=a[0][0];for(const [id,label] of a)button(nav,label,()=>choose(id),false,id===tab?'active':'');const p=$('content');p.replaceChildren();({desk,armoury,cases,field:fieldOps,warrants,fines,staff,dispatch})[tab](p)}
+function close(){document.body.hidden=true;data=null;busy=false;searchData=null;clearTimeout(timer);post('close').catch(()=>{})}
+$('close').onclick=close;$('refresh').onclick=()=>send('refresh');document.addEventListener('keydown',e=>{if(e.key==='Escape'&&data)close()});
+window.addEventListener('message',e=>{const m=e.data;if(m.type==='view'){if(!data){tab=m.data.mode==='bills'?'fines':m.data.mode==='field'?'field':'desk';selectedCase=null;searchData=null}data=m.data;busy=false;clearTimeout(timer);document.body.hidden=false;render()}else if(m.type==='notice'){$('status').textContent=m.message;busy=false;clearTimeout(timer);render()}else if(m.type==='search'){searchData=m;tab='field';busy=false;clearTimeout(timer);render()}else if(m.type==='close'){document.body.hidden=true;data=null;busy=false;clearTimeout(timer)}});

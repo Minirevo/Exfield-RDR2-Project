@@ -1,0 +1,10 @@
+dofile('config.lua');dofile('rules.lua')
+local R=SheriffRules
+assert(not R.can(1,'fine') and R.can(2,'fine') and not R.can(3,'warrant') and R.can(4,'warrant'))
+assert(not R.plan(1,'item','weapon_pump',1,{}))
+local lines,cost=R.plan(1,'kit','patrol',1,{weapon_cattleman=1,law_badge=1,ammo_revolver=30})
+assert(#lines==2 and cost==148)
+assert(R.tick(60,200)==50 and R.tick(2,5)==0)
+assert(not R.text('bad\nreason',100) and R.text('Valid reason',100))
+assert(SheriffConfig.salarySeconds==600)
+print('Sheriff permissions, supply limits and custody rules passed')
