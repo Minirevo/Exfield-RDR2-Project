@@ -205,7 +205,7 @@ RegisterNetEvent(E..'action',function(ticket,req)
   if op=='refresh' then return sendView(src,v.mode,v.site) end
   if op=='pay' then payFine(src,req.id);return sendView(src,v.mode,v.site) end
   if op=='surrenderGear' then
-   check(v.mode=='office' and capable(src),'Office required');local m=check(S('SELECT * FROM fs_members WHERE character_id=?',{v.actor}),'No service record');check(m.department==v.site and not officer(src),'Return to your former department off duty');local ok,why=inv:SheriffInventory('return',src,m.department,'lawret:'..uid(),m.locker_id);check(ok,why);notify(src,'Service gear secured');return sendView(src,v.mode,v.site)
+   check(v.mode=='office' and capable(src),'Office required');local m=check(S('SELECT * FROM fs_members WHERE character_id=?',{v.actor}),'No service record');check(m.department==v.site and not officer(src) and not loadouts[v.actor],'Return to your former department off duty; wait for any loadout recovery');local ok,why=inv:SheriffInventory('return',src,m.department,'lawret:'..uid(),m.locker_id);check(ok,why);notify(src,'Service gear secured');return sendView(src,v.mode,v.site)
   end
   if op=='duty' then
    check(v.mode=='office' and capable(src),'Office required')

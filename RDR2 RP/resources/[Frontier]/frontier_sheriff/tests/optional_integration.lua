@@ -19,4 +19,8 @@ exports.frontier_sheriff={IsRestrained=function()return true end}
 local id,reason=Inventory.Session(1);assert(id==nil and reason=='restricted','active custody still restricts inventory')
 exports.frontier_sheriff.IsRestrained=function()return false end
 assert(Inventory.Session(1)=='test_character','released character must regain inventory')
-print('Optional sheriff integration passed (stopped, missing export, active custody, released)')
+exports.frontier_sheriff.IsLoadoutTransition=function()return true end
+local id,reason=Inventory.Session(1);assert(id==nil and reason=='restricted','pending loadout must prevent inventory access')
+exports.frontier_sheriff.IsLoadoutTransition=function()return false end
+assert(Inventory.Session(1)=='test_character')
+print('Optional sheriff integration passed (stopped, missing export, active custody, released, loadout transition)')
