@@ -3,7 +3,16 @@ local E='frontier_shops:'
 local opened,ticket,requested=false,nil,nil
 local peds,attempts,markers={},{},{}
 local reacting={}
-local function raided(id)local a=GlobalState.frontierOutlawRaids or {};return a[id=='stdenis' and 'saintdenis' or id]==true end
+local function townId(id)return id=='stdenis' and 'saintdenis' or id end
+local function raided(id)local a=GlobalState.frontierOutlawRaids or {};return a[townId(id)]==true end
+local function intimidated(id)local a=GlobalState.frontierOutlawThreats or {};return a[townId(id)]==true end
+-- Client-local ped handle; callers must never send this handle as authoritative network identity.
+exports('GetIntimidationTarget',function(town)
+ if GetInvokingResource()~='frontier_outlaw' then return nil end
+ local id=town=='saintdenis' and 'stdenis' or town
+ local site=C.sites[id];local ped=peds[id]
+ if site and site.kind=='general' and ped and DoesEntityExist(ped) then return ped end
+end)
 local function close()
  if ticket then TriggerServerEvent(E..'close',ticket) end
  opened=false;ticket=nil;requested=nil;SetNuiFocus(false,false);SendNUIMessage({type='close'})
@@ -15,7 +24,7 @@ local function near()
 end
 local function open()
  if opened then return end
- local id=near();if id and raided(id) then return end;if not id then if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Shop',tostring('Visit a shop counter.')) else TriggerEvent('chat:addMessage',{args={'Shop','Visit a shop counter.'}}) end;return end
+ local id=near();if id and (raided(id) or intimidated(id)) then return end;if not id then if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Shop',tostring('Visit a shop counter.')) else TriggerEvent('chat:addMessage',{args={'Shop','Visit a shop counter.'}}) end;return end
  requested=GetGameTimer();TriggerServerEvent(E..'open',id)
 end
 RegisterCommand('shop',open,false)
@@ -43,7 +52,7 @@ CreateThread(function()
   local list={}
   if not opened and LocalPlayer.state.IsInSession and not IsNuiFocused() and (not requested or GetGameTimer()-requested>1500) then
    local id=near();local p=id and C.sites[id]
-   if p and not raided(id) then list[1]={id=id,x=p.x,y=p.y,z=p.z,range=C.reach,label=p.name,detail='Browse shop',icon='shop',event='frontier_interaction:shop'} end
+   if p and not raided(id) and not intimidated(id) then list[1]={id=id,x=p.x,y=p.y,z=p.z,range=C.reach,label=p.name,detail='Browse shop',icon='shop',event='frontier_interaction:shop'} end
   end
   exports.frontier_interaction:Publish(list);Wait(200)
  end
@@ -93,13 +102,14 @@ CreateThread(function()
  while true do
   for id,ped in pairs(peds)do
    if DoesEntityExist(ped) then
-    local active=raided(id)
+    local active=raided(id) or intimidated(id)
     if active and not reacting[id] then
      reacting[id]=true
      if opened and near()==id then close()end
      -- Local cosmetic reaction only; no native task is authoritative.
      pcall(ClearPedTasks,ped)
-     if type(TaskHandsUp)=='function' then pcall(TaskHandsUp,ped,-1,0,-1,true)end
+     local ok=false;if type(TaskHandsUp)=='function' then ok=pcall(TaskHandsUp,ped,-1,0,-1,true)end
+     if not ok then pcall(Citizen.InvokeNative,0xF2EAB31979A7F910,ped,-1,0,-1,true)end
     elseif not active and reacting[id] then
      reacting[id]=nil;pcall(ClearPedTasks,ped);pcall(TaskStandStill,ped,-1)
     end

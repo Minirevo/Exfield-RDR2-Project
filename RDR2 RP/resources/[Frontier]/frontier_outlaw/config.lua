@@ -1,7 +1,12 @@
 OutlawConfig={
  reach=5, gangFee=5000, maxGangs=24,maxMembers=12, maxTreasury=100000,
  tickSeconds=900, protectionSeconds=3600, protectionMin=60, protectionFame=100,
- robberySeconds=35, robberyCooldown=1800, npcRaidCooldown=1800, npcReserveFloor=175, majorPolice=1,
+ robberySeconds=8, majorRobberySeconds=15, robberyCooldown=1800, npcRaidCooldown=1800, npcReserveFloor=175, majorPolice=1,
+ intimidation={sampleMs=500,expiryMs=3000,shotCooldownMs=2000,aimGain=11,shotGain=24,decay=7,profiles={
+  valentine={label='Ordinary',threshold=65},rhodes={label='Nervous',threshold=55},strawberry={label='Cautious',threshold=70},
+  blackwater={label='Brave',threshold=85},saintdenis={label='Cautious',threshold=75},vanhorn={label='Brave',threshold=85},
+  armadillo={label='Nervous',threshold=55},tumbleweed={label='Ordinary',threshold=65}
+ }},
  -- All positions are in-game locations; contact counters are provisional.
  towns={
  valentine={name='Valentine',x=-324.628,y=803.9818,z=116.88,contact={x=-335.77,y=762.88,z=116.54},reserve=1200,region='New Hanover'},

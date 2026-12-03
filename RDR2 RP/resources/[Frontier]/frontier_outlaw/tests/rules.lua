@@ -29,3 +29,13 @@ local function target(key,priority)return {key=key,x=0,y=0,z=0,range=5,priority=
 local pos={x=0,y=1,z=0};local forward={x=0,y=-1,z=0}
 local ranked=FrontierInteractionRules.rank({target('raid',-1),target('shop',0)},pos,pos,forward);assert(ranked[1].target.key=='shop')
 ranked=FrontierInteractionRules.rank({target('raid',1),target('shop',0)},pos,pos,forward);assert(ranked[1].target.key=='raid')
+
+local settings=OutlawConfig.intimidation
+assert(R.fearStep(0,true,false,settings)==11)
+assert(R.fearStep(90,true,true,settings)==100)
+assert(R.fearStep(3,false,false,settings)==0)
+assert(R.fearStage(65,65)=='complying' and R.fearStage(40,65)=='frightened')
+assert(not R.canDemand(64,65,100,3000,true))
+assert(not R.canDemand(80,65,3001,3000,true))
+assert(not R.canDemand(80,65,100,3000,false))
+assert(R.canDemand(80,65,100,3000,true))

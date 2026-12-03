@@ -2,6 +2,7 @@ local C=OutlawConfig
 local E='frontier_outlaw:'
 local opened,ticket=false,nil
 local raid,requested=nil,-10000
+local fear=nil
 local function close()
  if ticket then TriggerServerEvent(E..'close',ticket)end
  opened=false;ticket=nil;SetNuiFocus(false,false);SetNuiFocusKeepInput(false);SendNUIMessage({type='close'})
@@ -27,12 +28,17 @@ RegisterNUICallback('action',function(d,cb)
 end)
 AddEventHandler('frontier_interaction:outlawRaid',function(d)
  if raid or opened or IsNuiFocused() or not LocalPlayer.state.IsInSession or GetGameTimer()-requested<1500 then return end
- if type(d)~='table' or not C.towns[d.town] then return end
+ if type(d)~='table' or not C.towns[d.town] or not fear or fear.town~=d.town or fear.stage~='complying' then return end
  requested=GetGameTimer();TriggerServerEvent(E..'startRaid',d.town,d.major==true)
+end)
+RegisterNetEvent(E..'fear',function(d)
+ if source~=65535 or type(d)~='table' then return end
+ fear=d.fear>0 and d or nil
 end)
 RegisterNetEvent(E..'raidStart',function(d)
  if source~=65535 or type(d)~='table' then return end
  if opened then close()end
+ fear=nil
  raid={id=d.id,ends=GetGameTimer()+d.duration*1000,duration=d.duration,name=d.name,major=d.major}
  SendNUIMessage({type='raidStart',data=d})
 end)
@@ -63,16 +69,54 @@ CreateThread(function()
   if not raid and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
    for id,t in pairs(C.towns)do
     local live=GlobalState.frontierOutlawRaids or {}
-    local aiming=type(IsPlayerFreeAiming)=='function' and IsPlayerFreeAiming(PlayerId())
-    if not live[id] and (p.x-t.x)^2+(p.y-t.y)^2+(p.z-t.z)^2<=C.reach^2 then
-     list[#list+1]={id='raid_1_minor_'..id,priority=aiming and 1 or -1,x=t.x,y=t.y,z=t.z,range=C.reach,label='Rob store',detail='Minor raid · no menu',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=false}}
-     list[#list+1]={id='raid_2_major_'..id,priority=aiming and 0 or -2,x=t.x,y=t.y,z=t.z,range=C.reach,label='Major store raid',detail='Established gang · sheriff required',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=true}}
+    if not live[id] and fear and fear.town==id and fear.stage=='complying' and (p.x-t.x)^2+(p.y-t.y)^2+(p.z-t.z)^2<=C.reach^2 then
+     list[#list+1]={id='raid_1_minor_'..id,priority=1,x=t.x,y=t.y,z=t.z,range=C.reach,label='Demand money',detail='Shopkeeper is complying',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=false}}
+     list[#list+1]={id='raid_2_major_'..id,priority=-1,x=t.x,y=t.y,z=t.z,range=C.reach,label='Demand larger payout',detail='Established gang · sheriff required',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=true}}
     end
     local c=t.contact;if (p.x-c.x)^2+(p.y-c.y)^2+(p.z-c.z)^2<=C.reach^2 then
     list[#list+1]={id=id,x=c.x,y=c.y,z=c.z,range=C.reach,label='Underworld contact',detail=t.name..' · black market',icon='person',event='frontier_interaction:outlawContact'}
    end end
   elseif opened and not LocalPlayer.state.IsInSession then close()end
   exports.frontier_interaction:Publish(list);Wait(300)
+ end
+end)
+-- Keep native polling local and only at a streamed managed shop NPC.
+local function aimingAt(ped)
+ if type(IsPlayerFreeAimingAtEntity)=='function' then
+  local ok,res=pcall(IsPlayerFreeAimingAtEntity,PlayerId(),ped)
+  if ok then return res==true or res==1 end
+ end
+ local ok,res=pcall(Citizen.InvokeNative,0x8C67C11C68713D25,PlayerId(),ped,Citizen.ResultAsInteger())
+ return ok and (res==true or res==1)
+end
+local function nearestStore()
+ local pos=GetEntityCoords(PlayerPedId())
+ for id,t in pairs(C.towns)do if (pos.x-t.x)^2+(pos.y-t.y)^2+(pos.z-t.z)^2<=C.reach^2 then return id end end
+end
+CreateThread(function()
+ local town,ped,lastFind,lastSent,shot,wasShooting=nil,nil,-10000,-10000,false,false
+ while true do
+  local now=GetGameTimer()
+  if raid or opened or IsNuiFocused() or not LocalPlayer.state.IsInSession or GetResourceState('frontier_shops')~='started' then
+   town=nil;ped=nil;shot=false;wasShooting=false;fear=nil;Wait(250)
+  else
+   if now-lastFind>=250 then
+    lastFind=now
+    local nextTown=nearestStore()
+    if nextTown~=town then fear=nil;shot=false;wasShooting=false;town=nextTown end
+    ped=nil
+    if town then local ok,target=pcall(function()return exports.frontier_shops:GetIntimidationTarget(town)end);if ok then ped=target end end
+   end
+   if town and ped and DoesEntityExist(ped) then
+    local aiming=aimingAt(ped)
+    local shooting=type(IsPedShooting)=='function' and IsPedShooting(PlayerPedId())
+    if shooting and not wasShooting then shot=true end;wasShooting=shooting==true or shooting==1
+    if now-lastSent>=C.intimidation.sampleMs and (aiming or shot or fear) then
+     lastSent=now;TriggerServerEvent(E..'intimidate',town,aiming,shot);shot=false
+    end
+    Wait(0)
+   else fear=nil;shot=false;wasShooting=false;Wait(150)end
+  end
  end
 end)
 AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then close()end end)

@@ -31,3 +31,19 @@ function R.npc(name,surname,trait,rank,random)
  random=random or math.random
  return {name=name..' '..surname,trait=trait,rank=rank,combat=random(35,90),leadership=random(35,90),loyalty=random(30,95),ambition=random(30,95),grudge=0}
 end
+
+-- Generic fear progression for managed NPCs. Server timestamps, not client durations.
+function R.fearStep(fear,aim,shot,settings)
+ local delta=(aim and settings.aimGain or 0)+(shot and settings.shotGain or 0)
+ if delta==0 then delta=-settings.decay end
+ return R.clamp(fear+delta,0,100)
+end
+function R.fearStage(fear,threshold)
+ if fear>=threshold then return 'complying' end
+ if fear>=math.ceil(threshold*.55) then return 'frightened' end
+ if fear>0 then return 'nervous' end
+ return 'calm'
+end
+function R.canDemand(fear,threshold,age,expiry,armed)
+ return armed==true and age>=0 and age<=expiry and fear>=threshold
+end

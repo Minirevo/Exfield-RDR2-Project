@@ -1202,6 +1202,12 @@ local function activeRow(src,id,e,b,slot)
   loaded=active and s.rounds or rounds,quick=WR.count(e,def.ammo,3,4),bag=WR.count(b,def.ammo,1,b.slot_limit),
   equipped=active==true,condition=m.condition or 100}
 end
+-- Underworld uses the existing checked-out firearm session, never a client-provided weapon hash.
+exports('HasIntimidationWeapon',function(src)
+ if GetInvokingResource()~='frontier_outlaw' then return false end
+ local s=Inventory.WeaponSessions[src]
+ return s~=nil and not s.releasing and lease(src,s.token)==s and WR.models[s.item]~=nil
+end)
 -- Read-only HUD refresh, only for a currently leased weapon; no new client RPC.
 exports('GetHudWeaponReserve',function(src)
  if GetInvokingResource()~='frontier_hud' then return nil end

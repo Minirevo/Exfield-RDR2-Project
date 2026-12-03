@@ -5,6 +5,28 @@ local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scal
 local ready,busy=false,false
 local views,last={},{}
 local raids={} -- in-memory live sessions; financial orders remain durable
+local threats,threatLast={},{}
+local I=C.intimidation
+local threatSignature=''
+local function publishThreats()
+ local public={}
+ for _,v in pairs(threats)do
+  local stage=R.fearStage(v.fear,v.threshold)
+  if stage=='frightened' or stage=='complying' then public[v.town]=true end
+ end
+ local ids={};for id in pairs(public)do ids[#ids+1]=id end;table.sort(ids)
+ local sig=table.concat(ids,':')
+ if sig~=threatSignature then threatSignature=sig;GlobalState.frontierOutlawThreats=public end
+end
+local function clearThreat(src)
+ local v=threats[src];if not v then return end
+ threats[src]=nil;publishThreats()
+ TriggerClientEvent(E..'fear',src,{town=v.town,fear=0,stage='calm',threshold=v.threshold})
+end
+local function armed(src)
+ local ok,yes=pcall(function()return inv:HasIntimidationWeapon(src)end)
+ return ok and yes==true
+end
 local function publishRaids()
  local public={};for town in pairs(raids)do public[town]=true end
  GlobalState.frontierOutlawRaids=public
@@ -210,6 +232,8 @@ local function createGang(src,req,town)
 end
 local function robbery(src,req)
  local town=check(shop(src),'Approach a general store');check(req.town==town,'Move to the selected store');check(not raids[town],'Store is already being robbed');local t=check(S('SELECT * FROM fo_towns WHERE id=?',{town}),'Town unavailable')
+ local threat=threats[src]
+ check(threat and threat.actor==cid(src) and threat.town==town and R.canDemand(threat.fear,threat.threshold,GetGameTimer()-threat.seen,I.expiryMs,armed(src)),'The shopkeeper is not intimidated yet.')
  local now=os.time();local status,seconds=R.raidStatus(tonumber(t.reserve),tonumber(t.next_robbery),now)
  check(status~='cooldown',('Store recovering after player raid. Try again in %d min %02d sec.'):format(math.floor(seconds/60),seconds%60))
  check(status~='depleted',('Local reserve too low ($%.2f); at least $1.00 needed. Restocks every 15 minutes.'):format(tonumber(t.reserve)/100))
@@ -218,13 +242,14 @@ local function robbery(src,req)
  local m=membership(cid(src));check(not major or m and tonumber(m.fame)>=100,'Major raids require an established gang')
  local amount=math.min(tonumber(t.reserve),major and 650 or 175)
  local rows={W.sql('UPDATE fo_towns SET reserve=reserve-?,next_robbery=?,last_robber=?,heat=LEAST(100,heat+?) WHERE id=?',{amount,now+C.robberyCooldown,m and m.gang_id or '',major and 18 or 7,town})}
- local duration=C.robberySeconds+(major and 20 or 0)
+ local duration=major and C.majorRobberySeconds or C.robberySeconds
  local id=order(src,town,'robbery',{},amount,{wait=duration,target=major and 'major' or 'minor',fame=major and 14 or 5,skill='thievery',xp=major and 20 or 8},rows)
  raids[town]={id=id,src=src,actor=cid(src),major=major,ends=os.time()+duration}
  publishRaids()
+ clearThreat(src)
  TriggerClientEvent(E..'raidStart',src,{id=id,town=town,name=C.towns[town].name,duration=duration,major=major})
  W.dispatch(town,'Witness reports a '..(major and 'major' or 'minor')..' store robbery in '..C.towns[town].name..'.')
- tell(src,'Store raid started. Stay near the counter. Payment is automatic.')
+ tell(src,'The shopkeeper is handing over the money. Stay nearby.')
 end
 local function resolveChallenge(src,m,rival,town,id)
  local relation=W.relation(m.gang_id,rival.id);check(tonumber(relation.feud)>=90,'Feud is not high enough')
@@ -386,6 +411,27 @@ RegisterNetEvent(E..'action',function(ticket,req)
   if cid(src)==who then view(src)end
  end)
 end)
+-- Samples are UX observations from the local shop NPC. They are never proof of a hit or a payout.
+RegisterNetEvent(E..'intimidate',function(town,aim,shot)
+ local src=source
+ if not ready or type(town)~='string' or not C.towns[town] or type(aim)~='boolean' or type(shot)~='boolean' then return end
+ local now=GetGameTimer()
+ if threatLast[src] and now-threatLast[src]<I.sampleMs-40 then return end
+ threatLast[src]=now
+ local who=cid(src)
+ if not who or raids[town] or shop(src)~=town or not capable(src) or not armed(src) then clearThreat(src);return end
+ local v=threats[src];local profile=I.profiles[town] or {label='Ordinary',threshold=65}
+ if not v or v.actor~=who or v.town~=town or now-v.seen>I.expiryMs then
+  if not aim and not shot then clearThreat(src);return end
+  v={actor=who,town=town,fear=0,threshold=profile.threshold,seen=now,lastShot=now-I.shotCooldownMs}
+ end
+ local shotAccepted=shot and now-v.lastShot>=I.shotCooldownMs
+ if shotAccepted then v.lastShot=now end
+ v.fear=R.fearStep(v.fear,aim,shotAccepted,I);v.seen=now
+ if v.fear==0 then clearThreat(src);return end
+ threats[src]=v;publishThreats()
+ TriggerClientEvent(E..'fear',src,{town=town,fear=v.fear,threshold=v.threshold,stage=R.fearStage(v.fear,v.threshold)})
+end)
 RegisterNetEvent(E..'startRaid',function(town,major)
  local src=source;run(src,function()
   check(type(town)=='string' and C.towns[town] and type(major)=='boolean','Invalid store')
@@ -400,11 +446,11 @@ RegisterNetEvent(E..'cancelRaid',function(id)
  end)
 end)
 local function disconnect(src)
- views[src]=nil;last[src]=nil
+ views[src]=nil;last[src]=nil;threatLast[src]=nil;clearThreat(src)
  for _,a in pairs(raids)do if a.src==src then a.disconnected=true end end
 end
 AddEventHandler('onResourceStop',function(resource)
- if resource==GetCurrentResourceName() then GlobalState.frontierOutlawRaids={} end
+ if resource==GetCurrentResourceName() then GlobalState.frontierOutlawRaids={};GlobalState.frontierOutlawThreats={} end
 end)
 AddEventHandler('playerDropped',function()disconnect(source)end)
 AddEventHandler('frontier:playerUnloaded',function(p)disconnect(p.source)end)
@@ -418,12 +464,17 @@ MySQL.ready(function()
    end
    -- Fail only uncompleted robbery timers; preserve durable credit/finalization orders.
    U("UPDATE fo_orders SET state='failed',active_actor=NULL WHERE kind='robbery' AND state='waiting'")
-   publishRaids()
+   publishRaids();GlobalState.frontierOutlawThreats={}
    ready=true
   end)
   if not ok then print('[frontier_outlaw] Startup: '..tostring(e));Wait(5000)end
  end
  print('[frontier_outlaw] Ready')
+ CreateThread(function()
+  while true do Wait(500);local now=GetGameTimer()
+   for src,v in pairs(threats)do if now-v.seen>I.expiryMs or cid(src)~=v.actor or shop(src)~=v.town then clearThreat(src)end end
+  end
+ end)
  CreateThread(function()
   while true do Wait(1000);if ready and not busy and next(raids) then run(nil,function()
    local now=os.time()
