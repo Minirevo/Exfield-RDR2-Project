@@ -16,6 +16,8 @@ EconomyConfig = {
 		frontier_trade = true,
 	},
 
+    -- Legacy banking is read-only when physical bank branches are enabled.
+    PhysicalBanking = true,
     AdminPermission = 'frontier.economy.admin',
     AdminCreditCommand = 'frontier_gutschrift',
     BalanceCommand = 'frontier_kontostand',

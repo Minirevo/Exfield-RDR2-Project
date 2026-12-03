@@ -65,8 +65,8 @@ function vault(p){
 }
 function staff(p){
  heading(p,'Staff desk','Clerks serve customers; managers may review larger commercial applications. Salaries are paid every ten minutes on duty.');
- const a=card(p,data.staff?.rank_no===2?'Branch manager':'Bank clerk',data.staff?.branch);button(a,data.duty?'End duty':'Enter duty',()=>send('duty'),!data.branch||data.branch!==data.staff?.branch,'primary');
- if(data.applications){el('h3','Pending applications',p);for(const l of rows(data.applications)){const a=card(p,l.applicant_name,l.owner_type+' · '+l.owner_id);el('p',l.reason,a);el('div',money(l.principal)+' → '+money(l.total),a,'price');el('p',l.days+' days · '+when(l.created),a,'muted');const r=el('div',undefined,a,'row');button(r,'Approve',()=>send('approve',{id:l.id}),false,'primary');button(r,'Decline',()=>send('decline',{id:l.id}))}if(!rows(data.applications).length)empty(p,'No pending applications at this branch.')}
+ const a=card(p,Number(data.staff?.rank_no)===2?'Branch manager':'Bank clerk',data.staff?.branch);button(a,data.duty?'End duty':'Enter duty',()=>send('duty'),!data.branch||data.branch!==data.staff?.branch,'primary');
+ if(data.applications){el('h3','Pending applications',p);for(const l of rows(data.applications)){const a=card(p,l.borrower_name||l.applicant_name,'Applicant: '+l.applicant_name);el('p',l.reason,a);el('div',money(l.principal)+' → '+money(l.total),a,'price');el('p',l.days+' days · '+when(l.created),a,'muted');const r=el('div',undefined,a,'row');button(r,'Approve',()=>send('approve',{id:l.id}),false,'primary');button(r,'Decline',()=>send('decline',{id:l.id}))}if(!rows(data.applications).length)empty(p,'No pending applications at this branch.')}
 }
 function render(){
  if(!data)return;$('title').textContent=data.branch?data.branchName+' Branch':'Account ledger';const h=$('accountHeader');h.replaceChildren();el('small',data.name,h);el('div',data.number,h,'number');

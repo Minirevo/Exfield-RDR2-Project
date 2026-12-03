@@ -934,9 +934,8 @@ end
 -- Final liquidation is restartable at every state transition. Never delete a paid customer purchase.
 liquidate=function(b,t)
  -- Never distribute/close a company account while a bank loan is unsettled.
- if GetResourceState('frontier_bank')=='started' then
-  local ok,bound=pcall(function()return exports.frontier_bank:CompanyHasLoan(b.id)end)
-  if not ok or bound then return false end
+ if tonumber(MySQL.scalar.await("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='fbank_loans'"))>0 then
+  if S("SELECT id FROM fbank_loans WHERE owner_type='business' AND owner_id=? AND active_account IS NOT NULL LIMIT 1",{b.id}) then return false end
  end
  tx({sql('DELETE FROM fb_employees WHERE company_id=?',{b.id}),sql("UPDATE fb_licenses SET active=0 WHERE owner_type='company' AND owner_id=? AND active=1",{b.id}),sql('DELETE FROM fb_invites WHERE company_id=?',{b.id}),sql("UPDATE fb_proposals SET status='expired' WHERE company_id=? AND status='open'",{b.id})})
  local expired=tonumber(b.liquidate_until)<=t

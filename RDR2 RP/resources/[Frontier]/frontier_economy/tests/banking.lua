@@ -40,6 +40,8 @@ exports = setmetatable({
 dofile('../frontier_lib/shared/utils.lua')
 dofile('../frontier_lib/server/logger.lua')
 dofile('config.lua')
+-- This fixture tests the historical mutation implementation in explicit legacy mode.
+EconomyConfig.PhysicalBanking=false
 dofile('shared/banking.lua')
 dofile('server/database.lua')
 function Economy.GetCharacterAccounts(id)

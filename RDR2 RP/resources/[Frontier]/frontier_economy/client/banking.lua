@@ -49,6 +49,7 @@ local function present(result)
 end
 
 RegisterCommand(Bank.Command, function()
+    if type(GetResourceState)=='function' and GetResourceState('frontier_bank')=='started' then ExecuteCommand('bank');return end
     if active then return end
     viewId = viewId + 1
     active = viewId

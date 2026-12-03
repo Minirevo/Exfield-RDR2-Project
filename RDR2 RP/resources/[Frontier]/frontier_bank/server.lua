@@ -107,7 +107,7 @@ local function sendView(src,branch,company)
  local data={ticket=v.ticket,branch=branch,branchName=branch and C.branches[branch].name or 'Account ledger',name=owner.name,company=v.company,companies=companies,number=R.number(owner.bank),cash=a.cash.balance_minor,bank=bank.balance_minor,history=history,loans=loanView(owner),loanTypes=C.loans,credit=rating,creditFactor=factor,boxTypes=C.boxes,now=os.time(),staff=staff or false,duty=bankStaff(src) or false}
  data.payments=Q('SELECT kind,amount,state,receipt,created FROM fbank_payments WHERE actor=? ORDER BY created DESC LIMIT 20',{who})
  data.boxes=Q('SELECT id,branch,tier,paid_until,state,payment_id FROM fbank_boxes WHERE character_id=? ORDER BY branch',{who})
- if branch and data.duty and data.duty.branch==branch and data.duty.rank>=2 then data.applications=Q("SELECT id,applicant_name,owner_type,owner_id,principal,total,days,reason,created FROM fbank_loans WHERE state='review' AND branch=? ORDER BY created LIMIT 50",{branch})end
+ if branch and data.duty and data.duty.branch==branch and data.duty.rank>=2 then data.applications=Q("SELECT l.id,l.applicant_name,l.owner_type,l.owner_id,l.principal,l.total,l.days,l.reason,l.created,COALESCE(c.name,l.applicant_name) AS borrower_name FROM fbank_loans l LEFT JOIN fb_companies c ON l.owner_type='business' AND c.id=l.owner_id WHERE l.state='review' AND l.branch=? ORDER BY l.created LIMIT 50",{branch})end
  TriggerClientEvent(E..'view',src,data)
 end
 exports('CanAccessBox',function(src,id)
@@ -152,13 +152,18 @@ RegisterNetEvent(E..'action',function(ticket,req)
    check(not V('SELECT id FROM fbank_loans WHERE active_account=?',{owner.bank}),'Existing application or unpaid loan')
    check(type(req.reason)=='string' and #req.reason>=3 and #req.reason<=255 and utf8.len(req.reason) and not req.reason:find('%c'),'Loan purpose required')
    local total,installment=R.quote(amount,t.rate,t.days);local id=uid();local automatic=amount<=t.automatic
-   local q={query='INSERT INTO fbank_loans(id,owner_type,owner_id,account_id,active_account,applicant,applicant_name,branch,principal,total,days,installment,rate,state,reason,created,payment_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',values={id,owner.type,owner.id,owner.bank,owner.bank,v.actor,name(src),v.branch,amount,total,t.days,installment,t.rate,automatic and 'funding' or 'review',req.reason,os.time(),automatic and id or nil}}
-   -- NULL last parameter is deliberately literal for review applications (no sparse Lua arrays).
-   if automatic then submit(src,owner,'loan',0,owner.bank,amount,id,'Loan disbursement',{q},id)
-   else q.query=q.query:gsub(',payment_id%)',')'):gsub(',%?%)$',')');q.values[17]=nil;tx({q});notify(src,'Application submitted for manager approval.')end
+
+   local values={id,owner.type,owner.id,owner.bank,owner.bank,v.actor,name(src),v.branch,amount,total,t.days,installment,t.rate,automatic and 'funding' or 'review',req.reason,os.time()}
+   local q={query='INSERT INTO fbank_loans(id,owner_type,owner_id,account_id,active_account,applicant,applicant_name,branch,principal,total,days,installment,rate,state,reason,created,payment_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)',values=values}
+   if automatic then
+    q.query='INSERT INTO fbank_loans(id,owner_type,owner_id,account_id,active_account,applicant,applicant_name,branch,principal,total,days,installment,rate,state,reason,created,payment_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+    values[17]=id
+    submit(src,owner,'loan',0,owner.bank,amount,id,'Loan disbursement',{q},id)
+   else tx({q});notify(src,'Application submitted for manager approval.')end
   elseif op=='repay' then
    local owner=account(src,v.company,'repay');local l=check(S("SELECT * FROM fbank_loans WHERE id=? AND owner_type=? AND owner_id=? AND state='active' AND payment_id IS NULL",{req.id,owner.type,owner.id}),'Loan unavailable or payment pending')
    local amount=check(R.amount(req.amount),'Invalid repayment');check(amount<=tonumber(l.total)-tonumber(l.paid),'Amount exceeds outstanding balance')
+   local _,due=R.status(l,os.time());if due and due>0 then U('UPDATE fbank_loans SET late=1 WHERE id=?',{l.id})end
    local id=uid();submit(src,owner,'repay',owner.bank,0,amount,l.id,'Loan repayment',{{query='UPDATE fbank_loans SET payment_id=? WHERE id=? AND payment_id IS NULL',values={id,l.id}}},id)
   elseif op=='cancelApplication' then
    local owner=account(src,v.company,'repay');U("UPDATE fbank_loans SET state='cancelled',active_account=NULL WHERE id=? AND owner_type=? AND owner_id=? AND state='review'",{req.id,owner.type,owner.id})
@@ -224,7 +229,7 @@ MySQL.ready(function()
   for _,j in ipairs(Q("SELECT id FROM fbank_payments WHERE state='pending' ORDER BY created LIMIT 30"))do settle(j.id)end
   if now>=nextLate then
    nextLate=now+60
-   U([[UPDATE fbank_loans SET late=1 WHERE state='active' AND late=0 AND paid<LEAST(total,FLOOR(GREATEST(0,?-started)/86400)*installment)]],{now})
+   U([[UPDATE fbank_loans SET late=1 WHERE state='active' AND late=0 AND paid<LEAST(total,FLOOR(GREATEST(0,CAST(? AS SIGNED)-CAST(started AS SIGNED))/86400)*installment)]],{now})
   end
   for src,d in pairs(duty)do
    if cid(src)~=d.id or not nearby(src,d.branch) then duty[src]=nil;if cid(src)==d.id then notify(src,'Left bank branch; off duty.')end
