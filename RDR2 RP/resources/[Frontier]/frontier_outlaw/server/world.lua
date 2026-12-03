@@ -33,6 +33,10 @@ function W.npc(rows,gang,rank)
  return id,x
 end
 function W.seed()
+ -- Remove only legacy NPC-imposed cooldowns, never a recent player raid.
+ U([[UPDATE fo_towns t SET t.next_robbery=0 WHERE t.next_robbery>? AND EXISTS (
+ SELECT 1 FROM fo_history h WHERE h.town=t.id AND h.kind='raid' AND h.gang_id=t.last_robber AND ABS(CAST(h.created AS SIGNED)-(CAST(t.next_robbery AS SIGNED)-?))<=5
+ ) AND NOT EXISTS (SELECT 1 FROM fo_orders o WHERE o.town=t.id AND o.kind='robbery' AND o.created>=CAST(t.next_robbery AS SIGNED)-?-5)]],{os.time(),C.robberyCooldown,C.robberyCooldown})
  for id,t in pairs(C.towns)do
   U('INSERT IGNORE INTO fo_towns(id,reserve) VALUES(?,?)',{id,t.reserve})
   for item,d in pairs(C.goods)do U('INSERT IGNORE INTO fo_market(town,item,stock,demand) VALUES(?,?,?,?)',{id,item,math.floor(d.max*.6),d.max})end
@@ -96,7 +100,9 @@ function W.tick(now)
    end
   end
  end
- local alerts={}
+ local alerts={};local raided={}
+ local recent=Q("SELECT DISTINCT town FROM fo_history WHERE kind='raid' AND created>?",{now-C.npcRaidCooldown})
+ for _,h in ipairs(recent)do raided[h.town]=true end
  -- One bounded strategic action per NPC faction, never a continuously spawned population.
  for _,g in ipairs(npcs)do
   local options={};for _,t in ipairs(towns)do if C.towns[t.id] then options[#options+1]=t end end
@@ -112,11 +118,12 @@ function W.tick(now)
    W.log(rows,g.id,t.id,leader and leader.id,'rivalry','Challenged '..(byId[rival.id] and byId[rival.id].name or rival.id)..' for local influence.')
    if leader then rows[#rows+1]=W.sql('UPDATE fo_nemeses SET rival=?,grudge=LEAST(100,grudge+3),encounters=encounters+1 WHERE id=?',{rival.id,leader.id})end
    if roll>=90 then alerts[#alerts+1]={town=t.id,message='Witness reports rival gang activity in '..C.towns[t.id].name..'.'}end
-  elseif roll>=65 and tonumber(t.reserve)>=150 and tonumber(t.next_robbery)<=now and own>=10 then
-   local take=math.min(tonumber(t.reserve),math.random(100,350))
-   -- Conditional write: two NPCs choosing the same town cannot both consume the reserve.
-   rows[#rows+1]=W.sql('UPDATE fo_gangs SET treasury=LEAST(?,treasury+?) WHERE id=? AND EXISTS(SELECT id FROM fo_towns WHERE id=? AND reserve>=? AND next_robbery<=?)',{C.maxTreasury,take,g.id,t.id,take,now})
-   rows[#rows+1]=W.sql('UPDATE fo_towns SET reserve=reserve-?,next_robbery=?,last_robber=?,heat=LEAST(100,heat+5) WHERE id=? AND reserve>=? AND next_robbery<=?',{take,now+C.robberyCooldown,g.id,t.id,take,now})
+  elseif roll>=65 and not raided[t.id] and tonumber(t.reserve)>=C.npcReserveFloor+100 and tonumber(t.next_robbery)<=now and own>=10 then
+   local take=R.npcRaidAmount(tonumber(t.reserve),math.random(100,350),C.npcReserveFloor)
+   raided[t.id]=true
+   -- NPC raids compete for the same cash but use their own history-based cooldown.
+   rows[#rows+1]=W.sql('UPDATE fo_gangs SET treasury=LEAST(?,treasury+?) WHERE id=? AND EXISTS(SELECT id FROM fo_towns WHERE id=? AND reserve>=? AND next_robbery<=?)',{C.maxTreasury,take,g.id,t.id,take+C.npcReserveFloor,now})
+   rows[#rows+1]=W.sql('UPDATE fo_towns SET reserve=reserve-?,last_robber=?,heat=LEAST(100,heat+5) WHERE id=? AND reserve>=? AND next_robbery<=?',{take,g.id,t.id,take+C.npcReserveFloor,now})
    W.log(rows,g.id,t.id,leader and leader.id,'raid','NPC gang competed for the local robbery reserve.')
   else
    W.influence(rows,t.id,g.id,math.random(1,4))

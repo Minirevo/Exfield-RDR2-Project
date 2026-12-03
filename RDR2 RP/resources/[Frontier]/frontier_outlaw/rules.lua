@@ -13,6 +13,14 @@ function R.feudLabel(n)return n>=90 and 'Leadership challenge' or n>=75 and 'Ope
 function R.standing(n)return n>=600 and 'Notorious' or n>=300 and 'Established' or n>=100 and 'Outlaw' or n>=25 and 'Known' or 'Unknown'end
 function R.protection(share,fame,heat)return share>=60 and fame>=100 and heat<75 end
 function R.policeAllowed(major,count,min)return not major or count>=min end
+function R.raidStatus(reserve,nextRaid,now)
+ if nextRaid>now then return 'cooldown',nextRaid-now end
+ if reserve<100 then return 'depleted',0 end
+ return 'available',0
+end
+function R.npcRaidAmount(reserve,requested,floor)
+ return math.max(0,math.min(requested,reserve-floor))
+end
 function R.challengePower(fame,points,captain)return math.min(100,fame/10)+points*.5+(captain or 50)end
 function R.npc(name,surname,trait,rank,random)
  random=random or math.random

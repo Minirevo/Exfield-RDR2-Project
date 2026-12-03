@@ -193,7 +193,9 @@ local function createGang(src,req,town)
 end
 local function robbery(src,req)
  local town=check(shop(src),'Approach a general store');local t=check(S('SELECT * FROM fo_towns WHERE id=?',{town}),'Town unavailable')
- local now=os.time();check(tonumber(t.next_robbery)<=now and tonumber(t.reserve)>=100,'Local reserve depleted or recovering')
+ local now=os.time();local status,seconds=R.raidStatus(tonumber(t.reserve),tonumber(t.next_robbery),now)
+ check(status~='cooldown',('Store recovering after player raid. Try again in %d min %02d sec.'):format(math.floor(seconds/60),seconds%60))
+ check(status~='depleted',('Local reserve too low ($%.2f); at least $1.00 needed. Restocks every 15 minutes.'):format(tonumber(t.reserve)/100))
  local major=req.major==true
  check(R.policeAllowed(major,police(),C.majorPolice),'A real sheriff must be on duty for major raids')
  local m=membership(cid(src));check(not major or m and tonumber(m.fame)>=100,'Major raids require an established gang')

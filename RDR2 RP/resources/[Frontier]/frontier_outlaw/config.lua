@@ -1,7 +1,7 @@
 OutlawConfig={
  reach=5, gangFee=5000, maxGangs=24,maxMembers=12, maxTreasury=100000,
  tickSeconds=900, protectionSeconds=3600, protectionMin=60, protectionFame=100,
- robberySeconds=35, robberyCooldown=1800, majorPolice=1,
+ robberySeconds=35, robberyCooldown=1800, npcRaidCooldown=1800, npcReserveFloor=175, majorPolice=1,
  -- All positions are in-game locations; contact counters are provisional.
  towns={
  valentine={name='Valentine',x=-324.628,y=803.9818,z=116.88,contact={x=-335.77,y=762.88,z=116.54},reserve=1200,region='New Hanover'},
