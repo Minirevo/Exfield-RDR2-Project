@@ -3,6 +3,12 @@ local E='frontier_outlaw:'
 local opened,ticket=false,nil
 local raid,requested=nil,-10000
 local fear=nil
+local fearSignature=''
+local function setFear(value)
+ fear=value
+ local sig=value and value.stage or ''
+ if sig~=fearSignature then fearSignature=sig;SendNUIMessage({type='fearStage',stage=sig})end
+end
 local function close()
  if ticket then TriggerServerEvent(E..'close',ticket)end
  opened=false;ticket=nil;SetNuiFocus(false,false);SetNuiFocusKeepInput(false);SendNUIMessage({type='close'})
@@ -33,12 +39,12 @@ AddEventHandler('frontier_interaction:outlawRaid',function(d)
 end)
 RegisterNetEvent(E..'fear',function(d)
  if source~=65535 or type(d)~='table' then return end
- fear=d.fear>0 and d or nil
+ if not raid and not opened and not IsNuiFocused() then setFear(d.fear>0 and d or nil)end
 end)
 RegisterNetEvent(E..'raidStart',function(d)
  if source~=65535 or type(d)~='table' then return end
  if opened then close()end
- fear=nil
+ setFear(nil)
  raid={id=d.id,ends=GetGameTimer()+d.duration*1000,duration=d.duration,name=d.name,major=d.major}
  SendNUIMessage({type='raidStart',data=d})
 end)
@@ -98,24 +104,25 @@ CreateThread(function()
  while true do
   local now=GetGameTimer()
   if raid or opened or IsNuiFocused() or not LocalPlayer.state.IsInSession or GetResourceState('frontier_shops')~='started' then
-   town=nil;ped=nil;shot=false;wasShooting=false;fear=nil;Wait(250)
+   town=nil;ped=nil;shot=false;wasShooting=false;setFear(nil);Wait(250)
   else
    if now-lastFind>=250 then
     lastFind=now
     local nextTown=nearestStore()
-    if nextTown~=town then fear=nil;shot=false;wasShooting=false;town=nextTown end
+    if nextTown~=town then setFear(nil);shot=false;wasShooting=false;town=nextTown end
     ped=nil
     if town then local ok,target=pcall(function()return exports.frontier_shops:GetIntimidationTarget(town)end);if ok then ped=target end end
    end
    if town and ped and DoesEntityExist(ped) then
     local aiming=aimingAt(ped)
-    local shooting=type(IsPedShooting)=='function' and IsPedShooting(PlayerPedId())
-    if shooting and not wasShooting then shot=true end;wasShooting=shooting==true or shooting==1
+    local rawShooting=type(IsPedShooting)=='function' and IsPedShooting(PlayerPedId())
+    local shooting=rawShooting==true or rawShooting==1
+    if shooting and not wasShooting then shot=true end;wasShooting=shooting
     if now-lastSent>=C.intimidation.sampleMs and (aiming or shot or fear) then
      lastSent=now;TriggerServerEvent(E..'intimidate',town,aiming,shot);shot=false
     end
     Wait(0)
-   else fear=nil;shot=false;wasShooting=false;Wait(150)end
+   else setFear(nil);shot=false;wasShooting=false;Wait(150)end
   end
  end
 end)
