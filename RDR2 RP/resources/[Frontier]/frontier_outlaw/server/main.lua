@@ -4,6 +4,17 @@ local core,eco,inv,skills=exports.frontier_core,exports.frontier_economy,exports
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
 local ready,busy=false,false
 local views,last={},{}
+local raids={} -- in-memory live sessions; financial orders remain durable
+local function publishRaids()
+ local public={};for town in pairs(raids)do public[town]=true end
+ GlobalState.frontierOutlawRaids=public
+end
+local function endRaid(town,id,success)
+ local a=raids[town];if not a or a.id~=id then return end
+ raids[town]=nil;publishRaids()
+ TriggerClientEvent(E..'raidEnd',a.src,id,success==true)
+end
+exports('IsStoreUnderRaid',function(town)return raids[town]~=nil end)
 local function check(x,msg)if not x then error(msg or 'Denied',0)end;return x end
 local function tell(src,msg)if src and src>0 then TriggerClientEvent(E..'notice',src,tostring(msg))else print('[frontier_outlaw] '..tostring(msg))end end
 local function cid(src)return core:GetPlayerCharacterId(src)end
@@ -99,7 +110,12 @@ local function finish(j,success,reason)
   local ok=skills:GrantXP(j.actor,j.skill,tonumber(j.xp),j.id)
   if not ok then return false,'Skill journal pending' end
  end
- W.tx(rows);local src=online(j.actor);if src then tell(src,success and 'Operation completed.' or ('Operation failed: '..tostring(reason)))end
+ W.tx(rows)
+ if j.kind=='robbery' then endRaid(j.town,j.id,success)end
+ local src=online(j.actor);if src then
+  if j.kind=='robbery' then tell(src,success and ('Robbery complete. Received $%.2f.'):format(tonumber(j.cash_delta)/100) or ('Robbery interrupted: '..tostring(reason)))
+  else tell(src,success and 'Operation completed.' or ('Operation failed: '..tostring(reason)))end
+ end
  return true
 end
 local function advance(j,src)
@@ -140,6 +156,7 @@ local function advance(j,src)
 end
 local function collect(src)
  local j=check(active(cid(src)),'No outstanding operation')
+ check(j.kind~='robbery','Store raids finish automatically in the world')
  local ok,why=advance(j,src);if not ok then tell(src,why)end
 end
 local function view(src)
@@ -192,7 +209,7 @@ local function createGang(src,req,town)
  order(src,town,'create',{{name=req.name,specialty=req.specialty,leader=name(src)}},-C.gangFee,{target=W.uid()});collect(src)
 end
 local function robbery(src,req)
- local town=check(shop(src),'Approach a general store');local t=check(S('SELECT * FROM fo_towns WHERE id=?',{town}),'Town unavailable')
+ local town=check(shop(src),'Approach a general store');check(req.town==town,'Move to the selected store');check(not raids[town],'Store is already being robbed');local t=check(S('SELECT * FROM fo_towns WHERE id=?',{town}),'Town unavailable')
  local now=os.time();local status,seconds=R.raidStatus(tonumber(t.reserve),tonumber(t.next_robbery),now)
  check(status~='cooldown',('Store recovering after player raid. Try again in %d min %02d sec.'):format(math.floor(seconds/60),seconds%60))
  check(status~='depleted',('Local reserve too low ($%.2f); at least $1.00 needed. Restocks every 15 minutes.'):format(tonumber(t.reserve)/100))
@@ -201,9 +218,13 @@ local function robbery(src,req)
  local m=membership(cid(src));check(not major or m and tonumber(m.fame)>=100,'Major raids require an established gang')
  local amount=math.min(tonumber(t.reserve),major and 650 or 175)
  local rows={W.sql('UPDATE fo_towns SET reserve=reserve-?,next_robbery=?,last_robber=?,heat=LEAST(100,heat+?) WHERE id=?',{amount,now+C.robberyCooldown,m and m.gang_id or '',major and 18 or 7,town})}
- order(src,town,'robbery',{},amount,{wait=C.robberySeconds+(major and 20 or 0),target=major and 'major' or 'minor',fame=major and 14 or 5,skill='thievery',xp=major and 20 or 8},rows)
+ local duration=C.robberySeconds+(major and 20 or 0)
+ local id=order(src,town,'robbery',{},amount,{wait=duration,target=major and 'major' or 'minor',fame=major and 14 or 5,skill='thievery',xp=major and 20 or 8},rows)
+ raids[town]={id=id,src=src,actor=cid(src),major=major,ends=os.time()+duration}
+ publishRaids()
+ TriggerClientEvent(E..'raidStart',src,{id=id,town=town,name=C.towns[town].name,duration=duration,major=major})
  W.dispatch(town,'Witness reports a '..(major and 'major' or 'minor')..' store robbery in '..C.towns[town].name..'.')
- tell(src,'Robbery event started. Stay in the area and collect when the timer ends.')
+ tell(src,'Store raid started. Stay near the counter. Payment is automatic.')
 end
 local function resolveChallenge(src,m,rival,town,id)
  local relation=W.relation(m.gang_id,rival.id);check(tonumber(relation.feud)>=90,'Feud is not high enough')
@@ -245,7 +266,7 @@ RegisterNetEvent(E..'action',function(ticket,req)
   check(capable(src),'Not available while in service or incapacitated')
   local who=v.actor
   if op=='collect' then collect(src)
-  elseif op=='robbery' then robbery(src,req)
+  elseif op=='robbery' then error('Use the world interaction at the store counter.',0)
   else
    local town=at(src)
    if op=='buy' or op=='sell' then market(src,req,town,op=='buy')
@@ -365,7 +386,26 @@ RegisterNetEvent(E..'action',function(ticket,req)
   if cid(src)==who then view(src)end
  end)
 end)
-local function disconnect(src)views[src]=nil;last[src]=nil end
+RegisterNetEvent(E..'startRaid',function(town,major)
+ local src=source;run(src,function()
+  check(type(town)=='string' and C.towns[town] and type(major)=='boolean','Invalid store')
+  check(capable(src),'Not available while in service or incapacitated')
+  robbery(src,{town=town,major=major})
+ end)
+end)
+RegisterNetEvent(E..'cancelRaid',function(id)
+ local src=source;run(src,function()
+  local j=active(cid(src))
+  if j and j.id==id and j.kind=='robbery' and j.state=='waiting' then finish(j,false,'Cancelled')end
+ end)
+end)
+local function disconnect(src)
+ views[src]=nil;last[src]=nil
+ for _,a in pairs(raids)do if a.src==src then a.disconnected=true end end
+end
+AddEventHandler('onResourceStop',function(resource)
+ if resource==GetCurrentResourceName() then GlobalState.frontierOutlawRaids={} end
+end)
 AddEventHandler('playerDropped',function()disconnect(source)end)
 AddEventHandler('frontier:playerUnloaded',function(p)disconnect(p.source)end)
 MySQL.ready(function()
@@ -380,15 +420,31 @@ MySQL.ready(function()
   end)
   if not ok then print('[frontier_outlaw] Startup: '..tostring(e));Wait(5000)end
  end
+ -- Unfinished timed raids never resume after a server/resource restart.
+ U("UPDATE fo_orders SET state='failed',active_actor=NULL WHERE kind='robbery' AND state='waiting'")
+ publishRaids()
  print('[frontier_outlaw] Ready')
+ CreateThread(function()
+  while true do Wait(1000);if ready and not busy and next(raids) then run(nil,function()
+   local now=os.time()
+   for town,a in pairs(raids)do
+    local j=S('SELECT * FROM fo_orders WHERE id=?',{a.id})
+    if not j or j.state~='waiting' then endRaid(town,a.id,j and j.state~='failed')
+    elseif a.disconnected or cid(a.src)~=a.actor or not capable(a.src) or not near(a.src,C.towns[town]) or a.major and police()<C.majorPolice then
+     finish(j,false,'Left the area, incapacitated, disconnected or law requirement lost')
+    elseif now>=tonumber(j.available_at) then
+     local ok,why=advance(j,a.src)
+     -- The completed waiting stage is durable; a pending credit is retried by the journal worker.
+     if j.state~='waiting' then endRaid(town,a.id,true);if not ok then tell(a.src,'Raid complete. Payment journal pending.')end end
+    end
+   end
+  end)end end
+ end)
  while true do Wait(5000);if not busy then run(nil,function()
   local now=os.time();W.tick(now)
   for _,j in ipairs(Q("SELECT * FROM fo_orders WHERE active_actor IS NOT NULL AND state IN ('debit','credit','finalize') ORDER BY created LIMIT 20"))do
    local ok,e=pcall(advance,j,online(j.actor));if not ok then print('[frontier_outlaw] Journal: '..tostring(e))end
   end
-  for _,j in ipairs(Q("SELECT * FROM fo_orders WHERE active_actor IS NOT NULL AND kind='robbery' AND state='waiting' LIMIT 20"))do
-   local src=online(j.actor)
-   if now>tonumber(j.available_at)+90 or not src or not capable(src) or not near(src,C.towns[j.town]) or j.target=='major' and police()<C.majorPolice then finish(j,false,'Robbery interrupted')end
-  end
+  -- Live robberies are handled by the one-second world session worker above.
  end)end end
 end)

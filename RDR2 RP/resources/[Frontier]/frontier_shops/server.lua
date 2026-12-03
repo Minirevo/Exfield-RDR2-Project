@@ -22,8 +22,13 @@ local function need(ok,msg) if not ok then error(msg,0) end return ok end
 local function msg(src,m) TriggerClientEvent(E..'notice',src,tostring(m)) end
 local function uuid() return V('SELECT LOWER(UUID())') end
 local function position(src) local ok,p=inv:ShopPosition(src);if ok then return p end end
+local function underRaid(site)
+ if GetResourceState('frontier_outlaw')~='started' then return false end
+ local ok,on=pcall(function()return exports.frontier_outlaw:IsStoreUnderRaid(site=='stdenis' and 'saintdenis' or site)end)
+ return ok and on==true
+end
 local function valid(src,v)
- return v and cid(src)==v.character and R.near(position(src),C.sites[v.site],C.reach)
+ return v and cid(src)==v.character and not underRaid(v.site) and R.near(position(src),C.sites[v.site],C.reach)
 end
 local function nearGeneral(src)
  local p=position(src)
@@ -149,6 +154,7 @@ end
 RegisterNetEvent(E..'open',function(site)
  local src=source;run(src,function()
   need(type(site)=='string' and C.sites[site],'Unknown shop.')
+  need(not underRaid(site),'Shop is temporarily closed during a raid.')
   local character=need(cid(src),'Load a character first.')
   local v={site=site,character=character};need(valid(src,v),'Move closer to the shop counter.')
   sessions[src]=v;view(src,v)

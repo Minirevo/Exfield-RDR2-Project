@@ -2,6 +2,8 @@ local C=ShopConfig
 local E='frontier_shops:'
 local opened,ticket,requested=false,nil,nil
 local peds,attempts,markers={},{},{}
+local reacting={}
+local function raided(id)local a=GlobalState.frontierOutlawRaids or {};return a[id=='stdenis' and 'saintdenis' or id]==true end
 local function close()
  if ticket then TriggerServerEvent(E..'close',ticket) end
  opened=false;ticket=nil;requested=nil;SetNuiFocus(false,false);SendNUIMessage({type='close'})
@@ -13,7 +15,7 @@ local function near()
 end
 local function open()
  if opened then return end
- local id=near();if not id then if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Shop',tostring('Visit a shop counter.')) else TriggerEvent('chat:addMessage',{args={'Shop','Visit a shop counter.'}}) end;return end
+ local id=near();if id and raided(id) then return end;if not id then if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Shop',tostring('Visit a shop counter.')) else TriggerEvent('chat:addMessage',{args={'Shop','Visit a shop counter.'}}) end;return end
  requested=GetGameTimer();TriggerServerEvent(E..'open',id)
 end
 RegisterCommand('shop',open,false)
@@ -41,12 +43,12 @@ CreateThread(function()
   local list={}
   if not opened and LocalPlayer.state.IsInSession and not IsNuiFocused() and (not requested or GetGameTimer()-requested>1500) then
    local id=near();local p=id and C.sites[id]
-   if p then list[1]={id=id,x=p.x,y=p.y,z=p.z,range=C.reach,label=p.name,detail='Browse shop',icon='shop',event='frontier_interaction:shop'} end
+   if p and not raided(id) then list[1]={id=id,x=p.x,y=p.y,z=p.z,range=C.reach,label=p.name,detail='Browse shop',icon='shop',event='frontier_interaction:shop'} end
   end
   exports.frontier_interaction:Publish(list);Wait(200)
  end
 end)
-local function remove(id) local p=peds[id];if p and DoesEntityExist(p) then DeleteEntity(p) end;peds[id]=nil end
+local function remove(id) reacting[id]=nil;local p=peds[id];if p and DoesEntityExist(p) then DeleteEntity(p) end;peds[id]=nil end
 local function spawn(id,s)
  if peds[id] and DoesEntityExist(peds[id]) then return end
  if attempts[id] and GetGameTimer()-attempts[id]<12000 then return end
@@ -85,6 +87,25 @@ CreateThread(function()
    end
   else for id in pairs(peds) do remove(id) end end
   Wait(1500)
+ end
+end)
+CreateThread(function()
+ while true do
+  for id,ped in pairs(peds)do
+   if DoesEntityExist(ped) then
+    local active=raided(id)
+    if active and not reacting[id] then
+     reacting[id]=true
+     if opened and near()==id then close()end
+     -- Local cosmetic reaction only; no native task is authoritative.
+     pcall(ClearPedTasks,ped)
+     if type(TaskHandsUp)=='function' then pcall(TaskHandsUp,ped,-1,0,-1,true)end
+    elseif not active and reacting[id] then
+     reacting[id]=nil;pcall(ClearPedTasks,ped);pcall(TaskStandStill,ped,-1)
+    end
+   end
+  end
+  Wait(500)
  end
 end)
 CreateThread(function()
