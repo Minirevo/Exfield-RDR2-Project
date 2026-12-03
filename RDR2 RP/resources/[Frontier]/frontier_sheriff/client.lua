@@ -26,6 +26,7 @@ RegisterNetEvent(E..'view',function(data)
  opened=true;ticket=data.ticket;view=data;SetNuiFocus(true,true);SendNUIMessage({type='view',data=data})
 end)
 RegisterNetEvent(E..'notice',function(msg)if source~=65535 then return end;if opened then SendNUIMessage({type='notice',message=msg})else notice(msg)end end)
+RegisterNetEvent(E..'registry',function(row)if source==65535 and opened then SendNUIMessage({type='registry',row=row})end end)
 RegisterNetEvent(E..'search',function(rows,target,caseId)
  if source~=65535 or not opened then return end
  SendNUIMessage({type='search',rows=rows,target=target,caseId=caseId})
@@ -62,6 +63,7 @@ end)
 -- No client-originated custody, teleport or escort requests are accepted.
 CreateThread(function()
  while true do
+  if custody and not LocalPlayer.state.IsInSession then custody=nil;detach()end
   if custody then
    local p=PlayerPedId()
    if custody.escort then

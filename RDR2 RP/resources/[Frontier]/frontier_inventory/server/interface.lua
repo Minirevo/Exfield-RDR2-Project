@@ -2017,13 +2017,16 @@ trusted('SheriffInventory',function(resource,mode,src,dept,key,extra)
    else for i=1,v.count do local instance=Inventory.Uuid();if not instance then return false,'database_error' end;local put,err=Inventory.Place(bag,{item=v.item,quantity=1,metadata=meta,instance=instance});if not put then return false,err end end end
   end
   return Inventory.Commit(key,actor,fp,bag)
- elseif mode=='count' then
+ elseif mode=='count' or mode=='countActive' then
+  if mode=='count' then
+   local ok,m=Inventory.Db('single','SELECT locker_id FROM fs_members WHERE character_id=? AND department=?',{character,dept});if not ok then return false,m end
+   if m then local found,arm=Inventory.Load('s_law_arm_'..m.locker_id);if found then boxes[#boxes+1]=arm elseif arm~='not_found' then return false,arm end end
+  end
   local counts={};for _,b in ipairs(boxes)do for _,v in pairs(b.slots)do if lawMeta(v)==dept then counts[v.item]=(counts[v.item] or 0)+v.quantity end end end;return true,counts
  elseif mode=='return' or mode=='retrieve' then
   if Inventory.WeaponSessions[src] then return false,'Holster your weapon first' end
-  local locker='s_law_arm_'..dept..'_'..character
-  -- Inventory container IDs are bounded; use the durable per-officer hash supplied by the law journal.
-  locker='s_law_arm_'..extra
+  local valid,m=Inventory.Db('single','SELECT locker_id FROM fs_members WHERE character_id=? AND department=?',{character,dept});if not valid or not m or extra~=m.locker_id then return false,'Invalid armoury locker' end
+  local locker='s_law_arm_'..extra
   local exists,box=Inventory.Ensure(locker,'storage',80,100000);if not exists then return false,box end
   local loaded,arm=Inventory.Load(locker);if not loaded then return false,arm end
   local bag;for _,b in ipairs(boxes)do if b.id=='p_'..character then bag=b end end
@@ -2047,6 +2050,7 @@ trusted('SheriffInventory',function(resource,mode,src,dept,key,extra)
   if not b or b.revision~=tonumber(order.revision) then return false,'conflict' end
   local v=b.slots[tonumber(order.slot_no)];if not v or lawMeta(v) or Inventory.IsDepartmentSupply(v) or v.item~=order.item_id or (v.instance or '')~=(order.instance_id or '') then return false,'conflict' end
   local m=json.decode(v.metadata);if m.checkout then return false,'Ammunition recovery pending' end
+  if GetResourceState('frontier_sheriff')~='started' or not exports.frontier_sheriff:IsRestrained(src) or core:GetPlayerCharacterId(src)~=character then return false,'Suspect no longer detained' end
   local id='s_law_ev_'..order.id;local created,err=Inventory.Ensure(id,'storage',30,100000);if not created then return false,err end
   local loaded,ev=Inventory.Load(id);if not loaded then return false,ev end
   local took,item=Inventory.Take(b,tonumber(order.slot_no),tonumber(order.quantity));if not took then return false,item end

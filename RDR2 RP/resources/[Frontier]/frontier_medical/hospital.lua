@@ -17,7 +17,7 @@ local function online(id)
  for _,p in pairs(core:GetPlayers()) do if p.frontierCharacterId==id then return p.source end end
 end
 local function notice(id,msg) local src=online(id);if src then A.notify(src,msg) end end
-local function isPolice(src) return A.ace(src,C.policeAce) end
+local function isPolice(src) return A.ace(src,C.policeAce) or (GetResourceState('frontier_sheriff')=='started' and exports.frontier_sheriff:IsOnDuty(src)) end
 local function nearStation(src,id)
  local st=C.stations[id];if not st or GetPlayerRoutingBucket(src)~=0 then return false end
  local pos=A.position(src);return pos and (pos.x-st.x)^2+(pos.y-st.y)^2+(pos.z-st.z)^2<=C.reach^2

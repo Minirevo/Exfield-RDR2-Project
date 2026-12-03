@@ -98,6 +98,7 @@ local function nearby(a,b)
  return x and y and (x.x-y.x)^2+(x.y-y.y)^2+(x.z-y.z)^2<=C.reach^2
 end
 local function capable(src)
+ if GetResourceState('frontier_sheriff')=='started' and exports.frontier_sheriff:IsRestrained(src) then return false,'In law enforcement custody' end
  if not ready or legacy() or death(src) then return false,'Medical unavailable or character dead' end
  local v=cache[src]
  if not v or v.id~=cid(src) then return false,'Medical state loading' end

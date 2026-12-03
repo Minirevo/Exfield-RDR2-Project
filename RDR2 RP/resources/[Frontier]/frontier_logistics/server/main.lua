@@ -177,7 +177,9 @@ RegisterNetEvent(L.E..'request',function(ticket,seq,a,d)
     L.startLoad(src,w,crate,d);return 'Loading started'
    elseif a=='report' and v.mode=='registry' then
     L.check(w and not L.transportListed(w.id) and L.right(src,w,'trade'),'Not your wagon or listed')
-    L.U('UPDATE fl_wagons SET stolen=? WHERE id=?',{tonumber(w.stolen)==1 and 0 or 1,w.id});L.broadcastWagon(L.wagon(w.id));return 'Registration report updated'
+    local stolen=tonumber(w.stolen)==1 and 0 or 1;L.U('UPDATE fl_wagons SET stolen=? WHERE id=?',{stolen,w.id});L.broadcastWagon(L.wagon(w.id))
+    if stolen==1 and GetResourceState('frontier_sheriff')=='started' then local p=L.point(w) or {x=w.x,y=w.y,z=w.z};if tonumber(p.x) and tonumber(p.y) and tonumber(p.z) then pcall(function()exports.frontier_sheriff:ReportCrime('wagon_theft',('Wagon reported stolen: %s (%s)'):format(w.name,w.id),{x=tonumber(p.x),y=tonumber(p.y),z=tonumber(p.z)})end)end end
+    return 'Registration report updated'
    elseif a=='assemble' and v.mode=='bench' then workshop(src,v,d,false);return 'Assembly queued'
    elseif a=='repair' and v.mode=='bench' then workshop(src,v,d,true);return 'Repair queued'
    elseif a=='tradeDeliver' and v.mode=='cargo' and v.wagon then return L.tradeDeliver(src,w,d.contract,d.quantity)
