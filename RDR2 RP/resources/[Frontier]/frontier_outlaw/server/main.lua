@@ -1,0 +1,362 @@
+local C,R,W=OutlawConfig,OutlawRules,OutlawWorld
+local E='frontier_outlaw:'
+local core,eco,inv,skills=exports.frontier_core,exports.frontier_economy,exports.frontier_inventory,exports.frontier_skills
+local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
+local ready,busy=false,false
+local views,last={},{}
+local function check(x,msg)if not x then error(msg or 'Denied',0)end;return x end
+local function tell(src,msg)if src and src>0 then TriggerClientEvent(E..'notice',src,tostring(msg))else print('[frontier_outlaw] '..tostring(msg))end end
+local function cid(src)return core:GetPlayerCharacterId(src)end
+local function name(src)local p=core:GetPlayer(src);return p and p.name or 'Unknown'end
+local function online(who)for _,p in pairs(core:GetPlayers())do if p.frontierCharacterId==who then return p.source end end end
+local function position(src)
+ local ped=GetPlayerPed(src);if ped==0 or GetPlayerRoutingBucket(src)~=0 then return end
+ return GetEntityCoords(ped)
+end
+local function near(src,p,r)
+ local v=position(src);return v and p and (v.x-p.x)^2+(v.y-p.y)^2+(v.z-p.z)^2<=(r or C.reach)^2
+end
+local function contact(src)for id,t in pairs(C.towns)do if near(src,t.contact) then return id end end end
+local function shop(src)for id,t in pairs(C.towns)do if near(src,t) then return id end end end
+local function police()
+ if GetResourceState('frontier_sheriff')~='started' then return 0 end
+ local ok,n=pcall(function()return exports.frontier_sheriff:OnDutyCount()end);return ok and tonumber(n) or 0
+end
+local function capable(src)
+ if not cid(src) or not position(src) then return false end
+ if GetResourceState('frontier_sheriff')=='started' then
+  local ok,blocked=pcall(function()return exports.frontier_sheriff:IsOnDuty(src) or exports.frontier_sheriff:IsRestrained(src) or exports.frontier_sheriff:IsLoadoutTransition(src)end)
+  if not ok or blocked then return false end
+ end
+ if GetResourceState('frontier_medical')=='started' then
+  local ok,can=pcall(function()return exports.frontier_medical:CanAct(src)end);if not ok or can~=true then return false end
+ end
+ if GetResourceState('frontier_bank')=='started' then
+  -- Bank employees cannot act as bankers while using a criminal contact if the export exists.
+  local ok,on=pcall(function()return exports.frontier_bank:IsOnDuty(src)end);if ok and on then return false end
+ end
+ return true
+end
+local function run(src,fn)
+ if not ready then return tell(src,'Underworld registry is starting')end
+ if busy then return tell(src,'Registry busy; try again shortly')end
+ if src and src>0 then local n=GetGameTimer();if last[src] and n-last[src]<180 then return end;last[src]=n end
+ busy=true;local ok,e=pcall(fn);busy=false
+ if not ok then tell(src,e);print('[frontier_outlaw] '..tostring(e))end
+end
+local function gang(id)return type(id)=='string' and S('SELECT * FROM fo_gangs WHERE id=?',{id})end
+local function membership(who)return S('SELECT m.*,g.name AS gang_name,g.kind,g.fame,g.treasury,g.home,g.specialty FROM fo_members m JOIN fo_gangs g ON g.id=m.gang_id WHERE m.character_id=?',{who})end
+local function rank(who,min)
+ local m=check(membership(who),'Join or form a gang first');check(tonumber(m.rank_no)>=min,'Insufficient gang rank');return m
+end
+local function active(who)return S('SELECT * FROM fo_orders WHERE active_actor=?',{who})end
+local function wallet(src)
+ local ok,a=eco:GetCharacterAccounts(src);check(ok and a.characterId==cid(src),'Cash account unavailable');return a.cash.id
+end
+local function order(src,town,kind,changes,delta,opts,extra)
+ local who=cid(src);check(not active(who),'Finish or collect your existing operation first')
+ opts=opts or {};local m=membership(who);local g=m and m.gang_id or ''
+ local id=opts.id or W.uid();local now=os.time();local state=opts.wait and 'waiting' or delta<0 and 'debit' or #changes>0 and 'items' or delta>0 and 'credit' or 'finalize'
+ local rows=extra or {}
+ rows[#rows+1]=W.sql([[INSERT INTO fo_orders(id,actor,active_actor,gang_id,town,kind,state,changes,cash_account,cash_delta,item,quantity,fame,skill,xp,available_at,created,target)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)]],{id,who,who,g,town,kind,state,json.encode(changes),wallet(src),delta,opts.item or '',opts.quantity or 0,opts.fame or 0,opts.skill or '',opts.xp or 0,now+(opts.wait or 0),now,opts.target or ''})
+ W.tx(rows);return id
+end
+local function money(j)
+ local opts={key='outlaw:'..j.id,reason='Underworld '..j.kind,reference=j.id}
+ local n=tonumber(j.cash_delta)
+ if n<0 then return eco:DebitAccount(tonumber(j.cash_account),-n,opts)end
+ return eco:CreditAccount(tonumber(j.cash_account),n,opts)
+end
+local function finish(j,success,reason)
+ local rows={W.sql("UPDATE fo_orders SET state=?,active_actor=NULL WHERE id=? AND active_actor IS NOT NULL",{success and 'done' or 'failed',j.id})}
+ if not success then
+  if j.kind=='buy' then rows[#rows+1]=W.sql('UPDATE fo_market SET stock=LEAST(?,stock+?) WHERE town=? AND item=?',{C.goods[j.item].max,j.quantity,j.town,j.item})
+  elseif j.kind=='sell' then rows[#rows+1]=W.sql('UPDATE fo_market SET demand=LEAST(?,demand+?) WHERE town=? AND item=?',{C.goods[j.item].max,j.quantity,j.town,j.item})
+  elseif j.kind=='contract' then rows[#rows+1]=W.sql("UPDATE fo_contracts SET state=IF(expires>?,'accepted','expired') WHERE id=? AND state='settling'",{os.time(),j.target})
+  elseif j.kind=='withdraw' then rows[#rows+1]=W.sql('UPDATE fo_gangs SET treasury=LEAST(?,treasury+?) WHERE id=?',{C.maxTreasury,tonumber(j.cash_delta),j.gang_id})end
+ elseif j.kind=='create' then
+  local info=json.decode(j.changes)
+  rows[#rows+1]=W.sql("INSERT INTO fo_gangs(id,name,kind,specialty,leader,home,created) VALUES(?,?,'player',?,?,?,?)",{j.target,info[1].name,info[1].specialty,j.actor,j.town,os.time()})
+  rows[#rows+1]=W.sql('INSERT INTO fo_members(character_id,gang_id,name,rank_no,joined) VALUES(?,?,?,?,?)',{j.actor,j.target,info[1].leader,4,os.time()})
+ elseif j.kind=='sell' then
+  rows[#rows+1]=W.sql('UPDATE fo_market SET stock=LEAST(?,stock+?) WHERE town=? AND item=?',{C.goods[j.item].max,j.quantity,j.town,j.item})
+ elseif j.kind=='contract' then
+  rows[#rows+1]=W.sql("UPDATE fo_contracts SET state='done' WHERE id=? AND state='settling'",{j.target})
+ end
+ if success and j.gang_id~='' and tonumber(j.fame)>0 then
+  rows[#rows+1]=W.sql('UPDATE fo_gangs SET fame=LEAST(10000,fame+?) WHERE id=?',{j.fame,j.gang_id})
+  W.influence(rows,j.town,j.gang_id,math.max(1,math.floor(tonumber(j.fame)/2)))
+  local rival=S('SELECT gang_id FROM fo_influence WHERE town=? AND gang_id<>? AND points>0 ORDER BY points DESC LIMIT 1',{j.town,j.gang_id})
+  if rival then W.influence(rows,j.town,rival.gang_id,-1);W.feud(rows,j.gang_id,rival.gang_id,2)end
+  W.log(rows,j.gang_id,j.town,nil,j.kind,'Operation completed: '..j.kind)
+ end
+ if success and j.skill~='' and tonumber(j.xp)>0 then
+  local ok=skills:GrantXP(j.actor,j.skill,tonumber(j.xp),j.id)
+  if not ok then return false,'Skill journal pending' end
+ end
+ W.tx(rows);local src=online(j.actor);if src then tell(src,success and 'Operation completed.' or ('Operation failed: '..tostring(reason)))end
+ return true
+end
+local function advance(j,src)
+ if j.state=='waiting' then
+  if os.time()<tonumber(j.available_at) then return false,'Operation still in progress' end
+  if j.kind=='robbery' then
+   if not src or not capable(src) or not near(src,C.towns[j.town]) then return false,'Return to the location to finish' end
+   if os.time()>tonumber(j.available_at)+90 then return finish(j,false,'Robbery window expired')end
+  end
+  local changes=json.decode(j.changes)
+  local nextState=tonumber(j.cash_delta)<0 and 'debit' or #changes>0 and 'items' or tonumber(j.cash_delta)>0 and 'credit' or 'finalize'
+  U('UPDATE fo_orders SET state=? WHERE id=? AND state=?',{nextState,j.id,j.state});j.state=nextState
+ end
+ if j.state=='debit' or j.state=='credit' then
+  local ok,r=money(j)
+  if not ok then
+   if j.state=='debit' and (r=='insufficient_funds' or r=='insufficient_balance') then return finish(j,false,r)end
+   return false,'Payment pending'
+  end
+  local changes=json.decode(j.changes)
+  local nextState=j.state=='debit' and j.kind~='create' and #changes>0 and 'items' or 'finalize'
+  U('UPDATE fo_orders SET state=?,receipt=? WHERE id=?',{nextState,r.operationId,j.id});j.state=nextState
+ end
+ if j.state=='items' then
+  if not src or not capable(src) or contact(src)~=j.town then return false,'Collect at the original contact' end
+  local ok,why=inv:OutlawInventory(src,j.id)
+  if not ok then
+   if tonumber(j.cash_delta)>=0 and why=='quantity' then return finish(j,false,'Required goods missing')end
+   return false,why
+  end
+  local nextState=tonumber(j.cash_delta)>0 and 'credit' or 'finalize'
+  U('UPDATE fo_orders SET state=? WHERE id=?',{nextState,j.id});j.state=nextState
+  if nextState=='credit' then return advance(j,src)end
+ end
+ if j.state=='finalize' then return finish(j,true)end
+ return false,'Operation pending'
+end
+local function collect(src)
+ local j=check(active(cid(src)),'No outstanding operation')
+ local ok,why=advance(j,src);if not ok then tell(src,why)end
+end
+local function view(src)
+ local who=check(cid(src),'Character unavailable');local town=contact(src);local raid=shop(src);local m=membership(who)
+ local ticket=W.uid();views[src]={ticket=ticket,actor=who}
+ local gangs=Q('SELECT * FROM fo_gangs ORDER BY fame DESC,name')
+ local influence=Q('SELECT * FROM fo_influence ORDER BY town,points DESC')
+ local towns=Q('SELECT * FROM fo_towns ORDER BY id')
+ local rel=Q('SELECT * FROM fo_relations ORDER BY feud DESC')
+ local nem=Q('SELECT * FROM fo_nemeses ORDER BY gang_id,rank_no DESC,leadership DESC')
+ local data={ticket=ticket,town=town or false,raid=raid or false,now=os.time(),towns=towns,townConfig=C.towns,gangs=gangs,influence=influence,relations=rel,nemeses=nem,member=m or false,fee=C.gangFee,ranks=C.ranks,police=police(),majorPolice=C.majorPolice,goods=C.goods,recipes=C.recipes,order=active(who) or false}
+ -- Never reveal player identities or personal crime history to the general public.
+ for _,g in ipairs(gangs)do if not m or g.id~=m.gang_id then g.leader=nil;g.treasury=nil end end
+ data.history=Q('SELECT gang_id,town,npc_id,kind,detail,created FROM fo_history ORDER BY id DESC LIMIT 80')
+ data.contracts=Q("SELECT id,gang_id,origin,destination,item,quantity,reward,state,expires,IF(actor=?,'self','') AS assigned FROM fo_contracts WHERE state='open' OR (actor=? AND state IN ('accepted','settling')) ORDER BY created DESC LIMIT 30",{who,who})
+ data.invite=S('SELECT i.*,g.name FROM fo_invites i JOIN fo_gangs g ON g.id=i.gang_id WHERE i.character_id=? AND i.expires>?',{who,os.time()}) or false
+ data.bounties=Q("SELECT * FROM fo_bounties WHERE state='open' ORDER BY created DESC LIMIT 30")
+ if town then
+  data.market=Q('SELECT * FROM fo_market WHERE town=? ORDER BY item',{town})
+  for _,x in ipairs(data.market)do x.buy,x.sell=R.price(C.goods[x.item].price,tonumber(x.stock),tonumber(x.demand),C.goods[x.item].max)end
+  data.counts={};for item in pairs(C.goods)do local ok,n=inv:GetItemCount(src,item);data.counts[item]=ok and n or 0 end
+  data.nearby={}
+  for _,p in pairs(core:GetPlayers())do if p.source~=src and near(p.source,position(src),4) then data.nearby[#data.nearby+1]={source=p.source,name=p.name}end end
+ end
+ if m then
+  data.members=Q('SELECT character_id,name,rank_no FROM fo_members WHERE gang_id=? ORDER BY rank_no DESC,name',{m.gang_id})
+  data.challenges=Q("SELECT * FROM fo_challenges WHERE (challenger=? OR rival=?) AND state='pending' ORDER BY created DESC LIMIT 20",{m.gang_id,m.gang_id})
+ end
+ TriggerClientEvent(E..'view',src,data)
+end
+local function at(src)return check(contact(src),'Visit an underworld contact')end
+local function item(id)return check(type(id)=='string' and C.goods[id],'Invalid commodity')end
+local function market(src,req,town,buy)
+ local d=item(req.item);local n=check(R.int(req.quantity,1,20) and req.quantity,'Invalid quantity')
+ local x=check(S('SELECT * FROM fo_market WHERE town=? AND item=?',{town,req.item}),'Market unavailable')
+ local b,s=R.price(d.price,tonumber(x.stock),tonumber(x.demand),d.max)
+ check(buy and tonumber(x.stock)>=n or not buy and tonumber(x.demand)>=n,'Not enough supply or demand')
+ if not buy then local ok,count=inv:GetItemCount(src,req.item);check(ok and count>=n,'Required goods missing')end
+ local rows={W.sql(buy and 'UPDATE fo_market SET stock=stock-? WHERE town=? AND item=?' or 'UPDATE fo_market SET demand=demand-? WHERE town=? AND item=?',{n,town,req.item})}
+ order(src,town,buy and 'buy' or 'sell',{{item=req.item,count=buy and n or -n}},buy and -n*b or n*s,{item=req.item,quantity=n},rows)
+ collect(src)
+end
+local function createGang(src,req,town)
+ check(not membership(cid(src)),'Already in a gang')
+ check(R.text(req.name,3,48),'Invalid gang name')
+ check(({theft=true,arms=true,smuggling=true,forgery=true,bootlegging=true})[req.specialty],'Choose a specialty')
+ check(tonumber(V("SELECT COUNT(*) FROM fo_gangs WHERE kind='player'"))<C.maxGangs,'Gang registry is full')
+ check(not V('SELECT id FROM fo_gangs WHERE name=?',{req.name}),'Name already taken')
+ check(not V("SELECT id FROM fo_orders WHERE kind='create' AND active_actor IS NOT NULL LIMIT 1"),'Another gang registration is pending')
+ order(src,town,'create',{{name=req.name,specialty=req.specialty,leader=name(src)}},-C.gangFee,{target=W.uid()});collect(src)
+end
+local function robbery(src,req)
+ local town=check(shop(src),'Approach a general store');local t=check(S('SELECT * FROM fo_towns WHERE id=?',{town}),'Town unavailable')
+ local now=os.time();check(tonumber(t.next_robbery)<=now and tonumber(t.reserve)>=100,'Local reserve depleted or recovering')
+ local major=req.major==true
+ check(R.policeAllowed(major,police(),C.majorPolice),'A real sheriff must be on duty for major raids')
+ local m=membership(cid(src));check(not major or m and tonumber(m.fame)>=100,'Major raids require an established gang')
+ local amount=math.min(tonumber(t.reserve),major and 650 or 175)
+ local rows={W.sql('UPDATE fo_towns SET reserve=reserve-?,next_robbery=?,last_robber=?,heat=LEAST(100,heat+?) WHERE id=?',{amount,now+C.robberyCooldown,m and m.gang_id or '',major and 18 or 7,town})}
+ order(src,town,'robbery',{},amount,{wait=C.robberySeconds+(major and 20 or 0),fame=major and 14 or 5,skill='thievery',xp=major and 20 or 8},rows)
+ W.dispatch(town,'Witness reports a '..(major and 'major' or 'minor')..' store robbery in '..C.towns[town].name..'.')
+ tell(src,'Robbery event started. Stay in the area and collect when the timer ends.')
+end
+local function resolveChallenge(src,m,rival,town,id)
+ local relation=W.relation(m.gang_id,rival.id);check(tonumber(relation.feud)>=90,'Feud is not high enough')
+ local npc=S("SELECT * FROM fo_nemeses WHERE gang_id=? AND state='active' ORDER BY rank_no DESC,leadership DESC LIMIT 1",{rival.id})
+ local ours=gang(m.gang_id)
+ local left=R.challengePower(tonumber(ours.fame),W.points(town,ours.id),50)
+ local right=R.challengePower(tonumber(rival.fame),W.points(town,rival.id),npc and tonumber(npc.combat) or 50)
+ local win=math.random(100)<=R.clamp(math.floor(100*left/math.max(1,left+right)),25,75)
+ local winner,loser=win and ours or rival,win and rival or ours
+ local rows={};W.influence(rows,town,winner.id,12);W.influence(rows,town,loser.id,-12)
+ local a,b=R.feud(ours.id,rival.id)
+ rows[#rows+1]=W.sql('UPDATE fo_relations SET feud=45,pact_until=?,updated=? WHERE gang_a=? AND gang_b=?',{os.time()+C.protectionSeconds,os.time(),a,b})
+ if id then rows[#rows+1]=W.sql("UPDATE fo_challenges SET state='resolved' WHERE id=?",{id})end
+ W.log(rows,winner.id,town,npc and npc.id,'challenge',winner.name..' prevailed in an abstract leadership contest against '..loser.name..'.')
+ if npc then
+  rows[#rows+1]=W.sql('UPDATE fo_nemeses SET grudge=LEAST(100,grudge+15),rival=?,encounters=encounters+1 WHERE id=?',{ours.id,npc.id})
+  if win and math.random(100)<=30 then
+   local replacement=S("SELECT * FROM fo_nemeses WHERE gang_id=? AND state='active' AND id<>? ORDER BY rank_no DESC,leadership DESC LIMIT 1",{rival.id,npc.id})
+   if replacement then
+    rows[#rows+1]=W.sql("UPDATE fo_nemeses SET state='retired' WHERE id=?",{npc.id})
+    rows[#rows+1]=W.sql('UPDATE fo_nemeses SET rank_no=4 WHERE id=?',{replacement.id})
+    W.npc(rows,rival.id,2);W.log(rows,rival.id,town,replacement.id,'succession',replacement.name..' succeeded '..npc.name..'.')
+   end
+  end
+ end
+ W.tx(rows);tell(src,winner.name..' prevailed. A temporary ceasefire is in effect.')
+end
+exports('CanAccessHideout',function(src,id)
+ if not ready or type(id)~='string' or not id:match('^gang_[a-f0-9]+$') or #id~=37 then return false end
+ local who=cid(src);local m=who and membership(who);return m and m.kind=='player' and m.gang_id==id:sub(6) and C.towns[m.home] and near(src,C.towns[m.home].contact) and capable(src) or false
+end)
+RegisterNetEvent(E..'open',function()local src=source;run(src,function()view(src)end)end)
+RegisterNetEvent(E..'close',function(ticket)local v=views[source];if v and v.ticket==ticket then views[source]=nil end end)
+RegisterNetEvent(E..'action',function(ticket,req)
+ local src=source;run(src,function()
+  local v=views[src];check(v and v.ticket==ticket and v.actor==cid(src) and type(req)=='table','Session expired')
+  local op=req.op
+  if op=='refresh' then return view(src)end
+  check(capable(src),'Not available while in service or incapacitated')
+  local who=v.actor
+  if op=='collect' then collect(src)
+  elseif op=='robbery' then robbery(src,req)
+  else
+   local town=at(src)
+   if op=='buy' or op=='sell' then market(src,req,town,op=='buy')
+   elseif op=='craft' then
+    local d=check(C.recipes[req.id],'Invalid workshop');local batches=check(R.int(req.quantity,1,3) and req.quantity,'Invalid batches')
+    check(d.cost*batches<=100,'Batch too large')
+    local ok,count=inv:GetItemCount(src,'outlaw_material');check(ok and count>=d.cost*batches,'Insufficient workshop supplies')
+    local got,stats=skills:GetSkill(src,d.skill);local seconds=math.ceil(d.seconds*batches/(got and stats.window or 1))
+    order(src,town,'craft',{{item='outlaw_material',count=-d.cost*batches},{item=d.item,count=d.out*batches}},0,{wait=seconds,skill=d.skill,xp=8*batches,fame=1})
+    tell(src,'Workshop job queued. Collect at this contact after the timer.')
+   elseif op=='create' then createGang(src,req,town)
+   elseif op=='join' then
+    check(not membership(who) and not active(who),'Already in a gang or active operation')
+    local g=check(gang(req.id),'Gang unavailable')
+    check(g.kind=='npc','Player gangs require an invitation')
+    check(tonumber(V('SELECT COUNT(*) FROM fo_members WHERE gang_id=?',{g.id}))<C.maxMembers,'Gang is full')
+    U('INSERT INTO fo_members(character_id,gang_id,name,rank_no,joined) VALUES(?,?,?,1,?)',{who,g.id,name(src),os.time()});tell(src,'Joined '..g.name..' as an associate.')
+   elseif op=='invite' then
+    local m=rank(who,3);check(m.kind=='player','NPC personnel are managed by their leaders')
+    local target=check(R.int(req.target,1,2147483647) and req.target,'Invalid player');local id=check(cid(target),'Character unavailable')
+    check(id~=who and near(target,position(src),4) and not membership(id),'Approach an unaffiliated player')
+    U('INSERT INTO fo_invites(character_id,gang_id,inviter,expires) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE gang_id=VALUES(gang_id),inviter=VALUES(inviter),expires=VALUES(expires)',{id,m.gang_id,who,os.time()+300});tell(target,'Gang invitation received.')
+   elseif op=='acceptInvite' then
+    check(not membership(who) and not active(who),'Already affiliated')
+    local i=check(S('SELECT * FROM fo_invites WHERE character_id=? AND expires>?',{who,os.time()}),'Invitation expired')
+    check(tonumber(V('SELECT COUNT(*) FROM fo_members WHERE gang_id=?',{i.gang_id}))<C.maxMembers,'Gang is full')
+    W.tx({W.sql('INSERT INTO fo_members(character_id,gang_id,name,rank_no,joined) VALUES(?,?,?,2,?)',{who,i.gang_id,name(src),os.time()}),W.sql('DELETE FROM fo_invites WHERE character_id=?',{who})})
+   elseif op=='rank' or op=='kick' then
+    local m=rank(who,4);local target=check(S('SELECT * FROM fo_members WHERE character_id=? AND gang_id=?',{req.id,m.gang_id}),'Member unavailable')
+    check(target.character_id~=who and tonumber(target.rank_no)<4 and not active(target.character_id),'Cannot modify that member')
+    if op=='kick' then U('DELETE FROM fo_members WHERE character_id=?',{target.character_id})
+    else check(R.int(req.rank,1,3),'Invalid rank');U('UPDATE fo_members SET rank_no=? WHERE character_id=?',{req.rank,target.character_id})end
+   elseif op=='leave' then
+    local m=rank(who,1);check(tonumber(m.rank_no)<4 and not active(who),'Leader cannot abandon a gang; finish operations first')
+    U('DELETE FROM fo_members WHERE character_id=?',{who})
+   elseif op=='hideout' then
+    local m=rank(who,2);check(m.kind=='player' and m.home==town,'Visit your gang home contact')
+    local storage='gang_'..m.gang_id;local pos=C.towns[town].contact
+    local ok,why=inv:CreateStorage({id=storage,name=m.gang_name..' hideout',slots=80,grams=150000,ace='',x=pos.x,y=pos.y,z=pos.z,distance=C.reach});check(ok,why)
+    views[src]=nil;TriggerClientEvent(E..'close',src);Wait(150)
+    check(cid(src)==who and contact(src)==town,'Position changed');local opened,err=inv:OpenStorage(src,storage);check(opened,err);return
+   elseif op=='protection' then
+    local m=rank(who,4);local t=check(S('SELECT * FROM fo_towns WHERE id=?',{town}),'Town unavailable')
+    check(t.protection=='' and R.protection(W.share(town,m.gang_id),tonumber(m.fame),tonumber(t.heat)),'Need 60% influence, 100 fame, low heat and an unclaimed town')
+    local rows={W.sql('UPDATE fo_towns SET protection=?,next_protection=? WHERE id=?',{m.gang_id,os.time()+C.protectionSeconds,town})}
+    W.log(rows,m.gang_id,town,nil,'protection','Protection arrangement established.');W.tx(rows)
+   elseif op=='withdraw' then
+    local m=rank(who,4);check(m.kind=='player','NPC treasury is not yours')
+    local n=check(R.int(req.amount,1,10000) and req.amount,'Invalid amount');check(tonumber(m.treasury)>=n,'Insufficient gang funds')
+    order(src,town,'withdraw',{},n,{}, {W.sql('UPDATE fo_gangs SET treasury=treasury-? WHERE id=?',{n,m.gang_id})});collect(src)
+   elseif op=='acceptContract' then
+    local j=check(S("SELECT * FROM fo_contracts WHERE id=? AND state='open' AND expires>?",{req.id,os.time()}),'Contract unavailable')
+    check(j.origin==town,'Visit the issuing contact')
+    check(not V("SELECT id FROM fo_contracts WHERE actor=? AND state IN ('accepted','settling') LIMIT 1",{who}),'Finish existing contract first')
+    U("UPDATE fo_contracts SET state='accepted',actor=? WHERE id=? AND state='open'",{who,j.id});tell(src,'Contract accepted; deliver the specified goods to '..C.towns[j.destination].name)
+   elseif op=='deliverContract' then
+    local j=check(S("SELECT * FROM fo_contracts WHERE id=? AND actor=? AND state='accepted' AND expires>?",{req.id,who,os.time()}),'Contract unavailable')
+    check(j.destination==town,'Visit the destination contact')
+    order(src,town,'contract',{{item=j.item,count=-tonumber(j.quantity)}},tonumber(j.reward),{target=j.id,fame=8,skill='smuggling',xp=15},{W.sql("UPDATE fo_contracts SET state='settling' WHERE id=? AND state='accepted'",{j.id})});collect(src)
+   elseif op=='rivalry' or op=='tip' or op=='truce' or op=='bounty' or op=='challenge' then
+    local m=rank(who,4);local r=check(gang(req.id),'Rival unavailable');check(r.id~=m.gang_id,'Choose a rival')
+    local relation=W.relation(m.gang_id,r.id)
+    if op=='rivalry' then
+     check(tonumber(relation.pact_until)<=os.time(),'Ceasefire active')
+     check(not V("SELECT id FROM fo_history WHERE gang_id=? AND kind='rivalry' AND created>? LIMIT 1",{m.gang_id,os.time()-600}),'Strategic action on cooldown')
+     check(tonumber(m.treasury)>=100,'Rival operation costs $1.00')
+     local rows={W.sql('UPDATE fo_gangs SET treasury=treasury-100 WHERE id=?',{m.gang_id})};W.feud(rows,m.gang_id,r.id,8);W.influence(rows,town,m.gang_id,3);W.influence(rows,town,r.id,-2);W.log(rows,m.gang_id,town,nil,'rivalry','Pressured rival influence.');W.tx(rows)
+    elseif op=='tip' then
+     check(tonumber(relation.feud)>=25 and W.points(town,r.id)>0,'No known local rival activity')
+     check(not V("SELECT id FROM fo_history WHERE gang_id=? AND kind='tip' AND created>? LIMIT 1",{m.gang_id,os.time()-900}),'Tip on cooldown')
+     local rows={};W.log(rows,m.gang_id,town,nil,'tip','Shared a location-only tip about rival activity.');W.tx(rows);W.dispatch(town,'Anonymous tip: possible gang activity in '..C.towns[town].name..'.')
+    elseif op=='truce' then
+     check(r.kind=='npc','Player truces require bilateral agreement; not yet available')
+     check(tonumber(relation.feud)>0 and tonumber(m.treasury)>=200,'Ceasefire costs $2.00')
+     local a,b=R.feud(m.gang_id,r.id)
+     W.tx({W.sql('UPDATE fo_gangs SET treasury=treasury-200 WHERE id=?',{m.gang_id}),W.sql('UPDATE fo_relations SET feud=GREATEST(0,CAST(feud AS SIGNED)-25),pact_until=?,updated=? WHERE gang_a=? AND gang_b=?',{os.time()+3600,os.time(),a,b})})
+    elseif op=='bounty' then
+     check(r.kind=='npc' and tonumber(relation.feud)>=50,'Bounties target NPC rival organisations only')
+     local n=check(R.int(req.amount,100,5000) and req.amount,'Invalid bounty');check(tonumber(m.treasury)>=n,'Insufficient treasury')
+     check(not V("SELECT id FROM fo_bounties WHERE issuer=? AND target=? AND state='open'",{m.gang_id,r.id}),'Bounty already posted')
+     W.tx({W.sql('UPDATE fo_gangs SET treasury=treasury-? WHERE id=?',{n,m.gang_id}),W.sql('INSERT INTO fo_bounties(id,issuer,target,amount,created) VALUES(?,?,?,?,?)',{W.uid(),m.gang_id,r.id,n,os.time()})})
+    else
+     check(tonumber(relation.feud)>=90 and tonumber(relation.pact_until)<=os.time(),'Leadership challenge requires 90 feud and no ceasefire')
+     if r.kind=='npc' then resolveChallenge(src,m,r,town)
+     else check(not V("SELECT id FROM fo_challenges WHERE ((challenger=? AND rival=?) OR (challenger=? AND rival=?)) AND state='pending'",{m.gang_id,r.id,r.id,m.gang_id}),'Challenge already pending')
+      U('INSERT INTO fo_challenges(id,challenger,rival,town,expires,created) VALUES(?,?,?,?,?,?)',{W.uid(),m.gang_id,r.id,town,os.time()+3600,os.time()});tell(src,'Challenge sent; rival leader must accept.')
+     end
+    end
+   elseif op=='acceptChallenge' or op=='declineChallenge' then
+    local m=rank(who,4);local j=check(S("SELECT * FROM fo_challenges WHERE id=? AND rival=? AND state='pending' AND expires>?",{req.id,m.gang_id,os.time()}),'Challenge unavailable')
+    if op=='declineChallenge' then U("UPDATE fo_challenges SET state='declined' WHERE id=?",{j.id})
+    else check(j.town==town,'Visit the contested town');resolveChallenge(src,m,check(gang(j.challenger),'Rival unavailable'),town,j.id)end
+   else error('Unknown action',0)end
+  end
+  if cid(src)==who then view(src)end
+ end)
+end)
+local function disconnect(src)views[src]=nil;last[src]=nil end
+AddEventHandler('playerDropped',function()disconnect(source)end)
+AddEventHandler('frontier:playerUnloaded',function(p)disconnect(p.source)end)
+MySQL.ready(function()
+ while not ready do
+  local ok,e=pcall(function()
+   Q('SELECT id FROM fo_orders LIMIT 0');W.seed()
+   for id,d in pairs(C.goods)do
+    local got,why=inv:RegisterItem(id,{name=d.name,description='Fictional underworld commodity; restricted trading.',category='Contraband',grams=d.grams,maxStack=math.max(10,d.max),metadata='{"contraband":true}',usable=false,store=true,transfer=true,drop=true})
+    check(got,why)
+   end
+   ready=true
+  end)
+  if not ok then print('[frontier_outlaw] Startup: '..tostring(e));Wait(5000)end
+ end
+ print('[frontier_outlaw] Ready')
+ while true do Wait(5000);if not busy then run(nil,function()
+  local now=os.time();W.tick(now)
+  for _,j in ipairs(Q("SELECT * FROM fo_orders WHERE active_actor IS NOT NULL AND state IN ('debit','credit','finalize') ORDER BY created LIMIT 20"))do
+   local ok,e=pcall(advance,j,online(j.actor));if not ok then print('[frontier_outlaw] Journal: '..tostring(e))end
+  end
+  for _,j in ipairs(Q("SELECT * FROM fo_orders WHERE active_actor IS NOT NULL AND kind='robbery' AND state='waiting' AND available_at+90<? LIMIT 20",{now}))do finish(j,false,'Robbery window expired')end
+ end)end end
+end)
