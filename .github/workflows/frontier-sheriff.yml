@@ -13,7 +13,7 @@ jobs:
         run: |
           find frontier_sheriff frontier_economy frontier_inventory frontier_character -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
           node --check frontier_sheriff/html/app.js
-          cd frontier_sheriff && lua5.4 tests/rules.lua
+          cd frontier_sheriff && lua5.4 tests/rules.lua && lua5.4 tests/optional_integration.lua
       - working-directory: RDR2 RP/resources/[Frontier]
         run: |
           sudo service mariadb start

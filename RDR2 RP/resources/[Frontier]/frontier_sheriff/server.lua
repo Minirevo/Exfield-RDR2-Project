@@ -281,26 +281,12 @@ MySQL.ready(function()
    for src,d in pairs(duty)do
     if cid(src)~=d.id then duty[src]=nil
     elseif now>=d.nextPay then
-     if not restrained(src) then local key='salary:'..d.session..':'..d.nextPay;payment(key,'salary',d.department,d.id,0,d.cash,C.ranks[d.rank].salary);local ok=settle(key);notify(src,ok and ('Duty salary paid: 
-     d.nextPay=now+C.salarySeconds
-    end
-   end
-   financeTick()
-   for who,c in pairs(custody)do
-    local src=online(who)
-    if c.status=='cuffed' then
-     if tonumber(c.expires)<=now then saveCustody(who,nil);sendCustody(src,nil)
-     elseif src then local e=escort[who];if e and (not officer(e) or R.distance(pos(src),pos(e))>12)then escort[who]=nil end;sendCustody(src,c)end
-    elseif c.status=='jailed' and src then
-     local left=R.tick(tonumber(c.remaining),elapsed)
-     if left<=0 then saveCustody(who,nil);sendCustody(src,nil,C.release);notify(src,'Sentence completed')
-     else c.remaining=left;U('UPDATE fs_custody SET remaining=?,updated=? WHERE suspect=?',{left,now,who});sendCustody(src,c,R.distance(pos(src),C.jail)>C.jail.radius and C.jail or nil)end
-    end
-   end
-  end)
- end end
-end)
-..string.format('%.2f',C.ranks[d.rank].salary/100)) or 'Salary journal queued')end
+     if not restrained(src) then
+       local key='salary:'..d.session..':'..d.nextPay
+       payment(key,'salary',d.department,d.id,0,d.cash,C.ranks[d.rank].salary)
+       local ok=settle(key)
+       notify(src,ok and ('Duty salary paid: $%.2f'):format(C.ranks[d.rank].salary/100) or 'Salary journal queued')
+      end
      d.nextPay=now+C.salarySeconds
     end
    end

@@ -1231,7 +1231,7 @@ RegisterNetEvent(events..'weaponDraw',function(token,slot,request)
   local row=e.slots[slot];local def=row and WR.models[row.item]
   if not def or def.slot~=slot or row.instance~=v.weapons[slot] then return false,'conflict' end
   local rounds,m=WR.loaded(row,def)
-  if m and m.sheriff_department and (GetResourceState('frontier_sheriff')~='started' or not exports.frontier_sheriff:CanUseServiceWeapon(src,m.sheriff_department)) then return false,'Off duty' end
+  if m and m.sheriff_department and not Inventory.SheriffCheck('CanUseServiceWeapon',src,m.sheriff_department) then return false,'Off duty' end
   if rounds==nil or (m.condition and m.condition<=0) then return false,'unusable' end
   if m.checkout then
    -- Repairs an orphan left by an older build, without another reconnect.
@@ -2050,7 +2050,7 @@ trusted('SheriffInventory',function(resource,mode,src,dept,key,extra)
   if not b or b.revision~=tonumber(order.revision) then return false,'conflict' end
   local v=b.slots[tonumber(order.slot_no)];if not v or lawMeta(v) or Inventory.IsDepartmentSupply(v) or v.item~=order.item_id or (v.instance or '')~=(order.instance_id or '') then return false,'conflict' end
   local m=json.decode(v.metadata);if m.checkout then return false,'Ammunition recovery pending' end
-  if GetResourceState('frontier_sheriff')~='started' or not exports.frontier_sheriff:IsRestrained(src) or core:GetPlayerCharacterId(src)~=character then return false,'Suspect no longer detained' end
+  if not Inventory.SheriffCheck('IsRestrained',src) or core:GetPlayerCharacterId(src)~=character then return false,'Suspect no longer detained' end
   local id='s_law_ev_'..order.id;local created,err=Inventory.Ensure(id,'storage',30,100000);if not created then return false,err end
   local loaded,ev=Inventory.Load(id);if not loaded then return false,ev end
   local took,item=Inventory.Take(b,tonumber(order.slot_no),tonumber(order.quantity));if not took then return false,item end

@@ -21,6 +21,17 @@ function Inventory.Position(source)
     return { x = coords.x, y = coords.y, z = coords.z, bucket = GetPlayerRoutingBucket(source), ped = ped }
 end
 
+-- Optional sheriff integration. A broken or restarting law resource must not
+-- take the shared inventory/session API (and gathering, jobs etc.) offline.
+function Inventory.SheriffCheck(method,...)
+    if type(GetResourceState)~='function' or GetResourceState('frontier_sheriff')~='started' then return false end
+    local ok,result=pcall(function(...)
+        local sheriff=exports.frontier_sheriff
+        return sheriff[method](sheriff,...)
+    end,...)
+    return ok and result==true
+end
+
 function Inventory.Session(source)
     if not Inventory.ready then return nil, 'not_ready' end
     if not Inventory.Int(source, 2147483647) then return nil, 'character' end
@@ -28,7 +39,7 @@ function Inventory.Session(source)
     if not Inventory.Id(id, 64) then return nil, 'character' end
     if Inventory.RecoveryEnforced and Inventory.AmmoRecovered[source]~=id then return nil,'not_ready' end
     if Inventory.restricted[source] then return nil, 'restricted' end
-    if type(GetResourceState)=='function' and GetResourceState('frontier_sheriff')=='started' and exports.frontier_sheriff:IsRestrained(source) then return nil,'restricted' end
+    if Inventory.SheriffCheck('IsRestrained',source) then return nil,'restricted' end
     local position = Inventory.Position(source)
     if not position then return nil, 'character' end
     local health = GetEntityHealth(position.ped)
