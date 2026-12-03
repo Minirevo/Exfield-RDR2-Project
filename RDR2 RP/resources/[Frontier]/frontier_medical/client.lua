@@ -165,7 +165,7 @@ AddEventHandler('onClientResourceStop',function(r) if r==GetCurrentResourceName(
 
 -- Hospital screens share focus ownership with the existing examination chart.
 local function hospitalOpen(mode,station)
- if not playing() or opened or hospitalTicket or not state or state.down or state.dead then return end
+ if not playing() or opened or hospitalTicket or IsNuiFocused() or not state or state.down or state.dead then return end
  local now=GetGameTimer();if hospitalRequested and now-hospitalRequested<2000 then return end
  hospitalRequested=now
  TriggerServerEvent(E..'hospitalOpen',mode,station)

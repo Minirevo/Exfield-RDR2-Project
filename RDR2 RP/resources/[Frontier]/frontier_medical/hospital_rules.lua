@@ -21,3 +21,12 @@ function R.status(row,now)
  return row.status
 end
 function R.payable(status) return status=='pending' or status=='reported' end
+
+-- Keep field desk permissions explicit; no station mutation can be replayed from the field.
+function R.fieldAction(action)
+ return action=='refresh' or action=='acceptCall' or action=='releaseCall'
+end
+function R.dutyAction(action)
+ if action=='dutyOn' then return 'on' end
+ if action=='dutyOff' then return 'off' end
+end

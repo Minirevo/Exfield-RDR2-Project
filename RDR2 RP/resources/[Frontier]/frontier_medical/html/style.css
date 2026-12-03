@@ -54,3 +54,15 @@ main{width:min(900px,92vw);padding:20px 24px}header h1{font-size:25px}.layout{gr
 #hospital .md-invoice{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:10px}#hospital .md-invoice .md-price{margin:0;white-space:nowrap}
 #hospital .md-bottom{display:flex;align-items:center;gap:12px;padding:9px 24px;border-top:1px solid #6d5f48;background:#28241d;flex-shrink:0}#hospital #hospital-notice{margin:0;flex:1;font:12px/1.4 Arial;color:#e2c29d;min-height:16px;overflow-wrap:anywhere}#hospital footer{display:flex;justify-content:space-between;margin:0;padding:10px 24px;background:#211e18;border-color:#504737;font-size:10px;flex-shrink:0}
 @media(max-width:850px){#hospital .md-shell{grid-template-columns:155px minmax(0,1fr)}#hospital #hospital-content{padding:14px}#hospital .md-grid{grid-template-columns:1fr}#hospital .md-invoice{grid-template-columns:1fr auto}#hospital .md-invoice button{grid-column:1/-1}}
+
+/* Override the institutional shared stylesheet only in the hospital desk. */
+body[data-frontier-ui="medical"] #hospital{width:min(1120px,94vw);height:min(790px,88vh);max-height:88vh;padding:0;gap:0;background:#25211b;border:1px solid #aa9471;box-shadow:0 12px 50px #0009}
+body[data-frontier-ui="medical"] #hospital .md-header{padding:20px 24px;border:0;border-bottom:1px solid #7d6c51;border-radius:0;box-shadow:none;background:linear-gradient(110deg,#3b382e,#29251e)}
+body[data-frontier-ui="medical"] #hospital #hospital-content{padding:21px 24px;min-height:100%;overflow:visible}
+body[data-frontier-ui="medical"] #hospital #hospital-content .record-line strong{color:#d5bd94}
+body[data-frontier-ui="medical"] #hospital #hospital-content input{background:#211e18;color:#eee0c8;border:1px solid #947953}
+body[data-frontier-ui="medical"] #hospital button.md-primary{background:#c9b181;color:#282419;border-color:#e0cca5}
+body[data-frontier-ui="medical"] #hospital button.md-primary:hover:not(:disabled){background:#e2c99b;color:#26221a}
+body[data-frontier-ui="medical"] #hospital button.md-secondary{background:#373127;border-color:#8f7955}
+body[data-frontier-ui="medical"] #hospital #hospital-notice{color:#e2c29d}
+@media(max-height:740px){body[data-frontier-ui="medical"] #hospital .md-header{padding:12px 18px}body[data-frontier-ui="medical"] #hospital #hospital-content{padding:14px 18px}}

@@ -1,0 +1,17 @@
+name: Frontier medical checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  medical:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - working-directory: RDR2 RP/resources/[Frontier]/frontier_medical
+        run: |
+          find . -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          node --check html/app.js
+          node --check html/hospital.js
+          for test in tests/*.lua; do lua5.4 "$test"; done

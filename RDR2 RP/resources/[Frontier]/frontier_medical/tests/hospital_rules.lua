@@ -16,3 +16,7 @@ assert(R.status({status='pending',due_at=20},20)=='overdue')
 assert(R.status({status='paid',due_at=20},21)=='paid')
 assert(R.payable('pending') and R.payable('reported') and not R.payable('paying') and not R.payable('paid'))
 print('Hospital kit top-up, price, quantity cap and invoice status checks passed')
+
+assert(R.fieldAction('refresh') and R.fieldAction('acceptCall') and R.fieldAction('releaseCall'))
+for _,op in ipairs({'duty','dutyOn','dutyOff','item','kit','collect','pay','report','detail','waiveFromCharge','issueFromCharge'})do assert(not R.fieldAction(op),op)end
+assert(R.dutyAction('dutyOn')=='on' and R.dutyAction('dutyOff')=='off' and not R.dutyAction('duty'))

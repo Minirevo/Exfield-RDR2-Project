@@ -296,10 +296,9 @@ function H.init(context)
   if not v or v.ticket~=ticket or not allowed(src,v) then return end
   run(src,function()
    if sessions[src]~=v or not allowed(src,v) then return end
-   if v.mode=='field' and action~='refresh' and action~='acceptCall' and action~='releaseCall' then return end
+   if v.mode=='field' and not R.fieldAction(action) then return end
    if action=='detail' then return invoiceDetail(src,v,id)
-   elseif action=='dutyOn' and v.mode=='station' then A.setDuty(src,'on',v.station)
-   elseif action=='dutyOff' and v.mode=='station' then A.setDuty(src,'off',v.station)
+   elseif R.dutyAction(action) and v.mode=='station' then A.setDuty(src,R.dutyAction(action),v.station)
    elseif action=='acceptCall' and (v.mode=='station' or v.mode=='field') and A.duty(src) then A.acceptCall(src,id)
    elseif action=='releaseCall' and (v.mode=='station' or v.mode=='field') and A.duty(src) then A.releaseCall(src)
    elseif (action=='kit' or action=='item') and v.mode=='station' then order(src,v,action,type(id)=='string' and id or '',count)
