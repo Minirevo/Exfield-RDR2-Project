@@ -121,5 +121,5 @@ end
 function Inventory.IsDepartmentSupply(stack)
  if not stack or type(stack.metadata)~='string' then return false end
  local ok,meta=pcall(json.decode,stack.metadata)
- return ok and type(meta)=='table' and meta.medical_department==true
+ return ok and type(meta)=='table' and (meta.medical_department==true or type(meta.sheriff_department)=='string')
 end

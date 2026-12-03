@@ -1231,6 +1231,7 @@ RegisterNetEvent(events..'weaponDraw',function(token,slot,request)
   local row=e.slots[slot];local def=row and WR.models[row.item]
   if not def or def.slot~=slot or row.instance~=v.weapons[slot] then return false,'conflict' end
   local rounds,m=WR.loaded(row,def)
+  if m and m.sheriff_department and (GetResourceState('frontier_sheriff')~='started' or not exports.frontier_sheriff:CanUseServiceWeapon(src,m.sheriff_department)) then return false,'Off duty' end
   if rounds==nil or (m.condition and m.condition<=0) then return false,'unusable' end
   if m.checkout then
    -- Repairs an orphan left by an older build, without another reconnect.
@@ -1974,4 +1975,83 @@ exports('AdminSelfItem',function(src,item,n)
  local ok,e=change('frontier_admin',src,false,true,item,n,nil,'admin:'..key)
  Inventory.Log(ok and 'INFO' or 'WARN','Admin self-test item grant',{source=src,character=who,item=item,quantity=n,result=e})
  return ok,e
+end)
+
+local lawItems={weapon_cattleman=true,weapon_schofield=true,weapon_lancaster=true,weapon_pump=true,ammo_revolver=true,ammo_repeater=true,ammo_shotgun=true,law_cuffs=true,law_badge=true,weapon_oil=true}
+local function lawMeta(e)
+ local ok,m=pcall(json.decode,e.metadata);return ok and type(m)=='table' and m.sheriff_department or nil
+end
+local function lawBoxes(character)
+ local boxes={}
+ for _,prefix in ipairs({'p_','e_','b_'})do
+  local ok,b=Inventory.Load(prefix..character)
+  if ok then boxes[#boxes+1]=b elseif b~='not_found' then return nil,b end
+ end
+ return boxes
+end
+-- Use the wider existing logistics procedure with a distinct actor and receipt key.
+-- The database helper below enforces this caller's internal actor.
+trusted('SheriffInventory',function(resource,mode,src,dept,key,extra)
+ if resource~='frontier_sheriff' or not requestKey(key) then return false,'forbidden' end
+ local character=core:GetPlayerCharacterId(src)
+ if not character or not Inventory.Id(character,64) then return false,'character' end
+ if mode=='reset' then resetWeapon(src,'Law enforcement restraint or armoury return');clearEquipped(src);return true end
+ local fp=json.encode({'law',mode,character,dept,extra or false})
+ local actor='resource:frontier_sheriff'
+ local ok,replay=Inventory.Replay(key,actor,fp);if not ok then return false,replay end;if replay then return true,key end
+ local boxes,why=lawBoxes(character);if not boxes then return false,why end
+ if #boxes==0 then return false,'inventory_unavailable' end
+ if mode=='issue' then
+  local paid,o=Inventory.Db('single',"SELECT * FROM fs_supply_orders WHERE id=? AND officer=? AND department=? AND state='paid'",{extra,character,dept})
+  if not paid or not o then return false,'order_not_paid' end
+  local list=json.decode(o.items);local bag
+  for _,b in ipairs(boxes)do if b.id=='p_'..character then bag=b end end
+  if not bag then return false,'inventory_unavailable' end
+  for _,v in ipairs(list)do
+   local d=lawItems[v.item] and Inventory.items[v.item]
+   if not d or not Inventory.Int(v.count,60) then return false,'invalid_item' end
+   local m=json.decode(d.metadata);m.sheriff_department=dept;m.sheriff_officer=character
+   -- Ammunition is consumable; native ammunition recovery can return ordinary rounds.
+   local meta=json.encode(m)
+   if d.stackable then local put,err=Inventory.Place(bag,{item=v.item,quantity=v.count,metadata=meta});if not put then return false,err end
+   else for i=1,v.count do local instance=Inventory.Uuid();if not instance then return false,'database_error' end;local put,err=Inventory.Place(bag,{item=v.item,quantity=1,metadata=meta,instance=instance});if not put then return false,err end end end
+  end
+  return Inventory.Commit(key,actor,fp,bag)
+ elseif mode=='count' then
+  local counts={};for _,b in ipairs(boxes)do for _,v in pairs(b.slots)do if lawMeta(v)==dept then counts[v.item]=(counts[v.item] or 0)+v.quantity end end end;return true,counts
+ elseif mode=='return' or mode=='retrieve' then
+  if Inventory.WeaponSessions[src] then return false,'Holster your weapon first' end
+  local locker='s_law_arm_'..dept..'_'..character
+  -- Inventory container IDs are bounded; use the durable per-officer hash supplied by the law journal.
+  locker='s_law_arm_'..extra
+  local exists,box=Inventory.Ensure(locker,'storage',80,100000);if not exists then return false,box end
+  local loaded,arm=Inventory.Load(locker);if not loaded then return false,arm end
+  local bag;for _,b in ipairs(boxes)do if b.id=='p_'..character then bag=b end end
+  if not bag then return false,'inventory_unavailable' end
+  if mode=='return' then
+   for _,b in ipairs(boxes)do for slot,v in pairs(b.slots)do if lawMeta(v)==dept then
+    local m=json.decode(v.metadata);if m.checkout then return false,'Ammunition recovery pending' end
+    local put,err=Inventory.Place(arm,v);if not put then return false,err end;b.slots[slot]=nil
+   end end end
+  else
+   for slot,v in pairs(arm.slots)do if lawMeta(v)==dept then local put,err=Inventory.Place(bag,v);if not put then return false,err end;arm.slots[slot]=nil end end
+  end
+  boxes[#boxes+1]=arm;return Inventory.CommitSheriff(key,fp,table.unpack(boxes))
+ elseif mode=='search' then
+  local rows={};for _,b in ipairs(boxes)do for slot,v in pairs(b.slots)do rows[#rows+1]={container=b.id:sub(1,1),slot=slot,item=v.item,name=Inventory.items[v.item].name,quantity=v.quantity,instance=v.instance,revision=b.revision,department=lawMeta(v) or false} end end;return true,rows
+ elseif mode=='seize' then
+  if Inventory.WeaponSessions[src] then return false,'Suspect weapon recovery pending' end
+  local found,order=Inventory.Db('single',"SELECT * FROM fs_evidence WHERE id=? AND suspect=? AND department=? AND state='pending'",{extra,character,dept})
+  if not found or not order then return false,'Invalid evidence journal' end
+  local b;for _,x in ipairs(boxes)do if x.id:sub(1,1)==order.container_kind then b=x end end
+  if not b or b.revision~=tonumber(order.revision) then return false,'conflict' end
+  local v=b.slots[tonumber(order.slot_no)];if not v or lawMeta(v) or Inventory.IsDepartmentSupply(v) or v.item~=order.item_id or (v.instance or '')~=(order.instance_id or '') then return false,'conflict' end
+  local m=json.decode(v.metadata);if m.checkout then return false,'Ammunition recovery pending' end
+  local id='s_law_ev_'..order.id;local created,err=Inventory.Ensure(id,'storage',30,100000);if not created then return false,err end
+  local loaded,ev=Inventory.Load(id);if not loaded then return false,ev end
+  local took,item=Inventory.Take(b,tonumber(order.slot_no),tonumber(order.quantity));if not took then return false,item end
+  local put,reason=Inventory.Place(ev,item);if not put then return false,reason end
+  return Inventory.Commit(key,actor,fp,b,ev)
+ end
+ return false,'invalid_action'
 end)

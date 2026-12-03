@@ -62,6 +62,10 @@ function Economy.Apply(actor, kind, debitId, creditId, amount, options)
     end
     if actor == 'market:funding' and not marketAccount then return false, 'forbidden' end
 
+    -- Sheriff treasuries are not ordinary accounts. Only the journal adapter can move their funds.
+    for _,row in ipairs(medRows or {}) do
+        if row.owner_type=='sheriff_service' and actor~='sheriff:journal' then return false,'forbidden' end
+    end
     local medDebit, medCredit, payer
     for _, row in ipairs(medRows or {}) do
         if tonumber(row.id) == debitId then payer = row end
@@ -301,4 +305,25 @@ Economy.Export('HorseHireProvider',function(resource,id)
  local a=found and accounts and accounts[1]
  if not a or a.account_type~='bank' or a.owner_type~=(d.providerType=='company' and 'business' or 'character') or a.owner_id~=d.providerId then return false,'invalid_account' end
  return Economy.Apply('transport:journal','credit',0,tonumber(d.provider),amount,{key='horse:'..id..':provider',reason='Private horse hire settlement',reference=id})
+end)
+
+-- Only a persisted, server-authorized sheriff journal can access a treasury.
+Economy.Export('SheriffPayment',function(resource,id)
+ if resource~='frontier_sheriff' or type(id)~='string' or #id>80 or not id:match('^[a-z0-9:%-]+$') then return false,'forbidden' end
+ local ok,rows=Economy.Db('query',"SELECT * FROM fs_payments WHERE id=? AND state='pending'",{id})
+ local j=ok and rows and rows[1];if not j then return false,'invalid_order' end
+ local found,accounts=Economy.Db('query',"SELECT id,owner_type,owner_id,account_type FROM frontier_economy_accounts WHERE id IN (?,?)",{j.debit_id,j.credit_id})
+ if not found then return false,accounts end
+ local debit,credit=tonumber(j.debit_id),tonumber(j.credit_id);local a,b
+ for _,row in ipairs(accounts or {})do if tonumber(row.id)==debit then a=row end;if tonumber(row.id)==credit then b=row end end
+ local function treasury(x)return x and x.owner_type=='sheriff_service' and x.owner_id==j.department and x.account_type=='treasury' end
+ local function personal(x,typ)return x and x.owner_type=='character' and x.owner_id==j.character_id and x.account_type==typ end
+ local kind
+ if j.kind=='fund' and debit==0 and treasury(b) then kind='credit'
+ elseif j.kind=='salary' and debit==0 and personal(b,'cash') then kind='credit'
+ elseif j.kind=='supply' and treasury(a) and credit==0 then kind='debit'
+ elseif j.kind=='fine' and personal(a,'bank') and treasury(b) then kind='transfer'
+ elseif j.kind=='bounty' and treasury(a) and personal(b,'bank') then kind='transfer'
+ else return false,'invalid_account' end
+ return Economy.Apply('sheriff:journal',kind,debit,credit,tonumber(j.amount),{key='law:'..id,reason='Sheriff '..j.kind,reference=id})
 end)

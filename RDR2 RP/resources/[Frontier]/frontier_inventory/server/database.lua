@@ -225,3 +225,8 @@ function Inventory.CommitLogistics(key,fingerprint,...)
     local ok,reason=commitContainers(key,'resource:frontier_logistics',fingerprint,'CALL frontier_inventory_logistics_commit_v1(?,?,?,?)',...)
     return ok,ok and 'ok' or reason
 end
+
+function Inventory.CommitSheriff(key,fingerprint,...)
+ local count=select('#',...);if count<1 or count>4 then return false,'invalid_request' end
+ return commitContainers(key,'resource:frontier_sheriff',fingerprint,'CALL frontier_inventory_logistics_commit_v1(?,?,?,?)',...)
+end

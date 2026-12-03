@@ -28,6 +28,7 @@ function Inventory.Session(source)
     if not Inventory.Id(id, 64) then return nil, 'character' end
     if Inventory.RecoveryEnforced and Inventory.AmmoRecovered[source]~=id then return nil,'not_ready' end
     if Inventory.restricted[source] then return nil, 'restricted' end
+    if GetResourceState('frontier_sheriff')=='started' and exports.frontier_sheriff:IsRestrained(source) then return nil,'restricted' end
     local position = Inventory.Position(source)
     if not position then return nil, 'character' end
     local health = GetEntityHealth(position.ped)
@@ -101,6 +102,7 @@ function Inventory.BeltEligible(item)
 end
 function Inventory.Storage(source, id)
     if not Inventory.Id(id, 48) then return false, 'invalid_request' end
+    if id:match('^law_') then return false,'forbidden' end
     if id:match('^horse_') and (GetResourceState('frontier_horses')~='started' or not exports.frontier_horses:CanAccessSaddlebags(source,id)) then return false,'forbidden' end
     if id:match('^property_') then
         if GetResourceState('frontier_property')~='started' or not exports.frontier_property:CanAccessCampStorage(source,id) then return false,'forbidden' end
@@ -307,7 +309,8 @@ function Inventory.Act(ctx, action, data)
             local total=data.quantity+(existing and existing.quantity or 0)
             if not Inventory.EquipmentEligible(stack.item,data.target,total) then return false,'forbidden' end
         end
-        local moved,issue=moveBetween(from,to,data.slot,data.quantity,data.target,action=='equipmentStore' and 'store' or nil)
+        local m=json.decode(stack.metadata);local service=type(m)=='table' and m.sheriff_department
+        local moved,issue=moveBetween(from,to,data.slot,data.quantity,data.target,action=='equipmentStore' and not service and 'store' or nil)
         if not moved then return false,issue end
         return commit(ctx,player,equipment)
     end
