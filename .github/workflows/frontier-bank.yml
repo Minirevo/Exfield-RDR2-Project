@@ -1,0 +1,23 @@
+name: Frontier Bank checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  bank:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4 mariadb-server
+      - working-directory: RDR2 RP/resources/[Frontier]
+        run: |
+          find frontier_bank frontier_economy frontier_business frontier_inventory frontier_character -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          node --check frontier_bank/html/app.js
+          cd frontier_bank && lua5.4 tests/rules.lua
+      - working-directory: RDR2 RP/resources/[Frontier]
+        run: |
+          sudo service mariadb start
+          sudo mariadb -e 'CREATE DATABASE bank_ci'
+          sudo mariadb bank_ci < frontier_economy/sql/migrations/001_create_economy_tables.sql
+          sudo mariadb bank_ci < frontier_bank/sql/001_bank.sql
+          sudo mariadb bank_ci < frontier_bank/sql/001_bank.sql
