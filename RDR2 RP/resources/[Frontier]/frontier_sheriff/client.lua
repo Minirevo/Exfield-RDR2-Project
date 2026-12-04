@@ -2,6 +2,7 @@ local C,R=SheriffConfig,SheriffRules
 local E='frontier_sheriff:'
 local opened,ticket,view=false,nil,nil
 local custody,escorted,dispatchBlip=nil,false,nil
+local dispatchRouteId
 local following,followAt,transportEntity,transportMode,transportTry=nil,0,nil,nil,0
 local fleetNet,pendingFleet=nil,nil
 local surrenderUntil=0
@@ -52,12 +53,27 @@ end)
 RegisterNUICallback('report',function(d,cb)
  if opened and type(d.description)=='string' then TriggerServerEvent(E..'report',d.description);cb({ok=true})else cb({ok=false})end
 end)
+local function clearDispatchRoute()
+ if dispatchBlip then pcall(RemoveBlip,dispatchBlip);dispatchBlip=nil end
+ if dispatchRouteId then pcall(Citizen.InvokeNative,0x4426D65E029A4DC0,false);pcall(Citizen.InvokeNative,0x9E0AB9AAEE87CE28);dispatchRouteId=nil end
+end
+RegisterNetEvent(E..'dispatchClear',function(id)if source==65535 and dispatchRouteId==id then clearDispatchRoute()end end)
 RegisterNetEvent(E..'dispatch',function(d)
  if source~=65535 or type(d)~='table' then return end
- if dispatchBlip then RemoveBlip(dispatchBlip);dispatchBlip=nil end
- local ok,b=pcall(BlipAddForCoords,1664425300,d.x+0.0,d.y+0.0,d.z+0.0)
- if ok and b and b~=0 then dispatchBlip=b;pcall(SetBlipSprite,b,joaat('blip_mp_bounty_hunter_introduction'),false);pcall(SetBlipName,b,'Sheriff dispatch')end
- notice(d.description or 'Dispatch received')
+ if d.track~=true then notice(d.description or 'Dispatch received');return end
+ local x,y,z=tonumber(d.x),tonumber(d.y),tonumber(d.z)
+ if not x or not y or not z then notice('Invalid dispatch coordinates');return end
+ clearDispatchRoute()
+ local ok,b=pcall(Citizen.InvokeNative,0x554D9D53F696D002,joaat('BLIP_STYLE_CHALLENGE_OBJECTIVE'),x+0.0,y+0.0,z+0.0,Citizen.ResultAsInteger())
+ if ok and b and b~=0 then dispatchBlip=b;pcall(Citizen.InvokeNative,0x9CB1A1623062F402,b,'Sheriff dispatch')end
+ local routed,err=pcall(function()
+  Citizen.InvokeNative(0x9E0AB9AAEE87CE28)
+  Citizen.InvokeNative(0x3D3D15AF7BCAAF83,joaat('COLOR_RED'),true,true)
+  Citizen.InvokeNative(0x64C59DD6834FA942,x+0.0,y+0.0,z+0.0,false)
+  Citizen.InvokeNative(0x4426D65E029A4DC0,true)
+ end)
+ if not routed then print('[frontier_sheriff] Dispatch GPS: '..tostring(err))end
+ if routed or dispatchBlip then dispatchRouteId=d.id;notice('Marked: '..tostring(d.description))else notice('Could not mark dispatch.')end
 end)
 local function detach()
  local p=PlayerPedId()
@@ -185,7 +201,7 @@ CreateThread(function()
   exports.frontier_interaction:Publish(list);Wait(200)
  end
 end)
-AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then close();detach();releaseTransport();if dispatchBlip then RemoveBlip(dispatchBlip)end;for _,b in pairs(blips)do RemoveBlip(b)end end end)
+AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then close();detach();releaseTransport();clearDispatchRoute();for _,b in pairs(blips)do RemoveBlip(b)end end end)
 
 -- H is the ordinary whistle control: suppress it only while a valid nearby target is selected.
 -- Camera selection is UI-only; the server binds actions to the stable character and distance.
@@ -222,7 +238,7 @@ end
 RegisterCommand('sherifffield',function()requestQuick()end,false)
 RegisterNetEvent(E..'dutyHint',function(on)
  if source~=65535 then return end
- onDuty=on==true;if not onDuty then closeQuick()end
+ onDuty=on==true;if not onDuty then closeQuick();clearDispatchRoute()end
 end)
 RegisterNetEvent(E..'quickView',function(d)
  if source~=65535 or type(d)~='table' or type(d.ticket)~='string' or not onDuty or custody or opened or not LocalPlayer.state.IsInSession then return end

@@ -10,7 +10,7 @@ local function notify(src,msg)TriggerClientEvent(E..'notice',src,msg)end
 local function cid(src)return core:GetPlayerCharacterId(src)end
 local function near(src,p,r)
  local ped=GetPlayerPed(src);if ped==0 or GetPlayerRoutingBucket(src)~=0 then return false end
- local v=GetEntityCoords(ped);return (v.x-p.x)^2+(v.y-p.y)^2+(v.z-p.z)^2<=r*r
+ local v=GetEntityCoords(ped);return (v.x-p.x)^2+(v.y-p.y)^2<=r*r and math.abs(v.z-p.z)<=10
 end
 local function serviceCheck(resource,method,src)
  if not started(resource) then return false end
@@ -34,6 +34,12 @@ local function dispatchEvent(e,close)
   local called,ok=pcall(function()return exports.frontier_sheriff:WorldEventDispatch(e.id,t.title..' · '..C.towns[e.town].name,C.towns[e.town],close==true)end)
   if called and ok then dispatchRegistered[e.id]=not close or nil;return true end
   return false
+ end
+end
+local function assignLawDispatch(e,who)
+ if templates[e.template].kind~='law' then return end
+ if dispatchEvent(e,false) then
+  U("UPDATE fs_dispatch SET status='assigned',responder=? WHERE id=? AND reporter='world_event' AND status IN ('open','assigned')",{who,e.id})
  end
 end
 local function cargoMetadata(e)return json.encode({event=e.id})end
@@ -64,6 +70,18 @@ local function publish()
  for _,e in pairs(active)do local t=templates[e.template];if t and t.item and e.expires>os.time() then modifiers[t.item]={ask=t.ask,bid=t.bid,rate=t.rate,region=t.kind=='town' and e.town or '',demand=t.demand or 1,localRate=t.localRate or 1,expires=e.expires}end end
  GlobalState.frontierEventMarket=modifiers
  for _,p in pairs(core:GetPlayers())do sendList(p.source)end
+end
+local function claim(src,e)
+ local who=cid(src);local t=e and templates[e.template]
+ if not who or not t or not physical(t) or e.expires<=os.time() or not eligible(src,t.kind) then return false,'Event is no longer available or you are not on duty.' end
+ if e.actor~='' and e.actor~=who then return false,'Another responder has this event.' end
+ if e.actor=='' then
+  for _,other in pairs(active)do if other.actor==who then return false,'Finish your current event first.' end end
+  if U("UPDATE frontier_world_events SET actor=? WHERE id=? AND actor='' AND state='open' AND expires>?",{who,e.id,os.time()})~=1 then return false,'Event has already been claimed.' end
+  e.actor=who
+ end
+ assignLawDispatch(e,who)
+ return true
 end
 local function news(e,t)
  if physical(t) then return end
@@ -96,6 +114,22 @@ local function locked(fn)
  if not ready or busy then return end
  busy=true;local ok,err=pcall(fn);busy=false;if not ok then print('[frontier_events] '..tostring(err))end
 end
+exports('ClaimLawEvent',function(src,id)
+ if GetInvokingResource()~='frontier_sheriff' or not ready or busy then return false,'Event registry busy or unavailable.' end
+ local e=type(id)=='string' and active[id]
+ if not e or templates[e.template].kind~='law' then return false,'This world event has expired.' end
+ busy=true
+ local called,ok,why=pcall(function()
+  local assigned,reason=claim(src,e)
+  if not assigned then return false,reason end
+  publish()
+  TriggerClientEvent(E..'track',src,id)
+  return true
+ end)
+ busy=false
+ if not called then print('[frontier_events] ClaimLawEvent: '..tostring(ok));return false,'Could not confirm event assignment; retry.' end
+ return ok,why
+end)
 local function recover()
  for _,e in ipairs(Q("SELECT id,account_id,reward FROM frontier_world_events WHERE state='paying' LIMIT 20"))do
   local ok=eco:CreditAccount(tonumber(e.account_id),tonumber(e.reward),{key='world-event:'..e.id,reason='World event reward'})
@@ -118,10 +152,8 @@ RegisterNetEvent(E..'begin',function(id)
   if not physical(t) or e.expires<=os.time() or not eligible(src,t.kind) or (e.actor~='' and e.actor~=who) then return end
   local point=C.towns[tonumber(e.step)==2 and e.destination~='' and e.destination or e.town]
   if not near(src,point,C.reach) then return end
-  if e.actor=='' then
-   for _,other in pairs(active)do if other.actor==who then notify(src,'Finish your current event first.');return end end
-   if U("UPDATE frontier_world_events SET actor=? WHERE id=? AND actor='' AND state='open'",{who,id})~=1 then return end;e.actor=who
-  end
+  local claimed,why=claim(src,e)
+  if not claimed then notify(src,why);return end
   work[src]={id=id,actor=who,step=e.step,ends=GetGameTimer()+8000}
   TriggerClientEvent(E..'progress',src,t.steps[e.step],8);publish()
  end)
@@ -187,6 +219,7 @@ MySQL.ready(function()
   Wait(C.checkSeconds*1000);locked(function()
    local now=os.time()
    U("UPDATE frontier_world_events SET state='expired' WHERE state='open' AND expires<=?",{now})
+   if started('frontier_sheriff') then U([[UPDATE fs_dispatch d JOIN frontier_world_events e ON e.id=d.id SET d.status='closed' WHERE d.reporter='world_event' AND d.status IN ('open','assigned') AND (e.state<>'open' OR e.expires<=?)]],{now})end
    local pn,en=0,0
    for id,e in pairs(active)do
     if e.expires<=now then dispatchEvent(e,true);active[id]=nil

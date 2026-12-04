@@ -419,8 +419,24 @@ RegisterNetEvent(E..'action',function(ticket,req)
    elseif req.kind=='horse' then row=S('SELECT id,name,model,owner_type,owner_id,stable,status FROM frontier_horses WHERE id=?',{req.id})
    else row=S("SELECT s.instance_id AS id,s.item_id,c.kind AS container_kind,IF(c.id LIKE 'p_%' OR c.id LIKE 'e_%',SUBSTRING(c.id,3),'') AS holder FROM frontier_inventory_slots s JOIN frontier_inventory_containers c ON c.id=s.container_id WHERE s.instance_id=? AND s.item_id LIKE 'weapon_%'",{req.id})end
    audit(d.id,d.department,'registry_lookup',req.id,{kind=req.kind});TriggerClientEvent(E..'registry',src,row or false);return
-  elseif op=='dispatchAccept' then U("UPDATE fs_dispatch SET status='assigned',responder=? WHERE id=? AND status='open'",{d.id,req.id});local call=S('SELECT * FROM fs_dispatch WHERE id=? AND responder=?',{req.id,d.id});if call then TriggerClientEvent(E..'dispatch',src,call)end
-  elseif op=='dispatchClose' then U("UPDATE fs_dispatch SET status='closed' WHERE id=? AND responder=? AND status='assigned'",{req.id,d.id})
+  elseif op=='dispatchAccept' or op=='dispatchMark' then
+   local call=check(type(req.id)=='string' and S("SELECT * FROM fs_dispatch WHERE id=? AND status IN ('open','assigned')",{req.id}),'Dispatch no longer available')
+   check(call.status=='open' and op=='dispatchAccept' or call.responder==d.id,'Another officer has this dispatch')
+   if call.reporter=='world_event' then
+    check(GetResourceState('frontier_events')=='started','World events unavailable')
+    local called,ok,why=pcall(function()return exports.frontier_events:ClaimLawEvent(src,call.id)end)
+    check(called and ok,why or 'Could not claim world event')
+    notify(src,'Event assigned and marked.')
+   else
+    if call.status=='open' then check(U("UPDATE fs_dispatch SET status='assigned',responder=? WHERE id=? AND status='open'",{d.id,call.id})==1,'Dispatch already claimed')end
+    call.status='assigned';call.responder=d.id;call.track=true
+    TriggerClientEvent(E..'dispatch',src,call)
+   end
+  elseif op=='dispatchClose' then
+   local call=check(S("SELECT * FROM fs_dispatch WHERE id=? AND responder=? AND status='assigned'",{req.id,d.id}),'Dispatch no longer assigned')
+   check(call.reporter~='world_event','Complete the world event at its location to close this dispatch.')
+   U("UPDATE fs_dispatch SET status='closed' WHERE id=? AND responder=? AND status='assigned'",{req.id,d.id})
+   TriggerClientEvent(E..'dispatchClear',src,req.id)
   else error('Unknown action',0)end
   sendView(src,v.mode,v.site)
  end)

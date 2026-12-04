@@ -10,3 +10,6 @@ Limitations: NPCs remain local, no combat/pursuit or native escort/transport, tr
 
 ## GPS fix
 /eventwaypoint requests a fresh server-filtered assignment list, then marks the nearest matching event (claimed assignments take priority). Match by title, template ID or town. RedM GPS multi-route natives and a named objective blip are used. /cleareventroute removes the event route. Routes follow the destination when an assignment advances, and clear when it is no longer available. /events also waits for the server response.
+
+## Sheriff dispatch and contact visibility fix
+Accepting a world-event dispatch claims the persistent assignment and tracks its exact ID. Assigned calls can be marked again. Completing the event closes its dispatch; expired dispatches are reconciled by the event scheduler. Ordinary dispatches now use RedM GPS and a named objective blip. Nearby contacts use the shop NPC creation pattern including collision request, outfit initialization and model fallback; F8 logs contact spawn coordinates or failures. Event contacts are still client-local and native appearance/location must be verified in-game.
