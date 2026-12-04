@@ -5,6 +5,8 @@ local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scal
 local ready,busy=false,false
 local duty,views,custody,escort,accounts,reportAt={},{},{},{},{},{}
 local loadouts={}
+local quick,identRequests,quickAt={}, {}, {}
+local function dutyHint(src,on)if src and src>0 then TriggerClientEvent(E..'dutyHint',src,on==true)end end
 local function check(x,msg)if not x then error(msg or 'Denied',0)end;return x end
 local function uid()return check(V("SELECT REPLACE(LOWER(UUID()),'-','')"),'Database unavailable')end
 local function cid(src)return core:GetPlayerCharacterId(src)end
@@ -18,7 +20,7 @@ local function member(id)return id and S('SELECT * FROM fs_members WHERE charact
 local function officer(src)
  local d=duty[src];return d and d.id==cid(src) and d or nil
 end
-local function restrained(src)local id=cid(src);local c=id and custody[id];return c and (c.status=='jailed' or c.status=='cuffed' and tonumber(c.expires)>os.time()) or false end
+local function restrained(src)local id=cid(src);local c=id and custody[id];return c and (c.status=='jailed' or R.held(c.status) and tonumber(c.expires)>os.time()) or false end
 exports('IsRestrained',restrained)
 exports('IsLoadoutTransition',function(src)
  local who=cid(src);local j=who and loadouts[who];if not j then return false end
@@ -119,7 +121,7 @@ local function stopDuty(src)
   j=queueSwap(d.id,d.department,'leaving');duty[src]=nil
   local ok,why=finishSwap(src,j);check(ok,why)
  end
- duty[src]=nil;for who,s in pairs(escort)do if s==src then escort[who]=nil;sendCustody(online(who),custody[who])end end
+ duty[src]=nil;quick[src]=nil;dutyHint(src,false);for who,s in pairs(escort)do if s==src then escort[who]=nil;sendCustody(online(who),custody[who])end end
  audit(d.id,d.department,'duty_off',d.id);notify(src,'Off duty. Personal inventory restored; duty equipment secured.')
 end
 local function sendView(src,mode,site)
@@ -192,6 +194,29 @@ RegisterNetEvent(E..'report',function(description)local src=source;run(src,funct
  local who=check(cid(src),'Character required');check(not reportAt[who] or os.time()-reportAt[who]>=120,'Wait before another report')
  dispatch('civilian',description,pos(src),who);reportAt[who]=os.time();notify(src,'Report submitted')
 end)end)
+local function custodyAction(src,d,op,req)
+   local t,who=target(src,req.target);local c=custody[who]
+   if op=='cuff' then
+    check(not c,'Character already in custody');local file=suspectCase(req.case,who);local ok,n=inv:SheriffInventory('countActive',src,d.department,'lawcount:'..uid());check(ok and (n.law_cuffs or 0)>0,'Department handcuffs required')
+    c={case_id=file.id,officer=d.id,department=d.department,status='cuffed',expires=os.time()+C.cuffSeconds,remaining=0};saveCustody(who,c);duty[t]=nil;quick[t]=nil;dutyHint(t,false);inv:SheriffInventory('reset',t,d.department,'lawreset:'..uid());sendCustody(t,c);audit(d.id,d.department,'cuff',who,{case=file.id})
+   elseif op=='uncuff' then check(c and R.held(c.status),'Not detained');saveCustody(who,nil);sendCustody(t,nil);audit(d.id,d.department,'uncuff',who)
+   elseif op=='escort' then check(c and R.held(c.status),'Detain suspect first');if escort[who]==src then escort[who]=nil else for other,handler in pairs(escort)do check(handler~=src or other==who,'Release your current escort first')end;check(not escort[who],'Another officer is escorting this person');escort[who]=src end;sendCustody(t,c);audit(d.id,d.department,'escort',who)
+   elseif op=='search' or op=='seize' then
+    check(R.can(d.rank,op) and c and R.held(c.status),'Deputy and detained suspect required')
+    if op=='search' then local ok,rows=inv:SheriffInventory('search',t,d.department,'lawsearch:'..uid());check(ok,rows);audit(d.id,d.department,'search',who,{case=c.case_id});return rows,c.case_id end
+    check(type(req.instance)=='nil' or type(req.instance)=='string' and #req.instance<=64,'Invalid instance');check(R.text(req.reason,255) and R.int(req.slot,1,200) and R.int(req.quantity,1,10000) and R.int(req.revision,0,9007199254740991) and ({p=true,b=true,e=true})[req.container] and type(req.item)=='string' and #req.item<=48,'Invalid seizure')
+    local id=uid();U('INSERT INTO fs_evidence(id,case_id,officer,department,suspect,container_kind,slot_no,revision,item_id,instance_id,quantity,reason,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',{id,c.case_id,d.id,d.department,who,req.container,req.slot,req.revision,req.item,req.instance or '',req.quantity,req.reason,os.time()})
+    local ok,why=inv:SheriffInventory('seize',t,d.department,'lawev:'..id,id);U('UPDATE fs_evidence SET state=? WHERE id=?',{ok and 'held' or (why=='database_error' and 'pending' or 'rejected'),id});check(ok,why);audit(d.id,d.department,'seize',id)
+   elseif op=='arrest' then
+    check(R.can(d.rank,'cuff') and c and c.status=='cuffed' and R.text(req.reason,255),'Detain first and enter an arrest reason');c.status='arrested';c.expires=os.time()+C.arrestSeconds;saveCustody(who,c);U('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{c.case_id,d.id,'Formal arrest: '..req.reason,os.time()});sendCustody(t,c);audit(d.id,d.department,'arrest',who,{case=c.case_id})
+   else
+    check(R.can(d.rank,'jail') and c and R.held(c.status) and station(src) and R.int(req.minutes,1,C.maxJailMinutes) and R.text(req.reason,255),'Bring detained suspect to a sheriff office; valid sentence required')
+    c.status='jailed';c.remaining=req.minutes*60;c.expires=0;c.officer=d.id;c.department=d.department;escort[who]=nil;saveCustody(who,c)
+    U("UPDATE fs_warrants SET status='served' WHERE case_id=? AND kind='arrest' AND status='active'",{c.case_id})
+    U('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{c.case_id,d.id,'Sentence: '..req.minutes..' minutes. '..req.reason,os.time()})
+    sendCustody(t,c,C.jail);audit(d.id,d.department,'jail',who,{minutes=req.minutes,case=c.case_id})
+   end
+end
 RegisterNetEvent(E..'open',function(mode)local src=source;run(src,function()
  if mode=='bills' then sendView(src,'bills')elseif mode=='field' then sendView(src,'field')else sendView(src,'office',check(station(src),'Approach a sheriff office'))end
 end)end)
@@ -218,7 +243,7 @@ RegisterNetEvent(E..'action',function(ticket,req)
     local swapped,why=finishSwap(src,j);check(swapped,why)
     check(cid(src)==m.character_id,'Character changed; personal inventory will be restored')
     duty[src]={id=m.character_id,department=m.department,rank=tonumber(m.rank_no),since=os.time(),nextPay=os.time()+C.salarySeconds,cash=a.cash.id,session=uid()}
-    audit(m.character_id,m.department,'duty_on',m.character_id);notify(src,'On duty. Personal inventory secured; duty loadout ready.')
+    dutyHint(src,true);audit(m.character_id,m.department,'duty_on',m.character_id);notify(src,'On duty. Personal inventory secured; duty loadout ready.')
    end
    return sendView(src,v.mode,v.site)
   end
@@ -251,25 +276,8 @@ RegisterNetEvent(E..'action',function(ticket,req)
    local id=uid();U('INSERT INTO fs_fines(id,case_id,department,officer,officer_name,suspect,suspect_name,reason,amount,created,due_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',{id,c.id,d.department,d.id,name(src),c.suspect,c.suspect_name,req.reason,req.amount,os.time(),os.time()+C.fineDue});audit(d.id,d.department,'fine',id,{amount=req.amount});local t=online(c.suspect);if t then notify(t,'Fine received. Open your character ledger to review and pay.')end
   elseif op=='cancelFine' then check(d.rank==4,'Sheriff required');U("UPDATE fs_fines SET status='cancelled' WHERE id=? AND department=? AND status='pending'",{req.id,d.department});audit(d.id,d.department,'cancel_fine',req.id)
   elseif op=='cuff' or op=='uncuff' or op=='escort' or op=='search' or op=='seize' or op=='jail' then
-   local t,who=target(src,req.target);local c=custody[who]
-   if op=='cuff' then
-    check(not c,'Character already in custody');local file=suspectCase(req.case,who);local ok,n=inv:SheriffInventory('countActive',src,d.department,'lawcount:'..uid());check(ok and (n.law_cuffs or 0)>0,'Department handcuffs required')
-    c={case_id=file.id,officer=d.id,department=d.department,status='cuffed',expires=os.time()+C.cuffSeconds,remaining=0};saveCustody(who,c);duty[t]=nil;inv:SheriffInventory('reset',t,d.department,'lawreset:'..uid());sendCustody(t,c);audit(d.id,d.department,'cuff',who,{case=file.id})
-   elseif op=='uncuff' then check(c and c.status=='cuffed','Not detained');saveCustody(who,nil);sendCustody(t,nil);audit(d.id,d.department,'uncuff',who)
-   elseif op=='escort' then check(c and c.status=='cuffed','Detain suspect first');if escort[who]==src then escort[who]=nil else escort[who]=src end;sendCustody(t,c);audit(d.id,d.department,'escort',who)
-   elseif op=='search' or op=='seize' then
-    check(R.can(d.rank,op) and c and c.status=='cuffed','Deputy and detained suspect required')
-    if op=='search' then local ok,rows=inv:SheriffInventory('search',t,d.department,'lawsearch:'..uid());check(ok,rows);audit(d.id,d.department,'search',who,{case=c.case_id});TriggerClientEvent(E..'search',src,rows,t,c.case_id);return end
-    check(type(req.instance)=='nil' or type(req.instance)=='string' and #req.instance<=64,'Invalid instance');check(R.text(req.reason,255) and R.int(req.slot,1,200) and R.int(req.quantity,1,10000) and R.int(req.revision,0,9007199254740991) and ({p=true,b=true,e=true})[req.container] and type(req.item)=='string' and #req.item<=48,'Invalid seizure')
-    local id=uid();U('INSERT INTO fs_evidence(id,case_id,officer,department,suspect,container_kind,slot_no,revision,item_id,instance_id,quantity,reason,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',{id,c.case_id,d.id,d.department,who,req.container,req.slot,req.revision,req.item,req.instance or '',req.quantity,req.reason,os.time()})
-    local ok,why=inv:SheriffInventory('seize',t,d.department,'lawev:'..id,id);U('UPDATE fs_evidence SET state=? WHERE id=?',{ok and 'held' or (why=='database_error' and 'pending' or 'rejected'),id});check(ok,why);audit(d.id,d.department,'seize',id)
-   else
-    check(R.can(d.rank,'jail') and c and c.status=='cuffed' and station(src) and R.int(req.minutes,1,C.maxJailMinutes) and R.text(req.reason,255),'Bring detained suspect to a sheriff office; valid sentence required')
-    c.status='jailed';c.remaining=req.minutes*60;c.expires=0;c.officer=d.id;c.department=d.department;escort[who]=nil;saveCustody(who,c)
-    U("UPDATE fs_warrants SET status='served' WHERE case_id=? AND kind='arrest' AND status='active'",{c.case_id})
-    U('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{c.case_id,d.id,'Sentence: '..req.minutes..' minutes. '..req.reason,os.time()})
-    sendCustody(t,c,C.jail);audit(d.id,d.department,'jail',who,{minutes=req.minutes,case=c.case_id})
-   end
+   local rows,caseId=custodyAction(src,d,op,req)
+   if op=='search' then TriggerClientEvent(E..'search',src,rows,req.target,caseId);return end
   elseif op=='pardon' then
    check(d.rank==4,'Sheriff required');local c=check(custody[req.id],'No custody record');saveCustody(req.id,nil);sendCustody(online(req.id),nil,c.status=='jailed' and C.release or nil);audit(d.id,d.department,'release',req.id)
   elseif op=='registry' then
@@ -285,6 +293,94 @@ RegisterNetEvent(E..'action',function(ticket,req)
   sendView(src,v.mode,v.site)
  end)
 end)
+
+-- Lightweight person-bound field desk; no full registry or inventory scans on open.
+local function fieldCase(src,d,t,who,title,reason)
+ check(R.text(reason,255),'Enter a valid reason')
+ local id=uid()
+ U('INSERT INTO fs_cases(id,department,officer,suspect,suspect_name,title,description,created) VALUES(?,?,?,?,?,?,?,?)',{id,d.department,d.id,who,name(t),title,reason,os.time()})
+ audit(d.id,d.department,'case',id)
+ return id
+end
+local function quickValid(src,v)
+ if not v or v.actor~=cid(src) or not officer(src) or not capable(src) then return false end
+ return R.quickTarget(v.who,cid(v.target),R.distance(pos(src),pos(v.target)),C.fieldReach)
+end
+local function quickView(src,v,records)
+ if not quickValid(src,v) then quick[src]=nil;TriggerClientEvent(E..'quickClose',src);return end
+ local d=officer(src);local c=custody[v.who]
+ local payload={ticket=v.ticket,target=v.target,identified=v.identified==true,identity=v.identified and name(v.target) or 'Unknown person',distance=R.distance(pos(src),pos(v.target)),rank=d.rank,status=c and c.status or 'free',escort=escort[v.who]==src,otherEscort=escort[v.who]~=nil and escort[v.who]~=src,atOffice=station(src)~=nil,case=c and c.case_id or false,fineMax=C.fineMax,maxJail=C.maxJailMinutes,idState=v.idState or ''}
+ if v.identified and records then
+  payload.warrants=Q("SELECT kind,reason,department FROM fs_warrants WHERE suspect=? AND status='active' ORDER BY created DESC LIMIT 20",{v.who})
+  payload.fines=tonumber(V("SELECT COALESCE(SUM(amount),0) FROM fs_fines WHERE suspect=? AND status IN ('pending','paying')",{v.who})) or 0
+ end
+ if quick[src]==v and quickValid(src,v)then TriggerClientEvent(E..'quickView',src,payload)end
+end
+RegisterNetEvent(E..'quickOpen',function(id)
+ local src=source;run(src,function()
+  guard(src);local t,who=target(src,id)
+  local v={actor=cid(src),target=t,who=who,ticket=uid(),identified=false}
+  quick[src]=v;quickView(src,v)
+ end)
+end)
+RegisterNetEvent(E..'quickClose',function(ticket)
+ local v=quick[source];if v and v.ticket==ticket then quick[source]=nil end
+end)
+RegisterNetEvent(E..'quickAction',function(ticket,req)
+ local src=source;run(src,function()
+  local v=quick[src];check(v and v.ticket==ticket and quickValid(src,v) and type(req)=='table' and R.quickAction(req.op),'Field interaction expired')
+  local now=GetGameTimer();check(not quickAt[src] or now-quickAt[src]>=350,'Please wait before repeating an action');quickAt[src]=now
+  local d=guard(src);local op=req.op;local t,who=target(src,v.target);local c=custody[who]
+  req.target=t
+  if op=='identify' then
+   if v.identified then return quickView(src,v,true) end
+   local prior=identRequests[t];check(not prior or prior.expires<=os.time(),'Identification request already pending')
+   local id=uid();identRequests[t]={id=id,officer=src,actor=v.actor,who=who,ticket=v.ticket,expires=os.time()+C.identificationSeconds}
+   v.idState='Requested';TriggerClientEvent(E..'idRequest',t,id);notify(t,'An officer requests your identification. Use /showid or /refuseid.')
+  elseif op=='warrants' then check(v.identified,'Request identification first');return quickView(src,v,true)
+  elseif op=='warning' then
+   check(R.text(req.reason,255),'Enter a warning reason')
+   local id=c and c.case_id or fieldCase(src,d,t,who,'Field warning',req.reason)
+   U('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{id,d.id,'Warning: '..req.reason,os.time()});audit(d.id,d.department,'warning',who,{case=id});notify(t,'Sheriff warning: '..req.reason)
+  elseif op=='fine' then
+   check(R.can(d.rank,'fine') and R.int(req.amount,1,C.fineMax) and R.text(req.reason,255),'Invalid fine or rank')
+   local file=c and c.case_id or fieldCase(src,d,t,who,'Field citation',req.reason)
+   local id=uid();U('INSERT INTO fs_fines(id,case_id,department,officer,officer_name,suspect,suspect_name,reason,amount,created,due_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',{id,file,d.department,d.id,name(src),who,name(t),req.reason,req.amount,os.time(),os.time()+C.fineDue});audit(d.id,d.department,'fine',id,{amount=req.amount});notify(t,'Fine received. Use /lawbills to review and pay.')
+  elseif op=='cuff' then
+   check(not c,'Character already in custody');check(R.can(d.rank,'cuff'),'Not authorized')
+   local ok,n=inv:SheriffInventory('countActive',src,d.department,'lawcount:'..uid());check(ok and (n.law_cuffs or 0)>0,'Department handcuffs required')
+   req.case=fieldCase(src,d,t,who,'Field detention',req.reason or 'Temporary detention; investigation pending')
+   custodyAction(src,d,op,req)
+  elseif op~='refresh' then
+   if op=='jail' then check(c and c.status=='arrested','Record a formal arrest before booking into prison')end
+   local rows,caseId=custodyAction(src,d,op,req)
+   if op=='search' then TriggerClientEvent(E..'quickSearch',src,v.ticket,rows,caseId);return end
+   if op=='jail' then quick[src]=nil;TriggerClientEvent(E..'quickClose',src);return end
+  end
+  quickView(src,v,false)
+ end)
+end)
+local function respondID(src,accepted,id)
+ run(src,function()
+  local q=identRequests[src];check(q and q.expires>os.time() and q.who==cid(src) and (not id or id==q.id),'No active identification request')
+  identRequests[src]=nil;TriggerClientEvent(E..'idClear',src)
+  local v=quick[q.officer];check(v and v.ticket==q.ticket and v.target==src and v.actor==q.actor and quickValid(q.officer,v),'Officer no longer nearby')
+  v.identified=accepted==true;v.idState=accepted and 'Verified' or 'Refused'
+  local d=officer(q.officer);audit(d.id,d.department,'identification',v.who,{accepted=accepted==true})
+  quickView(q.officer,v,accepted==true);notify(src,accepted and 'Identification shown.' or 'Identification refused.')
+ end)
+end
+RegisterNetEvent(E..'idResponse',function(id,accepted)if type(id)=='string' and type(accepted)=='boolean' then respondID(source,accepted,id)end end)
+RegisterCommand('showid',function(src)if src>0 then respondID(src,true)end end,false)
+RegisterCommand('refuseid',function(src)if src>0 then respondID(src,false)end end,false)
+CreateThread(function()
+ while true do Wait(1000)
+  if ready then
+   for src,v in pairs(quick)do if not quickValid(src,v)then quick[src]=nil;TriggerClientEvent(E..'quickClose',src)end end
+   for src,q in pairs(identRequests)do if q.expires<=os.time() or not quick[q.officer] or quick[q.officer].ticket~=q.ticket then identRequests[src]=nil;TriggerClientEvent(E..'idClear',src)end end
+  end
+ end
+end)
 RegisterCommand('sheriffappoint',function(src,args)
  if src~=0 and not IsPlayerAceAllowed(src,C.adminAce) then return end
  run(src,function()
@@ -296,7 +392,9 @@ RegisterCommand('sheriffappoint',function(src,args)
 end,false)
 RegisterCommand('sheriffrelease',function(src,args)if src~=0 and not IsPlayerAceAllowed(src,C.adminAce) then return end;run(src,function()local t=tonumber(args[1]);local who=check(t and cid(t),'Target required');local c=custody[who];saveCustody(who,nil);sendCustody(t,nil,c and c.status=='jailed' and C.release or nil);audit('admin','admin','release',who)end)end,false)
 local function disconnect(src)
- local d=duty[src];duty[src]=nil;views[src]=nil
+ local d=duty[src];duty[src]=nil;views[src]=nil;quick[src]=nil;quickAt[src]=nil;identRequests[src]=nil;dutyHint(src,false)
+ for t,q in pairs(identRequests)do if q.officer==src then identRequests[t]=nil end end
+ for officerId,q in pairs(quick)do if q.target==src then quick[officerId]=nil;TriggerClientEvent(E..'quickClose',officerId)end end
  for who,s in pairs(escort)do if s==src or online(who)==src then escort[who]=nil;sendCustody(online(who),custody[who])end end
  if d then print('[frontier_sheriff] '..d.id..' left duty; issued gear locked until duty resumes')end
 end
@@ -329,7 +427,7 @@ MySQL.ready(function()
     end
    end
    for src,d in pairs(duty)do
-    if cid(src)~=d.id then duty[src]=nil
+    if cid(src)~=d.id then duty[src]=nil;quick[src]=nil;dutyHint(src,false)
     elseif now>=d.nextPay then
      if not restrained(src) then
        local key='salary:'..d.session..':'..d.nextPay
@@ -359,7 +457,7 @@ MySQL.ready(function()
    end
    for who,c in pairs(custody)do
     local src=online(who)
-    if c.status=='cuffed' then
+    if R.held(c.status) then
      if tonumber(c.expires)<=now then saveCustody(who,nil);sendCustody(src,nil)
      elseif src then local e=escort[who];if e and (not officer(e) or R.distance(pos(src),pos(e))>12)then escort[who]=nil end;sendCustody(src,c)end
     elseif c.status=='jailed' and src then

@@ -20,3 +20,13 @@ function R.can(rank,action)
  return min and rank>=min or false
 end
 function R.tick(remaining,elapsed)return math.max(0,remaining-math.max(0,math.min(10,elapsed)))end
+
+function R.held(status)return status=='cuffed' or status=='arrested'end
+function R.quickTarget(expected,actual,range,limit)return type(expected)=='string' and expected==actual and range<=limit end
+function R.lookScore(dot,range,limit)
+ if range>limit or range<=0 or dot<.75 then return nil end
+ return dot-range*.025
+end
+function R.quickAction(op)
+ return ({refresh=true,identify=true,warrants=true,cuff=true,uncuff=true,escort=true,search=true,seize=true,arrest=true,jail=true,fine=true,warning=true})[op]==true
+end

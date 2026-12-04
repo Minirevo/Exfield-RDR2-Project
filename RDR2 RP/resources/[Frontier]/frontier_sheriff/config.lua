@@ -1,6 +1,6 @@
 -- Fictional Frontier RP gameplay, all amounts integer USD cents.
 SheriffConfig={
- adminAce='frontier.sheriff.admin',reach=5,fieldReach=3.5,
+ adminAce='frontier.sheriff.admin',reach=5,fieldReach=3.5, fieldKey=0x24978A28, identificationSeconds=30, arrestSeconds=1800,
  salarySeconds=600,fundingSeconds=3600,initialFunding=10000,hourlyFunding=5000,treasuryCap=50000,
  fineMax=20000,fineDue=86400,maxJailMinutes=90,cuffSeconds=900,
  ranks={
