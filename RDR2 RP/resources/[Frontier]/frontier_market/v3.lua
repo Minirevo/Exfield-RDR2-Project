@@ -168,8 +168,12 @@ local function population(reg,cycle,due)
   local item=keys[(i-1+epoch)%#keys+1];local p=C.products[item]
   local rate=p.demand
   local events=GetResourceState('frontier_events')=='started' and GlobalState.frontierEventMarket or {}
-  local e=events[item]
-  if e and e.region==reg and tonumber(e.expires)>os.time() then rate=rate*(tonumber(e.demand) or 1) end
+  local effects=events[item];local multiplier=1
+  if effects then
+   if effects.expires then effects={effects}end
+   for _,e in ipairs(effects)do if e.region==reg and tonumber(e.expires or 0)>os.time()then multiplier=multiplier*(tonumber(e.demand) or 1)end end
+  end
+  rate=rate*math.max(.4,math.min(2,multiplier))
   if p.category=='industrial' then rate=rate*.20 elseif p.category=='durable' then rate=rate*.12 end
   local factor=MarketRetailRules.demandProfile('n:'..epoch,reg,1,C.demandPattern)
   local stride=p.category=='industrial' and 4 or p.category=='durable' and 24 or 1

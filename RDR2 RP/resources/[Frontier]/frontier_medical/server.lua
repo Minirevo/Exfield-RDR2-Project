@@ -209,7 +209,13 @@ local function validRegion(region)
  return false
 end
 local function validView(src,v)
- return v and views[src]==v and v.expires>GetGameTimer() and cid(src)==v.actor and cid(v.target)==v.patient and nearby(src,v.target) and capable(src)
+ if not v or views[src]~=v or v.expires<=GetGameTimer() or cid(src)~=v.actor or not capable(src) then return false end
+ if v.npc then
+  if board.duty[src]~=v.actor or not medic(src) or GetResourceState('frontier_events')~='started' then return false end
+  local ok,allowed=pcall(function()return exports.frontier_events:EventPatientAccess(src,v.event,v.index,v.net)end)
+  return ok and allowed==true
+ end
+ return cid(v.target)==v.patient and nearby(src,v.target)
 end
 local function snapshot(src,v)
  if not validView(src,v) then return end
@@ -248,7 +254,7 @@ local function snapshot(src,v)
   if v.vitals then vitals.pulse=all.pulse;vitals.respiration=all.respiration;vitals.circulation=all.circulation end
   if v.temperature then vitals.temperature=all.temperature end
  end
- TriggerClientEvent(E..'view',src,{ticket=v.ticket,target=v.target,self=src==v.target,status=status,visible=visible,wounds=wounds,actions=actions,pulse=v.pulse and M.pulse(s,now) or 'Not checked',breathing=v.breathing and M.breathing(s) or 'Not checked',busy=working[src]~=nil,medic=licensed==true,billing=billing==true,debt=billing and v.debt or nil,findings=licensed and findings or nil,procedures=licensed and procedures or nil,vitals=vitals,selfTest=selfTest(src,v)==true})
+ TriggerClientEvent(E..'view',src,{ticket=v.ticket,target=v.target,npc=v.npc==true,patientName=v.npc and 'Incident patient' or nil,self=src==v.target,status=status,visible=visible,wounds=wounds,actions=actions,pulse=v.pulse and M.pulse(s,now) or 'Not checked',breathing=v.breathing and M.breathing(s) or 'Not checked',busy=working[src]~=nil,medic=licensed==true,billing=billing==true,debt=billing and v.debt or nil,findings=licensed and findings or nil,procedures=licensed and procedures or nil,vitals=vitals,selfTest=selfTest(src,v)==true})
 end
 RegisterNetEvent(E..'open',function(target)
  local src=source
@@ -556,18 +562,74 @@ local function responderReady(src)
  return board.duty[src]~=nil and board.duty[src]==cid(src) and v and GetGameTimer()-(v.publishedAt or 0)<C.stateTimeoutMs and medic(src) and capable(src)
 end
 exports('IsEventMedic',function(src)return responderReady(src)==true end)
--- NPC medical cases use the same deterministic game injury model as player treatment.
-local eventCases={riding_accident={region='left_leg',kind='fall',damage=35,item='splint'},work_accident={region='left_arm',kind='cut',damage=35,item='bandage'},sick_resident={region='chest',kind='blunt',damage=15,item='tonic'}}
-exports('EventPatient',function(src,case,id,treat)
- if GetInvokingResource()~='frontier_events' or not responderReady(src) then return false,'Not on medical duty' end
- local c=eventCases[case];if not c or type(id)~='string' or not id:match('^[a-f0-9]+$') or #id~=32 then return false,'Invalid case' end
- local now=os.time();local s=M.new(1);M.injure(s,c.region,c.kind,c.damage,now)
- if not treat then return true,{region=c.region,item=c.item,description=case=='sick_resident' and 'Patient reports pain and weakness' or M.visible(s,c.region).description} end
- if not M.eligible(s,c.item,c.region,now) then return false,'Treatment unavailable' end
- local ok,why=inv:RemoveItem(src,c.item,1,nil,'event-med:'..id)
- if not ok then return false,'Required medical supply: '..c.item..' ('..tostring(why)..')' end
- M.treat(s,c.item,c.region,now)
- return true
+-- Event patients share the existing chart, persistent physiology, receipt and QTE journals.
+local function eventKey(id,index)
+ if type(id)~='string' or #id~=32 or not id:match('^[a-f0-9]+$') or type(index)~='number' or index%1~=0 or index<1 or index>4 then return end
+ return 'npc:'..id..':'..index
+end
+local function accessEvent(src,id,index,net)
+ if not responderReady(src) or GetResourceState('frontier_events')~='started' then return false end
+ local ok,v=pcall(function()return exports.frontier_events:EventPatientAccess(src,id,index,net)end)
+ return ok and v==true
+end
+local function summary(s)
+ local unresolved=M.bleed(s)>0 or M.internalBleed(s)>0 or s.down or s.blood<450 or (s.shock or 0)>350
+ for _,w in pairs(s.wounds)do
+  if (w.fracture and not w.aligned) or w.deep or w.dirty or (w.projectile or 0)>0 or (w.fragment or 0)>0 or (w.organ or 0)>0 then unresolved=true end
+ end
+ return {dead=s.dead==true,down=s.down==true,stable=not s.dead and not unresolved and M.pain(s,os.time())<100}
+end
+exports('RegisterEventPatient',function(id,index,case)
+ if GetInvokingResource()~='frontier_events' or not ready then return false end
+ local key=eventKey(id,index);if not key then return false end
+ local seed=(tonumber(id:sub(1,6),16) or 0)+index*17
+ local now=os.time();local state=M.new(1)
+ if case=='riding_accident' then
+  M.testInjury(state,seed%2==0 and 'left_leg' or 'right_leg','fracture',30,now)
+  if seed%3==0 then M.testInjury(state,'chest','internal',10,now)end
+  if seed%4==0 then M.testInjury(state,'head','blunt',18,now)end
+ elseif case=='work_accident' then
+  M.testInjury(state,seed%2==0 and 'left_arm' or 'right_arm',seed%3==0 and 'splinter' or 'deep',20,now)
+  if seed%3==1 then M.testInjury(state,'abdomen','organ',20,now)end
+ elseif case=='sick_resident' then
+  state.pain=300+seed%150;state.shock=150+seed%180;state.blood=720+seed%80
+ else return false end
+ M.updateDown(state,now)
+ if db('update','INSERT IGNORE INTO frontier_medical_state(character_id,state) VALUES (?,?)',{key,json.encode(state)})==nil then return false end
+ local s=read(key);return s~=nil,s and summary(s)
+end)
+exports('TickEventPatient',function(id,index,advance)
+ if GetInvokingResource()~='frontier_events' or not ready then return false end
+ local key=eventKey(id,index);if not key then return false end
+ local s,rev=read(key);if not s then return false end
+ if advance and not s.dead and not patientLocks[key] then
+  local old=json.encode(s);M.tick(s,os.time(),false)
+  if json.encode(s)~=old and not write(key,s,rev) then s=read(key);if not s then return false end end
+ end
+ local info=summary(s)
+ -- Don't reward passive healing: at least one confirmed inventory-backed treatment is required.
+ if info.stable then
+  local count=db('scalar',[[SELECT (SELECT COUNT(*) FROM frontier_medical_treatments WHERE patient=? AND applied=TRUE)+(SELECT COUNT(*) FROM frontier_medical_operations WHERE patient=? AND applied=TRUE AND outcome IN ('success','acceptable'))]],{key,key})
+  info.stable=tonumber(count or 0)>0
+ end
+ return true,info
+end)
+exports('PayEventDepartment',function(id,amount)
+ if GetInvokingResource()~='frontier_events' or not ready or not eventKey(id,1) then return false,'forbidden' end
+ local row=db('single',"SELECT template,reward,state FROM frontier_world_events WHERE id=?",{id})
+ if not row or row.state~='paying' or not ({riding_accident=true,work_accident=true,sick_resident=true})[row.template] or tonumber(row.reward)~=amount then return false,'invalid_event' end
+ local account=db('scalar',"SELECT id FROM frontier_economy_accounts WHERE owner_type='medical_service' AND owner_id='frontier_medical' AND account_type='treasury' AND currency='USD'")
+ if not account then return false,'department_account' end
+ return exports.frontier_economy:CreditAccount(tonumber(account),amount,{key='med-state:event:'..id,reason='NPC emergency treatment'})
+end)
+RegisterNetEvent(E..'openEventPatient',function(id,index,net)
+ local src=source;local key=eventKey(id,index)
+ if not key or working[src] or H.isOpen(src) or not accessEvent(src,id,index,net) then return notify(src,'Incident patient unavailable or too far away.')end
+ local now=GetGameTimer();if lastOpen[src] and now-lastOpen[src]<1000 then return end;lastOpen[src]=now
+ local ticket=db('scalar','SELECT UUID()');local actor=cid(src)
+ if not ticket or not actor or not accessEvent(src,id,index,net) then return end
+ local v={ticket=ticket,actor=actor,patient=key,target=-net,npc=true,event=id,index=index,net=net,expires=now+C.viewMs,examined={},profExam={},pulse=false}
+ views[src]=v;snapshot(src,v)
 end)
 local function marker(src,call)
  TriggerClientEvent(E..'dispatchMarker',src,call.number,call.pos)

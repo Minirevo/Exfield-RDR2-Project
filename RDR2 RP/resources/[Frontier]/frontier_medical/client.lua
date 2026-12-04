@@ -134,6 +134,10 @@ RegisterCommand('medical',function(_,args)
  requestAt=GetGameTimer()
  TriggerServerEvent(E..'open',target)
 end,false)
+AddEventHandler('frontier_medical:eventPatient',function(d)
+ if GetInvokingResource()~='frontier_events' or not playing() or opened or hospitalTicket or IsNuiFocused() or (state and state.down) or type(d)~='table' then return end
+ requestAt=GetGameTimer();TriggerServerEvent(E..'openEventPatient',d.id,d.index,d.net)
+end)
 RegisterNetEvent(E..'view',function(data)
  if source~=65535 or not playing() or hospitalTicket or type(data)~='table' or type(data.ticket)~='string' then return end
  if opened and ticket~=data.ticket then return end

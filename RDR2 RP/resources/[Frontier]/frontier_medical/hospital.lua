@@ -40,7 +40,7 @@ function H.schema()
  account=tonumber(id);ready=account~=nil;return ready
 end
 function H.canBill(src,v)
- return ready and A.duty(src) and not A.testing(src) and v.actor~=v.patient
+ return ready and not v.npc and A.duty(src) and not A.testing(src) and v.actor~=v.patient
 end
 function H.capture(src,v,key,item,region,life)
  if not H.canBill(src,v) or not A.validView(src,v) then return end

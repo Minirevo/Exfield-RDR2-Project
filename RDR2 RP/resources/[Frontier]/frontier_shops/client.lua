@@ -4,11 +4,11 @@ local opened,ticket,requested=false,nil,nil
 local peds,attempts,markers={},{},{}
 local reacting={}
 local function townId(id)return id=='stdenis' and 'saintdenis' or id end
-local function raided(id)local a=GlobalState.frontierOutlawRaids or {};return a[townId(id)]==true end
+local function raided(id)local a=GlobalState.frontierOutlawRaids or {};local b=GlobalState.frontierEventShopRaids or {};return a[townId(id)]==true or b[townId(id)]==true end
 local function intimidated(id)local a=GlobalState.frontierOutlawThreats or {};return a[townId(id)]==true end
 -- Client-local ped handle; callers must never send this handle as authoritative network identity.
 exports('GetIntimidationTarget',function(town)
- if GetInvokingResource()~='frontier_outlaw' then return nil end
+ local caller=GetInvokingResource();if caller~='frontier_outlaw' and caller~='frontier_events' then return nil end
  local id=town=='saintdenis' and 'stdenis' or town
  local site=C.sites[id];local ped=peds[id]
  if site and ped and DoesEntityExist(ped) then return ped end

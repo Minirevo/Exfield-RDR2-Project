@@ -33,6 +33,8 @@ function W.npc(rows,gang,rank)
  return id,x
 end
 function W.seed()
+ Q([[CREATE TABLE IF NOT EXISTS fo_event_robberies (event_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,site VARCHAR(48) NOT NULL,amount INT UNSIGNED NOT NULL,applied TINYINT NOT NULL DEFAULT 0) ENGINE=InnoDB;]])
+ Q([[CREATE TABLE IF NOT EXISTS fo_event_outcomes (event_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,gang_id VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,town VARCHAR(24) NOT NULL,gain INT UNSIGNED NOT NULL,applied TINYINT NOT NULL DEFAULT 0) ENGINE=InnoDB;]])
  -- Idempotent upgrade; independent shop cash is not a customer or business account.
  Q([[CREATE TABLE IF NOT EXISTS fo_shop_cash (site VARCHAR(48) PRIMARY KEY, reserve INT UNSIGNED NOT NULL, next_robbery BIGINT UNSIGNED NOT NULL DEFAULT 0) ENGINE=InnoDB]])
  for id,t in pairs(C.targets)do if t.robbery then

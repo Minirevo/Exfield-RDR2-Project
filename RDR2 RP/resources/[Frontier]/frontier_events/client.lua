@@ -1,8 +1,6 @@
 local C,F=FrontierEvents,FrontierFugitiveClient
 local E='frontier_events:'
-local events,peds,attempts,spawnWarnings={},{},{},{}
-local progressUntil=0
-local actionId,actionStage
+local events={}
 local routeId,routePoint,routeBlip
 local pending,seq=nil,0
 local function playAnim(ped,dict,clip,ms,flag)
@@ -13,64 +11,22 @@ local function playAnim(ped,dict,clip,ms,flag)
  RemoveAnimDict(dict)
 end
 local function notice(msg)if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','World events',msg)else TriggerEvent('chat:addMessage',{args={'World events',msg}})end end
-local function remove(id)
- local p=peds[id];if p and DoesEntityExist(p) then pcall(DeleteEntity,p)end
- peds[id]=nil;attempts[id]=nil;spawnWarnings[id]=nil
-end
 local function horizontal(a,b)return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function ground(p)
  pcall(RequestCollisionAtCoord,p.x+0.0,p.y+0.0,p.z+0.0)
- if type(GetGroundZFor_3dCoord)=='function' then
-  local untilAt=GetGameTimer()+2000
-  repeat
-   local ok,found,z=pcall(GetGroundZFor_3dCoord,p.x+0.0,p.y+0.0,p.z+30.0,false)
-   if ok and (found==true or found==1) and type(z)=='number' and math.abs(z-p.z)<=25 then return z end
-   Wait(100)
-  until GetGameTimer()>=untilAt
- end
- local v=GetEntityCoords(PlayerPedId())
- -- Only approximate with the player's height when they are already at the scene.
- if horizontal(v,p)<=100 then return v.z end
-end
-local function spawn(id,e)
- if peds[id] and DoesEntityExist(peds[id]) then return end
- if attempts[id] and GetGameTimer()-attempts[id]<10000 then return end
- attempts[id]=GetGameTimer()
- local p=e.point;local z=ground(p)
- if not z then attempts[id]=GetGameTimer()-8000;return end
- for _,model in ipairs({'A_M_M_VALTOWNFOLK_01','S_M_M_UNIBUTCHERS_01','U_M_M_NbxGeneralStoreOwner_01','u_m_m_sdtrapper_01'})do
-  local hash=joaat(model);RequestModel(hash,false);local deadline=GetGameTimer()+5000
-  while not HasModelLoaded(hash) and GetGameTimer()<deadline do Wait(50)end
-  if HasModelLoaded(hash) then
-   pcall(RequestCollisionAtCoord,p.x+0.0,p.y+0.0,p.z+0.0)
-   local ped=CreatePed(hash,p.x+0.0,p.y+0.0,z+0.0,0.0,false,false,false,false)
-   local untilAt=GetGameTimer()+3000
-   while ped and ped~=0 and not DoesEntityExist(ped) and GetGameTimer()<untilAt do Wait(50)end
-   if ped and ped~=0 and DoesEntityExist(ped) then
-    if not events[id] or events[id].stage~=e.stage or horizontal(GetEntityCoords(PlayerPedId()),p)>C.stream^2 then DeleteEntity(ped);SetModelAsNoLongerNeeded(hash);return end
-    peds[id]=ped
-    pcall(SetEntityAsMissionEntity,ped,true,true)
-    pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
-    pcall(SetEntityVisible,ped,true)
-    pcall(FreezeEntityPosition,ped,false)
-    local collisionUntil=GetGameTimer()+1500
-    if type(HasCollisionLoadedAroundEntity)=='function' then
-     while not HasCollisionLoadedAroundEntity(ped) and GetGameTimer()<collisionUntil do Wait(50)end
-    end
-    pcall(PlaceEntityOnGroundProperly,ped,true);Wait(350)
-    if not events[id] or events[id].stage~=e.stage then remove(id);SetModelAsNoLongerNeeded(hash);return end
-    pcall(SetEntityCanBeDamaged,ped,false);pcall(SetEntityInvincible,ped,true);pcall(SetBlockingOfNonTemporaryEvents,ped,true)
-    pcall(TaskStandStill,ped,-1)
-    pcall(FreezeEntityPosition,ped,true)
-    SetModelAsNoLongerNeeded(hash)
-    local q=GetEntityCoords(ped)
-    print(('[frontier_events] Spawned %s (%s) at %.2f %.2f %.2f'):format(e.template,model,q.x,q.y,q.z))
-    return
-   end
+ local untilAt=GetGameTimer()+2000
+ repeat
+  local ok,found,z
+  if type(GetGroundZFor_3dCoord)=='function' then ok,found,z=pcall(GetGroundZFor_3dCoord,p.x+0.0,p.y+0.0,p.z+30.0,false)end
+  if not ok or not (found==true or found==1) then
+   ok,found,z=pcall(function()return Citizen.InvokeNative(0x24FA4267BB8D2431,p.x+0.0,p.y+0.0,p.z+30.0,Citizen.PointerValueFloat(),false,Citizen.ReturnResultAnyway())end)
   end
-  SetModelAsNoLongerNeeded(hash)
- end
- if not spawnWarnings[id] then spawnWarnings[id]=true;notice('Event contact could not spawn. Retrying nearby.');print('[frontier_events] All contact models failed for '..e.template..' at '..p.name)end
+  if ok and (found==true or found==1) and type(z)=='number' and math.abs(z-p.z)<=25 then return z end
+  Wait(100)
+ until GetGameTimer()>=untilAt
+ local v=GetEntityCoords(PlayerPedId())
+ -- Avoid floating actors: no guessed height when the terrain query fails.
+ if horizontal(v,p)<=4 then return v.z end
 end
 RegisterNetEvent(E..'notice',function(msg)if source==65535 then notice(msg)end end)
 local function clearRoute()
@@ -119,12 +75,7 @@ end)
 RegisterNetEvent(E..'list',function(list,request)
  if source~=65535 then return end
  local nextEvents={};for _,e in ipairs(list)do nextEvents[e.id]=e end
- for id,p in pairs(peds)do
-  local old,new=events[id],nextEvents[id]
-  if not new or not old or old.stage~=new.stage or old.point.x~=new.point.x or old.point.y~=new.point.y then remove(id)end
- end
  events=nextEvents;F.update(events)
- if actionId and (not events[actionId] or events[actionId].stage~=actionStage) then progressUntil=0;actionId=nil;actionStage=nil end
  if routeId then
   local e=events[routeId]
   if not e then clearRoute()
@@ -142,55 +93,19 @@ RegisterNetEvent(E..'track',function(id)
  local e=events[id]
  if e then mark(e)else refresh('mark',id)end
 end)
-RegisterNetEvent(E..'interrupted',function(id)
- if source~=65535 then return end
- if actionId==id then progressUntil=0;actionId=nil;actionStage=nil end
-end)
-RegisterNetEvent(E..'progress',function(label,seconds,id)
- if source~=65535 then return end
- progressUntil=GetGameTimer()+seconds*1000;actionId=id
- local e=events[id];actionStage=e and e.stage
- notice(label..' — remain nearby for '..seconds..' seconds')
-end)
 F.init({ground=ground,notice=notice,anim=playAnim})
 RegisterCommand('events',function()refresh('list')end,false)
 RegisterCommand('eventwaypoint',function(_,args)refresh('mark',table.concat(args,' '):lower())end,false)
 RegisterCommand('cleareventroute',function()clearRoute();notice('Event route cleared.')end,false)
-AddEventHandler('frontier_interaction:worldEvent',function(d)if type(d)=='table' and events[d.id] and GetGameTimer()>=progressUntil then TriggerServerEvent(E..'begin',d.id)end end)
--- Stream scenery independently of the interaction prompt.
-CreateThread(function()
- while true do
-  if LocalPlayer.state.IsInSession then
-   local pos=GetEntityCoords(PlayerPedId())
-   for id,e in pairs(events)do
-    if e.template~='fugitive' and horizontal(pos,e.point)<=C.stream^2 then
-     if not peds[id] or not DoesEntityExist(peds[id]) then
-      local ok,err=pcall(spawn,id,e)
-      if not ok then print('[frontier_events] Contact spawn: '..tostring(err));if not spawnWarnings[id] then spawnWarnings[id]=true;notice('Contact spawn error; see F8 console.')end end
-     end
-    elseif peds[id] or attempts[id] then remove(id)end
-   end
-  else for id in pairs(peds)do remove(id)end;clearRoute();events={};F.update(events)end
-  Wait(500)
- end
+AddEventHandler('frontier_interaction:worldEvent',function(d)
+ if type(d)=='table' and events[d.id] and type(d.index)=='number' then TriggerServerEvent(E..'begin',d.id,d.index,d.action)end
 end)
 CreateThread(function()
  while true do
   local list={}
-  if LocalPlayer.state.IsInSession and not IsNuiFocused() and GetGameTimer()>=progressUntil then
-   local pos=GetEntityCoords(PlayerPedId())
-   for id,e in pairs(events)do
-    local ped=peds[id]
-    if e.template~='fugitive' and ped and DoesEntityExist(ped) and not IsEntityDead(ped) then
-     local q=GetEntityCoords(ped)
-     if horizontal(pos,e.point)<=(C.reach+3)^2 and math.abs(pos.z-e.point.z)<=20 then
-      list[#list+1]={id='event_'..id,x=q.x,y=q.y,z=q.z,range=C.reach,label=e.step,detail=e.title,icon='person',priority=1,event='frontier_interaction:worldEvent',data={id=id}}
-     end
-    end
-   end
-   F.targets(list)
-  end
+  if LocalPlayer.state.IsInSession and not IsNuiFocused() then F.targets(list)
+  elseif not LocalPlayer.state.IsInSession then clearRoute();events={};F.update(events)end
   exports.frontier_interaction:Publish(list);Wait(200)
  end
 end)
-AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName() then clearRoute();for id in pairs(peds)do remove(id)end end end)
+AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then clearRoute()end end)

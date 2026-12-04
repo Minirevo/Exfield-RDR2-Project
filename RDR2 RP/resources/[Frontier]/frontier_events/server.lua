@@ -2,7 +2,7 @@ local C,F=FrontierEvents,FrontierFugitiveServer
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
 local core,eco,inv=exports.frontier_core,exports.frontier_economy,exports.frontier_inventory
 local E='frontier_events:'
-local templates,active,nextAt,last,work={},{},{},{},{}
+local templates,active,nextAt,last={},{},{},{}
 local ready,busy=false,false
 for _,t in ipairs(C.templates)do templates[t.id]=t end
 local function started(r)return GetResourceState(r)=='started'end
@@ -27,8 +27,7 @@ local function eligible(src,kind)
 end
 local function physical(t)return t.steps~=nil end
 local function scene(e)
- local town=tonumber(e.step)==2 and e.destination~='' and e.destination or e.town
- return C.scenes[town] or C.towns[town]
+ return C.sceneFor(e)
 end
 local dispatchRegistered={}
 local function dispatchEvent(e,close)
@@ -47,10 +46,15 @@ local function assignLawDispatch(e,who)
  end
 end
 local function cargoMetadata(e)return json.encode({event=e.id})end
+local goods={contraband='world_event_contraband',rival_contact='world_event_intelligence',stolen_cargo='world_event_cargo'}
 local function cargo(src,e,add)
- local key='event-cargo:'..e.id..(add and ':take' or ':deliver')
- if add then return inv:AddItem(src,'world_event_parcel',1,cargoMetadata(e),key) end
- return inv:RemoveItem(src,'world_event_parcel',1,cargoMetadata(e),key)
+ local item=goods[e.template] or 'world_event_parcel'
+ local key='event-goods:'..e.id..(add and ':take' or ':deliver')
+ if add then return inv:AddItem(src,item,1,cargoMetadata(e),key) end
+ local ok,why=inv:RemoveItem(src,item,1,cargoMetadata(e),key)
+ if ok then return ok,why end
+ -- Compatibility for parcels collected before V3.
+ return inv:RemoveItem(src,'world_event_parcel',1,cargoMetadata(e),'event-cargo:'..e.id..':deliver')
 end
 local function sendList(src,request)
  local list={};local who=cid(src);local now=os.time();local roles={}
@@ -61,7 +65,7 @@ local function sendList(src,request)
     if roles[t.kind]==nil then roles[t.kind]=eligible(src,t.kind) end
     if roles[t.kind] then
      local step=tonumber(e.step) or 1
-     local point=t.id=='fugitive' and F.point(e) or scene(e)
+     local point=F.point(e)
      if point and t.steps[step] then list[#list+1]={id=id,title=t.title,body=t.body,kind=t.kind,template=t.id,stage=step,step=t.steps[step],point=point,claimed=e.actor~='',expires=e.expires}end
     end
    end
@@ -69,10 +73,29 @@ local function sendList(src,request)
  end
  TriggerClientEvent(E..'list',src,list,request)
 end
+local function affected(e,t)
+ if not t.item then return {} end
+ if tonumber(e.format_version or 1)<3 then return {t.item}end
+ if t.bundle then return t.bundle end
+ if t.commodities then return {t.commodities[FrontierSceneRules.seed(e.id,19)%#t.commodities+1]}end
+ return {t.item}
+end
+local marketSignature
 local function publish()
- local modifiers={}
- for _,e in pairs(active)do local t=templates[e.template];if t and t.item and e.expires>os.time() then modifiers[t.item]={ask=t.ask,bid=t.bid,rate=t.rate,region=t.kind=='town' and e.town or '',demand=t.demand or 1,localRate=t.localRate or 1,expires=e.expires}end end
- GlobalState.frontierEventMarket=modifiers
+ local modifiers,ids={},{}
+ for id,e in pairs(active)do if e.expires>os.time() and templates[e.template].item then ids[#ids+1]=id end end
+ table.sort(ids)
+ local signature=table.concat(ids,':')
+ if signature~=marketSignature then
+  for _,id in ipairs(ids)do
+   local e=active[id];local t=templates[e.template]
+   for _,item in ipairs(affected(e,t))do
+    modifiers[item]=modifiers[item] or {}
+    modifiers[item][#modifiers[item]+1]={ask=t.ask,bid=t.bid,rate=t.rate,region=t.kind=='town' and (e.town=='saintdenis' and 'saint_denis' or e.town) or '',demand=t.demand or 1,localRate=t.localRate or 1,expires=e.expires}
+   end
+  end
+  marketSignature=signature;GlobalState.frontierEventMarket=modifiers
+ end
  for _,p in pairs(core:GetPlayers())do sendList(p.source)end
 end
 local function claim(src,e)
@@ -89,7 +112,10 @@ local function claim(src,e)
 end
 local function news(e,t)
  if physical(t) then return end
- local body=t.body..(' Commodity: %s. Import ask %+.0f%%; export bid %+.0f%%; incoming supply %+.0f%%.'):format(t.item,(t.ask-1)*100,(t.bid-1)*100,(t.rate-1)*100)
+ local labels={}
+ for _,item in ipairs(affected(e,t))do labels[#labels+1]=item:gsub('^farm_',''):gsub('^prod_',''):gsub('^gather_',''):gsub('_',' ')end
+ local body=t.body..(' Affected goods: %s. Import ask %+.0f%%; export bid %+.0f%%; incoming supply %+.0f%%.'):format(table.concat(labels,', '),(t.ask-1)*100,(t.bid-1)*100,(t.rate-1)*100)
+ if t.kind=='town' then body=body..(' Regional demand %+.0f%%; matching local source output %+.0f%%.'):format(((t.demand or 1)-1)*100,((t.localRate or 1)-1)*100)end
  local ok=exports.frontier_character:PublishNews({key='world:'..e.id,region=t.kind=='market' and 'global' or e.town,category=t.kind=='market' and 'trade' or 'town',headline=t.title,body=body,expires=e.expires})
  if ok then U('UPDATE frontier_world_events SET announced=1 WHERE id=?',{e.id});e.announced=1 end
 end
@@ -106,8 +132,8 @@ local function spawn(kind,forced,forcedTown)
  local dest=''
  if kind=='criminal' then repeat dest=townIds[math.random(#townIds)] until dest~=town end
  local id=V("SELECT REPLACE(LOWER(UUID()),'-','')");local now=os.time()
- local e={id=id,template=t.id,town=town,destination=dest,actor='',step=1,expires=now+t.duration,announced=0}
- U('INSERT INTO frontier_world_events(id,template,town,destination,expires) VALUES(?,?,?,?,?)',{id,t.id,town,dest,e.expires});active[id]=e
+ local e={id=id,template=t.id,town=town,destination=dest,actor='',step=1,expires=now+t.duration,announced=0,format_version=3}
+ U('INSERT INTO frontier_world_events(id,template,town,destination,expires,format_version) VALUES(?,?,?,?,?,3)',{id,t.id,town,dest,e.expires});active[id]=e
  if physical(t) then
   dispatchEvent(e,false)
   for _,p in pairs(core:GetPlayers())do if eligible(p.source,kind) then notify(p.source,t.title..' · '..C.towns[town].name..' — /events to review')end end
@@ -135,13 +161,33 @@ exports('ClaimLawEvent',function(src,id)
  return ok,why
 end)
 local function recover()
- for _,e in ipairs(Q("SELECT id,account_id,reward FROM frontier_world_events WHERE state='paying' LIMIT 20"))do
-  local ok,why=eco:CreditAccount(tonumber(e.account_id),tonumber(e.reward),{key='world-event:'..e.id,reason='World event reward'})
+ for _,e in ipairs(Q("SELECT id,account_id,reward,template FROM frontier_world_events WHERE state='paying' LIMIT 20"))do
+  local ok,why
+  if tonumber(e.account_id)==0 and templates[e.template] and templates[e.template].kind=='medical' then
+   if started('frontier_medical') then ok,why=exports.frontier_medical:PayEventDepartment(e.id,tonumber(e.reward))end
+  else ok,why=eco:CreditAccount(tonumber(e.account_id),tonumber(e.reward),{key='world-event:'..e.id,reason='World event reward'})end
+  if ok and templates[e.template] and templates[e.template].kind=='criminal' then
+   if started('frontier_outlaw') then ok,why=exports.frontier_outlaw:EventGangOutcome(e.id)else ok=false;why='outlaw unavailable' end
+  end
   if ok then U("UPDATE frontier_world_events SET state='done' WHERE id=? AND state='paying'",{e.id})else print('[frontier_events] Reward pending '..e.id..': '..tostring(why))end
  end
 end
 F.init({
  active=function(id)return active[id]end, scene=scene, cid=cid, eligible=eligible, claim=claim, notice=notify, publish=publish, lock=locked,
+ kind=function(e)local t=templates[e.template];return t and physical(t) and t.kind or nil end,
+ cargo=cargo,
+ patientRegister=function(e,i)return exports.frontier_medical:RegisterEventPatient(e.id,i,e.template)end,
+ patientStatus=function(e,i,tick)return exports.frontier_medical:TickEventPatient(e.id,i,tick)end,
+ fear=function(value,aim,shot)
+  if started('frontier_outlaw') then return exports.frontier_outlaw:EventFearStep(value,aim,shot)end
+  return nil
+ end,
+ shop=function(e,p)
+  return ({['Valentine General Store']='valentine',['Valentine Gunsmith']='valentinegunstore',['Rhodes General Store']='rhodes',['Rhodes Gunsmith']='rhodesgunstore',['Blackwater General Store']='blackwater',['Blackwater Bait Shop']='blackwaterfishing',['Strawberry General Store']='strawberry',['Annesburg Gunsmith']='annesburggunstore',['Saint Denis General Store']='saintdenis',['Saint Denis Gunsmith']='saintdgunstore'})[p.name]
+ end,
+ shopLoot=function(e,site)
+  if started('frontier_outlaw') then return exports.frontier_outlaw:EventRobberyLoot(e.id,site)end
+ end,
  cuffs=function(src)return serviceCheck('frontier_sheriff','HasEventCuffs',src)end,
  armed=function(src)return serviceCheck('frontier_inventory','HasIntimidationWeapon',src)end,
  office=function(e)
@@ -156,12 +202,16 @@ F.init({
   if U("UPDATE frontier_world_events SET state='failed' WHERE id=? AND actor=? AND state='open'",{e.id,e.actor})~=1 then return false end
   active[e.id]=nil;dispatchEvent(e,true);return true
  end,
- complete=function(src,e)
-  local ok,a=eco:GetCharacterAccounts(src)
-  if not ok or type(a)~='table' or a.characterId~=e.actor or not a.cash then notify(src,'Reward account unavailable. Retry handover.');return false end
-  local t=templates[e.template]
-  if U("UPDATE frontier_world_events SET state='paying',account_id=?,reward=? WHERE id=? AND state='open' AND actor=? AND step=3",{a.cash.id,t.reward,e.id,e.actor})~=1 then notify(src,'Handover could not be saved. Retry.');return false end
-  active[e.id]=nil;dispatchEvent(e,true);recover();notify(src,'Prisoner delivered. Reward submitted: $'..string.format('%.2f',t.reward/100));return true
+ complete=function(src,e,mult,message)
+  local t=templates[e.template];local account=0
+  if t.kind~='medical' then
+   local ok,a=eco:GetCharacterAccounts(src)
+   if not ok or type(a)~='table' or a.characterId~=e.actor or not a.cash then notify(src,'Reward account unavailable. Retry completion.');return false end
+   account=a.cash.id
+  end
+  local reward=math.max(1,math.floor(t.reward*math.max(0,math.min(1,mult or 1))+.5))
+  if U("UPDATE frontier_world_events SET state='paying',account_id=?,reward=? WHERE id=? AND state='open' AND actor=? AND step=?",{account,reward,e.id,e.actor,e.step})~=1 then notify(src,'Completion could not be saved. Retry.');return false end
+  active[e.id]=nil;dispatchEvent(e,true);recover();notify(src,(message or 'Event complete')..': $'..string.format('%.2f',reward/100));return true
  end
 })
 RegisterNetEvent(E..'refresh',function(request)
@@ -173,45 +223,14 @@ RegisterNetEvent(E..'refresh',function(request)
  local ok,err=pcall(sendList,src,request)
  if not ok then print('[frontier_events] Refresh: '..tostring(err));TriggerClientEvent(E..'refreshError',src,request,'Event registry unavailable.')end
 end)
-RegisterNetEvent(E..'begin',function(id)
+RegisterNetEvent(E..'begin',function(id,index,action)
  local src=source;locked(function()
-  if type(id)~='string' or not active[id] or work[src] then return end
-  local e=active[id];local t=templates[e.template];local who=cid(src)
-  if not physical(t) or e.expires<=os.time() or not eligible(src,t.kind) or (e.actor~='' and e.actor~=who) then return end
-  if t.id=='fugitive' then F.begin(src,e);return end
-  local point=scene(e)
-  if not near(src,point,C.reach+3) then notify(src,'Approach the incident location.');return end
-  local claimed,why=claim(src,e)
-  if not claimed then notify(src,why);return end
-  local seconds=8
-  work[src]={id=id,actor=who,step=e.step,ends=GetGameTimer()+seconds*1000}
-  TriggerClientEvent(E..'progress',src,t.steps[e.step],seconds,id,false);publish()
+  if type(id)~='string' or not active[id] then return end
+  local e=active[id];local t=templates[e.template]
+  if not physical(t) or e.expires<=os.time() or not eligible(src,t.kind) or e.actor~=cid(src) then return end
+  F.begin(src,e,index,action)
  end)
 end)
-local function finishWork(src,w)
- local e=active[w.id];local t=e and templates[e.template]
- if not e or e.expires<=os.time() or cid(src)~=w.actor or e.actor~=w.actor or e.step~=w.step or not eligible(src,t.kind) then work[src]=nil;notify(src,'Event interrupted: assignment expired or duty/medical status changed.');TriggerClientEvent(E..'interrupted',src,w.id);return end
- local point=scene(e)
- local radius=C.reach+3
- if not near(src,point,radius) then work[src]=nil;notify(src,'Event interrupted: moved away from the incident.');TriggerClientEvent(E..'interrupted',src,w.id);return end
- if GetGameTimer()<w.ends then return end
- if t.kind=='medical' then
-  local ok,result=exports.frontier_medical:EventPatient(src,t.id,e.id,e.step==2)
-  if not ok then work[src]=nil;notify(src,tostring(result));return end
-  if e.step==1 then notify(src,'Examination: '..result.description..' ('..result.region..'). Required supply: '..result.item)end
- elseif t.kind=='criminal' then
-  local ok,why=cargo(src,e,e.step==1)
-  if not ok then work[src]=nil;notify(src,'Parcel operation unavailable: '..tostring(why));return end
- end
- if e.step<#t.steps then
-  if U("UPDATE frontier_world_events SET step=step+1 WHERE id=? AND state='open' AND step=?",{e.id,e.step})==1 then e.step=e.step+1;notify(src,'Objective complete. Continue: '..t.steps[e.step])end
- else
-  local ok,a=eco:GetCharacterAccounts(src)
-  if not ok or type(a)~='table' or a.characterId~=w.actor or not a.cash then work[src]=nil;notify(src,'Could not access reward account: '..tostring(ok and 'character changed' or a));TriggerClientEvent(E..'interrupted',src,w.id);return end
-  if U("UPDATE frontier_world_events SET state='paying',account_id=?,reward=? WHERE id=? AND state='open' AND actor=? AND step=?",{a.cash.id,t.reward,e.id,w.actor,e.step})==1 then active[e.id]=nil;dispatchEvent(e,true);recover();notify(src,'Event complete. Reward submitted: $'..string.format('%.2f',t.reward/100))else notify(src,'Could not save event completion. Try again.')end
- end
- work[src]=nil;publish()
-end
 RegisterCommand('eventspawn',function(src,args)
  if src~=0 then local allowed=IsPlayerAceAllowed(src,'frontier.events.admin');if allowed~=true and allowed~=1 then return end end
  local t=templates[args[1] or ''];if not t then if src>0 then notify(src,'Usage: /eventspawn template_id')else print('Usage: eventspawn template_id')end;return end
@@ -224,31 +243,46 @@ RegisterCommand('eventspawn',function(src,args)
   if src>0 then notify(src,e and 'Event generated: '..t.title or 'Event already active')end
  end)
 end,false)
+-- Admin-only recovery for repeated testing; never grants a reward.
+RegisterCommand('eventreset',function(src,args)
+ if src~=0 then local allowed=IsPlayerAceAllowed(src,'frontier.events.admin');if allowed~=true and allowed~=1 then return end end
+ local template=args[1];if not templates[template] then if src>0 then notify(src,'Usage: /eventreset template_id')else print('Usage: eventreset template_id')end;return end
+ locked(function()
+  for id,e in pairs(active)do
+   if e.template==template and U("UPDATE frontier_world_events SET state='expired' WHERE id=? AND state='open'",{id})==1 then dispatchEvent(e,true);active[id]=nil end
+  end
+  F.tick();publish();if src>0 then notify(src,'Open events reset: '..template)else print('Open events reset: '..template)end
+ end)
+end,false)
 -- Expired bound parcels can be discarded without a payout.
 RegisterCommand('eventdiscard',function(src)
  if src==0 then return end
  locked(function()
   local who=cid(src);if not who then return end
-  for _,e in ipairs(Q("SELECT id FROM frontier_world_events WHERE actor=? AND state='expired' AND template IN ('contraband','rival_contact','stolen_cargo') ORDER BY expires DESC LIMIT 50",{who}))do
+  for _,e in ipairs(Q("SELECT id,template FROM frontier_world_events WHERE actor=? AND state='expired' AND template IN ('contraband','rival_contact','stolen_cargo') ORDER BY expires DESC LIMIT 50",{who}))do
    local ok=cargo(src,e,false);if ok then U("UPDATE frontier_world_events SET state='discarded' WHERE id=? AND state='expired'",{e.id})end
   end
   notify(src,'Expired assignment parcel cleanup complete.')
  end)
 end,false)
-AddEventHandler('playerDropped',function()work[source]=nil;last[source]=nil end)
-AddEventHandler('frontier:playerUnloaded',function(p)if p then work[p.source]=nil;last[p.source]=nil end end)
-AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName() then GlobalState.frontierEventMarket={} end end)
+AddEventHandler('playerDropped',function()last[source]=nil end)
+AddEventHandler('frontier:playerUnloaded',function(p)if p then last[p.source]=nil end end)
+AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName() then GlobalState.frontierEventMarket={};GlobalState.frontierEventShopRaids={} end end)
 MySQL.ready(function()
  Q([[CREATE TABLE IF NOT EXISTS frontier_world_events (id CHAR(32) PRIMARY KEY,template VARCHAR(32) NOT NULL,town VARCHAR(24) NOT NULL,destination VARCHAR(24) NOT NULL DEFAULT '',actor VARCHAR(64) NOT NULL DEFAULT '',step INT NOT NULL DEFAULT 1,expires BIGINT UNSIGNED NOT NULL,announced TINYINT NOT NULL DEFAULT 0,state VARCHAR(16) NOT NULL DEFAULT 'open',account_id BIGINT UNSIGNED NOT NULL DEFAULT 0,reward INT NOT NULL DEFAULT 0,KEY event_state(state,expires)) ENGINE=InnoDB]])
+ Q("ALTER TABLE frontier_world_events ADD COLUMN IF NOT EXISTS format_version TINYINT UNSIGNED NOT NULL DEFAULT 1")
  -- An interrupted escort resumes at surrender rather than pretending the NPC survived a restart.
- U("UPDATE frontier_world_events SET step=2 WHERE state='open' AND template='fugitive' AND step=3")
+ U("UPDATE frontier_world_events SET step=2 WHERE state='open' AND template IN ('fugitive','disturbance','robbery_report') AND step=3")
  for _,e in ipairs(Q("SELECT * FROM frontier_world_events WHERE state='open' AND expires>?",{os.time()}))do if templates[e.template] and C.towns[e.town] then e.step=tonumber(e.step);e.expires=tonumber(e.expires);active[e.id]=e end end
  for k,v in pairs(C.intervals)do nextAt[k]=os.time()+math.random(v[1],v[2])end
- local registered,why
- repeat
- registered,why=inv:RegisterItem('world_event_parcel',{name='Sealed assignment parcel',description='Bound to a specific underworld assignment.',category='Contraband',grams=750,maxStack=1,metadata='{}',usable=false,store=false,transfer=false,drop=false})
- if not registered then print('[frontier_events] Parcel registration pending: '..tostring(why));Wait(5000)end
- until registered
+ local items={world_event_parcel={'Sealed assignment parcel',750},world_event_contraband={'Sealed contraband consignment',1500},world_event_intelligence={'Rival gang documents',150},world_event_cargo={'Recovered cargo crate',3000}}
+ for item,v in pairs(items)do
+  local registered,why
+  repeat
+   registered,why=inv:RegisterItem(item,{name=v[1],description='Bound to a specific underworld assignment.',category='Contraband',grams=v[2],maxStack=1,metadata='{}',usable=false,store=false,transfer=false,drop=false})
+   if not registered then print('[frontier_events] Item registration pending: '..tostring(why));Wait(5000)end
+  until registered
+ end
  ready=true;locked(function()
   -- Repoint existing open dispatches after upgrading scene anchors.
   if started('frontier_sheriff') then
@@ -256,7 +290,7 @@ MySQL.ready(function()
   end
   recover();publish()
  end)
- CreateThread(function()while true do Wait(1000);locked(function()for src,w in pairs(work)do finishWork(src,w)end;F.tick()end)end end)
+ CreateThread(function()while true do Wait(1000);locked(function()F.tick()end)end end)
  while true do
   Wait(C.checkSeconds*1000);locked(function()
    local now=os.time()

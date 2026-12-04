@@ -7,6 +7,11 @@ local views,last={},{}
 local raids={} -- in-memory live sessions; financial orders remain durable
 local threats,threatLast={},{}
 local I=C.intimidation
+-- Shared shop fear progression, consumed by the server-owned event registry.
+exports('EventFearStep',function(fear,aim,shot)
+ if GetInvokingResource()~='frontier_events' or type(fear)~='number' then return nil end
+ return R.fearStep(math.max(0,math.min(100,fear)),aim==true,shot==true,I)
+end)
 local threatSignature=''
 local function publishThreats()
  local public={}
@@ -27,6 +32,45 @@ local function armed(src)
  local ok,yes=pcall(function()return inv:HasIntimidationWeapon(src)end)
  return ok and yes==true
 end
+local function eventRaid(site)
+ local active=GlobalState.frontierEventShopRaids or {}
+ return GetResourceState('frontier_events')=='started' and active[site]==true
+end
+exports('EventRobberyLoot',function(id,site)
+ if GetInvokingResource()~='frontier_events' or not ready or type(id)~='string' or #id~=32 or type(site)~='string' or not C.targets[site] or not C.targets[site].robbery then return false,'invalid_event' end
+ local event=S("SELECT template,state FROM frontier_world_events WHERE id=?",{id})
+ if not event or event.template~='robbery_report' or event.state~='open' then return false,'invalid_event' end
+ local old=S('SELECT amount,applied FROM fo_event_robberies WHERE event_id=?',{id})
+ if old and tonumber(old.applied)==1 then return true,tonumber(old.amount)end
+ local t=C.targets[site];local cash=S('SELECT reserve,next_robbery FROM fo_shop_cash WHERE site=?',{site})
+ if not cash or raids[t.town] or tonumber(cash.next_robbery)>os.time() then return false,'shop unavailable' end
+ local amount=R.shopReward(t.cash,tonumber(cash.reserve),false)
+ if not amount then return false,'depleted' end
+ local now=os.time()
+ W.tx({
+  W.sql('INSERT IGNORE INTO fo_event_robberies(event_id,site,amount) VALUES(?,?,?)',{id,site,amount}),
+  W.sql([[UPDATE fo_shop_cash c JOIN fo_event_robberies r ON r.site=c.site SET c.reserve=c.reserve-r.amount,c.next_robbery=?,r.applied=1
+   WHERE r.event_id=? AND r.site=? AND r.applied=0 AND c.reserve>=r.amount AND c.next_robbery<=?]],{now+C.robberyCooldown,id,site,now})
+ })
+ local row=S('SELECT amount,applied FROM fo_event_robberies WHERE event_id=?',{id})
+ return row and tonumber(row.applied)==1 or false,row and tonumber(row.amount) or 'unconfirmed'
+end)
+exports('EventGangOutcome',function(id)
+ if GetInvokingResource()~='frontier_events' or not ready or type(id)~='string' or #id~=32 then return false,'invalid_event' end
+ local e=S("SELECT actor,town,template,state FROM frontier_world_events WHERE id=?",{id})
+ if not e or e.state~='paying' or not ({contraband=true,rival_contact=true,stolen_cargo=true})[e.template] then return false,'invalid_event' end
+ local town=e.town;local gain=e.template=='contraband' and 3 or e.template=='rival_contact' and 5 or 7
+ W.tx({
+  W.sql([[INSERT IGNORE INTO fo_event_outcomes(event_id,gang_id,town,gain) SELECT ?,gang_id,?,? FROM fo_members WHERE character_id=?]],{id,town,gain,e.actor}),
+  W.sql([[UPDATE fo_gangs g JOIN fo_event_outcomes o ON o.gang_id=g.id SET g.fame=LEAST(10000,g.fame+o.gain) WHERE o.event_id=? AND o.applied=0]],{id}),
+  W.sql([[INSERT INTO fo_influence(town,gang_id,points) SELECT town,gang_id,gain FROM fo_event_outcomes WHERE event_id=? AND applied=0 ON DUPLICATE KEY UPDATE points=LEAST(100,points+VALUES(points))]],{id}),
+  W.sql([[UPDATE fo_towns t JOIN fo_event_outcomes o ON o.town=t.id SET t.heat=LEAST(100,t.heat+o.gain) WHERE o.event_id=? AND o.applied=0]],{id}),
+  W.sql([[INSERT INTO fo_history(gang_id,town,npc_id,kind,detail,created) SELECT gang_id,town,'','world_event',?,? FROM fo_event_outcomes WHERE event_id=? AND applied=0]],{'Completed '..e.template,os.time(),id}),
+  W.sql('UPDATE fo_event_outcomes SET applied=1 WHERE event_id=?',{id})
+ })
+ -- A former member has no gang to credit; the completed personal reward is not held.
+ return true
+end)
 local function publishRaids()
  local public={};for _,a in pairs(raids)do public[a.site]=true end
  GlobalState.frontierOutlawRaids=public
@@ -37,7 +81,7 @@ local function endRaid(town,id,success)
  TriggerClientEvent(E..'raidEnd',a.src,id,success==true)
 end
 exports('IsStoreUnderRaid',function(site)
- local t=C.targets[site];local a=t and raids[t.town];return a~=nil and a.site==site
+ local t=C.targets[site];local a=t and raids[t.town];return eventRaid(site) or a~=nil and a.site==site
 end)
 exports('IsNpcThreatened',function(site)
  for _,v in pairs(threats)do if v.town==site and (R.fearStage(v.fear,v.threshold)=='frightened' or R.fearStage(v.fear,v.threshold)=='complying') then return true end end
@@ -255,7 +299,7 @@ local function robbery(src,req)
  check(target.robbery,'Bank robbery is not enabled')
  check(nearbyTarget(src,site),'Move to the selected counter')
  local town=target.town
- check(not raids[town],'A robbery is already underway in this region')
+ check(not raids[town] and not eventRaid(site),'A robbery is already underway in this region')
  local t=check(S('SELECT * FROM fo_shop_cash WHERE site=?',{site}),'Shop unavailable')
  local threat=threats[src]
  check(threat and threat.actor==cid(src) and threat.town==site and R.canDemand(threat.fear,threat.threshold,GetGameTimer()-threat.seen,I.expiryMs,armed(src)),'The shopkeeper is not intimidated yet.')
@@ -445,7 +489,7 @@ RegisterNetEvent(E..'intimidate',function(town,aim,shot)
  threatLast[src]=now
  local who=cid(src)
  local target=C.targets[town]
- if not who or (target.robbery and raids[target.town]) or not nearbyTarget(src,town) or not capable(src) or not armed(src) then clearThreat(src);return end
+ if not who or (target.robbery and (raids[target.town] or eventRaid(town))) or not nearbyTarget(src,town) or not capable(src) or not armed(src) then clearThreat(src);return end
  local v=threats[src];local profile=target
  if not v or v.actor~=who or v.town~=town or now-v.seen>I.expiryMs then
   if not aim and not shot then clearThreat(src);return end
