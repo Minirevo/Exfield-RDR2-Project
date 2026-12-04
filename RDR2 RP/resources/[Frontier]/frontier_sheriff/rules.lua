@@ -28,5 +28,12 @@ function R.lookScore(dot,range,limit)
  return dot-range*.025
 end
 function R.quickAction(op)
- return ({refresh=true,identify=true,warrants=true,cuff=true,uncuff=true,escort=true,search=true,seize=true,arrest=true,jail=true,fine=true,warning=true})[op]==true
+ return ({refresh=true,identify=true,warrants=true,cuff=true,uncuff=true,escort=true,search=true,seize=true,arrest=true,jail=true,fine=true,warning=true,loadWagon=true,loadHorse=true,unload=true})[op]==true
+end
+
+function R.freeSeat(used,capacity)
+ for i=1,capacity do if not used[i] then return i end end
+end
+function R.transportAllowed(status,officerDistance,prisonerDistance,reach,stationary)
+ return R.held(status) and officerDistance<=reach and prisonerDistance<=reach and stationary==true
 end

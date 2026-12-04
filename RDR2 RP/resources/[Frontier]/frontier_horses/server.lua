@@ -677,3 +677,11 @@ exports('TransportPublicSite',function(src)
  local id=nearest(pos(src),C.reach);local s=id and C.sites[id]
  if s then return {id=id,name=s.name,x=s.x,y=s.y,z=s.z,horseOnly=true} end
 end)
+
+-- Sheriff may transport a restrained passenger only on the officer's own currently registered mount.
+exports('SheriffTransportHorse',function(src)
+ if GetInvokingResource()~='frontier_sheriff' then return nil end
+ local m=active[src]
+ if not m or m.actor~=cid(src) or not m.ped or m.ped==0 or not DoesEntityExist(m.ped) then return nil end
+ return m.ped
+end)

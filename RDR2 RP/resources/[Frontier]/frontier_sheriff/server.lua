@@ -6,6 +6,8 @@ local ready,busy=false,false
 local duty,views,custody,escort,accounts,reportAt={},{},{},{},{},{}
 local loadouts={}
 local quick,identRequests,quickAt={}, {}, {}
+local fleet,spawnLeases,carried={},{},{}
+local T=C.transport
 local function dutyHint(src,on)if src and src>0 then TriggerClientEvent(E..'dutyHint',src,on==true)end end
 local function check(x,msg)if not x then error(msg or 'Denied',0)end;return x end
 local function uid()return check(V("SELECT REPLACE(LOWER(UUID()),'-','')"),'Database unavailable')end
@@ -72,13 +74,113 @@ local function case(id)local c=type(id)=='string' and S('SELECT * FROM fs_cases 
 local function suspectCase(id,who)local c=case(id);check(c.suspect==who and c.status=='open','Select an open case for this suspect');return c end
 local function sendCustody(src,c,relocate)
  if not src then return end
- TriggerClientEvent(E..'custody',src,c and {status=c.status,remaining=tonumber(c.remaining),expires=tonumber(c.expires),escort=escort[c.suspect]} or false,relocate or false)
+ TriggerClientEvent(E..'custody',src,c and {status=c.status,remaining=tonumber(c.remaining),expires=tonumber(c.expires),escort=escort[c.suspect],transport=carried[c.suspect] and {net=carried[c.suspect].net,kind=carried[c.suspect].kind,slot=carried[c.suspect].slot} or false} or false,relocate or false)
 end
 local function saveCustody(who,c)
  if c then
   U([[INSERT INTO fs_custody(suspect,case_id,officer,department,status,remaining,expires,updated) VALUES(?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE case_id=VALUES(case_id),officer=VALUES(officer),department=VALUES(department),status=VALUES(status),remaining=VALUES(remaining),expires=VALUES(expires),updated=VALUES(updated)]],{who,c.case_id,c.officer,c.department,c.status,c.remaining or 0,c.expires or 0,os.time()})
   c.suspect=who;custody[who]=c
- else U('DELETE FROM fs_custody WHERE suspect=?',{who});custody[who]=nil;escort[who]=nil end
+ else U('DELETE FROM fs_custody WHERE suspect=?',{who});custody[who]=nil;escort[who]=nil;carried[who]=nil end
+end
+
+local function entityPos(entity)
+ if not entity or entity==0 or not DoesEntityExist(entity) then return nil end
+ local v=GetEntityCoords(entity);return {x=v.x,y=v.y,z=v.z}
+end
+local function stationary(entity)
+ local ok,speed=pcall(GetEntitySpeed,entity);return ok and type(speed)=='number' and speed<.8
+end
+local function officeArea(src,dept)
+ return C.stations[dept] and R.distance(pos(src),C.stations[dept])<=T.officeRadius
+end
+local function ownHorse(src)
+ if GetResourceState('frontier_horses')~='started' then return nil end
+ local ok,p=pcall(function()return exports.frontier_horses:SheriffTransportHorse(src)end)
+ return ok and p or nil
+end
+local function entityNet(entity)
+ if not entityPos(entity) then return nil end
+ local ok,n=pcall(NetworkGetNetworkIdFromEntity,entity);return ok and n and n>0 and n or nil
+end
+local function deleteFleet(src)
+ local a=fleet[src];fleet[src]=nil;spawnLeases[src]=nil
+ for who,v in pairs(carried)do if v.officer==src then carried[who]=nil;sendCustody(online(who),custody[who])end end
+ if a then
+  for _,e in ipairs(a.team)do if entityPos(e)then pcall(DeleteEntity,e)end end
+  if entityPos(a.entity)then pcall(DeleteEntity,a.entity)end
+ end
+ TriggerClientEvent(E..'fleetState',src,false)
+end
+local function transportAction(src,d,t,who,c,op)
+ check(c and R.held(c.status) and tonumber(c.expires)>os.time(),'Detain the person first')
+ if op=='unload' then
+  local a=check(carried[who],'Person is not being transported');check(a.officer==src or d.rank==4,'Only the transporting officer or a sheriff can unload')
+  local e=NetworkGetEntityFromNetworkId(a.net)
+  check(entityPos(e) and stationary(e) and R.distance(pos(src),entityPos(e))<=T.reach,'Approach the stopped transport')
+  carried[who]=nil;sendCustody(t,c);audit(d.id,d.department,'transport_unload',who);return
+ end
+ check(not carried[who] and (not escort[who] or escort[who]==src),'Person is already under another transport or escort')
+ local kind=op=='loadWagon' and 'wagon' or 'horse'
+ local a=fleet[src];local entity=kind=='wagon' and a and a.entity or kind=='horse' and ownHorse(src)
+ local p=entityPos(entity);local net=entityNet(entity)
+ check(p and net and R.transportAllowed(c.status,R.distance(pos(src),p),R.distance(pos(t),p),T.reach,stationary(entity)),'Bring your stopped department wagon or active horse beside the detained person')
+ local used={}
+ for _,v in pairs(carried)do if v.net==net then used[v.slot]=true end end
+ local slot=check(R.freeSeat(used,kind=='wagon' and #T.wagonSlots or 1),'No prisoner space available')
+ escort[who]=nil;carried[who]={officer=src,actor=d.id,entity=entity,net=net,kind=kind,slot=slot,loaded=os.time()}
+ sendCustody(t,c);audit(d.id,d.department,'transport_load',who,{kind=kind,slot=slot})
+ TriggerClientEvent(E..'lawAnimation',src,'load',t)
+end
+RegisterNetEvent(E..'fleetRequest',function(op)
+ local src=source;run(src,function()
+  local d=guard(src);check(officeArea(src,d.department),'Visit the area outside your department')
+  if op=='return' then
+   local a=check(fleet[src],'No assigned prison wagon');check(R.distance(pos(src),entityPos(a.entity))<=T.reach and stationary(a.entity),'Bring the stopped wagon to the department')
+   for _,v in pairs(carried)do check(v.officer~=src or v.kind~='wagon','Unload prisoners first')end
+   deleteFleet(src);notify(src,'Prison wagon returned');return
+  end
+  check(op=='spawn' and not fleet[src] and not spawnLeases[src],'One transport per officer; return your existing wagon')
+  local point=check(pos(src),'Position unavailable');local heading=GetEntityHeading(GetPlayerPed(src))
+  local a={id=uid(),actor=d.id,dept=d.department,expires=os.time()+T.leaseSeconds,point=point,heading=heading}
+  spawnLeases[src]=a
+  TriggerClientEvent(E..'fleetSpawn',src,{id=a.id,point=point,heading=heading,model=T.model,horse=T.horse})
+ end)
+end)
+RegisterNetEvent(E..'fleetAck',function(id,net,nets)
+ local src=source;run(src,function()
+  local a=spawnLeases[src];local d=guard(src)
+  check(a and a.id==id and a.actor==d.id and a.expires>=os.time() and officeArea(src,d.department),'Fleet lease expired')
+  check(R.int(net,1,65535) and type(nets)=='table' and #nets==2 and R.int(nets[1],1,65535) and R.int(nets[2],1,65535) and nets[1]~=nets[2] and net~=nets[1] and net~=nets[2],'Invalid network team')
+  local function valid(n,model,kind)
+   local e=NetworkGetEntityFromNetworkId(n);local p=entityPos(e)
+   check(p and GetEntityType(e)==kind and NetworkGetEntityOwner(e)==src and (GetEntityModel(e)&0xffffffff)==(GetHashKey(model)&0xffffffff) and R.distance(p,a.point)<=20,'Transport not replicated or wrong model')
+   if type(GetEntityRoutingBucket)=='function' then check(GetEntityRoutingBucket(e)==0,'Wrong routing bucket')end
+   return e
+  end
+  local vehicle=valid(net,T.model,2);local team={valid(nets[1],T.horse,1),valid(nets[2],T.horse,1)}
+  fleet[src]={actor=d.id,entity=vehicle,net=net,team=team};spawnLeases[src]=nil
+  TriggerClientEvent(E..'fleetAccepted',src,id,net);TriggerClientEvent(E..'fleetState',src,net);notify(src,'Department prison wagon ready.')
+ end)
+end)
+RegisterNetEvent(E..'fleetCancel',function(id)
+ local a=spawnLeases[source];if a and a.id==id then spawnLeases[source]=nil end
+end)
+local function fleetTick()
+ local now=os.time()
+ for src,a in pairs(spawnLeases)do if a.expires<now or not officer(src) then spawnLeases[src]=nil;TriggerClientEvent(E..'fleetRejected',src,a.id)end end
+ for src,a in pairs(fleet)do
+  local d=officer(src)
+  if not d or d.id~=a.actor or not entityPos(a.entity) or not entityPos(a.team[1]) or not entityPos(a.team[2]) then deleteFleet(src)end
+ end
+ for who,a in pairs(carried)do
+  local src=online(who);local c=custody[who];local d=officer(a.officer);local entity=NetworkGetEntityFromNetworkId(a.net)
+  local authorized=d and d.id==a.actor and entity==a.entity and entityPos(entity)
+  if authorized and a.kind=='horse' then authorized=ownHorse(a.officer)==entity end
+  if authorized and a.kind=='wagon' then authorized=fleet[a.officer] and fleet[a.officer].entity==entity end
+  if not src or not c or not R.held(c.status) or not authorized or R.distance(pos(src),entityPos(entity))>20 and now-a.loaded>5 then
+   carried[who]=nil;if src then sendCustody(src,c)end
+  end
+ end
 end
 local function queueSwap(who,dept,phase)
  local id=uid()
@@ -109,6 +211,7 @@ local function prepareSwap(src,dept)
 end
 local function stopDuty(src)
  local d=officer(src);if not d then duty[src]=nil;return end
+ for _,v in pairs(carried)do check(v.officer~=src,'Unload all prisoners before clocking out')end
  prepareSwap(src,d.department)
  local j=loadouts[d.id]
  if not j then
@@ -122,7 +225,7 @@ local function stopDuty(src)
   local ok,why=finishSwap(src,j);check(ok,why)
  end
  duty[src]=nil;quick[src]=nil;dutyHint(src,false);for who,s in pairs(escort)do if s==src then escort[who]=nil;sendCustody(online(who),custody[who])end end
- audit(d.id,d.department,'duty_off',d.id);notify(src,'Off duty. Personal inventory restored; duty equipment secured.')
+ deleteFleet(src);audit(d.id,d.department,'duty_off',d.id);notify(src,'Off duty. Personal inventory restored; duty equipment secured.')
 end
 local function sendView(src,mode,site)
  local who=check(cid(src),'Character unavailable');local d=officer(src);local m=member(who)
@@ -130,7 +233,7 @@ local function sendView(src,mode,site)
  if mode=='field' then guard(src)end
  local v={actor=who,mode=mode,site=site,ticket=uid()};views[src]=v
  local former=not m and S('SELECT * FROM fs_members WHERE character_id=?',{who}) or nil
- local data={ticket=v.ticket,mode=mode,site=site,loadoutPending=loadouts[who]~=nil and not d,former=former and former.department==site or false,name=site and C.stations[site].name or mode=='field' and 'Field operations' or 'Fines & wanted records',now=os.time(),member=m or false,duty=d or false,ranks=C.ranks,stations=C.stations}
+ local data={ticket=v.ticket,mode=mode,site=site,fleet=fleet[src]~=nil,loadoutPending=loadouts[who]~=nil and not d,former=former and former.department==site or false,name=site and C.stations[site].name or mode=='field' and 'Field operations' or 'Fines & wanted records',now=os.time(),member=m or false,duty=d or false,ranks=C.ranks,stations=C.stations}
  data.fines=Q('SELECT * FROM fs_fines WHERE suspect=? ORDER BY created DESC LIMIT 50',{who})
  data.wanted=Q("SELECT id,suspect_name,department,kind,reason,bounty,created FROM fs_warrants WHERE status='active' ORDER BY created DESC LIMIT 60")
  if mode~='bills' and (d or m and mode=='office' and m.department==site) then
@@ -196,15 +299,16 @@ RegisterNetEvent(E..'report',function(description)local src=source;run(src,funct
 end)end)
 local function custodyAction(src,d,op,req)
    local t,who=target(src,req.target);local c=custody[who]
+   check(not carried[who] or op=='search' or op=='seize','Unload the person from transport first')
    if R.held(c and c.status) and tonumber(c.expires)<=os.time() then saveCustody(who,nil);sendCustody(t,nil);c=nil end
    if op=='cuff' then
     check(not c,'Character already in custody');local file=suspectCase(req.case,who);local ok,n=inv:SheriffInventory('countActive',src,d.department,'lawcount:'..uid());check(ok and (n.law_cuffs or 0)>0,'Department handcuffs required')
-    c={case_id=file.id,officer=d.id,department=d.department,status='cuffed',expires=os.time()+C.cuffSeconds,remaining=0};saveCustody(who,c);duty[t]=nil;quick[t]=nil;dutyHint(t,false);inv:SheriffInventory('reset',t,d.department,'lawreset:'..uid());sendCustody(t,c);audit(d.id,d.department,'cuff',who,{case=file.id})
-   elseif op=='uncuff' then check(c and R.held(c.status),'Not detained');saveCustody(who,nil);sendCustody(t,nil);audit(d.id,d.department,'uncuff',who)
+    c={case_id=file.id,officer=d.id,department=d.department,status='cuffed',expires=os.time()+C.cuffSeconds,remaining=0};saveCustody(who,c);duty[t]=nil;quick[t]=nil;dutyHint(t,false);inv:SheriffInventory('reset',t,d.department,'lawreset:'..uid());sendCustody(t,c);TriggerClientEvent(E..'lawAnimation',src,'cuff',t);audit(d.id,d.department,'cuff',who,{case=file.id})
+   elseif op=='uncuff' then check(c and R.held(c.status),'Not detained');saveCustody(who,nil);sendCustody(t,nil);TriggerClientEvent(E..'lawAnimation',src,'uncuff',t);audit(d.id,d.department,'uncuff',who)
    elseif op=='escort' then check(c and R.held(c.status),'Detain suspect first');if escort[who]==src then escort[who]=nil else for other,handler in pairs(escort)do check(handler~=src or other==who,'Release your current escort first')end;check(not escort[who],'Another officer is escorting this person');escort[who]=src end;sendCustody(t,c);audit(d.id,d.department,'escort',who)
    elseif op=='search' or op=='seize' then
     check(R.can(d.rank,op) and c and R.held(c.status),'Deputy and detained suspect required')
-    if op=='search' then local ok,rows=inv:SheriffInventory('search',t,d.department,'lawsearch:'..uid());check(ok,rows);audit(d.id,d.department,'search',who,{case=c.case_id});return rows,c.case_id end
+    if op=='search' then local ok,rows=inv:SheriffInventory('search',t,d.department,'lawsearch:'..uid());check(ok,rows);audit(d.id,d.department,'search',who,{case=c.case_id});TriggerClientEvent(E..'lawAnimation',src,'search',t);return rows,c.case_id end
     check(type(req.instance)=='nil' or type(req.instance)=='string' and #req.instance<=64,'Invalid instance');check(R.text(req.reason,255) and R.int(req.slot,1,200) and R.int(req.quantity,1,10000) and R.int(req.revision,0,9007199254740991) and ({p=true,b=true,e=true})[req.container] and type(req.item)=='string' and #req.item<=48,'Invalid seizure')
     local id=uid();U('INSERT INTO fs_evidence(id,case_id,officer,department,suspect,container_kind,slot_no,revision,item_id,instance_id,quantity,reason,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',{id,c.case_id,d.id,d.department,who,req.container,req.slot,req.revision,req.item,req.instance or '',req.quantity,req.reason,os.time()})
     local ok,why=inv:SheriffInventory('seize',t,d.department,'lawev:'..id,id);U('UPDATE fs_evidence SET state=? WHERE id=?',{ok and 'held' or (why=='database_error' and 'pending' or 'rejected'),id});check(ok,why);audit(d.id,d.department,'seize',id)
@@ -312,7 +416,7 @@ end
 local function quickView(src,v,records)
  if not quickValid(src,v) then quick[src]=nil;TriggerClientEvent(E..'quickClose',src);return end
  local d=officer(src);local c=custody[v.who]
- local payload={ticket=v.ticket,revision=v.revision,target=v.target,identified=v.identified==true,identity=v.identified and name(v.target) or 'Unknown person',distance=R.distance(pos(src),pos(v.target)),rank=d.rank,status=c and c.status or 'free',escort=escort[v.who]==src,otherEscort=escort[v.who]~=nil and escort[v.who]~=src,atOffice=station(src)~=nil and near(v.target,station(src)) or false,case=c and c.case_id or false,fineMax=C.fineMax,maxJail=C.maxJailMinutes,idState=v.idState or ''}
+ local payload={ticket=v.ticket,revision=v.revision,target=v.target,identified=v.identified==true,identity=v.identified and name(v.target) or 'Unknown person',distance=R.distance(pos(src),pos(v.target)),rank=d.rank,status=c and c.status or 'free',escort=escort[v.who]==src,otherEscort=escort[v.who]~=nil and escort[v.who]~=src,transport=carried[v.who] and carried[v.who].kind or false,canUnload=carried[v.who] and (carried[v.who].officer==src or d.rank==4) or false,hasWagon=fleet[src]~=nil,atOffice=station(src)~=nil and near(v.target,station(src)) or false,case=c and c.case_id or false,fineMax=C.fineMax,maxJail=C.maxJailMinutes,idState=v.idState or ''}
  if v.identified and records then
   payload.warrants=Q("SELECT kind,reason,department FROM fs_warrants WHERE suspect=? AND status='active' ORDER BY created DESC LIMIT 20",{v.who})
   payload.fines=tonumber(V("SELECT COALESCE(SUM(amount),0) FROM fs_fines WHERE suspect=? AND status IN ('pending','paying')",{v.who})) or 0
@@ -359,6 +463,7 @@ RegisterNetEvent(E..'quickAction',function(ticket,req)
    req.case=warrant and warrant.case_id or fieldCase(src,d,t,who,'Field detention',reason)
    if warrant then U('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{req.case,d.id,'Detention: '..reason,os.time()})end
    custodyAction(src,d,op,req)
+  elseif op=='loadWagon' or op=='loadHorse' or op=='unload' then transportAction(src,d,t,who,c,op)
   elseif op~='refresh' then
    if op=='jail' then check(c and c.status=='arrested','Record a formal arrest before booking into prison')end
    local rows,caseId=custodyAction(src,d,op,req)
@@ -400,7 +505,7 @@ RegisterCommand('sheriffappoint',function(src,args)
 end,false)
 RegisterCommand('sheriffrelease',function(src,args)if src~=0 and not IsPlayerAceAllowed(src,C.adminAce) then return end;run(src,function()local t=tonumber(args[1]);local who=check(t and cid(t),'Target required');local c=custody[who];saveCustody(who,nil);sendCustody(t,nil,c and c.status=='jailed' and C.release or nil);audit('admin','admin','release',who)end)end,false)
 local function disconnect(src)
- local d=duty[src];duty[src]=nil;views[src]=nil;quick[src]=nil;quickAt[src]=nil;identRequests[src]=nil;dutyHint(src,false)
+ local d=duty[src];duty[src]=nil;deleteFleet(src);local who=cid(src);if who then carried[who]=nil end;views[src]=nil;quick[src]=nil;quickAt[src]=nil;identRequests[src]=nil;dutyHint(src,false)
  for t,q in pairs(identRequests)do if q.officer==src then identRequests[t]=nil end end
  for officerId,q in pairs(quick)do if q.target==src then quick[officerId]=nil;TriggerClientEvent(E..'quickClose',officerId)end end
  for who,s in pairs(escort)do if s==src or online(who)==src then escort[who]=nil;sendCustody(online(who),custody[who])end end
@@ -409,7 +514,7 @@ end
 AddEventHandler('playerDropped',function()disconnect(source)end)
 AddEventHandler('frontier:playerUnloaded',function(p)disconnect(p.source);sendCustody(p.source,nil)end)
 AddEventHandler('frontier:playerLoaded',function(p)if ready then local c=custody[p.frontierCharacterId];sendCustody(p.source,c,c and c.status=='jailed' and C.jail or nil)end end)
-AddEventHandler('onResourceStop',function(n)if n==GetCurrentResourceName() then for _,p in pairs(core:GetPlayers())do TriggerClientEvent(E..'custody',p.source,false,false)end end end)
+AddEventHandler('onResourceStop',function(n)if n==GetCurrentResourceName() then for src in pairs(fleet)do deleteFleet(src)end;for _,p in pairs(core:GetPlayers())do TriggerClientEvent(E..'custody',p.source,false,false)end end end)
 MySQL.ready(function()
  while not ready do
   local ok,why=pcall(function()
@@ -446,7 +551,7 @@ MySQL.ready(function()
      d.nextPay=now+C.salarySeconds
     end
    end
-   financeTick()
+   financeTick();fleetTick()
    -- A disconnected officer loses duty. Restore the exact civilian inventory
    -- on the next loaded session, including after a resource/server restart.
    for who,j in pairs(loadouts)do

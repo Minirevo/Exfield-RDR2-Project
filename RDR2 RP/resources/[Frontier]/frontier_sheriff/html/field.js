@@ -33,7 +33,8 @@ function render(){
  else btn(body,'Check warrants & fines',()=>act('warrants'));
  if(records&&d.identified){const a=el('div',null,body,'q-record');el('strong',list(records.warrants).length+' active warrants',a);for(const w of list(records.warrants))el('p',w.kind+' · '+w.reason,a);el('p','Outstanding fines: $'+(Number(records.fines||0)/100).toFixed(2),a)}
  if(d.status==='free')btn(body,'Detain / handcuff',()=>showForm('cuff'),false,'primary');
- if(held){btn(body,'Remove handcuffs',()=>act('uncuff'));btn(body,d.escort?'Stop escort':'Escort person',()=>act('escort'),d.otherEscort);btn(body,'Search inventory',()=>act('search'),!deputy);if(d.status==='cuffed')btn(body,'Place under arrest',()=>showForm('arrest'),false,'primary');if(d.status==='arrested')btn(body,'Book into prison',()=>showForm('jail'),!deputy||!d.atOffice,'primary');if(!d.atOffice)el('p','Bring the arrested person to a sheriff office for booking.',body,'muted')}
+ if(held&&d.transport){el('p','Transport: '+d.transport,body,'muted');btn(body,'Unload prisoner',()=>act('unload'),!d.canUnload,'primary')}
+ if(held&&!d.transport){btn(body,'Remove handcuffs',()=>act('uncuff'));btn(body,d.escort?'Stop escort':'Escort person',()=>act('escort'),d.otherEscort);btn(body,'Search inventory',()=>act('search'),!deputy);btn(body,'Load into prison wagon',()=>act('loadWagon'),!d.hasWagon);btn(body,'Load onto horse',()=>act('loadHorse'));if(d.status==='cuffed')btn(body,'Place under arrest',()=>showForm('arrest'),false,'primary');if(d.status==='arrested')btn(body,'Book into prison',()=>showForm('jail'),!deputy||!d.atOffice,'primary');if(!d.atOffice)el('p','Bring the arrested person to a sheriff office for booking.',body,'muted')}
  if(d.status!=='jailed'){btn(body,'Issue fine',()=>showForm('fine'),!deputy);btn(body,'Issue warning',()=>showForm('warning'))}
  btn(body,'Refresh status',()=>act('refresh'),false,'quiet');
 }

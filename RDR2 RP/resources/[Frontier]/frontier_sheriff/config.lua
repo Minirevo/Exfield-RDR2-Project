@@ -42,3 +42,8 @@ SheriffConfig={
   response={label='High-risk response',rank=2,items={weapon_schofield=1,weapon_pump=1,ammo_revolver=36,ammo_shotgun=20,law_cuffs=1,law_badge=1}}
  }
 }
+
+-- Dedicated, temporary department fleet. Spawn on clear ground near an office.
+SheriffConfig.transport={model='wagonprison01x',horse='a_c_horse_shire_darkbay',officeRadius=25,reach=5,leaseSeconds=60,
+ wagonSlots={{x=-.45,y=-1.05,z=.65,heading=90.0},{x=.45,y=-1.05,z=.65,heading=-90.0}},
+ horseOffset={x=0.0,y=-.7,z=.95,heading=90.0}}

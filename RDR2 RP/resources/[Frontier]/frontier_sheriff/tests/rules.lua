@@ -16,3 +16,7 @@ for _,op in ipairs({'hire','pardon','duty','warrant','pay','supply'})do assert(n
 assert(R.quickAction('arrest') and R.quickAction('seize'))
 
 local ration,cost=R.plan(1,'kit','rations',1,{bread=2,water=3,apple=2,cooked_meat=1});assert(#ration==1 and ration[1].item=='bread' and cost==20)
+
+assert(R.freeSeat({},2)==1 and R.freeSeat({[1]=true},2)==2 and not R.freeSeat({[1]=true,[2]=true},2))
+assert(R.transportAllowed('arrested',3,4,5,true) and not R.transportAllowed('free',1,1,5,true) and not R.transportAllowed('cuffed',1,1,5,false))
+assert(R.quickAction('loadHorse') and R.quickAction('loadWagon') and R.quickAction('unload'))
