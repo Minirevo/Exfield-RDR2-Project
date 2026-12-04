@@ -11,6 +11,7 @@ const pages=[
  ['transport','Horses & Wagons','Your animals, transport and registered vehicles','M3 6h12l3 5h3v6H3zM7 17a3 3 0 1 0 0 6 3 3 0 0 0 0-6M17 17a3 3 0 1 0 0 6 3 3 0 0 0 0-6'],
  ['licenses','Licenses','Personal and company permits','M6 3h12v15H6zM9 7h6M9 11h6M9 18v4l3-2 3 2v-4'],
  ['professions','Professions','Experience and progression across the Frontier','M3 21h18M5 18v-6h4v6M10 18V8h4v10M15 18V3h4v15'],
+ ['news','Newspaper','The Frontier Gazette · territorial and local editions','M3 4h15v16H3zM18 7h3v13h-3M6 7h9M6 10h4v5H6zM12 10h3M12 13h3M6 17h9'],
  ['settings','Settings','Make this ledger your own','M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2']
 ];
 let current='character', data={}, available={}, pending=false, launching=false, open=false, message='',timer;
@@ -32,6 +33,7 @@ function hint(text){create('div',content,text,'hint')}
 function meter(parent,title,val){const v=Math.min(100,Math.max(0,Number(val)||0)),m=create('div',parent,undefined,'meter'),l=create('label',m);create('span',l,title);create('span',l,Math.round(v)+'%');const b=create('div',m,undefined,'bar');create('i',b).style.width=v+'%'}
 function metric(p,label,value){const m=create('div',p,undefined,'metric');create('small',m,label);create('strong',m,value)}
 const professionState={};
+let newsScope='global',newsRegion='';
 const renderers={
  character(){const m=create('div',content,undefined,'metrics');metric(m,'Character',data.name||'Unknown');metric(m,'Age',Number.isInteger(data.age)?data.age+' years':'Not registered');metric(m,'Cash',money(data.cash));metric(m,'Bank',money(data.bank));const g=group('Condition');const n=data.needs||{};for(const [k,label] of Object.entries({health:'Health',hunger:'Nutrition',thirst:'Hydration',energy:'Energy',stamina:'Stamina'}))if(n[k]!==undefined)meter(g,label,n[k]);if(n.condition)row(g,'Medical condition',null,n.condition);if(!Object.keys(n).length)create('div',g,'No recent condition reading.','empty');actions([['documents','Present identification'],['medical','Medical chart'],['medicalbills','Medical bills'],['lawbills','Fines & wanted records'],['sheriff','Sheriff office'],['outlaw','Underworld contacts'],['bank','Visit banking interface']]);hint('Your medical chart shows detailed injuries. Banking actions require a nearby bank.')},
  trade(){actions([['trade','Open regional trade market'],['propertyMarket','Property market']]);records('Your purchase requests',data.requests,(g,r)=>row(g,nice(r.item_id),nice(r.market_id)+' · '+r.remaining+' remaining',money(r.price)));records('Your sale offers',data.offers,(g,r)=>row(g,nice(r.item_id),nice(r.market_id)+' · '+r.available+' available',money(r.price)));hint('Company listings are available through the Business Ledger. Visit the appropriate depot to collect or export goods.')},
@@ -42,6 +44,19 @@ const renderers={
  transport(){actions([['horsecall','Call horse'],['stable','Visit stable'],['logistics','Wagons & freight']]);records('Personal horses',data.horses,(g,r)=>row(g,r.name,nice(r.stable)+' · '+nice(r.model),nice(r.status)));records('Personal wagons',data.wagons,(g,r)=>row(g,r.name,'Condition '+r.condition_value+' · Quality '+r.quality,nice(r.state)));hint('Stable purchases and horse management require a nearby stable; company-owned transport is available in its management interface.')},
  licenses(){actions([['documents','Present documents'],['business','Government registry']]);records('Registered permits',data.licenses,(g,r)=>row(g,nice(r.category)+' license',(r.company||'Personal')+' · Tax due '+date(r.next_tax)+(Number(r.debt)>0?' · Debt '+money(r.debt):''),Number(r.active)===1&&(!r.status||r.status==='active')?'Active':'Inactive',Number(r.active)===1&&(!r.status||r.status==='active')));hint('License issuance and renewals remain governed by the physical office and company permissions.')},
  professions(){if(window.FrontierProfessions)window.FrontierProfessions.render(content,data.skills,professionState);else hint('Profession interface unavailable. Restart frontier_ui and the ledger.')},
+ news(){
+  const paper=create('section',content,undefined,'gazette');
+  const mast=create('header',paper,undefined,'gazette-mast');create('small',mast,'INDEPENDENT REPORTING ACROSS THE FRONTIER');create('h3',mast,'The Frontier Gazette');create('p',mast,'Territorial dispatches · Trade reports · Local affairs');
+  const filters=create('div',paper,undefined,'gazette-filters');
+  for(const [id,label] of [['global','Global news'],['local','Local news']]){const b=create('button',filters,label,'gazette-tab');b.setAttribute('aria-pressed',String(newsScope===id));b.onclick=()=>{newsScope=id;render()}}
+  const regions=list(data.regions);if(!regions.some(r=>r.id===newsRegion))newsRegion=data.localRegion||regions[0]?.id||'';
+  if(newsScope==='local'){const picker=create('select',filters,undefined,'gazette-region');picker.setAttribute('aria-label','Local newspaper edition');for(const r of regions){const o=create('option',picker,r.name+(r.id===data.localRegion?' · Nearby':''));o.value=r.id;o.selected=r.id===newsRegion}picker.onchange=()=>{newsRegion=picker.value;render()}}
+  const articles=newsScope==='global'?list(data.global):list(data.localNews?.[newsRegion]);
+  const edition=newsScope==='global'?'Territorial edition':(regions.find(r=>r.id===newsRegion)?.name||'Local')+' edition';
+  const heading=create('div',paper,undefined,'gazette-edition');create('strong',heading,edition);create('span',heading,articles.length+' recent reports');
+  if(!articles.length)create('p',paper,'No reports in this edition yet. Check back when new dispatches arrive.','gazette-empty');
+  for(const article of articles){const story=create('article',paper,undefined,'gazette-story');const meta=create('div',story,undefined,'gazette-meta');create('span',meta,nice(article.category||'general'));create('time',meta,date(article.published));create('h4',story,article.headline);create('p',story,article.body);if(article.expires&&Number(article.expires)>0)create('small',story,Number(article.expires)>Number(data.now)?'Notice active until '+new Date(Number(article.expires)*1000).toLocaleString():'Notice concluded','gazette-expiry')}
+ },
  settings(){const g=group('Personal ledger preferences'),l=create('label',g,undefined,'pref');create('span',l,'Interface scale');const i=create('input',l);i.type='range';i.min='85';i.max='105';i.step='5';i.value=String(scale);i.oninput=()=>{scale=Number(i.value);applyScale();savePrefs()};const r=create('label',g,undefined,'pref');create('span',r,'Show contextual hints');const c=create('input',r);c.type='checkbox';c.checked=showHints;c.onchange=()=>{showHints=c.checked;savePrefs()};const b=create('button',g,'Restore defaults','frontier-button');b.onclick=()=>{scale=100;showHints=true;savePrefs();applyScale();render()};hint('Hold TAB, move to Character and release. Escape closes the ledger. The return button on supported management screens brings you back.')}
 };
 let scale=100,showHints=true;try{const p=JSON.parse(localStorage.getItem('frontierLedgerPrefs')||'{}');if([85,90,95,100,105].includes(p.scale))scale=p.scale;showHints=p.hints!==false}catch{}
@@ -50,7 +65,7 @@ function applyScale(){$('ledger').style.transform='scale('+scale/100+')'}
 function render(){const p=pages.find(x=>x[0]===current)||pages[0];$('title').textContent=p[1];$('subtitle').textContent=p[2];$('refresh').disabled=pending||current==='settings';nav.replaceChildren();for(const [id,label,,path] of pages){const b=create('button',nav);icon(path,b);create('span',b,label);if(id===current)b.setAttribute('aria-current','page');b.onclick=()=>select(id)}content.classList.remove('fp-root');content.replaceChildren();if(pending){hint('Consulting the registry…');return}if(message){hint(message);return}renderers[current]?.();if(!showHints&&current!=='settings')content.querySelectorAll('.hint').forEach(e=>e.hidden=true)}
 window.addEventListener('message',e=>{const d=e.data;if(!d||typeof d!=='object')return;
  if(d.type==='open'){open=true;document.body.hidden=false;available=d.available||{};current=d.page||'character';data={};message='';if(current==='character')$('name').textContent='Character';pending=true;applyScale();render()}
- if(d.type==='close'){for(const k of Object.keys(professionState))delete professionState[k];open=false;document.body.hidden=true;pending=false;launching=false;data={};notice('');return}
+ if(d.type==='close'){for(const k of Object.keys(professionState))delete professionState[k];open=false;newsScope='global';newsRegion='';document.body.hidden=true;pending=false;launching=false;data={};notice('');return}
  if(!open)return;
  if(d.type==='loading'){current=d.page;available=d.available||available;pending=true;message='';data={};render()}
  if(d.type==='page'&&d.page===current){pending=false;message='';data=d.data||{};if(current==='character'&&data.name)$('name').textContent=data.name;render()}

@@ -24,3 +24,14 @@ Legitimate fallback commands are retained for testing and recovery. The old whee
 - The chest header shows its owner; an eligible personal chest can be linked to a company with existing property stock rights and the appropriate company permissions. Empty it and unlink any active storage dependencies first. The confirmation changes ownership, not item contents. Company reassignment and unregistering remain business administration operations.
 - The character overview displays the age stored in VORP, not an inferred birth date. Unknown age is shown as not registered. Restart the server so existing character sessions reload the provider data.
 - Smoke test: direct satchel opening/return; first placed chest, existing personal and company chest, unauthorized player, full chest and empty chest link, denied company without a grant, after-link stock permissions, sales counter UI, and reconnect with saved age. No new migration is required.
+
+## Frontier Gazette
+Newspaper is a normal ledger tab with scrollable global and town editions. Local edition defaults to the nearest configured town; all ten editions may be browsed. Each edition returns the latest 20 public articles on opening or refresh. No background polling. Database table is created automatically if permissions permit; otherwise apply sql/001_gazette.sql. The server-only export is available to future event resources:
+```lua
+exports.frontier_character:PublishNews({
+ key='event:unique-id:started',region='valentine',category='trade',
+ headline='Local grain demand rises',body='Merchants report increased demand for wheat.',
+ expires=os.time()+3600
+})
+```
+Use region='global' for territorial news. Valid categories: general, trade, imports, exports, medical, law, weather, town, industry, agriculture. Keys are stable and duplicate publication is ignored. Publish public information only; do not include private dispatches or criminal identities. Expired notices remain readable as concluded reports. The future random-event generator is not included in this change.

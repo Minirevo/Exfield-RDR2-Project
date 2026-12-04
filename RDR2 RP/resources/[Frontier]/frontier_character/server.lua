@@ -15,6 +15,7 @@ local function profile(src,id)
 end
 local pages={}
 pages.character=profile
+pages.news=function(src)return FrontierGazette.read(src)end
 pages.trade=function(_,id)
  if not started('frontier_trade') then error('Trade unavailable') end
  return {requests=rows([[SELECT item_id,market_id,state,quantity-settled_quantity AS remaining,COALESCE(quote_minor,price_minor) AS price FROM frontier_trade_requests WHERE buyer_id=? AND state='open' ORDER BY expires_at DESC LIMIT 30]],{id}),offers=rows([[SELECT item_id,market_id,state,available,unit_minor AS price FROM frontier_trade_offers WHERE seller_id=? AND state='open' ORDER BY expires_at DESC LIMIT 30]],{id})}

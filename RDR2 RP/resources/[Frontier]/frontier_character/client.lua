@@ -22,7 +22,7 @@ local actions={
  outlaw={resource='frontier_outlaw',command='outlaw'},
  bank={resource='frontier_bank',command='bank'},
 }
-local pages={character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,settings=true}
+local pages={character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,news=true,settings=true}
 local function send(d)SendNUIMessage(d)end
 local function playing()
  local p=PlayerPedId()
