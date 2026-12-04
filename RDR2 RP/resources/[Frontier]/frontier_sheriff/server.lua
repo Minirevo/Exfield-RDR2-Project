@@ -323,6 +323,12 @@ RegisterNetEvent(E..'report',function(description)local src=source;run(src,funct
  local who=check(cid(src),'Character required');check(not reportAt[who] or os.time()-reportAt[who]>=120,'Wait before another report')
  dispatch('civilian',description,pos(src),who);reportAt[who]=os.time();notify(src,'Report submitted')
 end)end)
+exports('HasEventCuffs',function(src)
+ if GetInvokingResource()~='frontier_events' then return false end
+ local d=officer(src);if not d or not capable(src) then return false end
+ local ok,n=inv:SheriffInventory('countActive',src,d.department,'lawcount:'..uid())
+ return ok and (n.law_cuffs or 0)>0
+end)
 local function custodyAction(src,d,op,req)
    local t,who=target(src,req.target);local c=custody[who]
    check(not carried[who],'Unload the person from transport first')

@@ -9,12 +9,22 @@ FrontierEvents={
  annesburg={name='Annesburg',x=2789.5,y=1342.6,z=71.3},
  saintdenis={name='Saint Denis',x=2694,y=-1440,z=45}
  },
+ -- Dedicated scene anchors away from existing work counters; ground resolved on stream-in.
+ scenes={
+  valentine={name='Valentine outskirts',x=-405.0,y=728.0,z=115.0},
+  rhodes={name='Rhodes outskirts',x=1245.0,y=-1245.0,z=77.0},
+  blackwater={name='Blackwater outskirts',x=-902.0,y=-1270.0,z=44.0},
+  strawberry={name='Strawberry outskirts',x=-1855.0,y=-460.0,z=160.0},
+  annesburg={name='Annesburg outskirts',x=2885.0,y=1195.0,z=48.0},
+  saintdenis={name='Saint Denis outskirts',x=2520.0,y=-1500.0,z=44.0}
+ },
+ fugitive={resistChance=65,resistSeconds=12,encounterRadius=30,cuffSeconds=3,cuffReach=3},
  templates={
  {id='riding_accident',kind='medical',title='Injured rider',body='A rider needs field assistance.',steps={'Examine injured leg','Apply splint'},reward=450,duration=1200},
  {id='work_accident',kind='medical',title='Workplace injury',body='A worker needs emergency care.',steps={'Examine wound','Apply bandage'},reward=550,duration=1200},
  {id='sick_resident',kind='medical',title='Sick resident',body='A resident requests medical assistance.',steps={'Examine patient','Administer tonic'},reward=350,duration=1200},
  {id='disturbance',kind='law',title='Public disturbance',body='A witness requests a sheriff.',steps={'Interview witness','Resolve disturbance'},reward=450,duration=1200},
- {id='fugitive',kind='law',title='Wanted suspect',body='A suspect has been reported nearby.',steps={'Order suspect to surrender','Secure surrendered suspect'},reward=700,duration=1200},
+ {id='fugitive',kind='law',title='Wanted suspect',body='A suspect has been reported nearby.',steps={'Order suspect to surrender','Cuff surrendered suspect'},reward=700,duration=1200},
  {id='robbery_report',kind='law',title='Robbery report',body='A witness reports a recent robbery.',steps={'Interview witness','Record incident'},reward=500,duration=1200},
  {id='contraband',kind='criminal',title='Contraband courier',body='A contact has a discreet delivery assignment.',steps={'Collect assignment','Deliver sealed parcel'},reward=650,duration=1500},
  {id='rival_contact',kind='criminal',title='Rival gang intelligence',body='A contact offers information about a rival gang.',steps={'Collect sealed intelligence','Deliver intelligence'},reward=550,duration=1500},
