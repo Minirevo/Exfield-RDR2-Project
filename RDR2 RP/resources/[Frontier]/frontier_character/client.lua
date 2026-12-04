@@ -22,7 +22,7 @@ local actions={
  outlaw={resource='frontier_outlaw',command='outlaw'},
  bank={resource='frontier_bank',command='bank'},
 }
-local pages={character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,news=true,settings=true}
+local pages={character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,news=true,wiki=true,settings=true}
 local function send(d)SendNUIMessage(d)end
 local function playing()
  local p=PlayerPedId()
@@ -57,7 +57,7 @@ local function request(target)
  if not opened or not pages[target] then return end
  page=target;pending=nil
  send({type='loading',page=page,available=available()})
- if target=='settings' then send({type='page',page=page,data={}});return end
+ if target=='settings' or target=='wiki' then send({type='page',page=page,data={}});return end
  seq=seq%2147483646+1;local s=seq
  pending={seq=s,page=page}
  TriggerServerEvent(E..'request',s,page)

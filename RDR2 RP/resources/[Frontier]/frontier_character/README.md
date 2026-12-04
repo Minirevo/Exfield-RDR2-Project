@@ -35,3 +35,6 @@ exports.frontier_character:PublishNews({
 })
 ```
 Use region='global' for territorial news. Valid categories: general, trade, imports, exports, medical, law, weather, town, industry, agriculture. Keys are stable and duplicate publication is ignored. Publish public information only; do not include private dispatches or criminal identities. Expired notices remain readable as concluded reports. The future random-event generator is not included in this change.
+
+## Spieler-Wiki (Deutsch)
+Open TAB → Character → Wiki (or /frontier_character). 16 categories and 38 articles, German explanations with the current English menu names. Search across article titles, commands and descriptions; no server or database request, no permission changes. The guide is bundled in html/wiki.js and should be updated with future gameplay changes. No SQL migration. Restart frontier_character; reconnect if the old NUI is cached. Run node tests/wiki.cjs from the resource. Live NUI layout still needs verification.

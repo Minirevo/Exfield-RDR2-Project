@@ -22,6 +22,8 @@ jobs:
           node --check frontier_trade/html/app.js
           node --check frontier_business/html/app.js
           node --check frontier_character/html/app.js
+          node --check frontier_character/html/wiki.js
+          (cd frontier_character && node tests/wiki.cjs)
           node --check frontier_inventory/html/app.js
           node --check frontier_logistics/html/app.js
           node frontier_ui/tests/storage_ui.js
