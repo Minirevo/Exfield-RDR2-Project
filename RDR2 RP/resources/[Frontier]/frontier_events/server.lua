@@ -1,0 +1,131 @@
+local C=FrontierEvents
+local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
+local core,eco=exports.frontier_core,exports.frontier_economy
+local E='frontier_events:'
+local templates,active,nextAt,last,work={},{},{},{},{}
+local ready,busy=false,false
+for _,t in ipairs(C.templates)do templates[t.id]=t end
+local function started(r)return GetResourceState(r)=='started'end
+local function notify(src,msg)TriggerClientEvent(E..'notice',src,msg)end
+local function cid(src)return core:GetPlayerCharacterId(src)end
+local function near(src,p,r)
+ local ped=GetPlayerPed(src);if ped==0 or GetPlayerRoutingBucket(src)~=0 then return false end
+ local v=GetEntityCoords(ped);return (v.x-p.x)^2+(v.y-p.y)^2+(v.z-p.z)^2<=r*r
+end
+local function eligible(src,kind)
+ local who=cid(src);if not who then return false end
+ if started('frontier_medical') and exports.frontier_medical:CanAct(src)~=true then return false end
+ if kind=='medical' then return started('frontier_medical') and exports.frontier_medical:IsEventMedic(src)==true end
+ if kind=='law' then return started('frontier_sheriff') and exports.frontier_sheriff:IsOnDuty(src)==true end
+ if kind=='criminal' then return started('frontier_outlaw') and exports.frontier_outlaw:CanTakeWorldEvent(src)==true end
+ return false
+end
+local function physical(t)return t.steps~=nil end
+local function publish()
+ local modifiers={}
+ for _,e in pairs(active)do local t=templates[e.template];if t and t.item and e.expires>os.time() then modifiers[t.item]={ask=t.ask,bid=t.bid,rate=t.rate,expires=e.expires}end end
+ GlobalState.frontierEventMarket=modifiers
+ for _,p in pairs(core:GetPlayers())do
+  local list={}
+  for id,e in pairs(active)do local t=templates[e.template];if t and physical(t) and e.expires>os.time() and eligible(p.source,t.kind) and (e.actor=='' or e.actor==cid(p.source)) then
+   local town=C.towns[e.town];local step=tonumber(e.step) or 1
+   local point=C.towns[step==2 and e.destination~='' and e.destination or e.town]
+   list[#list+1]={id=id,title=t.title,body=t.body,kind=t.kind,step=t.steps[step],point=point,claimed=e.actor~='',expires=e.expires}
+  end end
+  TriggerClientEvent(E..'list',p.source,list)
+ end
+end
+local function news(e,t)
+ if physical(t) then return end
+ local body=t.body..(' Commodity: %s. Import ask %+.0f%%; export bid %+.0f%%; incoming supply %+.0f%%.'):format(t.item,(t.ask-1)*100,(t.bid-1)*100,(t.rate-1)*100)
+ local ok=exports.frontier_character:PublishNews({key='world:'..e.id,region=t.kind=='market' and 'global' or e.town,category=t.kind=='market' and 'trade' or 'town',headline=t.title,body=body,expires=e.expires})
+ if ok then U('UPDATE frontier_world_events SET announced=1 WHERE id=?',{e.id});e.announced=1 end
+end
+local function spawn(kind)
+ local candidates={}
+ for _,t in ipairs(C.templates)do if t.kind==kind then
+  local duplicate=false;for _,e in pairs(active)do local old=templates[e.template];if old and (old.id==t.id or t.item and old.item==t.item) then duplicate=true end end
+  if not duplicate then candidates[#candidates+1]=t end
+ end end
+ if #candidates==0 then return end
+ local t=candidates[math.random(#candidates)]
+ local townIds={};for id in pairs(C.towns)do townIds[#townIds+1]=id end
+ local town=t.town or townIds[math.random(#townIds)]
+ local dest=''
+ if kind=='criminal' then repeat dest=townIds[math.random(#townIds)] until dest~=town end
+ local id=V("SELECT REPLACE(LOWER(UUID()),'-','')");local now=os.time()
+ local e={id=id,template=t.id,town=town,destination=dest,actor='',step=1,expires=now+t.duration,announced=0}
+ U('INSERT INTO frontier_world_events(id,template,town,destination,expires) VALUES(?,?,?,?,?)',{id,t.id,town,dest,e.expires});active[id]=e
+ if physical(t) then
+  for _,p in pairs(core:GetPlayers())do if eligible(p.source,kind) then notify(p.source,t.title..' · '..C.towns[town].name..' — /events to review')end end
+ else news(e,t)end
+end
+local function locked(fn)
+ if not ready or busy then return end
+ busy=true;local ok,err=pcall(fn);busy=false;if not ok then print('[frontier_events] '..tostring(err))end
+end
+local function recover()
+ for _,e in ipairs(Q("SELECT id,account_id,reward FROM frontier_world_events WHERE state='paying' LIMIT 20"))do
+  local ok=eco:CreditAccount(tonumber(e.account_id),tonumber(e.reward),{key='world-event:'..e.id,reason='World event reward'})
+  if ok then U("UPDATE frontier_world_events SET state='done' WHERE id=? AND state='paying'",{e.id})end
+ end
+end
+RegisterNetEvent(E..'refresh',function()local src=source;if ready and cid(src) and (not last[src] or GetGameTimer()-last[src]>1500) then last[src]=GetGameTimer();locked(publish)end end)
+RegisterNetEvent(E..'begin',function(id)
+ local src=source;locked(function()
+  if type(id)~='string' or not active[id] or work[src] then return end
+  local e=active[id];local t=templates[e.template];local who=cid(src)
+  if not physical(t) or e.expires<=os.time() or not eligible(src,t.kind) or (e.actor~='' and e.actor~=who) then return end
+  local point=C.towns[tonumber(e.step)==2 and e.destination~='' and e.destination or e.town]
+  if not near(src,point,C.reach) then return end
+  if e.actor=='' then
+   for _,other in pairs(active)do if other.actor==who then notify(src,'Finish your current event first.');return end end
+   if U("UPDATE frontier_world_events SET actor=? WHERE id=? AND actor='' AND state='open'",{who,id})~=1 then return end;e.actor=who
+  end
+  work[src]={id=id,actor=who,step=e.step,ends=GetGameTimer()+8000}
+  TriggerClientEvent(E..'progress',src,t.steps[e.step],8);publish()
+ end)
+end)
+local function finishWork(src,w)
+ local e=active[w.id];local t=e and templates[e.template]
+ if not e or e.expires<=os.time() or cid(src)~=w.actor or e.actor~=w.actor or e.step~=w.step or not eligible(src,t.kind) then work[src]=nil;return end
+ local point=C.towns[e.step==2 and e.destination~='' and e.destination or e.town]
+ if not near(src,point,C.reach) then work[src]=nil;notify(src,'Event action interrupted.');return end
+ if GetGameTimer()<w.ends then return end
+ if e.step<#t.steps then
+  if U("UPDATE frontier_world_events SET step=step+1 WHERE id=? AND state='open' AND step=?",{e.id,e.step})==1 then e.step=e.step+1;notify(src,'Objective complete. Continue: '..t.steps[e.step])end
+ else
+  local ok,a=eco:GetCharacterAccounts(src);if not ok or a.characterId~=w.actor then work[src]=nil;return end
+  if U("UPDATE frontier_world_events SET state='paying',account_id=?,reward=? WHERE id=? AND state='open' AND actor=? AND step=?",{a.cash.id,t.reward,e.id,w.actor,e.step})==1 then active[e.id]=nil;recover();notify(src,'Event complete. Reward submitted: $'..string.format('%.2f',t.reward/100))end
+ end
+ work[src]=nil;publish()
+end
+AddEventHandler('playerDropped',function()work[source]=nil;last[source]=nil end)
+AddEventHandler('frontier:playerUnloaded',function(p)if p then work[p.source]=nil;last[p.source]=nil end end)
+AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName() then GlobalState.frontierEventMarket={} end end)
+MySQL.ready(function()
+ Q([[CREATE TABLE IF NOT EXISTS frontier_world_events (id CHAR(32) PRIMARY KEY,template VARCHAR(32) NOT NULL,town VARCHAR(24) NOT NULL,destination VARCHAR(24) NOT NULL DEFAULT '',actor VARCHAR(64) NOT NULL DEFAULT '',step INT NOT NULL DEFAULT 1,expires BIGINT UNSIGNED NOT NULL,announced TINYINT NOT NULL DEFAULT 0,state VARCHAR(16) NOT NULL DEFAULT 'open',account_id BIGINT UNSIGNED NOT NULL DEFAULT 0,reward INT NOT NULL DEFAULT 0,KEY event_state(state,expires)) ENGINE=InnoDB]])
+ for _,e in ipairs(Q("SELECT * FROM frontier_world_events WHERE state='open' AND expires>?",{os.time()}))do if templates[e.template] and C.towns[e.town] then e.step=tonumber(e.step);e.expires=tonumber(e.expires);active[e.id]=e end end
+ for k,v in pairs(C.intervals)do nextAt[k]=os.time()+math.random(v[1],v[2])end
+ ready=true;locked(function()recover();publish()end)
+ CreateThread(function()while true do Wait(1000);locked(function()for src,w in pairs(work)do finishWork(src,w)end end)end end)
+ while true do
+  Wait(C.checkSeconds*1000);locked(function()
+   local now=os.time()
+   U("UPDATE frontier_world_events SET state='expired' WHERE state='open' AND expires<=?",{now})
+   local pn,en=0,0
+   for id,e in pairs(active)do
+    if e.expires<=now then active[id]=nil
+    else local t=templates[e.template];if physical(t) then pn=pn+1 else en=en+1;if tonumber(e.announced)==0 then news(e,t)end end end
+   end
+   recover()
+   for k,v in pairs(C.intervals)do if now>=nextAt[k] then
+    local isPhysical=k~='market' and k~='town';local allowed=not isPhysical
+    if isPhysical then for _,p in pairs(core:GetPlayers())do if eligible(p.source,k) then allowed=true;break end end end
+    if allowed and (isPhysical and pn<C.maxPhysical or not isPhysical and en<C.maxEconomic) then spawn(k);if isPhysical then pn=pn+1 else en=en+1 end end
+    nextAt[k]=now+math.random(v[1],v[2])
+   end end
+   publish()
+  end)
+ end
+end)

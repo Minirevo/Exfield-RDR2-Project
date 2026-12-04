@@ -94,6 +94,7 @@ local function run(src,fn)
 end
 local function gang(id)return type(id)=='string' and S('SELECT * FROM fo_gangs WHERE id=?',{id})end
 local function membership(who)return S('SELECT m.*,g.name AS gang_name,g.kind,g.fame,g.treasury,g.home,g.specialty FROM fo_members m JOIN fo_gangs g ON g.id=m.gang_id WHERE m.character_id=?',{who})end
+exports('CanTakeWorldEvent',function(src)return capable(src) and membership(cid(src))~=nil end)
 local function rank(who,min)
  local m=check(membership(who),'Join or form a gang first');check(tonumber(m.rank_no)>=min,'Insufficient gang rank');return m
 end

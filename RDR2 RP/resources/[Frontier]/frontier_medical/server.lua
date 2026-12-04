@@ -555,6 +555,7 @@ local function responderReady(src)
  local v=cache[src]
  return board.duty[src]~=nil and board.duty[src]==cid(src) and v and GetGameTimer()-(v.publishedAt or 0)<C.stateTimeoutMs and medic(src) and capable(src)
 end
+exports('IsEventMedic',function(src)return responderReady(src)==true end)
 local function marker(src,call)
  TriggerClientEvent(E..'dispatchMarker',src,call.number,call.pos)
 end

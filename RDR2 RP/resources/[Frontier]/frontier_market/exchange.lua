@@ -25,6 +25,14 @@ MarketExchange={}
 function MarketExchange.available(id,item)
  return R.available(stock(id)[item] or 0,reserved(id,item),0)
 end
+local function eventFactor(id,item,key)
+ if id~=C.harbour.id or GetResourceState('frontier_events')~='started' then return 1 end
+ local all=GlobalState.frontierEventMarket or {};local e=all[item]
+ return e and tonumber(e.expires)>os.time() and tonumber(e[key]) or 1
+end
+local function exportBid(id,item,d)
+ return math.max(1,math.floor(d.bid*eventFactor(id,item,'bid')+.5))
+end
 local function price(id,item,d,count)
  local ask=R.ask(d.ask,count,d.cap,id==C.harbour.id and C.harbour.items[item].bid or nil)
  if d.manufactured then
@@ -37,6 +45,7 @@ local function price(id,item,d,count)
    ask=math.max(ask,math.ceil(cost/recipe.quantity)+2)
   end
  end
+ if id==C.harbour.id then ask=math.max(d.bid and exportBid(id,item,d)+1 or 1,math.ceil(ask*eventFactor(id,item,'ask')))end
  return ask
 end
 local skip={stock_cap=true,slots=true,weight=true,invalid_item=true}
@@ -58,7 +67,7 @@ local function produce(cycle,only)
   end
   for item,d in pairs(p.items) do
    if d.rate then
-    local n=R.stockRun(counts[item] or 0,math.max(0,d.rate-(playerOutput[item] or 0)),d.cap)
+    local n=R.stockRun(counts[item] or 0,math.max(0,math.floor(d.rate*eventFactor(id,item,'rate')+.5)-(playerOutput[item] or 0)),d.cap)
     if n>0 then U([[INSERT IGNORE INTO frontier_market_source_runs(id,merchant,item_id,cycle_key,quantity,stock_cap) VALUES(?,?,?,?,?,?)]],{uuid(),id,item,cycle,n,d.cap}) end
    end
   end
@@ -104,7 +113,7 @@ local function read()
    local n=R.available(count,pending[id..':'..item] or 0,d.reserve or 0)
    local base={merchant=id,name=C.merchants[id].name,region=C.merchants[id].region,item=item,point=p.point}
    out.offers[#out.offers+1]={merchant=base.merchant,name=base.name,region=base.region,item=item,point=base.point,kind='buy',price=price(id,item,d,count),quantity=n}
-   if id==C.harbour.id and d.bid then out.offers[#out.offers+1]={merchant=id,name=base.name,region=base.region,item=item,point=p.point,kind='export',price=d.bid} end
+   if id==C.harbour.id and d.bid then out.offers[#out.offers+1]={merchant=id,name=base.name,region=base.region,item=item,point=p.point,kind='export',price=exportBid(id,item,d)} end
   end
  end
  local depots=C.depotPoints
@@ -190,7 +199,7 @@ exports('ExchangeOrder',function(src,kind,merchant,item,qty,quote,wagonId,person
   if kind=='export' and item:match('^farm_') then need(GetResourceState('frontier_business')=='started' and (B:VerifyLicense(typ,owner,'agriculture') or B:VerifyLicense(typ,owner,'commerce')),'Agriculture or Commerce licence required for the selected owner') end
   local pending=V("SELECT COUNT(*) FROM frontier_market_exchange_orders WHERE character_id=? AND state IN ('pay','goods','settle','refund')",{who});need(tonumber(pending)==0,'Previous exchange order still pending')
   local n=stock(merchant)[item] or 0
-  local priceNow=kind=='buy' and price(merchant,item,d,n) or d.bid
+  local priceNow=kind=='buy' and price(merchant,item,d,n) or exportBid(merchant,item,d)
   need(quote==priceNow,'Price changed — refresh the exchange')
   local reserve=d.reserve or 0
   if kind=='buy' then need(qty<=R.available(n,reserved(merchant,item),reserve),'Insufficient available wholesale stock') end
