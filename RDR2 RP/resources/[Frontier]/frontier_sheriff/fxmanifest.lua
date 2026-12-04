@@ -8,4 +8,4 @@ shared_scripts {'config.lua','rules.lua'}
 server_scripts {'@oxmysql/lib/MySQL.lua','server.lua'}
 client_scripts {'client.lua','@frontier_ui/bridge.lua'}
 ui_page 'html/index.html'
-files {'html/index.html','html/app.js','html/style.css'}
+files {'html/index.html','html/app.js','html/field.js','html/style.css'}

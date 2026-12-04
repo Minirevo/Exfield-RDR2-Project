@@ -8,3 +8,9 @@ assert(R.tick(60,200)==50 and R.tick(2,5)==0)
 assert(not R.text('bad\nreason',100) and R.text('Valid reason',100))
 assert(SheriffConfig.salarySeconds==600)
 print('Sheriff permissions, supply limits and custody rules passed')
+
+assert(R.held('cuffed') and R.held('arrested') and not R.held('jailed'))
+assert(R.quickTarget('f_a','f_a',3.5,3.5) and not R.quickTarget('f_a','f_b',1,3.5) and not R.quickTarget('f_a','f_a',4,3.5))
+assert(R.lookScore(.95,2,3.5) and not R.lookScore(.3,1,3.5) and not R.lookScore(.99,4,3.5))
+for _,op in ipairs({'hire','pardon','duty','warrant','pay','supply'})do assert(not R.quickAction(op),op)end
+assert(R.quickAction('arrest') and R.quickAction('seize'))

@@ -328,7 +328,7 @@ RegisterNetEvent(E..'quickClose',function(ticket)
 end)
 RegisterNetEvent(E..'quickAction',function(ticket,req)
  local src=source;run(src,function()
-  local v=quick[src];check(v and v.ticket==ticket and quickValid(src,v) and type(req)=='table' and R.quickAction(req.op),'Field interaction expired')
+  local v=quick[src];check(v and v.ticket==ticket and quickValid(src,v) and type(req)=='table' and type(req.op)=='string' and R.quickAction(req.op),'Field interaction expired')
   local now=GetGameTimer();check(not quickAt[src] or now-quickAt[src]>=350,'Please wait before repeating an action');quickAt[src]=now
   local d=guard(src);local op=req.op;local t,who=target(src,v.target);local c=custody[who]
   req.target=t
@@ -349,7 +349,10 @@ RegisterNetEvent(E..'quickAction',function(ticket,req)
   elseif op=='cuff' then
    check(not c,'Character already in custody');check(R.can(d.rank,'cuff'),'Not authorized')
    local ok,n=inv:SheriffInventory('countActive',src,d.department,'lawcount:'..uid());check(ok and (n.law_cuffs or 0)>0,'Department handcuffs required')
-   req.case=fieldCase(src,d,t,who,'Field detention',req.reason or 'Temporary detention; investigation pending')
+   local reason=req.reason or 'Temporary detention; investigation pending';check(R.text(reason,255),'Enter a valid reason')
+   local warrant=S("SELECT w.case_id FROM fs_warrants w JOIN fs_cases c ON c.id=w.case_id WHERE w.suspect=? AND w.kind='arrest' AND w.status='active' AND c.status='open' ORDER BY w.created DESC LIMIT 1",{who})
+   req.case=warrant and warrant.case_id or fieldCase(src,d,t,who,'Field detention',reason)
+   if warrant then U('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{req.case,d.id,'Detention: '..reason,os.time()})end
    custodyAction(src,d,op,req)
   elseif op~='refresh' then
    if op=='jail' then check(c and c.status=='arrested','Record a formal arrest before booking into prison')end
@@ -377,7 +380,7 @@ CreateThread(function()
  while true do Wait(1000)
   if ready then
    for src,v in pairs(quick)do if not quickValid(src,v)then quick[src]=nil;TriggerClientEvent(E..'quickClose',src)end end
-   for src,q in pairs(identRequests)do if q.expires<=os.time() or not quick[q.officer] or quick[q.officer].ticket~=q.ticket then identRequests[src]=nil;TriggerClientEvent(E..'idClear',src)end end
+   for src,q in pairs(identRequests)do if q.expires<=os.time() or not quick[q.officer] or quick[q.officer].ticket~=q.ticket then identRequests[src]=nil;TriggerClientEvent(E..'idClear',src);local v=quick[q.officer];if v and v.ticket==q.ticket then v.idState='Expired';quickView(q.officer,v,false)end end end
   end
  end
 end)
