@@ -153,8 +153,8 @@ RegisterNetEvent(E..'quickView',function(d)
  if not quickTicket and (not quickRequested or GetGameTimer()-quickRequested>5000 or quickTarget~=d.target or IsNuiFocused()) then TriggerServerEvent(E..'quickClose',d.ticket);return end
  quickTicket=d.ticket;quickTarget=d.target;quickRequested=nil;SetNuiFocus(true,true);SendNUIMessage({type='quickView',data=d})
 end)
-RegisterNetEvent(E..'quickSearch',function(t,rows,caseId)
- if source==65535 and quickTicket==t then SendNUIMessage({type='quickSearch',rows=rows,caseId=caseId})end
+RegisterNetEvent(E..'quickSearch',function(t,rows,caseId,revision)
+ if source==65535 and quickTicket==t then SendNUIMessage({type='quickSearch',rows=rows,caseId=caseId,revision=revision})end
 end)
 RegisterNetEvent(E..'quickClose',function()if source==65535 then closeQuick()end end)
 RegisterNUICallback('quickClose',function(_,cb)closeQuick();cb({ok=true})end)

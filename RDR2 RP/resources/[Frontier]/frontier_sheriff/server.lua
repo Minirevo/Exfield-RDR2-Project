@@ -196,6 +196,7 @@ RegisterNetEvent(E..'report',function(description)local src=source;run(src,funct
 end)end)
 local function custodyAction(src,d,op,req)
    local t,who=target(src,req.target);local c=custody[who]
+   if R.held(c and c.status) and tonumber(c.expires)<=os.time() then saveCustody(who,nil);sendCustody(t,nil);c=nil end
    if op=='cuff' then
     check(not c,'Character already in custody');local file=suspectCase(req.case,who);local ok,n=inv:SheriffInventory('countActive',src,d.department,'lawcount:'..uid());check(ok and (n.law_cuffs or 0)>0,'Department handcuffs required')
     c={case_id=file.id,officer=d.id,department=d.department,status='cuffed',expires=os.time()+C.cuffSeconds,remaining=0};saveCustody(who,c);duty[t]=nil;quick[t]=nil;dutyHint(t,false);inv:SheriffInventory('reset',t,d.department,'lawreset:'..uid());sendCustody(t,c);audit(d.id,d.department,'cuff',who,{case=file.id})
@@ -210,7 +211,8 @@ local function custodyAction(src,d,op,req)
    elseif op=='arrest' then
     check(R.can(d.rank,'cuff') and c and c.status=='cuffed' and R.text(req.reason,255),'Detain first and enter an arrest reason');c.status='arrested';c.expires=os.time()+C.arrestSeconds;saveCustody(who,c);U('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{c.case_id,d.id,'Formal arrest: '..req.reason,os.time()});sendCustody(t,c);audit(d.id,d.department,'arrest',who,{case=c.case_id})
    else
-    check(R.can(d.rank,'jail') and c and R.held(c.status) and station(src) and R.int(req.minutes,1,C.maxJailMinutes) and R.text(req.reason,255),'Bring detained suspect to a sheriff office; valid sentence required')
+    local office=station(src)
+    check(R.can(d.rank,'jail') and c and c.status=='arrested' and office and near(t,office) and R.int(req.minutes,1,C.maxJailMinutes) and R.text(req.reason,255),'Bring detained suspect to a sheriff office; valid sentence required')
     c.status='jailed';c.remaining=req.minutes*60;c.expires=0;c.officer=d.id;c.department=d.department;escort[who]=nil;saveCustody(who,c)
     U("UPDATE fs_warrants SET status='served' WHERE case_id=? AND kind='arrest' AND status='active'",{c.case_id})
     U('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{c.case_id,d.id,'Sentence: '..req.minutes..' minutes. '..req.reason,os.time()})
@@ -275,7 +277,7 @@ RegisterNetEvent(E..'action',function(ticket,req)
    local c=case(req.case);check(c.status=='open' and c.suspect~='' and c.suspect~=d.id,'Case suspect required')
    local id=uid();U('INSERT INTO fs_fines(id,case_id,department,officer,officer_name,suspect,suspect_name,reason,amount,created,due_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',{id,c.id,d.department,d.id,name(src),c.suspect,c.suspect_name,req.reason,req.amount,os.time(),os.time()+C.fineDue});audit(d.id,d.department,'fine',id,{amount=req.amount});local t=online(c.suspect);if t then notify(t,'Fine received. Open your character ledger to review and pay.')end
   elseif op=='cancelFine' then check(d.rank==4,'Sheriff required');U("UPDATE fs_fines SET status='cancelled' WHERE id=? AND department=? AND status='pending'",{req.id,d.department});audit(d.id,d.department,'cancel_fine',req.id)
-  elseif op=='cuff' or op=='uncuff' or op=='escort' or op=='search' or op=='seize' or op=='jail' then
+  elseif op=='cuff' or op=='uncuff' or op=='escort' or op=='search' or op=='seize' or op=='arrest' or op=='jail' then
    local rows,caseId=custodyAction(src,d,op,req)
    if op=='search' then TriggerClientEvent(E..'search',src,rows,req.target,caseId);return end
   elseif op=='pardon' then
@@ -303,13 +305,14 @@ local function fieldCase(src,d,t,who,title,reason)
  return id
 end
 local function quickValid(src,v)
- if not v or v.actor~=cid(src) or not officer(src) or not capable(src) then return false end
+ if not v or v.actor~=cid(src) or not officer(src) then return false end
+ local ok,can=pcall(capable,src);if not ok or not can then return false end
  return R.quickTarget(v.who,cid(v.target),R.distance(pos(src),pos(v.target)),C.fieldReach)
 end
 local function quickView(src,v,records)
  if not quickValid(src,v) then quick[src]=nil;TriggerClientEvent(E..'quickClose',src);return end
  local d=officer(src);local c=custody[v.who]
- local payload={ticket=v.ticket,target=v.target,identified=v.identified==true,identity=v.identified and name(v.target) or 'Unknown person',distance=R.distance(pos(src),pos(v.target)),rank=d.rank,status=c and c.status or 'free',escort=escort[v.who]==src,otherEscort=escort[v.who]~=nil and escort[v.who]~=src,atOffice=station(src)~=nil,case=c and c.case_id or false,fineMax=C.fineMax,maxJail=C.maxJailMinutes,idState=v.idState or ''}
+ local payload={ticket=v.ticket,revision=v.revision,target=v.target,identified=v.identified==true,identity=v.identified and name(v.target) or 'Unknown person',distance=R.distance(pos(src),pos(v.target)),rank=d.rank,status=c and c.status or 'free',escort=escort[v.who]==src,otherEscort=escort[v.who]~=nil and escort[v.who]~=src,atOffice=station(src)~=nil and near(v.target,station(src)) or false,case=c and c.case_id or false,fineMax=C.fineMax,maxJail=C.maxJailMinutes,idState=v.idState or ''}
  if v.identified and records then
   payload.warrants=Q("SELECT kind,reason,department FROM fs_warrants WHERE suspect=? AND status='active' ORDER BY created DESC LIMIT 20",{v.who})
   payload.fines=tonumber(V("SELECT COALESCE(SUM(amount),0) FROM fs_fines WHERE suspect=? AND status IN ('pending','paying')",{v.who})) or 0
@@ -318,8 +321,9 @@ local function quickView(src,v,records)
 end
 RegisterNetEvent(E..'quickOpen',function(id)
  local src=source;run(src,function()
-  guard(src);local t,who=target(src,id)
-  local v={actor=cid(src),target=t,who=who,ticket=uid(),identified=false}
+  guard(src);local now=GetGameTimer();check(not quickAt[src] or now-quickAt[src]>=350,'Wait before opening another interaction');quickAt[src]=now
+  local t,who=target(src,id)
+  local v={actor=cid(src),target=t,who=who,ticket=uid(),identified=false,revision=1}
   quick[src]=v;quickView(src,v)
  end)
 end)
@@ -330,7 +334,8 @@ RegisterNetEvent(E..'quickAction',function(ticket,req)
  local src=source;run(src,function()
   local v=quick[src];check(v and v.ticket==ticket and quickValid(src,v) and type(req)=='table' and type(req.op)=='string' and R.quickAction(req.op),'Field interaction expired')
   local now=GetGameTimer();check(not quickAt[src] or now-quickAt[src]>=350,'Please wait before repeating an action');quickAt[src]=now
-  local d=guard(src);local op=req.op;local t,who=target(src,v.target);local c=custody[who]
+  local d=guard(src);local op=req.op;local t,who=target(src,v.target);check(who==v.who,'Character changed');local c=custody[who]
+  if op~='refresh' then check(req.revision==v.revision,'Action already used; refresh status');v.revision=v.revision+1 end
   req.target=t
   if op=='identify' then
    if v.identified then return quickView(src,v,true) end
@@ -357,7 +362,7 @@ RegisterNetEvent(E..'quickAction',function(ticket,req)
   elseif op~='refresh' then
    if op=='jail' then check(c and c.status=='arrested','Record a formal arrest before booking into prison')end
    local rows,caseId=custodyAction(src,d,op,req)
-   if op=='search' then TriggerClientEvent(E..'quickSearch',src,v.ticket,rows,caseId);return end
+   if op=='search' then TriggerClientEvent(E..'quickSearch',src,v.ticket,rows,caseId,v.revision);return end
    if op=='jail' then quick[src]=nil;TriggerClientEvent(E..'quickClose',src);return end
   end
   quickView(src,v,false)
