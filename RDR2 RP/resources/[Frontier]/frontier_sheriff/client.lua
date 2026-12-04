@@ -104,10 +104,24 @@ local function syncTransport(p,a)
   transportMode='attached'
  end
 end
+local surrenderDict='script_proc@robberies@homestead@lonnies_shack@deception'
+local surrenderClip='hands_up_loop'
+local surrenderLoading=false
+local function stopSurrender()
+ surrenderUntil=0
+ StopAnimTask(PlayerPedId(),surrenderDict,surrenderClip,4.0)
+ RemoveAnimDict(surrenderDict)
+end
 local function handsUp(p,ms)
- local ok=false
- if type(TaskHandsUp)=='function' then ok=pcall(TaskHandsUp,p,ms,0,-1,true)end
- if not ok then pcall(Citizen.InvokeNative,0xF2EAB31979A7F910,p,ms,0,-1,true)end
+ RequestAnimDict(surrenderDict)
+ local deadline=GetGameTimer()+2500
+ while not HasAnimDictLoaded(surrenderDict) and GetGameTimer()<deadline do Wait(20)end
+ if not HasAnimDictLoaded(surrenderDict) then return false end
+ if custody or p~=PlayerPedId() or not LocalPlayer.state.IsInSession or IsEntityDead(p) then return false end
+ TaskPlayAnim(p,surrenderDict,surrenderClip,4.0,4.0,ms,25,0.0,false,false,false,'',false)
+ local verify=GetGameTimer()+750
+ while not IsEntityPlayingAnim(p,surrenderDict,surrenderClip,3) and GetGameTimer()<verify and not custody do Wait(20)end
+ return not custody and IsEntityPlayingAnim(p,surrenderDict,surrenderClip,3)
 end
 RegisterNetEvent(E..'custody',function(data,relocate)
  if source~=65535 then return end
@@ -118,7 +132,7 @@ RegisterNetEvent(E..'custody',function(data,relocate)
  if relocate and type(relocate)=='table' then
   detach();local p=PlayerPedId();RequestCollisionAtCoord(relocate.x,relocate.y,relocate.z);SetEntityCoords(p,relocate.x,relocate.y,relocate.z,false,false,false,false);SetEntityHeading(p,relocate.heading or 0)
  end
- if custody and not prior then surrenderUntil=0;pcall(ClearPedTasks,PlayerPedId());closeQuick();if opened then close()end;notice(custody.status=='jailed' and 'You are imprisoned' or 'You have been detained')end
+ if custody and not prior then if surrenderUntil>0 or surrenderLoading then stopSurrender()end;closeQuick();if opened then close()end;notice(custody.status=='jailed' and 'You are imprisoned' or 'You have been detained')end
  if (not prior and custody) or (prior and not custody) then if type(SetEnableHandcuffs)=='function' then pcall(SetEnableHandcuffs,PlayerPedId(),custody~=nil)end end
  if prior and custody and prior.status~=custody.status and custody.status=='arrested' then notice('You are under arrest')end
  if prior and not custody then notice('Custody released')end
@@ -241,9 +255,28 @@ end
 RegisterCommand('surrender',function()
  if custody or not LocalPlayer.state.IsInSession or IsNuiFocused() then return end
  local ped=PlayerPedId()
- if GetGameTimer()<surrenderUntil then surrenderUntil=0;pcall(ClearPedTasks,ped);return end
- surrenderUntil=GetGameTimer()+30000;handsUp(ped,30000)
+ if surrenderLoading then return end
+ if GetGameTimer()<surrenderUntil then stopSurrender();return end
+ surrenderLoading=true
+ local ok,playing=pcall(handsUp,ped,30000)
+ surrenderLoading=false
+ if ok and playing and not custody then surrenderUntil=GetGameTimer()+30000
+ else stopSurrender();notice('Unable to play surrender animation')end
 end,false)
+CreateThread(function()
+ while true do
+  if surrenderUntil>0 then
+   local p=PlayerPedId()
+   if custody or not LocalPlayer.state.IsInSession or IsEntityDead(p) or GetGameTimer()>=surrenderUntil or not IsEntityPlayingAnim(p,surrenderDict,surrenderClip,3) then
+    stopSurrender()
+   else
+    DisablePlayerFiring(PlayerId(),true)
+    for _,control in ipairs({0x07CE1E61,0xF84FA74F,0xB2F377E8,0xCEE12B50,0xD51B784F,0x8FFC75D6})do DisableControlAction(0,control,true)end
+   end
+   Wait(0)
+  else Wait(100)end
+ end
+end)
 CreateThread(function()
  local candidate,lastScan=nil,0
  while true do
@@ -368,4 +401,4 @@ RegisterCommand('prisonwagon',function(_,args)fleetRequest(args[1]=='return' and
 RegisterNUICallback('fleet',function(d,cb)
  if opened and type(d)=='table' and (d.op=='spawn' or d.op=='return') then fleetRequest(d.op);cb({ok=true})else cb({ok=false})end
 end)
-AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then removePending(pendingFleet);releaseTransport();if surrenderUntil>GetGameTimer()then pcall(ClearPedTasks,PlayerPedId())end end end)
+AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then removePending(pendingFleet);releaseTransport();if surrenderUntil>0 or surrenderLoading then stopSurrender()end end end)
