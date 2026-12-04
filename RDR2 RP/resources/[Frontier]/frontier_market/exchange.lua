@@ -26,9 +26,13 @@ function MarketExchange.available(id,item)
  return R.available(stock(id)[item] or 0,reserved(id,item),0)
 end
 local function eventFactor(id,item,key)
- if id~=C.harbour.id or GetResourceState('frontier_events')~='started' then return 1 end
+ if GetResourceState('frontier_events')~='started' then return 1 end
  local all=GlobalState.frontierEventMarket or {};local e=all[item]
- return e and tonumber(e.expires)>os.time() and tonumber(e[key]) or 1
+ if not e or tonumber(e.expires)<=os.time() then return 1 end
+ if id==C.harbour.id then return tonumber(e[key]) or 1 end
+ local merchant=C.merchants[id]
+ if key=='rate' and merchant and merchant.region==e.region then return tonumber(e.localRate) or 1 end
+ return 1
 end
 local function exportBid(id,item,d)
  return math.max(1,math.floor(d.bid*eventFactor(id,item,'bid')+.5))

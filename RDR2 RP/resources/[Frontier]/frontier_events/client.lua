@@ -2,6 +2,14 @@ local C=FrontierEvents
 local E='frontier_events:'
 local events,peds={},{}
 local progressUntil=0
+local function react(ped,e)
+ if e.template=='fugitive' and e.stage==2 then
+  local dict='script_proc@robberies@homestead@lonnies_shack@deception'
+  RequestAnimDict(dict);local untilAt=GetGameTimer()+1500
+  while not HasAnimDictLoaded(dict) and GetGameTimer()<untilAt do Wait(20)end
+  if HasAnimDictLoaded(dict) then pcall(TaskPlayAnim,ped,dict,'hands_up_loop',4.0,4.0,-1,25,0.0,false,false,false,'',false);RemoveAnimDict(dict)end
+ end
+end
 local function notice(msg)if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','World events',msg)else TriggerEvent('chat:addMessage',{args={'World events',msg}})end end
 local function remove(id)local p=peds[id];if p and DoesEntityExist(p) then DeleteEntity(p)end;peds[id]=nil end
 RegisterNetEvent(E..'notice',function(msg)if source==65535 then notice(msg)end end)
@@ -35,11 +43,11 @@ CreateThread(function()
       while not HasModelLoaded(hash) and GetGameTimer()<deadline do Wait(25)end
       if HasModelLoaded(hash) then
        local ped=CreatePed(hash,p.x,p.y,p.z,0.0,false,false,false,false)
-       if ped and ped~=0 and DoesEntityExist(ped) then peds[id]=ped;pcall(PlaceEntityOnGroundProperly,ped,true);pcall(SetEntityInvincible,ped,true);pcall(SetBlockingOfNonTemporaryEvents,ped,true);pcall(TaskStandStill,ped,-1);pcall(FreezeEntityPosition,ped,true)end
+       if ped and ped~=0 and DoesEntityExist(ped) then peds[id]=ped;pcall(PlaceEntityOnGroundProperly,ped,true);pcall(SetEntityInvincible,ped,true);pcall(SetBlockingOfNonTemporaryEvents,ped,true);pcall(TaskStandStill,ped,-1);pcall(FreezeEntityPosition,ped,true);react(ped,e)end
        SetModelAsNoLongerNeeded(hash)
       end
      end
-     if d<C.reach^2 and GetGameTimer()>=progressUntil then list[#list+1]={id='event_'..id,x=p.x,y=p.y,z=p.z,range=C.reach,label=e.step,detail=e.title,icon='person',event='frontier_interaction:worldEvent',data={id=id}}end
+     if peds[id] and DoesEntityExist(peds[id]) and d<C.reach^2 and GetGameTimer()>=progressUntil then list[#list+1]={id='event_'..id,x=p.x,y=p.y,z=p.z,range=C.reach,label=e.step,detail=e.title,icon='person',event='frontier_interaction:worldEvent',data={id=id}}end
     else remove(id)end
    end
   else for id in pairs(peds)do remove(id)end end
