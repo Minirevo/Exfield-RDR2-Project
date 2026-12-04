@@ -42,19 +42,28 @@ local function cargo(src,e,add)
  if add then return inv:AddItem(src,'world_event_parcel',1,cargoMetadata(e),key) end
  return inv:RemoveItem(src,'world_event_parcel',1,cargoMetadata(e),key)
 end
+local function sendList(src,request)
+ local list={};local who=cid(src);local now=os.time();local roles={}
+ if who then
+  for id,e in pairs(active)do
+   local t=templates[e.template]
+   if t and physical(t) and e.expires>now and (e.actor=='' or e.actor==who) then
+    if roles[t.kind]==nil then roles[t.kind]=eligible(src,t.kind) end
+    if roles[t.kind] then
+     local step=tonumber(e.step) or 1
+     local point=C.towns[step==2 and e.destination~='' and e.destination or e.town]
+     if point and t.steps[step] then list[#list+1]={id=id,title=t.title,body=t.body,kind=t.kind,template=t.id,stage=step,step=t.steps[step],point=point,claimed=e.actor~='',expires=e.expires}end
+    end
+   end
+  end
+ end
+ TriggerClientEvent(E..'list',src,list,request)
+end
 local function publish()
  local modifiers={}
  for _,e in pairs(active)do local t=templates[e.template];if t and t.item and e.expires>os.time() then modifiers[t.item]={ask=t.ask,bid=t.bid,rate=t.rate,region=t.kind=='town' and e.town or '',demand=t.demand or 1,localRate=t.localRate or 1,expires=e.expires}end end
  GlobalState.frontierEventMarket=modifiers
- for _,p in pairs(core:GetPlayers())do
-  local list={}
-  for id,e in pairs(active)do local t=templates[e.template];if t and physical(t) and e.expires>os.time() and eligible(p.source,t.kind) and (e.actor=='' or e.actor==cid(p.source)) then
-   local town=C.towns[e.town];local step=tonumber(e.step) or 1
-   local point=C.towns[step==2 and e.destination~='' and e.destination or e.town]
-   list[#list+1]={id=id,title=t.title,body=t.body,kind=t.kind,template=t.id,stage=step,step=t.steps[step],point=point,claimed=e.actor~='',expires=e.expires}
-  end end
-  TriggerClientEvent(E..'list',p.source,list)
- end
+ for _,p in pairs(core:GetPlayers())do sendList(p.source)end
 end
 local function news(e,t)
  if physical(t) then return end
@@ -93,7 +102,15 @@ local function recover()
   if ok then U("UPDATE frontier_world_events SET state='done' WHERE id=? AND state='paying'",{e.id})end
  end
 end
-RegisterNetEvent(E..'refresh',function()local src=source;if ready and cid(src) and (not last[src] or GetGameTimer()-last[src]>1500) then last[src]=GetGameTimer();locked(publish)end end)
+RegisterNetEvent(E..'refresh',function(request)
+ local src=source
+ if type(request)~='number' or request%1~=0 or request<1 or request>2147483646 then return end
+ if last[src] and GetGameTimer()-last[src]<750 then TriggerClientEvent(E..'refreshError',src,request,'Please retry in a moment.');return end
+ last[src]=GetGameTimer()
+ if not ready or busy or not cid(src) then TriggerClientEvent(E..'refreshError',src,request,not ready and 'Event registry is starting.' or busy and 'Event registry is busy; try again.' or 'Load a character first.');return end
+ local ok,err=pcall(sendList,src,request)
+ if not ok then print('[frontier_events] Refresh: '..tostring(err));TriggerClientEvent(E..'refreshError',src,request,'Event registry unavailable.')end
+end)
 RegisterNetEvent(E..'begin',function(id)
  local src=source;locked(function()
   if type(id)~='string' or not active[id] or work[src] then return end
