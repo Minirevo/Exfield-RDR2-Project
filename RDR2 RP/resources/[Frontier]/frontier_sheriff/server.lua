@@ -102,9 +102,9 @@ local function entityNet(entity)
  if not entityPos(entity) then return nil end
  local ok,n=pcall(NetworkGetNetworkIdFromEntity,entity);return ok and n and n>0 and n or nil
 end
-local function deleteFleet(src)
+local function deleteFleet(src,wagonOnly)
  local a=fleet[src];fleet[src]=nil;spawnLeases[src]=nil
- for who,v in pairs(carried)do if v.officer==src then carried[who]=nil;sendCustody(online(who),custody[who])end end
+ for who,v in pairs(carried)do if v.officer==src and (not wagonOnly or v.kind=='wagon') then carried[who]=nil;sendCustody(online(who),custody[who])end end
  if a then
   for _,e in ipairs(a.team)do if entityPos(e)then pcall(DeleteEntity,e)end end
   if entityPos(a.entity)then pcall(DeleteEntity,a.entity)end
@@ -131,13 +131,28 @@ local function transportAction(src,d,t,who,c,op)
  sendCustody(t,c);audit(d.id,d.department,'transport_load',who,{kind=kind,slot=slot})
  TriggerClientEvent(E..'lawAnimation',src,'load',t)
 end
+-- Cage bars may occlude the target; an explicit recovery command acts on the closest assigned passenger only.
+RegisterCommand('unloadprisoner',function(src,args)
+ if src<=0 then return end
+ run(src,function()
+  local d=guard(src);local chosen,dist;local wanted=tonumber(args[1])
+  for who,a in pairs(carried)do
+   local t=online(who);local p=entityPos(a.entity)
+   local distance=R.distance(pos(src),p)
+   if t and (a.officer==src or d.rank==4 and wanted==t) and (not wanted or wanted==t) and distance<=T.reach and R.distance(pos(t),p)<=T.reach and (not dist or distance<dist) then chosen={who=who,t=t};dist=distance end
+  end
+  check(chosen,'Approach your stopped prisoner transport')
+  transportAction(src,d,chosen.t,chosen.who,custody[chosen.who],'unload')
+  notify(src,'Prisoner unloaded; cuffs remain in place.')
+ end)
+end,false)
 RegisterNetEvent(E..'fleetRequest',function(op)
  local src=source;run(src,function()
   local d=guard(src);check(officeArea(src,d.department),'Visit the area outside your department')
   if op=='return' then
    local a=check(fleet[src],'No assigned prison wagon');check(R.distance(pos(src),entityPos(a.entity))<=T.reach and stationary(a.entity),'Bring the stopped wagon to the department')
    for _,v in pairs(carried)do check(v.officer~=src or v.kind~='wagon','Unload prisoners first')end
-   deleteFleet(src);notify(src,'Prison wagon returned');return
+   deleteFleet(src,true);notify(src,'Prison wagon returned');return
   end
   check(op=='spawn' and not fleet[src] and not spawnLeases[src],'One transport per officer; return your existing wagon')
   local point=check(pos(src),'Position unavailable');local heading=GetEntityHeading(GetPlayerPed(src))
@@ -158,6 +173,8 @@ RegisterNetEvent(E..'fleetAck',function(id,net,nets)
    return e
   end
   local vehicle=valid(net,T.model,2);local team={valid(nets[1],T.horse,1),valid(nets[2],T.horse,1)}
+  for _,other in pairs(fleet)do check(other.entity~=vehicle and other.team[1]~=team[1] and other.team[1]~=team[2] and other.team[2]~=team[1] and other.team[2]~=team[2],'Transport entity already registered')end
+  if GetResourceState('frontier_horses')=='started' then for _,horse in ipairs(team)do check(not exports.frontier_horses:SheriffRegisteredHorse(horse),'Cannot use a registered personal horse as fleet draft stock')end end
   fleet[src]={actor=d.id,entity=vehicle,net=net,team=team};spawnLeases[src]=nil
   TriggerClientEvent(E..'fleetAccepted',src,id,net);TriggerClientEvent(E..'fleetState',src,net);notify(src,'Department prison wagon ready.')
  end)
@@ -170,7 +187,7 @@ local function fleetTick()
  for src,a in pairs(spawnLeases)do if a.expires<now or not officer(src) then spawnLeases[src]=nil;TriggerClientEvent(E..'fleetRejected',src,a.id)end end
  for src,a in pairs(fleet)do
   local d=officer(src)
-  if not d or d.id~=a.actor or not entityPos(a.entity) or not entityPos(a.team[1]) or not entityPos(a.team[2]) then deleteFleet(src)end
+  if not d or d.id~=a.actor or not entityPos(a.entity) or not entityPos(a.team[1]) or not entityPos(a.team[2]) then deleteFleet(src,d~=nil and d.id==a.actor)end
  end
  for who,a in pairs(carried)do
   local src=online(who);local c=custody[who];local d=officer(a.officer);local entity=NetworkGetEntityFromNetworkId(a.net)

@@ -83,7 +83,7 @@ local function mountOf(p)
 end
 local function syncTransport(p,a)
  local e=NetworkGetEntityFromNetworkId(a.net)
- if not e or e==0 or not DoesEntityExist(e) then return end
+ if not e or e==0 or not DoesEntityExist(e) then if transportEntity then releaseTransport()end;return end
  if transportEntity and transportEntity~=e then releaseTransport()end
  transportEntity=e
  if a.kind=='horse' then
@@ -96,7 +96,8 @@ local function syncTransport(p,a)
   elseif transportMode=='mounting' and GetGameTimer()<transportTry then return
   elseif transportMode=='mounting' then pcall(ClearPedTasks,p)end
  end
- if transportMode~='attached' or not IsEntityAttachedToEntity(p,e) then
+ local attached=false;if type(IsEntityAttachedToEntity)=='function' then local ok,result=pcall(IsEntityAttachedToEntity,p,e);attached=ok and (result==true or result==1) elseif transportMode=='attached' then attached=true end
+ if transportMode~='attached' or not attached then
   local q=a.kind=='wagon' and C.transport.wagonSlots[a.slot] or C.transport.horseOffset
   if not q then return end
   pcall(AttachEntityToEntity,p,e,0,q.x,q.y,q.z,0.0,0.0,q.heading,false,false,false,false,2,true,false,false)
@@ -131,7 +132,7 @@ CreateThread(function()
    if custody.transport then
     syncTransport(p,custody.transport)
     -- Transport stays under server custody. Prevent native exit/dismount and movement inputs.
-    for _,control in ipairs({0xE30CD707,0x4CC0E2FE,0xCEFD9220,0xD9D0E1C0,0x8FD015D8,0xD27782E3,0x7065027D,0xB4E465B4})do DisableControlAction(0,control,true)end
+    for _,control in ipairs({0xE30CD707,0x4CC0E2FE,0xCEFD9220,0xCBDB82A8,0xD9D0E1C0,0x8FD015D8,0xD27782E3,0x7065027D,0xB4E465B4,joaat('INPUT_VEH_EXIT'),joaat('INPUT_HORSE_MOVE_LR'),joaat('INPUT_HORSE_MOVE_UD'),joaat('INPUT_VEH_MOVE_LR'),joaat('INPUT_VEH_MOVE_UD')})do DisableControlAction(0,control,true)end
    elseif custody.escort then
     local player=GetPlayerFromServerId(custody.escort)
     local officer=player~=-1 and GetPlayerPed(player) or 0
@@ -360,6 +361,7 @@ end)
 local function fleetRequest(op)
  if not onDuty or custody or not LocalPlayer.state.IsInSession or pendingFleet then return end
  if opened then close()end
+ if IsNuiFocused() then return end
  TriggerServerEvent(E..'fleetRequest',op)
 end
 RegisterCommand('prisonwagon',function(_,args)fleetRequest(args[1]=='return' and 'return' or fleetNet and 'return' or 'spawn')end,false)

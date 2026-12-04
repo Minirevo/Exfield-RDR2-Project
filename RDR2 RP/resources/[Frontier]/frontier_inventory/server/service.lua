@@ -390,7 +390,7 @@ function Inventory.Act(ctx, action, data)
     elseif action == 'drop' then
         local stack = player.slots[data.slot]
         if not stack then return false, 'not_found' end
-        if not Inventory.items[stack.item].drop then return false, 'forbidden' end
+        if not Inventory.items[stack.item].drop or Inventory.IsDepartmentSupply(stack) then return false, 'forbidden' end
         if not Inventory.Int(data.quantity, stack.quantity) then return false, 'quantity' end
         position = Inventory.Position(ctx.source)
         if not position then return false, 'character' end

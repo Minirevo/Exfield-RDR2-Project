@@ -10,6 +10,7 @@ function RegisterNetEvent(name,fn) handlers[name]=fn end
 function AddEventHandler(name,fn) handlers[name]=fn end
 function RegisterCommand() end
 function RegisterNUICallback() end
+function exports() end
 local nui={}
 function TriggerEvent() end
 function SendNUIMessage(v) nui[#nui+1]=v end

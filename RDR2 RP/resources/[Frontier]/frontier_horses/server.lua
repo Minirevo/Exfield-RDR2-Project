@@ -685,3 +685,9 @@ exports('SheriffTransportHorse',function(src)
  if not m or m.actor~=cid(src) or not m.ped or m.ped==0 or not DoesEntityExist(m.ped) then return nil end
  return m.ped
 end)
+
+exports('SheriffRegisteredHorse',function(entity)
+ if GetInvokingResource()~='frontier_sheriff' then return true end
+ for _,m in pairs(active)do if m.ped==entity then return true end end
+ return false
+end)

@@ -14,6 +14,10 @@ jobs:
           find frontier_sheriff frontier_economy frontier_inventory frontier_character -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
           node --check frontier_sheriff/html/app.js
           node --check frontier_sheriff/html/field.js
+          node --check frontier_wheel/html/app.js
+          (cd frontier_wheel && lua5.4 tests/layout.lua)
+          luac5.4 -p frontier_horses/server.lua
+          luac5.4 -p frontier_wheel/client.lua
           cd frontier_sheriff && lua5.4 tests/rules.lua && lua5.4 tests/optional_integration.lua
       - working-directory: RDR2 RP/resources/[Frontier]
         run: |
