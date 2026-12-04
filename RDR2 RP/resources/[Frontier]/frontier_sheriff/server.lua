@@ -299,7 +299,7 @@ RegisterNetEvent(E..'report',function(description)local src=source;run(src,funct
 end)end)
 local function custodyAction(src,d,op,req)
    local t,who=target(src,req.target);local c=custody[who]
-   check(not carried[who] or op=='search' or op=='seize','Unload the person from transport first')
+   check(not carried[who],'Unload the person from transport first')
    if R.held(c and c.status) and tonumber(c.expires)<=os.time() then saveCustody(who,nil);sendCustody(t,nil);c=nil end
    if op=='cuff' then
     check(not c,'Character already in custody');local file=suspectCase(req.case,who);local ok,n=inv:SheriffInventory('countActive',src,d.department,'lawcount:'..uid());check(ok and (n.law_cuffs or 0)>0,'Department handcuffs required')

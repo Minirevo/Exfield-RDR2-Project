@@ -77,3 +77,5 @@ The counter supports `/hospital` as a proximity-checked fallback if a native pro
 
 ## Hospital desk V2
 G at an existing hospital counter opens the new duty desk. Clock in/out is an explicit server-authorized action, not a toggle. Equipment cards use the existing supply rules, costs and order journals. While on duty, `/medicdesk` opens a field-only emergency board anywhere; accept/release calls directly, with distance and assignment status, then close to return to the field. The field desk exposes no hospital finances, invoices, supplies or clock-in/out actions. Clock out at a hospital. Treatment, medical modelling, payments and migrations are unchanged. Duty is session-based, and disconnects release calls. No new SQL.
+
+Department equipment now includes ordinary bread, apples, water and cooked meat. Shift provisions top-up kit uses existing supply journal and needs items, with department metadata and carrying limits. No SQL changes.

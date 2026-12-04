@@ -35,3 +35,5 @@ Gun Lab is no longer in the manifest. Use persistent equipment only. See RDR2 RP
 Supersedes earlier crash-forfeit notes: persisted weapon checkout returns on next login, including holstered rounds, using quick slots then satchel then pending ammo. /frontierclaimammo after making room. See frontier_needs/README.md for recovery limits and deployment.
 
 Native death or loss of the projection abandons its lease and automatically schedules the existing inventory refund in the same session. A respawn does not require reconnecting. Wait for the recovery notice and reopen the wheel, then reload from returned inventory ammo. Pending inventory overflow remains claimable with /frontierclaimammo. Native death uses the durable checkpoint rather than an unreliable post-death ammo count.
+
+The former Utility sector is now Surrender for all characters, including on-duty law and medical staff. Release TAB on it to holster weapons and trigger the native hands-up task; select again to cancel while active.\n

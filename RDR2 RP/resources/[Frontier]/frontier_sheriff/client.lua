@@ -2,6 +2,9 @@ local C,R=SheriffConfig,SheriffRules
 local E='frontier_sheriff:'
 local opened,ticket,view=false,nil,nil
 local custody,escorted,dispatchBlip=nil,false,nil
+local following,followAt,transportEntity,transportMode,transportTry=nil,0,nil,nil,0
+local fleetNet,pendingFleet=nil,nil
+local surrenderUntil=0
 local quickTicket,quickTarget,quickRequested=nil,nil,nil
 local onDuty=false
 local idRequest,idUntil=nil,0
@@ -57,17 +60,64 @@ RegisterNetEvent(E..'dispatch',function(d)
  notice(d.description or 'Dispatch received')
 end)
 local function detach()
- if escorted then DetachEntity(PlayerPedId(),true,true);escorted=false end
+ local p=PlayerPedId()
+ if escorted then DetachEntity(p,true,true);escorted=false end
+ if following then pcall(ClearPedTasks,p);following=nil end
+end
+local function releaseTransport()
+ local p=PlayerPedId()
+ if transportMode=='mounted' or transportMode=='mounting' then
+  pcall(Citizen.InvokeNative,0x48E92D3DDE23C23A,p,0,0,0,0,0)
+ elseif transportMode=='attached' then
+  pcall(DetachEntity,p,true,true)
+  if transportEntity and DoesEntityExist(transportEntity) and GetEntitySpeed(transportEntity)<.8 then
+   local q=GetOffsetFromEntityInWorldCoords(transportEntity,1.65,-1.1,0.0)
+   pcall(SetEntityCoords,p,q.x,q.y,q.z,false,false,false,false)
+  end
+ end
+ transportEntity=nil;transportMode=nil;transportTry=0
+end
+local function mountOf(p)
+ if type(GetMount)=='function' then local ok,e=pcall(GetMount,p);if ok then return e end end
+ local ok,e=pcall(Citizen.InvokeNative,0xE7E11B8DCBED1058,p,Citizen.ResultAsInteger());return ok and e or 0
+end
+local function syncTransport(p,a)
+ local e=NetworkGetEntityFromNetworkId(a.net)
+ if not e or e==0 or not DoesEntityExist(e) then return end
+ if transportEntity and transportEntity~=e then releaseTransport()end
+ transportEntity=e
+ if a.kind=='horse' then
+  if mountOf(p)==e then transportMode='mounted';return end
+  if not transportMode then
+   -- Rear passenger seat, never the driver's seat. Give the game's mount animation time.
+   transportMode='mounting';transportTry=GetGameTimer()+3500
+   pcall(Citizen.InvokeNative,0x92DB0739813C5186,p,e,3000,0,1.0,1,0,0)
+   return
+  elseif transportMode=='mounting' and GetGameTimer()<transportTry then return
+  elseif transportMode=='mounting' then pcall(ClearPedTasks,p)end
+ end
+ if transportMode~='attached' or not IsEntityAttachedToEntity(p,e) then
+  local q=a.kind=='wagon' and C.transport.wagonSlots[a.slot] or C.transport.horseOffset
+  if not q then return end
+  pcall(AttachEntityToEntity,p,e,0,q.x,q.y,q.z,0.0,0.0,q.heading,false,false,false,false,2,true,false,false)
+  transportMode='attached'
+ end
+end
+local function handsUp(p,ms)
+ local ok=false
+ if type(TaskHandsUp)=='function' then ok=pcall(TaskHandsUp,p,ms,0,-1,true)end
+ if not ok then pcall(Citizen.InvokeNative,0xF2EAB31979A7F910,p,ms,0,-1,true)end
 end
 RegisterNetEvent(E..'custody',function(data,relocate)
  if source~=65535 then return end
  local prior=custody
  custody=type(data)=='table' and data or nil
- if not custody or not custody.escort then detach()end
+ if not custody or not custody.escort or prior and prior.escort~=custody.escort then detach()end
+ if not custody or not custody.transport or prior and prior.transport and prior.transport.net~=custody.transport.net then releaseTransport()end
  if relocate and type(relocate)=='table' then
   detach();local p=PlayerPedId();RequestCollisionAtCoord(relocate.x,relocate.y,relocate.z);SetEntityCoords(p,relocate.x,relocate.y,relocate.z,false,false,false,false);SetEntityHeading(p,relocate.heading or 0)
  end
- if custody and not prior then closeQuick();if opened then close()end;notice(custody.status=='jailed' and 'You are imprisoned' or 'You have been detained')end
+ if custody and not prior then surrenderUntil=0;pcall(ClearPedTasks,PlayerPedId());closeQuick();if opened then close()end;notice(custody.status=='jailed' and 'You are imprisoned' or 'You have been detained')end
  if (not prior and custody) or (prior and not custody) then if type(SetEnableHandcuffs)=='function' then pcall(SetEnableHandcuffs,PlayerPedId(),custody~=nil)end end
  if prior and custody and prior.status~=custody.status and custody.status=='arrested' then notice('You are under arrest')end
  if prior and not custody then notice('Custody released')end
@@ -75,17 +125,29 @@ end)
 -- No client-originated custody, teleport or escort requests are accepted.
 CreateThread(function()
  while true do
-  if custody and not LocalPlayer.state.IsInSession then custody=nil;detach();if type(SetEnableHandcuffs)=='function' then pcall(SetEnableHandcuffs,PlayerPedId(),false)end end
+  if custody and not LocalPlayer.state.IsInSession then custody=nil;detach();releaseTransport();if type(SetEnableHandcuffs)=='function' then pcall(SetEnableHandcuffs,PlayerPedId(),false)end end
   if custody then
    local p=PlayerPedId()
-   if custody.escort then
+   if custody.transport then
+    syncTransport(p,custody.transport)
+    -- Transport stays under server custody. Prevent native exit/dismount and movement inputs.
+    for _,control in ipairs({0xE30CD707,0x4CC0E2FE,0xCEFD9220,0xD9D0E1C0,0x8FD015D8,0xD27782E3,0x7065027D,0xB4E465B4})do DisableControlAction(0,control,true)end
+   elseif custody.escort then
     local player=GetPlayerFromServerId(custody.escort)
     local officer=player~=-1 and GetPlayerPed(player) or 0
     if officer~=0 and DoesEntityExist(officer) and R.distance(GetEntityCoords(p),GetEntityCoords(officer))<=10 then
-     if not escorted then
+     local now=GetGameTimer();local distance=R.distance(GetEntityCoords(p),GetEntityCoords(officer))
+     if not following and not escorted then
+      local ok=pcall(Citizen.InvokeNative,0x304AE42E357B8C7E,p,officer,.55,-.85,0.0,1.0,-1,1.0,true,false,true,false,false,false)
+      if ok then following=officer;followAt=now end
+     end
+     -- If the native walk task stalls, keep the already tested attachment fallback.
+     if not escorted and (not following or distance>4.5 and now-followAt>1800) then
+      pcall(ClearPedTasks,p);following=nil
       local ok=pcall(AttachEntityToEntity,p,officer,0,0.0,-0.75,0.0,0.0,0.0,0.0,false,false,false,false,2,true,false,false)
       escorted=ok
      end
+     for _,control in ipairs({0x8FD015D8,0xD27782E3,0x7065027D,0xB4E465B4,0xD9D0E1C0})do DisableControlAction(0,control,true)end
     else detach()end
    end
    -- Keep movement, chat, voice and medical interaction available; block combat and weapon selection.
@@ -108,7 +170,7 @@ CreateThread(function()
   exports.frontier_interaction:Publish(list);Wait(200)
  end
 end)
-AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then close();detach();if dispatchBlip then RemoveBlip(dispatchBlip)end;for _,b in pairs(blips)do RemoveBlip(b)end end end)
+AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then close();detach();releaseTransport();if dispatchBlip then RemoveBlip(dispatchBlip)end;for _,b in pairs(blips)do RemoveBlip(b)end end end)
 
 -- H is the ordinary whistle control: suppress it only while a valid nearby target is selected.
 -- Camera selection is UI-only; the server binds actions to the stable character and distance.
@@ -178,7 +240,8 @@ end
 RegisterCommand('surrender',function()
  if custody or not LocalPlayer.state.IsInSession or IsNuiFocused() then return end
  local ped=PlayerPedId()
- if type(TaskHandsUp)=='function' then pcall(TaskHandsUp,ped,10000,0,-1,true)end
+ if GetGameTimer()<surrenderUntil then surrenderUntil=0;pcall(ClearPedTasks,ped);return end
+ surrenderUntil=GetGameTimer()+30000;handsUp(ped,30000)
 end,false)
 CreateThread(function()
  local candidate,lastScan=nil,0
@@ -206,3 +269,101 @@ CreateThread(function()
  end
 end)
 AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then closeQuick();if type(SetEnableHandcuffs)=='function' then pcall(SetEnableHandcuffs,PlayerPedId(),false)end end end)
+
+-- Native officer movements are visual only; all legal effects already passed the server's checks.
+local function gesture(dict,clip,ms)
+ if type(DoesAnimDictExist)=='function' and not DoesAnimDictExist(dict) then return end
+ RequestAnimDict(dict);local untilAt=GetGameTimer()+2500
+ while not HasAnimDictLoaded(dict) and GetGameTimer()<untilAt do Wait(20)end
+ if HasAnimDictLoaded(dict) then
+  pcall(TaskPlayAnim,PlayerPedId(),dict,clip,2.0,-2.0,ms,48,0.0,false,false,false)
+  RemoveAnimDict(dict)
+ end
+end
+RegisterNetEvent(E..'lawAnimation',function(op,target)
+ if source~=65535 or not onDuty then return end
+ local player=GetPlayerFromServerId(target);local ped=player~=-1 and GetPlayerPed(player) or 0
+ if ped==0 then return end
+ CreateThread(function()
+  pcall(TaskTurnPedToFaceEntity,PlayerPedId(),ped,500);Wait(350)
+  if op=='search' or op=='cuff' or op=='uncuff' then gesture('script_re@mech_patdown','loot_success_attacker',op=='search' and 1700 or 1000)
+  elseif op=='load' then pcall(TaskTurnPedToFaceEntity,PlayerPedId(),ped,900)end
+ end)
+end)
+-- Local-first draft attachment, then network registration and server lease acknowledgement.
+local function removePending(a)
+ if not a or a.accepted then return end
+ for _,ped in ipairs(a.team or {})do if DoesEntityExist(ped)then DeleteEntity(ped)end end
+ if a.vehicle and DoesEntityExist(a.vehicle)then DeleteEntity(a.vehicle)end
+end
+local function loadModel(name)
+ local hash=joaat(name);RequestModel(hash);local untilAt=GetGameTimer()+5000
+ while not HasModelLoaded(hash) and GetGameTimer()<untilAt do Wait(25)end
+ assert(HasModelLoaded(hash),'Model unavailable: '..name);return hash
+end
+local function registerEntity(entity)
+ if not NetworkGetEntityIsNetworked(entity)then Citizen.InvokeNative(0x06FAACD625D80CAA,entity)end
+ local deadline=GetGameTimer()+5000
+ repeat
+  if DoesEntityExist(entity) and NetworkGetEntityIsNetworked(entity)then
+   local net=NetworkGetNetworkIdFromEntity(entity)
+   if net and net~=0 then if type(SetNetworkIdCanMigrate)=='function' then pcall(SetNetworkIdCanMigrate,net,true)end;return net end
+  end
+  Wait(100)
+ until GetGameTimer()>deadline
+ error('Transport network registration failed',0)
+end
+RegisterNetEvent(E..'fleetSpawn',function(d)
+ if source~=65535 or pendingFleet or not onDuty or type(d)~='table' then return end
+ local a={id=d.id,team={}};pendingFleet=a
+ CreateThread(function()
+  local ok,why=pcall(function()
+   local h=loadModel(d.model);local theta=math.rad(d.heading);local x=d.point.x-5*math.sin(theta);local y=d.point.y+5*math.cos(theta);local z=d.point.z
+   RequestCollisionAtCoord(x,y,z);a.vehicle=CreateVehicle(h,x,y,z,d.heading,false,false,true,false);SetModelAsNoLongerNeeded(h)
+   local v=a.vehicle;assert(v and v~=0 and DoesEntityExist(v),'Prison wagon creation failed')
+   SetEntityAsMissionEntity(v,true,true);FreezeEntityPosition(v,true);SetEntityCoordsNoOffset(v,x,y,z,false,false,false);SetEntityHeading(v,d.heading)
+   Wait(350)
+   local function harness(slot)return Citizen.InvokeNative(0xA8BA0BAE0173457B,v,slot,Citizen.ResultAsInteger())end
+   for slot=0,1 do
+    local hh=loadModel(d.horse);local q=GetOffsetFromEntityInWorldCoords(v,slot==0 and -1.0 or 1.0,3.0,0.0)
+    local ped=CreatePed(hh,q.x,q.y,q.z,d.heading,false,false,false,false);SetModelAsNoLongerNeeded(hh)
+    assert(ped and ped~=0 and DoesEntityExist(ped),'Draft horse creation failed');a.team[#a.team+1]=ped
+    SetEntityAsMissionEntity(ped,true,true);pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true);Wait(250)
+    for i=1,4 do Citizen.InvokeNative(0x316CDB5B6E8F4110,ped,v,slot,Citizen.ResultAsInteger());Wait(250);if harness(slot)==ped then break end end
+    assert(harness(slot)==ped,'Prison wagon harness rejected')
+   end
+   local net=registerEntity(v);local nets={registerEntity(a.team[1]),registerEntity(a.team[2])}
+   Wait(600);assert(harness(0)==a.team[1] and harness(1)==a.team[2],'Prison wagon harness detached')
+   assert(pendingFleet==a and onDuty,'Fleet lease ended');a.net=net
+   TriggerServerEvent(E..'fleetAck',a.id,net,nets)
+   local deadline=GetGameTimer()+12000
+   while pendingFleet==a and not a.accepted and GetGameTimer()<deadline do Wait(100)end
+   assert(a.accepted,'Prison wagon registration not confirmed')
+  end)
+  if not ok then removePending(a);TriggerServerEvent(E..'fleetCancel',a.id);notice(tostring(why))end
+  if pendingFleet==a then pendingFleet=nil end
+ end)
+end)
+RegisterNetEvent(E..'fleetAccepted',function(id,net)
+ if source~=65535 or not pendingFleet or pendingFleet.id~=id or pendingFleet.net~=net then return end
+ local a=pendingFleet;a.accepted=true;fleetNet=net
+ if a.vehicle and DoesEntityExist(a.vehicle)then FreezeEntityPosition(a.vehicle,false)end
+end)
+RegisterNetEvent(E..'fleetRejected',function(id)
+ if source==65535 and pendingFleet and pendingFleet.id==id then removePending(pendingFleet);pendingFleet=nil end
+end)
+RegisterNetEvent(E..'fleetState',function(net)
+ if source~=65535 then return end
+ fleetNet=net or nil
+ if opened and ticket then TriggerServerEvent(E..'action',ticket,{op='refresh'})end
+end)
+local function fleetRequest(op)
+ if not onDuty or custody or not LocalPlayer.state.IsInSession or pendingFleet then return end
+ if opened then close()end
+ TriggerServerEvent(E..'fleetRequest',op)
+end
+RegisterCommand('prisonwagon',function(_,args)fleetRequest(args[1]=='return' and 'return' or fleetNet and 'return' or 'spawn')end,false)
+RegisterNUICallback('fleet',function(d,cb)
+ if opened and type(d)=='table' and (d.op=='spawn' or d.op=='return') then fleetRequest(d.op);cb({ok=true})else cb({ok=false})end
+end)
+AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then removePending(pendingFleet);releaseTransport();if surrenderUntil>GetGameTimer()then pcall(ClearPedTasks,PlayerPedId())end end end)
