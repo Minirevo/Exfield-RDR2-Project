@@ -12,12 +12,17 @@ local function near(src,p,r)
  local ped=GetPlayerPed(src);if ped==0 or GetPlayerRoutingBucket(src)~=0 then return false end
  local v=GetEntityCoords(ped);return (v.x-p.x)^2+(v.y-p.y)^2+(v.z-p.z)^2<=r*r
 end
+local function serviceCheck(resource,method,src)
+ if not started(resource) then return false end
+ local ok,value=pcall(function()return exports[resource][method](exports[resource],src)end)
+ return ok and value==true
+end
 local function eligible(src,kind)
  local who=cid(src);if not who then return false end
- if started('frontier_medical') and exports.frontier_medical:CanAct(src)~=true then return false end
- if kind=='medical' then return started('frontier_medical') and exports.frontier_medical:IsEventMedic(src)==true end
- if kind=='law' then return started('frontier_sheriff') and exports.frontier_sheriff:IsOnDuty(src)==true end
- if kind=='criminal' then return started('frontier_outlaw') and exports.frontier_outlaw:CanTakeWorldEvent(src)==true end
+ if started('frontier_medical') and not serviceCheck('frontier_medical','CanAct',src) then return false end
+ if kind=='medical' then return serviceCheck('frontier_medical','IsEventMedic',src) end
+ if kind=='law' then return serviceCheck('frontier_sheriff','IsOnDuty',src) end
+ if kind=='criminal' then return serviceCheck('frontier_outlaw','CanTakeWorldEvent',src) end
  return false
 end
 local function physical(t)return t.steps~=nil end
@@ -26,9 +31,9 @@ local function dispatchEvent(e,close)
  local t=templates[e.template]
  if t.kind=='law' and started('frontier_sheriff') then
   if not close and dispatchRegistered[e.id] then return true end
-  local ok=exports.frontier_sheriff:WorldEventDispatch(e.id,t.title..' · '..C.towns[e.town].name,C.towns[e.town],close==true)
-  if ok then dispatchRegistered[e.id]=not close or nil end
-  return ok
+  local called,ok=pcall(function()return exports.frontier_sheriff:WorldEventDispatch(e.id,t.title..' · '..C.towns[e.town].name,C.towns[e.town],close==true)end)
+  if called and ok then dispatchRegistered[e.id]=not close or nil;return true end
+  return false
  end
 end
 local function cargoMetadata(e)return json.encode({event=e.id})end

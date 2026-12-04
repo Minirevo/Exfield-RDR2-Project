@@ -165,7 +165,7 @@ AddEventHandler('onClientResourceStop',function(r) if r==GetCurrentResourceName(
 
 -- Hospital screens share focus ownership with the existing examination chart.
 local function hospitalOpen(mode,station)
- if not playing() or opened or hospitalTicket or IsNuiFocused() or not state or state.down or state.dead then return end
+ if not playing() or opened or hospitalTicket or IsNuiFocused() or (state and (state.down or state.dead)) then return end
  local now=GetGameTimer();if hospitalRequested and now-hospitalRequested<2000 then return end
  hospitalRequested=now
  TriggerServerEvent(E..'hospitalOpen',mode,station)
@@ -235,7 +235,7 @@ local function spawnClerk(id,st)
  SetModelAsNoLongerNeeded(hash)
 end
 AddEventHandler('frontier_interaction:hospital',function(d)
- if playing() and not opened and not hospitalTicket and state and not state.down and not state.dead and d then hospitalOpen('station',d.id) end
+ if playing() and not opened and not hospitalTicket and d and HC.stations[d.id] and not (state and (state.down or state.dead)) then hospitalOpen('station',d.id) end
 end)
 CreateThread(function()
  while true do
@@ -245,14 +245,31 @@ CreateThread(function()
    for id,st in pairs(HC.stations)do
     local distance=(pos.x-st.x)^2+(pos.y-st.y)^2+(pos.z-st.z)^2
     if distance<=HC.spawnDistance^2 then
-     if not peds[id] then spawnClerk(id,st) end
-     if distance<=HC.reach^2 and not opened and not hospitalTicket and state and not state.down and not state.dead then
+     if distance<=HC.reach^2 and not opened and not hospitalTicket and not IsNuiFocused() and not (state and (state.down or state.dead)) then
       list[#list+1]={id=id,x=st.x,y=st.y,z=st.z,range=HC.reach,label=st.name,detail='Duty desk · equipment · records',icon='medical',event='frontier_interaction:hospital',data={id=id}}
+     end
+    end
+   end
+  end
+  exports.frontier_interaction:Publish(list);Wait(250)
+ end
+end)
+-- Clerk scenery is independent of the desk prompt. A native/model failure must not hide duty access.
+CreateThread(function()
+ while true do
+  if playing() then
+   local pos=GetEntityCoords(PlayerPedId())
+   for id,st in pairs(HC.stations)do
+    local distance=(pos.x-st.x)^2+(pos.y-st.y)^2+(pos.z-st.z)^2
+    if distance<=HC.spawnDistance^2 then
+     if not peds[id] then
+      local ok,err=pcall(spawnClerk,id,st)
+      if not ok then print('[frontier_medical] Clerk spawn: '..tostring(err)) end
      end
     else deleteClerk(id) end
    end
-  else for id in pairs(peds) do deleteClerk(id) end end
-  exports.frontier_interaction:Publish(list);Wait(250)
+  else for id in pairs(peds)do deleteClerk(id)end end
+  Wait(1000)
  end
 end)
 AddEventHandler('onClientResourceStop',function(r)
