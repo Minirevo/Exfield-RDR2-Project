@@ -10,7 +10,8 @@ function R.plan(rank,kind,id,count,owned)
  elseif kind=='item' and R.int(count,1,60) then req={[id]=count} else return nil end
  local rows,total={},0
  for item,n in pairs(req)do local d=C.supplies[item];if not d or rank<d.rank then return nil end
-  local q=math.min(n,math.max(0,d.max-(owned[item] or 0)))
+  local have=owned[item] or 0
+  local q=kind=='kit' and math.max(0,math.min(n,d.max)-have) or math.min(n,math.max(0,d.max-have))
   if q>0 then rows[#rows+1]={item=item,count=q};total=total+q*d.price end
  end
  table.sort(rows,function(a,b)return a.item<b.item end);return rows,total

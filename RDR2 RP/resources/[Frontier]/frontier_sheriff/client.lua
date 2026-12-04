@@ -319,7 +319,7 @@ RegisterNetEvent(E..'fleetSpawn',function(d)
  local a={id=d.id,team={}};pendingFleet=a
  CreateThread(function()
   local ok,why=pcall(function()
-   local h=loadModel(d.model);local theta=math.rad(d.heading);local x=d.point.x-5*math.sin(theta);local y=d.point.y+5*math.cos(theta);local z=d.point.z
+   local h=loadModel(d.model);d.heading=d.heading+0.0;local theta=math.rad(d.heading);local x=d.point.x-5*math.sin(theta);local y=d.point.y+5*math.cos(theta);local z=d.point.z+0.0
    RequestCollisionAtCoord(x,y,z);a.vehicle=CreateVehicle(h,x,y,z,d.heading,false,false,true,false);SetModelAsNoLongerNeeded(h)
    local v=a.vehicle;assert(v and v~=0 and DoesEntityExist(v),'Prison wagon creation failed')
    SetEntityAsMissionEntity(v,true,true);FreezeEntityPosition(v,true);SetEntityCoordsNoOffset(v,x,y,z,false,false,false);SetEntityHeading(v,d.heading)

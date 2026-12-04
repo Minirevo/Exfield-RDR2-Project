@@ -20,3 +20,6 @@ local ration,cost=R.plan(1,'kit','rations',1,{bread=2,water=3,apple=2,cooked_mea
 assert(R.freeSeat({},2)==1 and R.freeSeat({[1]=true},2)==2 and not R.freeSeat({[1]=true,[2]=true},2))
 assert(R.transportAllowed('arrested',3,4,5,true) and not R.transportAllowed('free',1,1,5,true) and not R.transportAllowed('cuffed',1,1,5,false))
 assert(R.quickAction('loadHorse') and R.quickAction('loadWagon') and R.quickAction('unload'))
+
+local complete,total=R.plan(1,'kit','rations',1,{bread=3,water=3,apple=2,cooked_meat=1});assert(#complete==0 and total==0)
+local restock,price=R.plan(1,'item','bread',3,{bread=4});assert(#restock==1 and restock[1].count==1 and price==20)
