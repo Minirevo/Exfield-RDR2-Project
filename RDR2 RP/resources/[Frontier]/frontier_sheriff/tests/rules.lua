@@ -14,3 +14,5 @@ assert(R.quickTarget('f_a','f_a',3.5,3.5) and not R.quickTarget('f_a','f_b',1,3.
 assert(R.lookScore(.95,2,3.5) and not R.lookScore(.3,1,3.5) and not R.lookScore(.99,4,3.5))
 for _,op in ipairs({'hire','pardon','duty','warrant','pay','supply'})do assert(not R.quickAction(op),op)end
 assert(R.quickAction('arrest') and R.quickAction('seize'))
+
+local ration,cost=R.plan(1,'kit','rations',1,{bread=2,water=3,apple=2,cooked_meat=1});assert(#ration==1 and ration[1].item=='bread' and cost==20)

@@ -1018,7 +1018,7 @@ end)
 -- Medical supplies are delivered to the durable character ID, never the reused source.
 -- An entire prepaid kit is committed atomically. A capacity/conflict failure leaves
 -- the paid order pending; retrying the same key cannot duplicate any item.
-local medicalItems={bandage=true,splint=true,tonic=true,stethoscope=true,thermometer=true,surgical_kit=true,surgical_supplies=true,suture_kit=true,antiseptic=true,medical_splint=true,morphine=true,saline_solution=true}
+local medicalItems={bread=true,apple=true,water=true,cooked_meat=true,bandage=true,splint=true,tonic=true,stethoscope=true,thermometer=true,surgical_kit=true,surgical_supplies=true,suture_kit=true,antiseptic=true,medical_splint=true,morphine=true,saline_solution=true}
 trusted('DeliverMedicalSupplies',function(resource,character,key,changes)
  if resource~='frontier_medical' or not Inventory.Id(character,64) or type(key)~='string' or not requestKey(key)
    or type(changes)~='table' or #changes<1 or #changes>12 then return false,'invalid_request' end
@@ -1983,7 +1983,7 @@ exports('AdminSelfItem',function(src,item,n)
  return ok,e
 end)
 
-local lawItems={weapon_cattleman=true,weapon_schofield=true,weapon_lancaster=true,weapon_pump=true,ammo_revolver=true,ammo_repeater=true,ammo_shotgun=true,law_cuffs=true,law_badge=true,weapon_oil=true}
+local lawItems={bread=true,apple=true,water=true,cooked_meat=true,weapon_cattleman=true,weapon_schofield=true,weapon_lancaster=true,weapon_pump=true,ammo_revolver=true,ammo_repeater=true,ammo_shotgun=true,law_cuffs=true,law_badge=true,weapon_oil=true}
 local function lawMeta(e)
  local ok,m=pcall(json.decode,e.metadata);return ok and type(m)=='table' and m.sheriff_department or nil
 end

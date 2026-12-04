@@ -7,7 +7,7 @@ const ns='http://www.w3.org/2000/svg';
 function add(tag,attrs,text){const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);if(text!==undefined)n.textContent=text;ring.append(n);return n;}
 function point(r,a){return [250+Math.sin(a)*r,250-Math.cos(a)*r].join(' ');}
 const wheelIcons={
- tools:'M4 20L19 5M3 4L10 5L15 10M15 3L21 9L18 12',food:'M12 7C3 1 1 15 7 20C9 23 12 20 12 20C12 20 16 23 18 20C24 14 21 2 12 7ZM12 7L14 2',drink:'M8 3H16V7L19 11V21H5V11L8 7ZM8 3H16',medicine:'M4 5H20V21H4ZM9 5V2H15V5M12 9V17M8 13H16',frontier_character:'M12 11A4 4 0 1 0 12 3A4 4 0 0 0 12 11ZM4 21V18Q4 13 12 13Q20 13 20 18V21Z',main:'M19 5L5 12L19 19',holster:'M5 6L19 20M19 6L5 20'
+ surrender:'M12 12A3 3 0 1 0 12 6A3 3 0 0 0 12 12M4 3L6 12L9 15V22M20 3L18 12L15 15V22M9 15H15',tools:'M4 20L19 5M3 4L10 5L15 10M15 3L21 9L18 12',food:'M12 7C3 1 1 15 7 20C9 23 12 20 12 20C12 20 16 23 18 20C24 14 21 2 12 7ZM12 7L14 2',drink:'M8 3H16V7L19 11V21H5V11L8 7ZM8 3H16',medicine:'M4 5H20V21H4ZM9 5V2H15V5M12 9V17M8 13H16',frontier_character:'M12 11A4 4 0 1 0 12 3A4 4 0 0 0 12 11ZM4 21V18Q4 13 12 13Q20 13 20 18V21Z',main:'M19 5L5 12L19 19',holster:'M5 6L19 20M19 6L5 20'
 };
 function render(){
  ring.replaceChildren();

@@ -71,6 +71,18 @@ local function close(commit)
    local t,slot=token,item.target
    arms.holster(function(ok) if ok then TriggerServerEvent(E..'wheelSelect',t,slot) end end)
   elseif item.kind=='toolHolster' and token then TriggerServerEvent(E..'wheelSelect',token,0)
+  elseif item.kind=='surrender' then
+   -- Finish the existing weapon checkout before entering the native hands-up task.
+   arms.holster(function(ok)
+    if ok then
+     TriggerServerEvent(E..'holsterTool')
+     if GetResourceState('frontier_sheriff')=='started' then ExecuteCommand('surrender')
+     else
+      local ped=PlayerPedId()
+      pcall(Citizen.InvokeNative,0xF2EAB31979A7F910,ped,30000,0,-1,true)
+     end
+    else notice('Holster your weapon before surrendering.') end
+   end)
   elseif item.kind=='menu' then
    if GetResourceState(item.resource)=='started' then
     local command=item.target

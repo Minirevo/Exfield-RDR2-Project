@@ -23,6 +23,7 @@ SheriffConfig={
  jail={x=3339.07,y=-669.41,z=45.83,heading=194.42,radius=50},
  release={x=2518.42,y=-1308.34,z=49.01,heading=275.49},
  supplies={
+  bread={label='Bread ration',price=20,max=5,rank=1},apple={label='Apple',price=15,max=5,rank=1},water={label='Drinking water',price=15,max=5,rank=1},cooked_meat={label='Cooked meat ration',price=40,max=3,rank=1},
   weapon_cattleman={label='Cattleman service revolver',price=1500,max=1,rank=1},
   weapon_schofield={label='Schofield service revolver',price=2500,max=1,rank=2},
   weapon_lancaster={label='Lancaster service repeater',price=4000,max=1,rank=2},
@@ -35,6 +36,7 @@ SheriffConfig={
   weapon_oil={label='Weapon care supplies',price=25,max=3,rank=1}
  },
  kits={
+  rations={label='Patrol provisions',rank=1,items={bread=3,water=3,apple=2,cooked_meat=1}},
   patrol={label='Standard patrol',rank=1,items={weapon_cattleman=1,ammo_revolver=36,law_cuffs=1,law_badge=1}},
   field={label='Field patrol',rank=2,items={weapon_schofield=1,weapon_lancaster=1,ammo_revolver=36,ammo_repeater=42,law_cuffs=1,law_badge=1}},
   response={label='High-risk response',rank=2,items={weapon_schofield=1,weapon_pump=1,ammo_revolver=36,ammo_shotgun=20,law_cuffs=1,law_badge=1}}

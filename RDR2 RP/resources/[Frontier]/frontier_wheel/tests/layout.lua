@@ -14,3 +14,5 @@ local t=l.tools({{kind='pickaxe',name='Pickaxe',quality=80}})
 assert(#t==8 and t[1].target==1 and t[2].kind=='disabled' and t[8].target=='main')
 local c=l.character();assert(#c==9 and c[1].target=='inventar' and c[9].target=='main')
 print('Unified wheel layout tests passed')
+
+assert(l.main()[7].kind=='surrender' and l.main()[7].target=='surrender')

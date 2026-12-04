@@ -20,3 +20,5 @@ print('Hospital kit top-up, price, quantity cap and invoice status checks passed
 assert(R.fieldAction('refresh') and R.fieldAction('acceptCall') and R.fieldAction('releaseCall'))
 for _,op in ipairs({'duty','dutyOn','dutyOff','item','kit','collect','pay','report','detail','waiveFromCharge','issueFromCharge'})do assert(not R.fieldAction(op),op)end
 assert(R.dutyAction('dutyOn')=='on' and R.dutyAction('dutyOff')=='off' and not R.dutyAction('duty'))
+
+local ration,cost=R.plan('kit','rations',1,{bread=2,water=3,apple=2,cooked_meat=1});assert(#ration==1 and ration[1].item=='bread' and cost==20)
