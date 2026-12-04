@@ -38,15 +38,14 @@ function loans(p){
  heading(p,'Loans & credit','Fixed-interest loans with daily repayment milestones. Early repayment has no additional fee.');
  const t=data.loanTypes[data.company?'commercial':'personal'],lmt=Math.floor(t.max*data.creditFactor);
  const m=el('div',undefined,p,'metrics');metric(m,'Credit standing',data.credit);metric(m,'Current borrowing limit',money(lmt));metric(m,'Term interest',t.rate+'%',t.days+' real days');
- const existing=rows(data.loans).some(l=>['active','funding','review'].includes(l.state));
+ const existing=rows(data.loans).some(l=>['active','funding'].includes(l.state));
  if(data.branch&&!existing&&lmt>0&&(!data.company||company()?.borrow)){
-  const a=card(p,t.label,'Amounts above '+money(t.automatic)+' require a branch manager.');const n=field(a,'Principal ($)','','number');n.min='1';n.max=String(lmt/100);n.step='.01';const purpose=field(a,'Purpose','','textarea');purpose.maxLength=255;const preview=el('p','Enter the principal to see total repayment.',a,'muted');
+  const a=card(p,t.label,'Automatically approved within your current credit limit.');const n=field(a,'Principal ($)','','number');n.min='1';n.max=String(lmt/100);n.step='.01';const purpose=field(a,'Purpose','','textarea');purpose.maxLength=255;const preview=el('p','Enter the principal to see total repayment.',a,'muted');
   n.oninput=()=>{const v=Math.round(Number(n.value)*100);const total=v+Math.ceil(v*t.rate/100);preview.textContent=v>0?'Total '+money(total)+' · '+money(Math.ceil(total/t.days))+' per day (final day adjusted)':'Enter the principal to see total repayment.'};
-  button(a,'Submit application',()=>send('apply',{amount:n.value,reason:purpose.value}),false,'primary');
+  button(a,'Take out loan',()=>send('apply',{amount:n.value,reason:purpose.value}),false,'primary');
  }
  for(const l of rows(data.loans)){const a=card(p,'Loan '+l.id.slice(0,8),l.reason);el('span',l.display||l.state,a,'pill');el('p',money(l.principal)+' principal · '+l.rate+'% · '+l.days+' days',a,'muted');el('div',money(Number(l.total)-Number(l.paid))+' outstanding',a,'price');const bar=el('div',undefined,a,'track');const i=el('i',undefined,bar);i.style.width=Math.max(0,Math.min(100,Number(l.paid)/Number(l.total)*100))+'%';el('p',money(l.paid)+' repaid of '+money(l.total),a,'muted');
  if(l.state==='active'){el('p','Daily milestone '+money(l.installment)+' · Amount currently overdue '+money(l.due),a,Number(l.due)>0?'warn':'muted');if(data.branch&&(!data.company||company()?.repay)&&!l.payment_id){const n=field(a,'Repay ($)',String(Math.min(Number(l.total)-Number(l.paid),Math.max(Number(l.due||0),Number(l.installment)))/100),'number');n.step='.01';button(a,'Make repayment',()=>send('repay',{id:l.id,amount:n.value}),false,'primary');button(a,'Repay in full',()=>send('repay',{id:l.id,amount:((Number(l.total)-Number(l.paid))/100).toFixed(2)}))}}
- else if(l.state==='review'&&data.branch)button(a,'Cancel application',()=>send('cancelApplication',{id:l.id}),false,'quiet');
  }
  if(!rows(data.loans).length&&!data.branch)empty(p,'No loan history. Visit a branch to apply.');
 }
@@ -63,15 +62,10 @@ function vault(p){
  for(const b of rows(data.boxes)){const t=data.boxTypes[b.tier],a=card(p,t.label+' box · '+b.branch,t.slots+' slots · '+money(t.rent)+' per week');el('span',Number(b.paid_until)>data.now&&b.state==='active'?'Rent current':'Locked / unpaid',a,'pill');if(b.paid_until>0)el('p','Paid through '+when(b.paid_until),a,'muted');if(data.branch===b.branch){button(a,'Renew one week',()=>send('renewBox'),!!b.payment_id);button(a,'Open secure storage',()=>send('openBox'),Number(b.paid_until)<=data.now||b.state!=='active','primary')}}
  if(!data.branch)empty(p,'Visit the branch holding your box to open or renew it.');
 }
-function staff(p){
- heading(p,'Staff desk','Clerks serve customers; managers may review larger commercial applications. Salaries are paid every ten minutes on duty.');
- const a=card(p,Number(data.staff?.rank_no)===2?'Branch manager':'Bank clerk',data.staff?.branch);button(a,data.duty?'End duty':'Enter duty',()=>send('duty'),!data.branch||data.branch!==data.staff?.branch,'primary');
- if(data.applications){el('h3','Pending applications',p);for(const l of rows(data.applications)){const a=card(p,l.borrower_name||l.applicant_name,'Applicant: '+l.applicant_name);el('p',l.reason,a);el('div',money(l.principal)+' → '+money(l.total),a,'price');el('p',l.days+' days · '+when(l.created),a,'muted');const r=el('div',undefined,a,'row');button(r,'Approve',()=>send('approve',{id:l.id}),false,'primary');button(r,'Decline',()=>send('decline',{id:l.id}))}if(!rows(data.applications).length)empty(p,'No pending applications at this branch.')}
-}
 function render(){
  if(!data)return;$('title').textContent=data.branch?data.branchName+' Branch':'Account ledger';const h=$('accountHeader');h.replaceChildren();el('small',data.name,h);el('div',data.number,h,'number');
- const nav=$('tabs');nav.replaceChildren();const a=[['accounts','Accounts'],['transfers','Transfers'],['loans','Loans'],['businesses','Businesses'],['vault','Safe deposit']];if(data.staff)a.push(['staff','Staff desk']);if(!a.some(x=>x[0]===tab))tab='accounts';for(const [id,label] of a)button(nav,label,()=>choose(id),false,id===tab?'active':'');
- $('close').disabled=busy;$('refresh').disabled=busy;const p=$('content');p.replaceChildren();({accounts,transfers,loans,businesses,vault,staff})[tab](p)
+ const nav=$('tabs');nav.replaceChildren();const a=[['accounts','Accounts'],['transfers','Transfers'],['loans','Loans'],['businesses','Businesses'],['vault','Safe deposit']];if(!a.some(x=>x[0]===tab))tab='accounts';for(const [id,label] of a)button(nav,label,()=>choose(id),false,id===tab?'active':'');
+ $('close').disabled=busy;$('refresh').disabled=busy;const p=$('content');p.replaceChildren();({accounts,transfers,loans,businesses,vault})[tab](p)
 }
 function close(){document.body.hidden=true;data=null;busy=false;recipient=null;clearTimeout(timer);post('close').catch(()=>{})}
 $('close').onclick=close;$('refresh').onclick=()=>send('refresh');document.addEventListener('keydown',e=>{if(e.key==='Escape'&&data&&!busy)close()});

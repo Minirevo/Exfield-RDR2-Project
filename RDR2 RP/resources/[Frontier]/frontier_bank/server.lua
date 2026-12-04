@@ -3,7 +3,7 @@ local E='frontier_bank:'
 local core,eco,inv,biz=exports.frontier_core,exports.frontier_economy,exports.frontier_inventory,exports.frontier_business
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
 local ready,busy=false,false
-local views,duty,last={},{},{}
+local views,last={},{}
 local function check(x,msg)if not x then error(msg or 'Denied',0)end;return x end
 local function uid()return check(V("SELECT REPLACE(LOWER(UUID()),'-','')"),'Database unavailable')end
 local function cid(src)return core:GetPlayerCharacterId(src)end
@@ -96,12 +96,10 @@ local function loanView(owner)
  for _,l in ipairs(rows)do l.display,l.due=R.status(l,os.time())end
  return rows
 end
-local function bankStaff(src)
- local d=duty[src];return d and d.id==cid(src) and d or nil
-end
-exports('IsOnDuty',function(src)return bankStaff(src)~=nil end)
+-- Compatibility for resources checking the former employment API.
+exports('IsOnDuty',function()return false end)
 local function sendView(src,branch,company)
- local owner,a=account(src,company,'view');local who=a.characterId;local staff=S('SELECT * FROM fbank_staff WHERE character_id=? AND active=1',{who})
+ local owner,a=account(src,company,'view');local who=a.characterId
  local ok,bank=eco:GetAccountBalance(owner.bank);check(ok,'Bank account unavailable')
  local loaded,hist=eco:GetAccountTransactions(owner.bank,50);check(loaded,'Statement unavailable')
  local history={};for _,h in ipairs(hist)do history[#history+1]={date=h.created_at,kind=h.kind,direction=h.entry_type,amount=h.amount_minor,balance=h.balance_after,reason=h.reason}end
@@ -109,10 +107,9 @@ local function sendView(src,branch,company)
  for _,b in ipairs(companies)do b.number=R.number(b.account)end
  local rating,factor=credit(owner)
  local v={ticket=uid(),actor=who,branch=branch,company=company or ''};views[src]=v
- local data={ticket=v.ticket,branch=branch,branchName=branch and C.branches[branch].name or 'Account ledger',name=owner.name,company=v.company,companies=companies,number=R.number(owner.bank),cash=a.cash.balance_minor,bank=bank.balance_minor,history=history,loans=loanView(owner),loanTypes=C.loans,credit=rating,creditFactor=factor,boxTypes=C.boxes,now=os.time(),staff=staff or false,duty=bankStaff(src) or false}
+ local data={ticket=v.ticket,branch=branch,branchName=branch and C.branches[branch].name or 'Account ledger',name=owner.name,company=v.company,companies=companies,number=R.number(owner.bank),cash=a.cash.balance_minor,bank=bank.balance_minor,history=history,loans=loanView(owner),loanTypes=C.loans,credit=rating,creditFactor=factor,boxTypes=C.boxes,now=os.time()}
  data.payments=Q('SELECT kind,amount,state,receipt,created FROM fbank_payments WHERE actor=? ORDER BY created DESC LIMIT 20',{who})
  data.boxes=Q('SELECT id,branch,tier,paid_until,state,payment_id FROM fbank_boxes WHERE character_id=? ORDER BY branch',{who})
- if branch and data.duty and data.duty.branch==branch and data.duty.rank>=2 then data.applications=Q("SELECT l.id,l.applicant_name,l.owner_type,l.owner_id,l.principal,l.total,l.days,l.reason,l.created,COALESCE(c.name,l.applicant_name) AS borrower_name FROM fbank_loans l LEFT JOIN fb_companies c ON l.owner_type='business' AND c.id=l.owner_id WHERE l.state='review' AND l.branch=? ORDER BY l.created LIMIT 50",{branch})end
  TriggerClientEvent(E..'view',src,data)
 end
 exports('CanAccessBox',function(src,id)
@@ -157,22 +154,15 @@ RegisterNetEvent(E..'action',function(ticket,req)
    check(amount>=100 and amount<=math.floor(t.max*factor),'Amount exceeds credit limit: '..rating)
    check(not V('SELECT id FROM fbank_loans WHERE active_account=?',{owner.bank}),'Existing application or unpaid loan')
    check(type(req.reason)=='string' and #req.reason>=3 and #req.reason<=255 and utf8.len(req.reason) and not req.reason:find('%c'),'Loan purpose required')
-   local total,installment=R.quote(amount,t.rate,t.days);local id=uid();local automatic=amount<=t.automatic
-
-   local values={id,owner.type,owner.id,owner.bank,owner.bank,v.actor,name(src),v.branch,amount,total,t.days,installment,t.rate,automatic and 'funding' or 'review',req.reason,os.time()}
-   local q={query='INSERT INTO fbank_loans(id,owner_type,owner_id,account_id,active_account,applicant,applicant_name,branch,principal,total,days,installment,rate,state,reason,created,payment_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)',values=values}
-   if automatic then
-    q.query='INSERT INTO fbank_loans(id,owner_type,owner_id,account_id,active_account,applicant,applicant_name,branch,principal,total,days,installment,rate,state,reason,created,payment_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
-    values[17]=id
-    submit(src,owner,'loan',0,owner.bank,amount,id,'Loan disbursement',{q},id)
-   else tx({q});notify(src,'Application submitted for manager approval.')end
+   local total,installment=R.quote(amount,t.rate,t.days);local id=uid()
+   local values={id,owner.type,owner.id,owner.bank,owner.bank,v.actor,name(src),v.branch,amount,total,t.days,installment,t.rate,'funding',req.reason,os.time(),id}
+   local q={query='INSERT INTO fbank_loans(id,owner_type,owner_id,account_id,active_account,applicant,applicant_name,branch,principal,total,days,installment,rate,state,reason,created,payment_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',values=values}
+   submit(src,owner,'loan',0,owner.bank,amount,id,'Loan disbursement',{q},id)
   elseif op=='repay' then
    local owner=account(src,v.company,'repay');local l=check(S("SELECT * FROM fbank_loans WHERE id=? AND owner_type=? AND owner_id=? AND state='active' AND payment_id IS NULL",{req.id,owner.type,owner.id}),'Loan unavailable or payment pending')
    local amount=check(R.amount(req.amount),'Invalid repayment');check(amount<=tonumber(l.total)-tonumber(l.paid),'Amount exceeds outstanding balance')
    local _,due=R.status(l,os.time());if due and due>0 then U('UPDATE fbank_loans SET late=1 WHERE id=?',{l.id})end
    local id=uid();submit(src,owner,'repay',owner.bank,0,amount,l.id,'Loan repayment',{{query='UPDATE fbank_loans SET payment_id=? WHERE id=? AND payment_id IS NULL',values={id,l.id}}},id)
-  elseif op=='cancelApplication' then
-   local owner=account(src,v.company,'repay');U("UPDATE fbank_loans SET state='cancelled',active_account=NULL WHERE id=? AND owner_type=? AND owner_id=? AND state='review'",{req.id,owner.type,owner.id})
   elseif op=='rentBox' or op=='renewBox' then
    local owner,a=account(src,'','view');local b=S('SELECT * FROM fbank_boxes WHERE character_id=? AND branch=?',{v.actor,v.branch})
    local tier=check(C.boxes[b and b.tier or req.tier],'Invalid box size')
@@ -187,45 +177,16 @@ RegisterNetEvent(E..'action',function(ticket,req)
    views[src]=nil;TriggerClientEvent(E..'close',src);Wait(150)
    check(cid(src)==v.actor and nearby(src,v.branch),'Character or position changed')
    local opened,err=inv:OpenStorage(src,storage);check(opened,err);return
-  elseif op=='duty' then
-   local d=bankStaff(src)
-   if d then duty[src]=nil;notify(src,'Off duty.')
-   else local staff=check(S('SELECT * FROM fbank_staff WHERE character_id=? AND active=1 AND branch=?',{v.actor,v.branch}),'Not employed at this branch');local a=personal(src);duty[src]={id=v.actor,branch=v.branch,rank=tonumber(staff.rank_no),cash=a.cash.id,nextPay=os.time()+C.salarySeconds};notify(src,'On duty.')end
-  elseif op=='approve' or op=='decline' then
-   local d=check(bankStaff(src),'Enter duty');check(d.rank>=2 and d.branch==v.branch,'Manager required')
-   local l=check(S("SELECT * FROM fbank_loans WHERE id=? AND branch=? AND state='review'",{req.id,v.branch}),'Application unavailable')
-   check(l.applicant~=v.actor and l.owner_id~=v.actor,'Cannot review your own application')
-   if l.owner_type=='business' then
-    check(not biz:HasCompanyPermission(l.owner_id,v.actor,'finance') and not biz:HasCompanyPermission(l.owner_id,v.actor,'withdraw'),'Cannot review an affiliated company')
-    check(V("SELECT id FROM fb_companies WHERE id=? AND status='active'",{l.owner_id}),'Company no longer active')
-   end
-   if op=='decline' then U("UPDATE fbank_loans SET state='declined',active_account=NULL,reviewer=? WHERE id=? AND state='review'",{v.actor,l.id})
-   else
-    local owner={type=l.owner_type,id=l.owner_id,bank=tonumber(l.account_id)}
-    local id=uid();submit(src,owner,'loan',0,owner.bank,tonumber(l.principal),l.id,'Approved commercial loan',{{query="UPDATE fbank_loans SET state='funding',reviewer=?,payment_id=? WHERE id=? AND state='review'",values={v.actor,id,l.id}}},id)
-   end
   else error('Unknown action',0)end
   if cid(src)==v.actor then sendView(src,branchAt(src),v.company)end
  end)
 end)
-RegisterCommand('bankappoint',function(src,args)
- if src~=0 and not IsPlayerAceAllowed(src,C.adminAce) then return end
- run(src,function()
-  local t=tonumber(args[1]);local branch=args[2];local rank=tonumber(args[3]);check(t and C.branches[branch] and C.ranks[rank],'Usage: bankappoint serverID branch 1|2 (clerk|manager)')
-  local who=check(cid(t),'Character unavailable');duty[t]=nil
-  U([[INSERT INTO fbank_staff(character_id,name,branch,rank_no) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),branch=VALUES(branch),rank_no=VALUES(rank_no),active=1]],{who,name(t),branch,rank});notify(t,'Appointed '..C.ranks[rank].name..' at '..C.branches[branch].name);notify(src,'Bank staff appointed.')
- end)
-end,false)
-RegisterCommand('bankdismiss',function(src,args)
- if src~=0 and not IsPlayerAceAllowed(src,C.adminAce) then return end
- run(src,function()local t=tonumber(args[1]);local who=check(t and cid(t),'Target required');duty[t]=nil;U('UPDATE fbank_staff SET active=0 WHERE character_id=?',{who});notify(t,'Bank employment ended.')end)
-end,false)
-local function disconnect(src)views[src]=nil;duty[src]=nil;last[src]=nil end
+local function disconnect(src)views[src]=nil;last[src]=nil end
 AddEventHandler('playerDropped',function()disconnect(source)end)
 AddEventHandler('frontier:playerUnloaded',function(p)disconnect(p.source)end)
 MySQL.ready(function()
  while not ready do
-  local ok,e=pcall(function()Q('SELECT id FROM fbank_payments LIMIT 0');Q('SELECT id FROM fbank_loans LIMIT 0');Q('SELECT id FROM fbank_boxes LIMIT 0');Q('SELECT character_id FROM fbank_staff LIMIT 0');ready=true end)
+  local ok,e=pcall(function()Q('SELECT id FROM fbank_payments LIMIT 0');Q('SELECT id FROM fbank_loans LIMIT 0');Q('SELECT id FROM fbank_boxes LIMIT 0');U("UPDATE fbank_loans SET state='cancelled',active_account=NULL WHERE state='review' AND payment_id IS NULL");ready=true end)
   if not ok then print('[frontier_bank] Apply 001_bank.sql: '..tostring(e));Wait(5000)end
  end
  print('[frontier_bank] Ready')
@@ -235,15 +196,7 @@ MySQL.ready(function()
   for _,j in ipairs(Q("SELECT id FROM fbank_payments WHERE state='pending' ORDER BY created LIMIT 30"))do settle(j.id)end
   if now>=nextLate then
    nextLate=now+60
-   U([[UPDATE fbank_loans l JOIN fb_companies c ON c.id=l.owner_id SET l.state='cancelled',l.active_account=NULL WHERE l.owner_type='business' AND l.state='review' AND c.status<>'active']])
    U([[UPDATE fbank_loans SET late=1 WHERE state='active' AND late=0 AND paid<LEAST(total,FLOOR(GREATEST(0,CAST(? AS SIGNED)-CAST(started AS SIGNED))/86400)*installment)]],{now})
-  end
-  for src,d in pairs(duty)do
-   if cid(src)~=d.id or not nearby(src,d.branch) then duty[src]=nil;if cid(src)==d.id then notify(src,'Left bank branch; off duty.')end
-   elseif now>=d.nextPay then
-    d.nextPay=now+C.salarySeconds
-    local id=uid();tx({paymentSql(id,d.id,{type='character',id=d.id},'salary',0,d.cash,C.ranks[d.rank].salary,'','Bank duty salary')});settle(id)
-   end
   end
  end)end end
 end)

@@ -25,8 +25,3 @@ CREATE TABLE IF NOT EXISTS fbank_boxes (
  paid_until BIGINT UNSIGNED NOT NULL DEFAULT 0, state VARCHAR(16) NOT NULL DEFAULT 'pending',
  payment_id CHAR(32) NULL, UNIQUE KEY fbank_box_owner(character_id,branch)
 ) ENGINE=InnoDB;
-CREATE TABLE IF NOT EXISTS fbank_staff (
- character_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
- name VARCHAR(193) NOT NULL, branch VARCHAR(24) NOT NULL, rank_no TINYINT UNSIGNED NOT NULL,
- active BOOLEAN NOT NULL DEFAULT TRUE
-) ENGINE=InnoDB;
