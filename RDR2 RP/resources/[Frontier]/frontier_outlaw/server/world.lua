@@ -33,6 +33,11 @@ function W.npc(rows,gang,rank)
  return id,x
 end
 function W.seed()
+ -- Idempotent upgrade; independent shop cash is not a customer or business account.
+ Q([[CREATE TABLE IF NOT EXISTS fo_shop_cash (site VARCHAR(48) PRIMARY KEY, reserve INT UNSIGNED NOT NULL, next_robbery BIGINT UNSIGNED NOT NULL DEFAULT 0) ENGINE=InnoDB]])
+ for id,t in pairs(C.targets)do if t.robbery then
+  U('INSERT IGNORE INTO fo_shop_cash(site,reserve) VALUES(?,?)',{id,t.cash.capacity})
+ end end
  -- Remove only legacy NPC-imposed cooldowns, never a recent player raid.
  U([[UPDATE fo_towns t SET t.next_robbery=0 WHERE t.next_robbery>? AND EXISTS (
  SELECT 1 FROM fo_history h WHERE h.town=t.id AND h.kind='raid' AND h.gang_id=t.last_robber AND ABS(CAST(h.created AS SIGNED)-(CAST(t.next_robbery AS SIGNED)-?))<=5
@@ -60,6 +65,9 @@ function W.tick(now)
  local last=tonumber(V('SELECT last_tick FROM fo_clock WHERE id=1')) or 0
  if now-last<C.tickSeconds then return false end
  local rows={W.sql('UPDATE fo_clock SET last_tick=? WHERE id=1',{now})}
+ for id,t in pairs(C.targets)do if t.robbery then
+  rows[#rows+1]=W.sql('UPDATE fo_shop_cash SET reserve=LEAST(?,reserve+?) WHERE site=?',{t.cash.capacity,math.ceil(t.cash.capacity*.25),id})
+ end end
  local towns=Q('SELECT * FROM fo_towns')
  local all=Q('SELECT * FROM fo_gangs ORDER BY id')
  local npcs=Q("SELECT * FROM fo_gangs WHERE kind='npc' ORDER BY id")

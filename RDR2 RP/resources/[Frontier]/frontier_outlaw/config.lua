@@ -65,12 +65,27 @@ end
 local function target(id,town,name,kind,x,y,z,reach,threshold,robbery)
  C.targets[id]={town=town,name=name,kind=kind,resource=kind=='bank' and 'frontier_bank' or 'frontier_shops',x=x,y=y,z=z,reach=reach,threshold=threshold,robbery=robbery}
 end
-target('valentinegunstore','valentine','Valentine Gunsmith','gunsmith',-280.4646,779.0331,119.254,5,85,true)
-target('saintdgunstore','saintdenis','Saint Denis Gunsmith','gunsmith',2716.73,-1285.27,49.63,5,85,true)
-target('rhodesgunstore','rhodes','Rhodes Gunsmith','gunsmith',1323.04,-1321.56,77.889,5,80,true)
-target('annesburggunstore','vanhorn','Annesburg Gunsmith','gunsmith',2948.16,1318.79,44.82,5,85,true)
-target('tumbleweedgunstore','tumbleweed','Tumbleweed Gunsmith','gunsmith',-5506.42,-2964.27,-0.64,5,85,true)
+target('valentinegunstore','valentine','Valentine Gunsmith','gunsmith',-280.4646,779.0331,119.254,5,72,true)
+target('saintdgunstore','saintdenis','Saint Denis Gunsmith','gunsmith',2716.73,-1285.27,49.63,5,72,true)
+target('rhodesgunstore','rhodes','Rhodes Gunsmith','gunsmith',1323.04,-1321.56,77.889,5,70,true)
+target('annesburggunstore','vanhorn','Annesburg Gunsmith','gunsmith',2948.16,1318.79,44.82,5,72,true)
+target('tumbleweedgunstore','tumbleweed','Tumbleweed Gunsmith','gunsmith',-5506.42,-2964.27,-0.64,5,72,true)
 target('bank_valentine','valentine','Valentine Bank','bank',-308.02,773.82,116.7,4,70,false)
 target('bank_blackwater','blackwater','Blackwater Bank','bank',-813.18,-1277.60,43.68,4,80,false)
 target('bank_saintdenis','saintdenis','Saint Denis Bank','bank',2644.08,-1292.21,52.29,4,75,false)
 target('bank_rhodes','rhodes','Rhodes Bank','bank',1294.14,-1303.06,77.04,4,65,false)
+
+-- Every current Frontier retail counter, including non-general shops.
+target('blackwaterfishing','blackwater','Blackwater Bait Shop','fishing',-756.069,-1360.76,43.724,5,55,true)
+target('wapiti','valentine','Wapiti Trading Post','trading',449.7435,2216.437,245.3,5,60,true)
+target('valentinebutcher','valentine','Valentine Butcher','butcher',-335.7698,762.8827,116.5357,5,55,true)
+target('blackwaterbutcher','blackwater','Blackwater Butcher','butcher',-752.7546,-1288.8815,43.3985,5,60,true)
+target('saintdenisbutcher','saintdenis','Saint Denis Butcher','butcher',2821.2917,-1327.5411,46.5656,5,60,true)
+C.shopCash={
+ general={minorMin=800,minorMax=1800,majorMin=2500,majorMax=4500,capacity=6000},
+ gunsmith={minorMin=1500,minorMax=3000,majorMin=4000,majorMax=7000,capacity=9000},
+ butcher={minorMin=600,minorMax=1200,majorMin=1800,majorMax=3200,capacity=4500},
+ fishing={minorMin=600,minorMax=1200,majorMin=1800,majorMax=3000,capacity=4000},
+ trading={minorMin=800,minorMax=1600,majorMin=2200,majorMax=4000,capacity=5500}
+}
+for _,t in pairs(C.targets)do if t.robbery then t.cash=assert(C.shopCash[t.kind])end end

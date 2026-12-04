@@ -11,7 +11,7 @@ exports('GetIntimidationTarget',function(town)
  if GetInvokingResource()~='frontier_outlaw' then return nil end
  local id=town=='saintdenis' and 'stdenis' or town
  local site=C.sites[id];local ped=peds[id]
- if site and (site.kind=='general' or site.kind=='gunsmith') and ped and DoesEntityExist(ped) then return ped end
+ if site and ped and DoesEntityExist(ped) then return ped end
 end)
 local function close()
  if ticket then TriggerServerEvent(E..'close',ticket) end

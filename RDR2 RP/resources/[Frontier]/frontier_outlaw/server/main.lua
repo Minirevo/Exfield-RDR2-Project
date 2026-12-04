@@ -61,7 +61,7 @@ local function nearbyTarget(src,id)
  return t and GetResourceState(t.resource)=='started' and near(src,t,t.reach)
 end
 local function shop(src)
- for id,t in pairs(C.targets)do if t.robbery and nearbyTarget(src,id) then return t.town end end
+ for id,t in pairs(C.targets)do if t.robbery and nearbyTarget(src,id) then return id end end
 end
 local function atRaid(src,town)
  local a=raids[town];return a and nearbyTarget(src,a.site)
@@ -205,6 +205,10 @@ local function view(src)
  local rel=Q('SELECT * FROM fo_relations ORDER BY feud DESC')
  local nem=Q('SELECT * FROM fo_nemeses ORDER BY gang_id,rank_no DESC,leadership DESC')
  local data={ticket=ticket,town=town or false,raid=raid or false,now=os.time(),towns=towns,townConfig=C.towns,gangs=gangs,influence=influence,relations=rel,nemeses=nem,member=m or false,fee=C.gangFee,ranks=C.ranks,police=police(),majorPolice=C.majorPolice,goods=C.goods,recipes=C.recipes,order=active(who) or false}
+ if raid then
+  local t=C.targets[raid];local cash=S('SELECT reserve,next_robbery FROM fo_shop_cash WHERE site=?',{raid})
+  if cash then data.raidCash={name=t.name,reserve=cash.reserve,next_robbery=cash.next_robbery,minorMin=t.cash.minorMin,minorMax=t.cash.minorMax,majorMin=t.cash.majorMin,majorMax=t.cash.majorMax}end
+ end
  -- Never reveal player identities or personal crime history to the general public.
  for _,g in ipairs(gangs)do if not m or g.id~=m.gang_id then g.leader=nil;g.treasury=nil end end
  data.history=Q("SELECT CASE WHEN LEFT(gang_id,2)='f_' THEN '' ELSE gang_id END AS gang_id,town,npc_id,kind,detail,created FROM fo_history ORDER BY id DESC LIMIT 80")
@@ -251,17 +255,17 @@ local function robbery(src,req)
  check(nearbyTarget(src,site),'Move to the selected counter')
  local town=target.town
  check(not raids[town],'A robbery is already underway in this region')
- local t=check(S('SELECT * FROM fo_towns WHERE id=?',{town}),'Town unavailable')
+ local t=check(S('SELECT * FROM fo_shop_cash WHERE site=?',{site}),'Shop unavailable')
  local threat=threats[src]
  check(threat and threat.actor==cid(src) and threat.town==site and R.canDemand(threat.fear,threat.threshold,GetGameTimer()-threat.seen,I.expiryMs,armed(src)),'The shopkeeper is not intimidated yet.')
  local now=os.time();local status,seconds=R.raidStatus(tonumber(t.reserve),tonumber(t.next_robbery),now)
  check(status~='cooldown',('Store recovering after player raid. Try again in %d min %02d sec.'):format(math.floor(seconds/60),seconds%60))
- check(status~='depleted',('Local reserve too low ($%.2f); at least $1.00 needed. Restocks every 15 minutes.'):format(tonumber(t.reserve)/100))
+ check(status~='depleted','Shop cash depleted. Restocks every 15 minutes.')
  local major=req.major==true
  check(R.policeAllowed(major,police(),C.majorPolice),'A real sheriff must be on duty for major raids')
  local m=membership(cid(src));check(not major or m and tonumber(m.fame)>=100,'Major raids require an established gang')
- local amount=math.min(tonumber(t.reserve),major and 650 or 175)
- local rows={W.sql('UPDATE fo_towns SET reserve=reserve-?,next_robbery=?,last_robber=?,heat=LEAST(100,heat+?) WHERE id=?',{amount,now+C.robberyCooldown,m and m.gang_id or '',major and 18 or 7,town})}
+ local amount=check(R.shopReward(target.cash,tonumber(t.reserve),major),'Not enough cash for this raid. Restocks every 15 minutes.')
+ local rows={W.sql('UPDATE fo_shop_cash SET reserve=reserve-?,next_robbery=? WHERE site=?',{amount,now+C.robberyCooldown,site}),W.sql('UPDATE fo_towns SET last_robber=?,heat=LEAST(100,heat+?) WHERE id=?',{m and m.gang_id or '',major and 18 or 7,town})}
  local duration=major and C.majorRobberySeconds or C.robberySeconds
  local id=order(src,town,'robbery',{},amount,{wait=duration,target=major and 'major' or 'minor',fame=major and 14 or 5,skill='thievery',xp=major and 20 or 8},rows)
  raids[town]={id=id,src=src,actor=cid(src),site=site,major=major,ends=os.time()+duration}

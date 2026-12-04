@@ -44,3 +44,11 @@ assert(OutlawConfig.targets.valentine.robbery and OutlawConfig.targets.valentine
 assert(OutlawConfig.targets.valentinegunstore.threshold>OutlawConfig.targets.valentine.threshold)
 assert(OutlawConfig.targets.bank_valentine.robbery==false and OutlawConfig.targets.bank_valentine.resource=='frontier_bank')
 for id,v in pairs(OutlawConfig.targets)do assert(OutlawConfig.towns[v.town] and v.reach>0 and v.threshold<=100,id)end
+
+local count=0
+for id,t in pairs(OutlawConfig.targets)do if t.robbery then count=count+1;assert(t.cash and t.cash.capacity>=t.cash.majorMax,id)end end
+assert(count==18)
+local cash=OutlawConfig.shopCash.general
+assert(R.shopReward(cash,6000,false,function(lo,hi)return hi end)==1800)
+assert(R.shopReward(cash,799,false)==nil)
+assert(R.shopReward(cash,3000,true,function(lo,hi)return hi end)==3000)

@@ -47,3 +47,10 @@ end
 function R.canDemand(fear,threshold,age,expiry,armed)
  return armed==true and age>=0 and age<=expiry and fear>=threshold
 end
+
+function R.shopReward(cash,reserve,major,random)
+ local lo=major and cash.majorMin or cash.minorMin
+ local hi=major and cash.majorMax or cash.minorMax
+ if reserve<lo then return nil end
+ return (random or math.random)(lo,math.min(hi,reserve))
+end
