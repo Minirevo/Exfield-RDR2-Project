@@ -1,9 +1,8 @@
-local C=FrontierEvents
+local C,F=FrontierEvents,FrontierFugitiveClient
 local E='frontier_events:'
 local events,peds,attempts,spawnWarnings={},{},{},{}
 local progressUntil=0
 local actionId,actionStage
-local combat,deadReported={},{}
 local routeId,routePoint,routeBlip
 local pending,seq=nil,0
 local function playAnim(ped,dict,clip,ms,flag)
@@ -13,25 +12,10 @@ local function playAnim(ped,dict,clip,ms,flag)
  pcall(TaskPlayAnim,ped,dict,clip,4.0,4.0,ms,flag,0.0,false,false,false,'',false)
  RemoveAnimDict(dict)
 end
-local function react(ped,e)
- if e.template~='fugitive' or not DoesEntityExist(ped) or IsEntityDead(ped) then return end
- combat[e.id]=nil
- pcall(ClearPedTasks,ped)
- pcall(SetEntityInvincible,ped,true);pcall(SetEntityCanBeDamaged,ped,false)
- pcall(SetBlockingOfNonTemporaryEvents,ped,true)
- if e.stage==2 then
-  pcall(FreezeEntityPosition,ped,false)
-  pcall(TaskStandStill,ped,-1)
-  playAnim(ped,'script_proc@robberies@homestead@lonnies_shack@deception','hands_up_loop',-1,25)
- else
-  pcall(FreezeEntityPosition,ped,false)
-  pcall(TaskStandStill,ped,-1)
- end
-end
 local function notice(msg)if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','World events',msg)else TriggerEvent('chat:addMessage',{args={'World events',msg}})end end
 local function remove(id)
  local p=peds[id];if p and DoesEntityExist(p) then pcall(DeleteEntity,p)end
- peds[id]=nil;attempts[id]=nil;spawnWarnings[id]=nil;combat[id]=nil;deadReported[id]=nil
+ peds[id]=nil;attempts[id]=nil;spawnWarnings[id]=nil
 end
 local function horizontal(a,b)return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function ground(p)
@@ -77,11 +61,11 @@ local function spawn(id,e)
     if not events[id] or events[id].stage~=e.stage then remove(id);SetModelAsNoLongerNeeded(hash);return end
     pcall(SetEntityCanBeDamaged,ped,false);pcall(SetEntityInvincible,ped,true);pcall(SetBlockingOfNonTemporaryEvents,ped,true)
     pcall(TaskStandStill,ped,-1)
-    if e.template~='fugitive' then pcall(FreezeEntityPosition,ped,true)end
+    pcall(FreezeEntityPosition,ped,true)
     SetModelAsNoLongerNeeded(hash)
     local q=GetEntityCoords(ped)
     print(('[frontier_events] Spawned %s (%s) at %.2f %.2f %.2f'):format(e.template,model,q.x,q.y,q.z))
-    react(ped,e);return
+    return
    end
   end
   SetModelAsNoLongerNeeded(hash)
@@ -95,7 +79,7 @@ local function clearRoute()
   pcall(Citizen.InvokeNative,0x4426D65E029A4DC0,false)
   pcall(Citizen.InvokeNative,0x9E0AB9AAEE87CE28)
  end
- routeId,routePoint,routeBlip=nil,nil,nil
+ routeId,routePoint,routeBlip=nil,nil,nil;F.track(nil)
 end
 local function mark(e)
  clearRoute()
@@ -106,7 +90,7 @@ local function mark(e)
   Citizen.InvokeNative(0x64C59DD6834FA942,p.x+0.0,p.y+0.0,p.z+0.0,false)
   Citizen.InvokeNative(0x4426D65E029A4DC0,true)
  end)
- routeId=e.id;routePoint=p
+ routeId=e.id;routePoint=p;F.track(e.id)
  local added,b=pcall(Citizen.InvokeNative,0x554D9D53F696D002,joaat('BLIP_STYLE_CHALLENGE_OBJECTIVE'),p.x+0.0,p.y+0.0,p.z+0.0,Citizen.ResultAsInteger())
  if added and b and b~=0 then routeBlip=b;pcall(Citizen.InvokeNative,0x9CB1A1623062F402,b,e.title)end
  if not ok then print('[frontier_events] GPS: '..tostring(err))end
@@ -135,19 +119,11 @@ end)
 RegisterNetEvent(E..'list',function(list,request)
  if source~=65535 then return end
  local nextEvents={};for _,e in ipairs(list)do nextEvents[e.id]=e end
- local changed={}
  for id,p in pairs(peds)do
   local old,new=events[id],nextEvents[id]
-  if not new or not old or old.point.x~=new.point.x or old.point.y~=new.point.y then remove(id)
-  elseif old.stage~=new.stage then
-   if new.template=='fugitive' then changed[#changed+1]=id else remove(id)end
-  end
+  if not new or not old or old.stage~=new.stage or old.point.x~=new.point.x or old.point.y~=new.point.y then remove(id)end
  end
- events=nextEvents
- for _,id in ipairs(changed)do
-  local e,ped=events[id],peds[id]
-  if e and ped then CreateThread(function()react(ped,e)end)end
- end
+ events=nextEvents;F.update(events)
  if actionId and (not events[actionId] or events[actionId].stage~=actionStage) then progressUntil=0;actionId=nil;actionStage=nil end
  if routeId then
   local e=events[routeId]
@@ -169,33 +145,14 @@ end)
 RegisterNetEvent(E..'interrupted',function(id)
  if source~=65535 then return end
  if actionId==id then progressUntil=0;actionId=nil;actionStage=nil end
- local e,ped=events[id],peds[id]
- if e and ped then CreateThread(function()react(ped,e)end)end
 end)
-RegisterNetEvent(E..'progress',function(label,seconds,id,resists)
+RegisterNetEvent(E..'progress',function(label,seconds,id)
  if source~=65535 then return end
  progressUntil=GetGameTimer()+seconds*1000;actionId=id
- local e,ped=events[id],peds[id];actionStage=e and e.stage
- if e and ped and e.template=='fugitive' and DoesEntityExist(ped) then
-  if e.stage==1 and resists then
-   combat[id]=true
-   pcall(FreezeEntityPosition,ped,false);pcall(ClearPedTasks,ped)
-   pcall(SetBlockingOfNonTemporaryEvents,ped,false);pcall(SetEntityInvincible,ped,false);pcall(SetEntityCanBeDamaged,ped,true)
-   pcall(SetPedFleeAttributes,ped,0,false);pcall(SetPedCombatAttributes,ped,5,true);pcall(SetPedCombatAttributes,ped,46,true)
-   local ok,err=pcall(TaskCombatPed,ped,PlayerPedId(),0,16)
-   if not ok then print('[frontier_events] Fugitive combat native: '..tostring(err))end
-   notice('Suspect is resisting! Stay near the incident and defend yourself until he gives up.')
-  elseif e.stage==1 then
-   notice('Suspect is surrendering.')
-  else
-   CreateThread(function()
-    pcall(TaskTurnPedToFaceEntity,PlayerPedId(),ped,500);Wait(350)
-    playAnim(PlayerPedId(),'script_re@mech_patdown','loot_success_attacker',1800,48)
-   end)
-   notice('Applying handcuffs.')
-  end
- else notice(label..' — remain nearby for '..seconds..' seconds')end
+ local e=events[id];actionStage=e and e.stage
+ notice(label..' — remain nearby for '..seconds..' seconds')
 end)
+F.init({ground=ground,notice=notice,anim=playAnim})
 RegisterCommand('events',function()refresh('list')end,false)
 RegisterCommand('eventwaypoint',function(_,args)refresh('mark',table.concat(args,' '):lower())end,false)
 RegisterCommand('cleareventroute',function()clearRoute();notice('Event route cleared.')end,false)
@@ -206,17 +163,14 @@ CreateThread(function()
   if LocalPlayer.state.IsInSession then
    local pos=GetEntityCoords(PlayerPedId())
    for id,e in pairs(events)do
-    if horizontal(pos,e.point)<=C.stream^2 then
-     if e.template=='fugitive' and peds[id] and DoesEntityExist(peds[id]) and IsEntityDead(peds[id]) and e.claimed and not deadReported[id] then
-      deadReported[id]=true;TriggerServerEvent(E..'suspectDead',id);notice('Suspect is dead. Live arrest failed.')
-     end
+    if e.template~='fugitive' and horizontal(pos,e.point)<=C.stream^2 then
      if not peds[id] or not DoesEntityExist(peds[id]) then
       local ok,err=pcall(spawn,id,e)
       if not ok then print('[frontier_events] Contact spawn: '..tostring(err));if not spawnWarnings[id] then spawnWarnings[id]=true;notice('Contact spawn error; see F8 console.')end end
      end
     elseif peds[id] or attempts[id] then remove(id)end
    end
-  else for id in pairs(peds)do remove(id)end;clearRoute();events={}end
+  else for id in pairs(peds)do remove(id)end;clearRoute();events={};F.update(events)end
   Wait(500)
  end
 end)
@@ -227,15 +181,14 @@ CreateThread(function()
    local pos=GetEntityCoords(PlayerPedId())
    for id,e in pairs(events)do
     local ped=peds[id]
-    if ped and DoesEntityExist(ped) and not IsEntityDead(ped) and not combat[id] then
+    if e.template~='fugitive' and ped and DoesEntityExist(ped) and not IsEntityDead(ped) then
      local q=GetEntityCoords(ped)
-     local reach=e.template=='fugitive' and e.stage==2 and C.fugitive.cuffReach or C.reach
-     local radius=e.template=='fugitive' and e.stage==2 and C.fugitive.encounterRadius or C.reach+3
-     if horizontal(pos,e.point)<=radius^2 and math.abs(pos.z-e.point.z)<=20 then
-      list[#list+1]={id='event_'..id,x=q.x,y=q.y,z=q.z,range=reach,label=e.step,detail=e.title,icon='person',priority=1,event='frontier_interaction:worldEvent',data={id=id}}
+     if horizontal(pos,e.point)<=(C.reach+3)^2 and math.abs(pos.z-e.point.z)<=20 then
+      list[#list+1]={id='event_'..id,x=q.x,y=q.y,z=q.z,range=C.reach,label=e.step,detail=e.title,icon='person',priority=1,event='frontier_interaction:worldEvent',data={id=id}}
      end
     end
    end
+   F.targets(list)
   end
   exports.frontier_interaction:Publish(list);Wait(200)
  end

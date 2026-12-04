@@ -18,13 +18,13 @@ FrontierEvents={
   annesburg={name='Annesburg outskirts',x=2885.0,y=1195.0,z=48.0},
   saintdenis={name='Saint Denis outskirts',x=2520.0,y=-1500.0,z=44.0}
  },
- fugitive={resistChance=65,resistSeconds=12,encounterRadius=30,cuffSeconds=3,cuffReach=3},
+ fugitive={model='A_M_M_VALTOWNFOLK_01',activationRadius=70,detectRadius=23,escapeRadius=140,fleeChance=55,fightChance=35,minChaseDistance=8,surrenderHealth=.65,surrenderReach=12,pressureMs=2500,cuffSeconds=3,cuffReach=3.5,officeReach=16},
  templates={
  {id='riding_accident',kind='medical',title='Injured rider',body='A rider needs field assistance.',steps={'Examine injured leg','Apply splint'},reward=450,duration=1200},
  {id='work_accident',kind='medical',title='Workplace injury',body='A worker needs emergency care.',steps={'Examine wound','Apply bandage'},reward=550,duration=1200},
  {id='sick_resident',kind='medical',title='Sick resident',body='A resident requests medical assistance.',steps={'Examine patient','Administer tonic'},reward=350,duration=1200},
  {id='disturbance',kind='law',title='Public disturbance',body='A witness requests a sheriff.',steps={'Interview witness','Resolve disturbance'},reward=450,duration=1200},
- {id='fugitive',kind='law',title='Wanted suspect',body='A suspect has been reported nearby.',steps={'Order suspect to surrender','Cuff surrendered suspect'},reward=700,duration=1200},
+ {id='fugitive',kind='law',title='Wanted suspect',body='A suspect has been reported nearby.',steps={'Locate and apprehend suspect','Cuff surrendered suspect','Escort to sheriff office'},reward=700,duration=1200},
  {id='robbery_report',kind='law',title='Robbery report',body='A witness reports a recent robbery.',steps={'Interview witness','Record incident'},reward=500,duration=1200},
  {id='contraband',kind='criminal',title='Contraband courier',body='A contact has a discreet delivery assignment.',steps={'Collect assignment','Deliver sealed parcel'},reward=650,duration=1500},
  {id='rival_contact',kind='criminal',title='Rival gang intelligence',body='A contact offers information about a rival gang.',steps={'Collect sealed intelligence','Deliver intelligence'},reward=550,duration=1500},

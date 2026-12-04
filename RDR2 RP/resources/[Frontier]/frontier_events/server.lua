@@ -1,4 +1,4 @@
-local C=FrontierEvents
+local C,F=FrontierEvents,FrontierFugitiveServer
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
 local core,eco,inv=exports.frontier_core,exports.frontier_economy,exports.frontier_inventory
 local E='frontier_events:'
@@ -29,9 +29,6 @@ local function physical(t)return t.steps~=nil end
 local function scene(e)
  local town=tonumber(e.step)==2 and e.destination~='' and e.destination or e.town
  return C.scenes[town] or C.towns[town]
-end
-local function resisting(e)
- return e.template=='fugitive' and (tonumber(e.id:sub(1,4),16) or 0)%100<C.fugitive.resistChance
 end
 local dispatchRegistered={}
 local function dispatchEvent(e,close)
@@ -64,8 +61,8 @@ local function sendList(src,request)
     if roles[t.kind]==nil then roles[t.kind]=eligible(src,t.kind) end
     if roles[t.kind] then
      local step=tonumber(e.step) or 1
-     local point=scene(e)
-     if point and t.steps[step] then list[#list+1]={id=id,title=t.title,body=t.body,kind=t.kind,template=t.id,stage=step,step=t.steps[step],point=point,claimed=e.actor~='',resists=resisting(e),expires=e.expires}end
+     local point=t.id=='fugitive' and F.point(e) or scene(e)
+     if point and t.steps[step] then list[#list+1]={id=id,title=t.title,body=t.body,kind=t.kind,template=t.id,stage=step,step=t.steps[step],point=point,claimed=e.actor~='',expires=e.expires}end
     end
    end
   end
@@ -143,6 +140,30 @@ local function recover()
   if ok then U("UPDATE frontier_world_events SET state='done' WHERE id=? AND state='paying'",{e.id})else print('[frontier_events] Reward pending '..e.id..': '..tostring(why))end
  end
 end
+F.init({
+ active=function(id)return active[id]end, scene=scene, cid=cid, eligible=eligible, claim=claim, notice=notify, publish=publish, lock=locked,
+ cuffs=function(src)return serviceCheck('frontier_sheriff','HasEventCuffs',src)end,
+ armed=function(src)return serviceCheck('frontier_inventory','HasIntimidationWeapon',src)end,
+ office=function(e)
+  local ok,p=pcall(function()return exports.frontier_sheriff:GetEventOffice(e.town)end)
+  return ok and p or nil
+ end,
+ advance=function(e,step)
+  if U("UPDATE frontier_world_events SET step=? WHERE id=? AND state='open' AND step=?",{step,e.id,e.step})~=1 then return false end
+  e.step=step;return true
+ end,
+ fail=function(e)
+  if U("UPDATE frontier_world_events SET state='failed' WHERE id=? AND actor=? AND state='open'",{e.id,e.actor})~=1 then return false end
+  active[e.id]=nil;dispatchEvent(e,true);return true
+ end,
+ complete=function(src,e)
+  local ok,a=eco:GetCharacterAccounts(src)
+  if not ok or type(a)~='table' or a.characterId~=e.actor or not a.cash then notify(src,'Reward account unavailable. Retry handover.');return false end
+  local t=templates[e.template]
+  if U("UPDATE frontier_world_events SET state='paying',account_id=?,reward=? WHERE id=? AND state='open' AND actor=? AND step=3",{a.cash.id,t.reward,e.id,e.actor})~=1 then notify(src,'Handover could not be saved. Retry.');return false end
+  active[e.id]=nil;dispatchEvent(e,true);recover();notify(src,'Prisoner delivered. Reward submitted: $'..string.format('%.2f',t.reward/100));return true
+ end
+})
 RegisterNetEvent(E..'refresh',function(request)
  local src=source
  if type(request)~='number' or request%1~=0 or request<1 or request>2147483646 then return end
@@ -157,28 +178,21 @@ RegisterNetEvent(E..'begin',function(id)
   if type(id)~='string' or not active[id] or work[src] then return end
   local e=active[id];local t=templates[e.template];local who=cid(src)
   if not physical(t) or e.expires<=os.time() or not eligible(src,t.kind) or (e.actor~='' and e.actor~=who) then return end
+  if t.id=='fugitive' then F.begin(src,e);return end
   local point=scene(e)
-  local radius=t.id=='fugitive' and e.step==2 and C.fugitive.encounterRadius or C.reach+3
-  if not near(src,point,radius) then notify(src,'Approach the incident location.');return end
+  if not near(src,point,C.reach+3) then notify(src,'Approach the incident location.');return end
   local claimed,why=claim(src,e)
   if not claimed then notify(src,why);return end
   local seconds=8
-  if t.id=='fugitive' then
-   if e.step==1 then seconds=resisting(e) and C.fugitive.resistSeconds or 2
-   else
-    if not serviceCheck('frontier_sheriff','HasEventCuffs',src) then notify(src,'Department handcuffs required.');return end
-    seconds=C.fugitive.cuffSeconds
-   end
-  end
   work[src]={id=id,actor=who,step=e.step,ends=GetGameTimer()+seconds*1000}
-  TriggerClientEvent(E..'progress',src,t.steps[e.step],seconds,id,resisting(e));publish()
+  TriggerClientEvent(E..'progress',src,t.steps[e.step],seconds,id,false);publish()
  end)
 end)
 local function finishWork(src,w)
  local e=active[w.id];local t=e and templates[e.template]
  if not e or e.expires<=os.time() or cid(src)~=w.actor or e.actor~=w.actor or e.step~=w.step or not eligible(src,t.kind) then work[src]=nil;notify(src,'Event interrupted: assignment expired or duty/medical status changed.');TriggerClientEvent(E..'interrupted',src,w.id);return end
  local point=scene(e)
- local radius=t.id=='fugitive' and C.fugitive.encounterRadius or C.reach+3
+ local radius=C.reach+3
  if not near(src,point,radius) then work[src]=nil;notify(src,'Event interrupted: moved away from the incident.');TriggerClientEvent(E..'interrupted',src,w.id);return end
  if GetGameTimer()<w.ends then return end
  if t.kind=='medical' then
@@ -192,23 +206,12 @@ local function finishWork(src,w)
  if e.step<#t.steps then
   if U("UPDATE frontier_world_events SET step=step+1 WHERE id=? AND state='open' AND step=?",{e.id,e.step})==1 then e.step=e.step+1;notify(src,'Objective complete. Continue: '..t.steps[e.step])end
  else
-  if t.id=='fugitive' and not serviceCheck('frontier_sheriff','HasEventCuffs',src) then work[src]=nil;notify(src,'Department handcuffs required.');TriggerClientEvent(E..'interrupted',src,w.id);return end
   local ok,a=eco:GetCharacterAccounts(src)
   if not ok or type(a)~='table' or a.characterId~=w.actor or not a.cash then work[src]=nil;notify(src,'Could not access reward account: '..tostring(ok and 'character changed' or a));TriggerClientEvent(E..'interrupted',src,w.id);return end
   if U("UPDATE frontier_world_events SET state='paying',account_id=?,reward=? WHERE id=? AND state='open' AND actor=? AND step=?",{a.cash.id,t.reward,e.id,w.actor,e.step})==1 then active[e.id]=nil;dispatchEvent(e,true);recover();notify(src,'Event complete. Reward submitted: $'..string.format('%.2f',t.reward/100))else notify(src,'Could not save event completion. Try again.')end
  end
  work[src]=nil;publish()
 end
--- A client-local casualty report may only fail its own active incident, never pay a reward.
-RegisterNetEvent(E..'suspectDead',function(id)
- local src=source;locked(function()
-  local e=type(id)=='string' and active[id];local who=cid(src)
-  if not e or e.template~='fugitive' or not who or e.actor~=who or not near(src,scene(e),C.fugitive.encounterRadius+10) then return end
-  if U("UPDATE frontier_world_events SET state='failed' WHERE id=? AND actor=? AND state='open'",{id,who})==1 then
-   work[src]=nil;active[id]=nil;dispatchEvent(e,true);notify(src,'Suspect died. Arrest failed; no reward.');publish()
-  end
- end)
-end)
 RegisterCommand('eventspawn',function(src,args)
  if src~=0 then local allowed=IsPlayerAceAllowed(src,'frontier.events.admin');if allowed~=true and allowed~=1 then return end end
  local t=templates[args[1] or ''];if not t then if src>0 then notify(src,'Usage: /eventspawn template_id')else print('Usage: eventspawn template_id')end;return end
@@ -237,6 +240,8 @@ AddEventHandler('frontier:playerUnloaded',function(p)if p then work[p.source]=ni
 AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName() then GlobalState.frontierEventMarket={} end end)
 MySQL.ready(function()
  Q([[CREATE TABLE IF NOT EXISTS frontier_world_events (id CHAR(32) PRIMARY KEY,template VARCHAR(32) NOT NULL,town VARCHAR(24) NOT NULL,destination VARCHAR(24) NOT NULL DEFAULT '',actor VARCHAR(64) NOT NULL DEFAULT '',step INT NOT NULL DEFAULT 1,expires BIGINT UNSIGNED NOT NULL,announced TINYINT NOT NULL DEFAULT 0,state VARCHAR(16) NOT NULL DEFAULT 'open',account_id BIGINT UNSIGNED NOT NULL DEFAULT 0,reward INT NOT NULL DEFAULT 0,KEY event_state(state,expires)) ENGINE=InnoDB]])
+ -- An interrupted escort resumes at surrender rather than pretending the NPC survived a restart.
+ U("UPDATE frontier_world_events SET step=2 WHERE state='open' AND template='fugitive' AND step=3")
  for _,e in ipairs(Q("SELECT * FROM frontier_world_events WHERE state='open' AND expires>?",{os.time()}))do if templates[e.template] and C.towns[e.town] then e.step=tonumber(e.step);e.expires=tonumber(e.expires);active[e.id]=e end end
  for k,v in pairs(C.intervals)do nextAt[k]=os.time()+math.random(v[1],v[2])end
  local registered,why
@@ -251,7 +256,7 @@ MySQL.ready(function()
   end
   recover();publish()
  end)
- CreateThread(function()while true do Wait(1000);locked(function()for src,w in pairs(work)do finishWork(src,w)end end)end end)
+ CreateThread(function()while true do Wait(1000);locked(function()for src,w in pairs(work)do finishWork(src,w)end;F.tick()end)end end)
  while true do
   Wait(C.checkSeconds*1000);locked(function()
    local now=os.time()

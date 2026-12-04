@@ -1204,7 +1204,7 @@ local function activeRow(src,id,e,b,slot)
 end
 -- Underworld uses the existing checked-out firearm session, never a client-provided weapon hash.
 exports('HasIntimidationWeapon',function(src)
- if GetInvokingResource()~='frontier_outlaw' then return false end
+ local caller=GetInvokingResource();if caller~='frontier_outlaw' and caller~='frontier_events' then return false end
  local s=Inventory.WeaponSessions[src]
  return s~=nil and not s.releasing and lease(src,s.token)==s and WR.models[s.item]~=nil
 end)

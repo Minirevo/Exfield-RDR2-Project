@@ -323,6 +323,11 @@ RegisterNetEvent(E..'report',function(description)local src=source;run(src,funct
  local who=check(cid(src),'Character required');check(not reportAt[who] or os.time()-reportAt[who]>=120,'Wait before another report')
  dispatch('civilian',description,pos(src),who);reportAt[who]=os.time();notify(src,'Report submitted')
 end)end)
+exports('GetEventOffice',function(town)
+ if GetInvokingResource()~='frontier_events' then return nil end
+ local p=type(town)=='string' and C.stations[town]
+ return p and {name=p.name,x=p.x,y=p.y,z=p.z} or nil
+end)
 exports('HasEventCuffs',function(src)
  if GetInvokingResource()~='frontier_events' then return false end
  local d=officer(src);if not d or not capable(src) then return false end
