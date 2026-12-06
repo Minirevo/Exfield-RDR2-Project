@@ -1,0 +1,46 @@
+name: Frontier clean database install
+on:
+  push:
+    paths:
+      - 'deployment/**'
+      - '.github/workflows/frontier-clean-database.yml'
+  workflow_dispatch:
+jobs:
+  fresh-schema:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['10.4.32', '10.11']
+    services:
+      mariadb:
+        image: mariadb:${{ matrix.version }}
+        env:
+          MYSQL_ROOT_PASSWORD: frontier_ci_only
+          MYSQL_DATABASE: frontier_clean_ci
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -pfrontier_ci_only"
+          --health-interval=5s --health-timeout=5s --health-retries=25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import exactly the published SQL into an empty database
+        env:
+          DB_CONTAINER: ${{ job.services.mariadb.id }}
+        run: |
+          set -euo pipefail
+          docker exec -i -e MYSQL_PWD=frontier_ci_only "$DB_CONTAINER" mariadb -uroot frontier_clean_ci < deployment/Frontier_Clean_Install.sql
+          docker exec -i -e MYSQL_PWD=frontier_ci_only "$DB_CONTAINER" mariadb -uroot -N frontier_clean_ci <<'SQL'
+          SELECT COUNT(*) AS player_count FROM characters;
+          SELECT COUNT(*) AS frontier_character_count FROM frontier_character_identities;
+          SELECT COUNT(*) AS character_accounts FROM frontier_economy_accounts WHERE owner_type='character';
+          SELECT COUNT(*) AS event_count FROM frontier_world_events;
+          SELECT COUNT(*) AS procedures FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE();
+          SQL
+          if docker exec -i -e MYSQL_PWD=frontier_ci_only "$DB_CONTAINER" mariadb -uroot frontier_clean_ci < deployment/Frontier_Clean_Install.sql; then
+            echo "ERROR: nonempty database accepted" >&2
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Frontier-Clean-Install-MariaDB-${{ matrix.version }}
+          path: deployment/Frontier_Clean_Install.sql
