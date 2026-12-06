@@ -4,7 +4,7 @@ rdr3_warning 'I acknowledge that this is a prerelease build of RedM, and I am aw
 lua54 'yes'
 name 'frontier_market'
 description 'Economy V4 independent NPC stock'
-version '4.0.0'
+version '5.0.0'
 server_scripts {'@oxmysql/lib/MySQL.lua', '@frontier_lib/server/state.lua','@frontier_inventory/weapons.lua','config.lua','catalog_v3.lua','rules.lua','funding_rules.lua','clock.lua','funding.lua','retail_rules.lua','retail.lua','supply_rules.lua','supply.lua','exchange_rules.lua','exchange.lua','commercial.lua','specialty_rules.lua','specialty.lua','v3_rules.lua','v3.lua','simple.lua','server.lua'}
 dependencies {'oxmysql','frontier_economy','frontier_trade','frontier_inventory','frontier_production','frontier_gathering','frontier_farming'}
 

@@ -32,7 +32,7 @@ local function init()
  end
  assert(MySQL.transaction.await(statements),'Merchant registry initialization failed')
  MarketSimple.initialize();current=MarketSimple.snapshot();ready=true
- print('[frontier_market] Ready - Economy V4 independent stock') 
+ print('[frontier_market] Ready - session-only NPC stock (state-first)') 
 end
 local function signals()
  local requests=Q([[SELECT market_id,item_id,SUM(quantity-settled_quantity) AS amount

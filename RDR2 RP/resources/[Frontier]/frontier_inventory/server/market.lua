@@ -71,14 +71,22 @@ exports('MarketDeliverRetail',function(order)
  local known,replay=Inventory.Replay(key,actor,fp);if not known then return false,replay end
  if replay then return true,key end
  local stock,player
- ok,stock=box(o.merchant);if not ok then return false,stock end
  if o.payer_type=='character' then
   if not o.payer_id:match('^f_[a-f0-9]+$') then return false,'forbidden' end
+  local paid,receipt=Inventory.Db('scalar',[[SELECT id FROM frontier_economy_operations WHERE actor='market:commerce' AND request_key=? AND completed=1]],{'market:retail:'..order..':pay'})
+  if not paid or not receipt then return false,'missing_payment' end
   ok,player=Inventory.Load('p_'..o.payer_id);if not ok then return false,player end
- elseif o.payer_type~='market_population' then return false,'forbidden' end
+ elseif o.payer_type=='market_population' then
+  -- Pre-cutover NPC orders may finish from their legacy physical stock.
+  ok,stock=box(o.merchant);if not ok then return false,stock end
+ else return false,'forbidden' end
  local lines=json.decode(o.lines);if type(lines)~='table' or #lines<1 or #lines>20 then return false,'invalid_request' end
  for _,line in ipairs(lines) do
   if not id(line.id) or not Inventory.Int(line.quantity,100) then return false,'invalid_request' end
+  if player then
+   local d=Inventory.items[line.id];if not d or not d.stackable or not d.store or not d.transfer then return false,'invalid_item' end
+   local placed,e=Inventory.Place(player,{item=line.id,quantity=line.quantity,metadata=d.metadata});if not placed then return false,e end
+  else
   local left=line.quantity
   for slot=1,stock.slot_limit do
    local s=stock.slots[slot]
@@ -90,8 +98,9 @@ exports('MarketDeliverRetail',function(order)
    end
   end
   if left>0 then return false,'insufficient_stock' end
+  end
  end
- if player then return Inventory.Commit(key,actor,fp,stock,player) end
+ if player then return Inventory.Commit(key,actor,fp,player) end
  return Inventory.Commit(key,actor,fp,stock)
 end)
 
@@ -108,27 +117,23 @@ exports('MarketRetailSale',function(order,merchant,caps)
  if o.state~='take' then return false,'missing_receipt' end
  local lines=json.decode(o.lines)
  if type(lines)~='table' or #lines<1 or #lines>20 then return false,'invalid_request' end
- local b,player;ok,b=box(merchant);if not ok then return false,b end
- ok,player=Inventory.Load('p_'..o.character_id);if not ok then return false,player end
+ local player;ok,player=Inventory.Load('p_'..o.character_id);if not ok then return false,player end
  local seen={}
  for _,l in ipairs(lines)do
   local cap=caps[l.id];local d=Inventory.items[l.id]
   if l.marketSale~=true or seen[l.id] or not Inventory.Int(l.quantity,100) or not Inventory.Int(cap,1000) or not d or not d.stackable or not d.transfer or not d.store then return false,'invalid_request' end
   seen[l.id]=true
-  local n=0;for _,s in pairs(b.slots)do if s.item==l.id then n=n+s.quantity end end
-  if n+l.quantity>cap then return false,'capacity' end
   local left=l.quantity
   for slot=1,player.slot_limit do
    local s=player.slots[slot]
    if s and s.item==l.id and s.metadata==d.metadata and not Inventory.IsDepartmentSupply(s) then
     local count=math.min(left,s.quantity);local taken,v=Inventory.Take(player,slot,count);if not taken then return false,v end
-    local placed,why=Inventory.Place(b,v);if not placed then return false,why end
     left=left-count;if left==0 then break end
    end
   end
   if left>0 then return false,'insufficient_stock' end
  end
- return Inventory.Commit(key,actor,fp,b,player)
+ return Inventory.Commit(key,actor,fp,player)
 end)
 
 -- Production converts inputs and output in the same atomic inventory revision.
@@ -261,23 +266,9 @@ exports('MarketExchangeGoods',function(order)
   return Inventory.Change({key=key,actor=actor,fingerprint=fp},player,false,r.item_id,n)
  end
  if r.direction~='buy' then return false,'invalid_request' end
- local src;ok,src=box(r.merchant);if not ok then return false,src end
- local count=0;for _,s in pairs(src.slots) do if s.item==r.item_id and not Inventory.IsDepartmentSupply(s) then count=count+s.quantity end end
- local known,pending=Inventory.Db('scalar',[[SELECT COALESCE(SUM(s.quantity),0) FROM frontier_market_supply s
-  JOIN frontier_trade_deliveries d ON d.id=s.delivery_id WHERE s.supplier=? AND s.item_id=? AND d.state='stock']],{r.merchant,r.item_id})
- if not known then return false,pending end
- if count-n<reserve+tonumber(pending or 0) then return false,'insufficient_stock' end
- local left=n
- for slot=1,src.slot_limit do
-  local s=src.slots[slot]
-  if s and s.item==r.item_id and not Inventory.IsDepartmentSupply(s) then
-   local chunk=math.min(left,s.quantity);local taken,v=Inventory.Take(src,slot,chunk);if not taken then return false,v end
-   local placed,e=Inventory.Place(player,v);if not placed then return false,e end
-   left=left-chunk;if left==0 then break end
-  end
- end
- if left>0 then return false,'insufficient_stock' end
- return Inventory.Commit(key,actor,fp,src,player)
+ -- NPC wholesale stock is virtual; only the real recipient's inventory
+ -- is persisted. Reuse the same durable key/fingerprint as legacy orders.
+ return Inventory.Change({key=key,actor=actor,fingerprint=fp},player,true,r.item_id,n)
 end)
 
 exports('MarketFreightMove',function(id,phase)

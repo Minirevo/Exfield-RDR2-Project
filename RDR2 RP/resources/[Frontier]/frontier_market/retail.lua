@@ -1,6 +1,7 @@
 local C,R=MarketConfig,MarketRetailRules
 local I,E,T=exports.frontier_inventory,exports.frontier_economy,exports.frontier_trade
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
+local Scan=FrontierState and FrontierState.scan or Q
 local busy,ready=false,false
 local snapshot,issue,lastCycle,nextPoll,nextRead,nextReview,nextFreight,nextRecovery
 local P=C.performance
@@ -15,6 +16,7 @@ local function wallet(typ,id)
  return {id=tonumber(r.id),balance=tonumber(r.balance_minor)}
 end
 local function stock(m)
+ if MarketSimple then return MarketSimple.stock(m) end
  local ok,data=I:MarketStock(m);need(ok,data);return data
 end
 local function policy(site,p,item,d)
@@ -148,6 +150,7 @@ local function advanceInner(id)
  for _=1,5 do
   local o=S('SELECT * FROM frontier_market_retail WHERE id=?',{id})
   if not o or o.state=='done' or o.state=='failed' then return o end
+  if o.payer_type=='character' then need(MarketSimple.reserve('retail:'..id,o.merchant,json.decode(o.lines),true),'Invalid saved basket') end
   if o.state=='goods' then
    local ok,e=I:MarketDeliverRetail(id)
    if ok then transition(id,'goods','settle')
@@ -171,6 +174,7 @@ local function advance(id)
  local ok,result=pcall(advanceInner,id)
  advancing[id]=nil
  if not ok then error(result,0) end
+ if result and result.payer_type=='character' then MarketSimple.resolve('retail:'..id,result.state) end
  return result
 end
 local function create(id,cycle,site,p,typ,owner,w,merchant,lines,amount)
@@ -195,6 +199,7 @@ local function processPlayer(id)
  local w=wallet('character',o.character_id);local m=wallet('market_merchant',p.merchant)
  if not w or not m then return {state='pay',issue='Wallet unavailable'} end
  if w.id~=tonumber(o.account) then return {state='failed',issue='Cash account mismatch'} end
+ if not MarketSimple.reserve('retail:'..id,p.merchant,lines,false) then return {state='failed',issue='Insufficient shop stock'} end
  return create(id,nil,o.shop,p,'character',o.character_id,w,m,lines,amount)
 end
 exports('ProcessPlayerRetail',function(id)
@@ -218,10 +223,12 @@ exports('GetRetailCatalog',function(site)
 end)
 exports('ProcessPlayerSale',function(order)
  if GetInvokingResource()~='frontier_shops' or not ready then return false,'forbidden' end
- local o=S("SELECT shop,mode FROM frontier_shops_orders WHERE id=?",{order})
+ local o=S("SELECT shop,mode,lines FROM frontier_shops_orders WHERE id=?",{order})
  local p=o and o.mode=='sell' and C.pilot[o.shop];if not p then return false,'invalid_request' end
  local caps={};for item in pairs(p.items)do caps[item]=MarketSimple.capacity(p.merchant,item) end
- return I:MarketRetailSale(order,p.merchant,caps)
+ local ok,why=I:MarketRetailSale(order,p.merchant,caps)
+ if ok then MarketSimple.sale('sale:'..order,p.merchant,json.decode(o.lines)) end
+ return ok,why
 end)
 local function consume(cycle,site,p,item,d)
  local key=cycle..':'..site..':'..item
@@ -270,20 +277,15 @@ end
 local recoveryCursor=''
 local freightCursor=0
 local function recover()
- local rows=Q([[SELECT id FROM frontier_market_retail WHERE state IN ('pay','goods','settle','refund') ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch})
+ local rows=Scan([[SELECT id FROM frontier_market_retail WHERE state IN ('pay','goods','settle','refund') ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch})
  need(rows,'Retail recovery unavailable')
  local started=GetGameTimer()
  for _,o in ipairs(rows) do recoveryCursor=o.id;advance(o.id);if GetGameTimer()-started>=P.backgroundBudgetMs then break end;Wait(0) end
 end
 local function freight()
- local merchants={}
- for _,p in pairs(C.pilot) do merchants[#merchants+1]=p.merchant end
- for id in pairs(C.supply.producers) do merchants[#merchants+1]=id end
- table.sort(merchants)
- if #merchants==0 then return end
- freightCursor=freightCursor%#merchants+1
- local id=merchants[freightCursor]
- need(MarketCommercial.planFreight(id),'Delivery queue processing unavailable')
+ -- The queue itself tells us which merchant has an actual delivery. No
+ -- catalogue-wide scan and no creation of new NPC freight contracts.
+ need(MarketCommercial.drainFreight(),'Legacy delivery recovery unavailable')
 end
 local function simulate(cycle)
  local tasks={}
@@ -330,8 +332,7 @@ local function read()
  JOIN frontier_trade_deliveries d ON d.contract_id=c.id
  WHERE d.state IN ('stock','payment') OR (d.state='complete' AND d.claimed_at IS NULL)
  GROUP BY p.merchant,p.item_id]]),'Incoming deliveries unavailable'))do deliveries[priceKey(r.merchant,r.item_id)]=r end
- for _,r in ipairs(need(Q([[SELECT m.id AS merchant,q.item_id,q.quantity-q.reserved AS quantity
- FROM frontier_market_merchants m JOIN frontier_stock_quantities q ON q.container_id=CONVERT(CONCAT('mkt_',m.id) USING ascii) COLLATE ascii_bin WHERE m.enabled=1]]),'Retail stock unavailable'))do allStock[r.merchant]=allStock[r.merchant] or {};allStock[r.merchant][r.item_id]=tonumber(r.quantity) or 0 end
+ for id in pairs(C.merchants)do allStock[id]=MarketSimple.stock(id) end
  for id,p in pairs(C.supply.producers) do
   for item,d in pairs(p.inputs) do
    local current=priceFor(id,item,d)
@@ -345,7 +346,8 @@ local function read()
    local k=priceKey(p.merchant,item);local a,b=requests[k] or {},deliveries[k] or {}
    local incoming,open,committed=(tonumber(a.ordered) or 0)+(tonumber(b.unclaimed) or 0),tonumber(a.open_orders) or 0,tonumber(b.committed) or 0
    local current=priceFor(p.merchant,item,d)
-   local intensity,planned,phase=R.demandProfile(current.cycle,C.merchants[p.merchant].region,demand,C.demandPattern)
+   local intensity,planned,phase=1,demand,0
+   target=MarketSimple.capacity(p.merchant,item) or target;minimum=math.floor(target/4)
    v.items[item]={name=C.products[item].name,stock=counts[item] or 0,target=target,minimum=minimum,price=priceFor(p.merchant,item,d).retail,wholesale=priceFor(p.merchant,item,d).wholesale,priceBase=d.retail,wholesaleBase=d.wholesale,importCap=priceFor(p.merchant,item,d).cap,incoming=incoming,openOrders=open,demand=demand,committed=committed,demandFactor=intensity,plannedDemand=planned,demandHour=phase/4,urgent=R.urgentNeed(counts[item] or 0,committed,demand,C.stockPolicy)>0}
   end
   out.shops[site]=v
@@ -388,7 +390,7 @@ function MarketRetail.step(cycle,admin)
   -- Read-only statistics must not hold the player checkout lock.
   if admin and (not nextRead or now>=nextRead) then
    snapshot=read();nextRead=os.time()+P.adminOverviewSeconds
-   recordTrend(lastCycle,snapshot)
+   -- Detailed simulated history is retired.
   end
  end)
  nextPoll=os.time()+(ok and 2 or P.recoverySeconds)

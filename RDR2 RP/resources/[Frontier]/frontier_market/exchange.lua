@@ -2,12 +2,13 @@
 local C,R=MarketConfig,MarketExchangeRules
 local I,E,B=exports.frontier_inventory,exports.frontier_economy,exports.frontier_business
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
+local Scan=FrontierState and FrontierState.scan or Q
 local busy=false;local lastCycle;local view;local nextRead,nextRecover=0,0;local issue
 local P=C.performance
 local openUntil=0
 local function need(ok,msg)if not ok then error(tostring(msg),0) end;return ok end
 local function uuid()return need(V('SELECT LOWER(UUID())'),'UUID unavailable') end
-local function stock(id)local ok,v=I:MarketStock(id);need(ok,v);return v end
+local function stock(id)if MarketSimple then return MarketSimple.stock(id) end;local ok,v=I:MarketStock(id);need(ok,v);return v end
 local function sources()
  local out={}
  for id,p in pairs(C.primary) do out[id]={point=p.point,items=p.items} end
@@ -23,7 +24,7 @@ local function reserved(id,item)
 end
 MarketExchange={}
 function MarketExchange.available(id,item)
- return R.available(stock(id)[item] or 0,reserved(id,item),0)
+ return stock(id)[item] or 0
 end
 local function eventFactor(id,item,key)
  if GetResourceState('frontier_events')~='started' then return 1 end
@@ -52,7 +53,7 @@ local skip={stock_cap=true,slots=true,weight=true,invalid_item=true}
 local sourceCursor=''
 local function recoverSources()
  local started=GetGameTimer()
- local rows=need(Q("SELECT id FROM frontier_market_source_runs WHERE state='pending' ORDER BY (id<=?),id LIMIT ?",{sourceCursor,P.sourceRecoveryBatch}),'Source journal unavailable')
+ local rows=need(Scan("SELECT id FROM frontier_market_source_runs WHERE state='pending' ORDER BY (id<=?),id LIMIT ?",{sourceCursor,P.sourceRecoveryBatch}),'Source journal unavailable')
  for _,r in ipairs(rows) do
   sourceCursor=r.id
   local ok,e=I:MarketSourceRun(r.id)
@@ -95,7 +96,11 @@ local definite={insufficient_stock=true,quantity=true,slots=true,weight=true,inv
 local function advance(id)
  for _=1,4 do
   local o=S('SELECT * FROM frontier_market_exchange_orders WHERE id=?',{id})
-  if not o or o.state=='done' or o.state=='failed' then return o end
+  if not o or o.state=='done' or o.state=='failed' then
+   if o and o.direction=='buy' then MarketSimple.resolve('exchange:'..id,o.state) end
+   return o
+  end
+  if o.direction=='buy' then need(MarketSimple.reserve('exchange:'..id,o.merchant,{{id=o.item_id,quantity=tonumber(o.quantity)}},true),'Invalid saved exchange') end
   local ok,e;local nextState
   if o.state=='goods' then
    ok,e=I:MarketExchangeGoods(id)
@@ -109,30 +114,24 @@ local function advance(id)
   local receipt=ok and type(e)=='table' and e.operationId or ''
   U([[UPDATE frontier_market_exchange_orders SET state=?,issue=?,receipt=COALESCE(NULLIF(?,''),receipt) WHERE id=? AND state=?]],{nextState,ok and (o.issue or '') or tostring(e),receipt,id,o.state})
  end
- return S('SELECT * FROM frontier_market_exchange_orders WHERE id=?',{id})
+ local o=S('SELECT * FROM frontier_market_exchange_orders WHERE id=?',{id})
+ if o and o.direction=='buy' then MarketSimple.resolve('exchange:'..id,o.state) end
+ return o
 end
 local function recoverOrders()
- for _,o in ipairs(need(Q("SELECT id FROM frontier_market_exchange_orders WHERE state IN ('pay','goods','settle','refund') ORDER BY created_at LIMIT "..P.recoveryBatch),'Exchange recovery unavailable')) do
+ for _,o in ipairs(need(Scan("SELECT id FROM frontier_market_exchange_orders WHERE state IN ('pay','goods','settle','refund') ORDER BY created_at LIMIT "..P.recoveryBatch),'Exchange recovery unavailable')) do
   local ok,e=pcall(advance,o.id);if not ok then print('[frontier_market/exchange] '..tostring(e)) end
  end
 end
 local function read()
  local out={offers={},requests={},products=C.products,asOf=os.time()}
  local allStock,quotes={},{}
- for _,r in ipairs(need(Q([[SELECT m.id AS merchant,q.item_id,q.quantity-q.reserved AS quantity
- FROM frontier_market_merchants m JOIN frontier_stock_quantities q ON q.container_id=CONVERT(CONCAT('mkt_',m.id) USING ascii) COLLATE ascii_bin WHERE m.enabled=1]]),'Wholesale stock unavailable'))do
-  allStock[r.merchant]=allStock[r.merchant] or {};allStock[r.merchant][r.item_id]=tonumber(r.quantity) or 0
- end
- -- V4 prices are derived directly from each merchant's independent stock.
- local pending={}
- for _,r in ipairs(need(Q([[SELECT s.supplier,s.item_id,SUM(s.quantity) AS n FROM frontier_market_supply s JOIN frontier_trade_deliveries d ON d.id=s.delivery_id WHERE d.state='stock' GROUP BY s.supplier,s.item_id]]),'Pending supply unavailable')) do
-  pending[r.supplier..':'..r.item_id]=tonumber(r.n)
- end
+ for id in pairs(sources())do allStock[id]=stock(id)end
  for id,p in pairs(sources()) do
   local counts=allStock[id] or {}
   for item,d in pairs(p.items) do
    local count=counts[item] or 0
-   local n=R.available(count,pending[id..':'..item] or 0,d.reserve or 0)
+   local n=count
    local base={merchant=id,name=C.merchants[id].name,region=C.merchants[id].region,item=item,point=p.point}
    out.offers[#out.offers+1]={merchant=base.merchant,name=base.name,region=base.region,item=item,point=base.point,kind='buy',price=price(id,item,d,count,quotes),quantity=n}
    if id==C.harbour.id and d.bid then out.offers[#out.offers+1]={merchant=id,name=base.name,region=base.region,item=item,point=p.point,kind='export',price=exportBid(id,item,d)} end
@@ -155,7 +154,7 @@ end
 function MarketExchange.step(cycle)
  if busy then return end
  local now=os.time();local changed=cycle and cycle~=lastCycle
- local refresh=(not view or changed or now<openUntil) and now>=nextRead
+ local refresh=now<openUntil and now>=nextRead
  if not changed and now<nextRecover and not refresh then return end
  local ok,e=pcall(function()
   if now>=nextRecover then
@@ -177,7 +176,11 @@ function MarketExchange.step(cycle)
  if ok then issue=nil else if issue~=tostring(e) then print('[frontier_market/exchange] '..tostring(e)) end;issue=tostring(e);nextRead=os.time()+P.overviewSeconds;nextRecover=os.time()+P.recoverySeconds end
 end
 exports('ExchangeSnapshot',function(src)
- if GetInvokingResource()~='frontier_trade' or not view then return false,'unavailable' end
+ if GetInvokingResource()~='frontier_trade' then return false,'unavailable' end
+ if not view or os.time()>=nextRead then
+  local ok,v=pcall(read);if not ok then return false,'Exchange unavailable' end
+  view=v;nextRead=os.time()+P.overviewSeconds
+ end
  local who=exports.frontier_core:GetPlayerCharacterId(src);if not who then return false,'character_unavailable' end
  openUntil=os.time()+P.adminLeaseSeconds
  local result={offers=view.offers,requests=view.requests,products=view.products,asOf=view.asOf,issue=issue and 'Exchange update delayed' or (os.time()-view.asOf>P.overviewSeconds and 'Refreshing cached market data; reopen or refresh shortly' or nil)}
@@ -224,7 +227,7 @@ exports('ExchangeOrder',function(src,kind,merchant,item,qty,quote,wagonId,person
   local priceNow=kind=='buy' and price(merchant,item,d,n) or exportBid(merchant,item,d)
   need(quote==priceNow,'Price changed — refresh the exchange')
   local reserve=d.reserve or 0
-  if kind=='buy' then need(qty<=R.available(n,reserved(merchant,item),reserve),'Insufficient available wholesale stock') end
+  if kind=='buy' then need(qty<=n,'Insufficient available wholesale stock') end
   local bank=S([[SELECT id FROM frontier_economy_accounts WHERE id=? AND owner_id=? AND owner_type=? AND account_type='bank' AND currency='USD']],{account,owner,typ=='company' and 'business' or 'character'})
   need(bank,'Bank unavailable')
   local still,at=I:MarketExchangePosition(src);need(still and at.character==who and R.near(at,p.point,C.harbour.reach),'Location or character changed')
@@ -233,6 +236,7 @@ exports('ExchangeOrder',function(src,kind,merchant,item,qty,quote,wagonId,person
    local w=exports.frontier_logistics:AuthorizeMarketExchangeWagon(src,wagon,kind)
    need(w and w.ownerType==typ and w.ownerId==owner and w.account==account and R.near({x=w.point.x,y=w.point.y,z=w.point.z,bucket=0},p.point,C.harbour.reach),'Wagon no longer available')
   end
+  if kind=='buy' then need(MarketSimple.reserve('exchange:'..id,merchant,{{id=item,quantity=qty}},false),'Insufficient available wholesale stock') end
   need(U([[INSERT INTO frontier_market_exchange_orders(id,character_id,owner_type,owner_id,wagon_id,account_id,merchant,item_id,direction,quantity,unit_minor,amount,reserve_qty,state)
    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)]],{id,who,typ,owner,wagon,account,merchant,item,kind,qty,priceNow,qty*priceNow,reserve,kind=='buy' and 'pay' or 'goods'})==1,'Order not saved')
   local row=advance(id)
