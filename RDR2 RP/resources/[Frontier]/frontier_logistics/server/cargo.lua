@@ -96,7 +96,7 @@ end
 function L.loadTick()
  for src,a in pairs(L.loads) do
   local j=L.job(a.id)
-  if not j or j.state~='loading' or L.cid(src)~=a.actor then L.loads[src]=nil
+  if not j or j.state~='loading' or L.cid(src)~=a.actor then if j and j.state=='loading' then L.orphanLoads[a.id]=true end;L.loads[src]=nil
   else
    local d=json.decode(j.payload)
    local w=j.wagon_id~='' and L.wagon(j.wagon_id) or nil

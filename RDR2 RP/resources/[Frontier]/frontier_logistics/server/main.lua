@@ -202,8 +202,13 @@ end)
 RegisterNetEvent(L.E..'close',function(ticket)local src=source;if L.views[src] and L.views[src].ticket==ticket then L.views[src]=nil end end)
 RegisterNetEvent(L.E..'cancelLoad',function(id)local src=source;L.run(src,function()L.cancelLoad(src,id)end)end)
 RegisterNetEvent(L.E..'lockStrike',function(id)local src=source;L.run(src,function()L.lockStrike(src,id)end)end)
-AddEventHandler('frontier:playerUnloaded',function(p)L.views[p.source]=nil;L.loads[p.source]=nil;L.lockTests[p.source]=nil end)
-AddEventHandler('playerDropped',function()local src=source;L.views[src]=nil;L.loads[src]=nil;L.lockTests[src]=nil end)
+local function clearSession(src)
+ local a=L.loads[src];if a then L.orphanLoads[a.id]=true end
+ L.views[src]=nil;L.loads[src]=nil;L.lockTests[src]=nil
+end
+AddEventHandler('frontier:playerUnloaded',function(p)clearSession(p.source);L.flushPending=true end)
+AddEventHandler('playerDropped',function()clearSession(source);L.flushPending=true end)
+AddEventHandler('frontier:state:flush',function()L.flushPending=true end)
 RegisterCommand('wagoninspect',function(src,args)
  L.run(src,function()
   local w=L.wagon(args[1]);L.check(w and L.near(src,L.point(w),C.InteractionDistance),'Approach wagon')
@@ -236,12 +241,13 @@ MySQL.ready(function()
   Wait(1000)
   L.run(nil,function()
    L.loadTick();L.cleanupLockTests()
-   -- Disconnects leave pre-commit cargo unchanged.
-   for _,j in ipairs(L.Q("SELECT * FROM fl_jobs WHERE state='loading'")) do
-    local found=false;for _,a in pairs(L.loads) do if a.id==j.id then found=true;break end end
-    if not found then L.jobState(j,'cancelled','Player disconnected') end
+   -- Only an interrupted in-memory loading session needs cancellation.
+   for id in pairs(L.orphanLoads)do
+    local n=L.U("UPDATE fl_jobs SET state='cancelled',issue='Player disconnected' WHERE id=? AND state='loading'",{id})
+    if n~=nil then L.orphanLoads[id]=nil end
    end
-   for _,j in ipairs(L.Q("SELECT * FROM fl_jobs WHERE state IN ('purchase','assemble','repair','wreck','commit','transport_service','rent_extend') ORDER BY created_at,id LIMIT 30")) do
+   if L.flushPending then L.flushWorld();L.flushPending=nil;print('[frontier_logistics] World checkpoint complete') end
+   for _,j in ipairs(L.Scan("SELECT * FROM fl_jobs WHERE state IN ('purchase','assemble','repair','wreck','commit','transport_service','rent_extend') ORDER BY created_at,id LIMIT 30")) do
     local ok,err=pcall(jobStep,j);if not ok then L.U('UPDATE fl_jobs SET issue=? WHERE id=?',{tostring(err):sub(1,255),j.id}) end
    end
    L.contractTick()

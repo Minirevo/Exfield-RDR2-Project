@@ -186,9 +186,9 @@ end
 local marketCursor,playerCursor,nextMarket='','',0
 function L.contractTick()
  local due="state NOT IN ('complete','cancelled','failed','wreck') AND (state NOT IN ('open','pickup','in_transit') OR (state IN ('open','pickup') AND deadline<=UNIX_TIMESTAMP()) OR (carrier_type='employment' AND state='in_transit' AND deadline<=UNIX_TIMESTAMP()))"
- local rows=L.Q("SELECT * FROM fl_contracts WHERE customer_type<>'market' AND "..due.." ORDER BY (id<=?),id LIMIT 3",{playerCursor}) or {}
+ local rows=L.Scan("SELECT * FROM fl_contracts WHERE customer_type<>'market' AND "..due.." ORDER BY (id<=?),id LIMIT 3",{playerCursor},60) or {}
  if L.now()>=nextMarket then
-  local market=L.Q("SELECT * FROM fl_contracts WHERE customer_type='market' AND "..due.." ORDER BY (id<=?),id LIMIT 2",{marketCursor})
+  local market=L.Scan("SELECT * FROM fl_contracts WHERE customer_type='market' AND "..due.." ORDER BY (id<=?),id LIMIT 2",{marketCursor},60)
   nextMarket=L.now()+5
   for _,c in ipairs(market or {}) do rows[#rows+1]=c end
  end

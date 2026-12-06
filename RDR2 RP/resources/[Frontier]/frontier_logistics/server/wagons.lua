@@ -45,25 +45,25 @@ end
 -- HORSE OWNERSHIP AND ASSIGNMENT
 -- =========================================================
 
+local assignmentSignatures={}
 function L.assignmentState()
-    for _, p in pairs(L.Core:GetPlayers()) do
-        local rows = L.Q(
-            'SELECT horse_id FROM fl_harnesses WHERE character_id=?',
-            {p.frontierCharacterId}
-        )
-
-        local assigned = {}
-
-        for _, h in ipairs(rows) do
-            assigned[tostring(h.horse_id)] = true
-        end
-
-        Player(p.source).state:set(
-            'frontierHarnesses',
-            assigned,
-            true
-        )
-    end
+ local players=L.Core:GetPlayers()
+ if not next(players) then assignmentSignatures={};return end
+ local rows=L.Snapshot('SELECT horse_id,character_id FROM fl_harnesses ORDER BY character_id,horse_id')
+ local byCharacter={}
+ for _,h in ipairs(rows)do
+  local a=byCharacter[h.character_id] or {};a[#a+1]=tostring(h.horse_id);byCharacter[h.character_id]=a
+ end
+ local online={}
+ for _,p in pairs(players)do
+  local a=byCharacter[p.frontierCharacterId] or {};local signature=p.frontierCharacterId..':'..table.concat(a,':')
+  online[p.source]=true
+  if assignmentSignatures[p.source]~=signature then
+   local assigned={};for _,id in ipairs(a)do assigned[id]=true end
+   Player(p.source).state:set('frontierHarnesses',assigned,true);assignmentSignatures[p.source]=signature
+  end
+ end
+ for src in pairs(assignmentSignatures)do if not online[src] then assignmentSignatures[src]=nil end end
 end
 
 function L.assign(src, w, ids)
@@ -619,7 +619,7 @@ local function registerTeam(id, lease)
         horses = horses,
         net = ack.net,
         seen = L.now(),
-        lastSave = 0,
+        lastSave = L.now(),
         token = lease.token,
         spawnSource = src,
         publishPending = true
@@ -795,7 +795,7 @@ function L.deploy(src,w)
     )
 
     for _,other in ipairs(
-        L.Q("SELECT * FROM fl_wagons WHERE state='world'")
+        L.Snapshot("SELECT * FROM fl_wagons WHERE state='world'")
     ) do
         L.check(
             L.dist(other,p)>8,
@@ -1007,6 +1007,27 @@ end
 -- PERSISTENT WORLD WORKER
 -- =========================================================
 
+function L.checkpointWagon(id,e,p,heading)
+ if not e.savedPoint then return end
+ local wear=math.floor(e.wear or 0)
+ local moved=L.dist(e.savedPoint,p)>=1 or math.abs((e.savedPoint.heading or 0)-heading)>=2
+ if not moved and wear==0 then e.lastSave=L.now();return end
+ local count=L.U([[UPDATE fl_wagons SET x=?,y=?,z=?,heading=?,updated_at=?,condition_value=GREATEST(1,condition_value-?)
+ WHERE id=? AND state='world']],{p.x,p.y,p.z,heading,L.now(),wear,id})
+ if count and count>0 then
+  e.savedPoint={x=p.x,y=p.y,z=p.z,heading=heading}
+  e.wear=(e.wear or 0)-wear;e.lastSave=L.now()
+  if wear>0 then e.publishPending=true end
+ end
+end
+function L.flushWorld()
+ for id,e in pairs(L.entities)do
+  if e.vehicle and DoesEntityExist(e.vehicle) and e.savedPoint then
+   local p=GetEntityCoords(e.vehicle)
+   L.checkpointWagon(id,e,p,GetEntityHeading(e.vehicle))
+  end
+ end
+end
 function L.worldTick()
     local players = L.Core:GetPlayers()
 
@@ -1054,61 +1075,16 @@ function L.worldTick()
                     end
                 end
 
-                if L.now() - e.lastSave >= 5 then
-
-                    L.U(
-                        [[
-                            UPDATE fl_wagons
-                            SET x=?,y=?,z=?,
-                                heading=?,
-                                updated_at=?
-                            WHERE id=?
-                            AND state='world'
-                        ]],
-
-                        {
-                            p.x,
-                            p.y,
-                            p.z,
-                            GetEntityHeading(e.vehicle),
-                            L.now(),
-                            w.id
-                        }
-                    )
-
-                    local travelled = L.dist(w, p)
-
-                    if travelled >= 5 then
-                        local wear =
-                            travelled / 5000 *
-                            (
-                                1.25 -
-                                (tonumber(w.quality) or 50) / 200
-                            )
-
-                        e.wear = (e.wear or 0) + wear
-
-                        if e.wear >= 1 then
-                            L.U(
-                                [[
-                                    UPDATE fl_wagons
-                                    SET condition_value=
-                                        GREATEST(1,condition_value-?)
-                                    WHERE id=?
-                                ]],
-
-                                {
-                                    math.floor(e.wear),
-                                    w.id
-                                }
-                            )
-
-                            e.wear = e.wear % 1
-                            e.publishPending=true
-                        end
-                    end
-
-                    e.lastSave = L.now()
+                local previous=e.lastPoint or w
+                local travelled=L.dist(previous,p)
+                if travelled>=1 then
+                    e.wear=(e.wear or 0)+travelled/5000*(1.25-(tonumber(w.quality) or 50)/200)
+                    e.lastPoint={x=p.x,y=p.y,z=p.z}
+                end
+                e.savedPoint=e.savedPoint or {x=w.x,y=w.y,z=w.z,heading=w.heading}
+                local heading=GetEntityHeading(e.vehicle)
+                if L.now()-e.lastSave>=300 then
+                    L.checkpointWagon(w.id,e,p,heading)
                 end
             end
 
@@ -1165,31 +1141,12 @@ function L.worldTick()
         end
     end
 
-    -- Stream persistent recovery crates.
-
-    for _, p in pairs(players) do
-
-        local pos = L.pos(p.source)
-        local visible = {}
-
+    -- One cached world projection, not a spatial SQL query for every player.
+    local rows=next(players) and L.Snapshot("SELECT id,x,y,z FROM fl_crates WHERE state='available'") or {}
+    for _,p in pairs(players)do
+        local pos=L.pos(p.source)
+        local visible={}
         if pos then
-            local rows = L.Q(
-                [[
-                    SELECT id,x,y,z
-                    FROM fl_crates
-                    WHERE state='available'
-                    AND x BETWEEN ? AND ?
-                    AND y BETWEEN ? AND ?
-                ]],
-
-                {
-                    pos.x - C.StreamDistance,
-                    pos.x + C.StreamDistance,
-                    pos.y - C.StreamDistance,
-                    pos.y + C.StreamDistance
-                }
-            )
-
             for _, c in ipairs(rows) do
 
                 if L.dist(c, pos) <= C.StreamDistance then

@@ -4,13 +4,16 @@ L.C=LogisticsConfig;L.R=LogisticsRules
 L.I=exports.frontier_inventory;L.B=exports.frontier_business;L.P=exports.frontier_property
 L.ECO=exports.frontier_economy;L.K=exports.frontier_skills;L.Core=exports.frontier_core
 L.Q=MySQL.query.await;L.S=MySQL.single.await;L.U=MySQL.update.await;L.V=MySQL.scalar.await
+L.Scan=FrontierState and FrontierState.scan or L.Q
+L.Snapshot=FrontierState and FrontierState.snapshot or L.Q
+L.orphanLoads={}
 L.E='frontier_logistics:'
 L.ready=false;L.busy=false;L.views={};L.loads={};L.leases={};L.entities={};L.last={};L.lockTests={}
 function L.now() return os.time() end
 function L.check(ok,msg)if not ok then error(msg or 'Denied',0) end;return ok end
 function L.id(id)return type(id)=='string' and #id==32 and id:match('^[a-f0-9]+$')~=nil end
 function L.uuid(full)
- local raw=L.V('SELECT UUID()');L.check(type(raw)=='string','UUID unavailable')
+ local raw=FrontierState and FrontierState.uuid() or L.V('SELECT UUID()');L.check(type(raw)=='string','UUID unavailable')
  if full then return raw end
  local id=raw:gsub('-',''):lower();L.check(L.id(id),'UUID invalid');return id
 end

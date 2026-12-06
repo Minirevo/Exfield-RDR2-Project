@@ -190,7 +190,7 @@ end
 local nextTick=0
 function L.transportTick()
  if L.now()<nextTick then return end;nextTick=L.now()+5
- for _,r in ipairs(L.Q("SELECT * FROM fl_transport_rentals WHERE state='returning' ORDER BY returned,id LIMIT 10")) do
+ for _,r in ipairs(L.Scan("SELECT * FROM fl_transport_rentals WHERE state='returning' ORDER BY returned,id LIMIT 10")) do
   local ok,why=true,nil
   if tonumber(r.debt)>0 then ok,why=L.ECO:TransportPayment(r.id,'debt') end
   if not ok and why=='insufficient_funds' then L.U("UPDATE fl_transport_rentals SET state='debt' WHERE id=? AND state='returning'",{r.id})
@@ -200,7 +200,7 @@ function L.transportTick()
    if ok then L.U("UPDATE fl_transport_rentals SET state='done' WHERE id=? AND state='returning'",{r.id}) end
   end
  end
- for _,o in ipairs(L.Q("SELECT * FROM fl_transport_offers WHERE state='payment' AND mode='sale' ORDER BY created,id LIMIT 10")) do
+ for _,o in ipairs(L.Scan("SELECT * FROM fl_transport_offers WHERE state='payment' AND mode='sale' ORDER BY created,id LIMIT 10")) do
   local paid,why=L.ECO:TransportPayment(o.id,'sale')
   if paid then local ok,e=H:TransportFinishSale(o.id);if not ok then L.tell(nil,e) end
   elseif why=='insufficient_funds' then L.U("UPDATE fl_transport_offers SET state='open',buyer_type='',buyer_id='',buyer_bank=0 WHERE id=? AND state='payment'",{o.id}) end

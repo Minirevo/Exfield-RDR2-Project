@@ -109,7 +109,7 @@ local function lookup(mode,method,sql,args,ttl)
  local deps=dependencies(sql);local before=stamp(deps)
  local c=cache[key]
  if c and c.expires>now and c.stamp==before then
-  if mode=='memo'then metrics.readHits=metrics.readHits+1 else metrics.idleHits=metrics.idleHits+1 end
+  if mode=='memo' or mode=='snapshot'then metrics.readHits=metrics.readHits+1 else metrics.idleHits=metrics.idleHits+1 end
   return clone(c.value)
  end
  if count>=4096 then
@@ -119,7 +119,7 @@ local function lookup(mode,method,sql,args,ttl)
  local value=MySQL[method].await(sql,args or {})
  local empty=method=='query' and type(value)=='table' and next(value)==nil
  local zero=method=='update' and tonumber(value)==0
- if before==stamp(deps) and ((mode=='memo' and value~=nil and not empty) or (mode=='scan' and empty) or (mode=='maintenance' and zero))then
+ if before==stamp(deps) and ((mode=='memo' and value~=nil and not empty) or (mode=='snapshot' and type(value)=='table') or (mode=='scan' and empty) or (mode=='maintenance' and zero))then
   if not cache[key]then count=count+1 end
   cache[key]={stamp=before,expires=now+ttl,value=clone(value)}
  elseif cache[key]then cache[key]=nil;count=count-1 end
@@ -130,6 +130,11 @@ end
 function F.scan(sql,args,ttl)return lookup('scan','query',sql,args,ttl or 300)end
 function F.maintenance(sql,args,ttl)return lookup('maintenance','update',sql,args,ttl or 60)end
 function F.memo(method,sql,args,ttl)return lookup('memo',method,sql,args,ttl or 300)end
+function F.snapshot(sql,args,ttl)return lookup('snapshot','query',sql,args,ttl or 300)end
+-- Local v4 UUIDs; SQL uniqueness and server-side authorization remain authoritative.
+function F.uuid()
+ return ('%08x-%04x-4%03x-%04x-%012x'):format(math.random(0,0xffffffff),math.random(0,0xffff),math.random(0,0xfff),math.random(0x8000,0xbfff),math.random(0,0xffffffffffff))
+end
 AddEventHandler('frontier:state:report',function(reset)
  print(('[frontierdb] %-24s SQL=%d ms=%d max=%d cache=%d idle-skips=%d writes=%d errors=%d'):format(resource,metrics.queries,metrics.ms,metrics.maxMs,metrics.readHits,metrics.idleHits,metrics.writes,metrics.errors))
  if reset then for k in pairs(metrics)do metrics[k]=0 end end

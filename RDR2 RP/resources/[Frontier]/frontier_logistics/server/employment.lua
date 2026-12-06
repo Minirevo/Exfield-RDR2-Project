@@ -195,10 +195,10 @@ end)
 function L.employmentTick()
  if not L.employmentReady or L.now()<nextRecovery then return end
  nextRecovery=L.now()+15
- for _,a in ipairs(L.Q("SELECT shift_id,courier_id FROM fl_employment_leases WHERE returned_at=0 AND courier_phase='settling' LIMIT 10") or {})do
+ for _,a in ipairs(L.Scan("SELECT shift_id,courier_id FROM fl_employment_leases WHERE returned_at=0 AND courier_phase='settling' LIMIT 10") or {})do
   local ok,e=pcall(settle,a.courier_id,a.shift_id,'courier');if not ok then L.tell(nil,e) end
  end
- for _,r in ipairs(L.Q("SELECT id,worker FROM fl_employment_credits WHERE xp_applied=0 ORDER BY created LIMIT 20") or {})do
+ for _,r in ipairs(L.Scan("SELECT id,worker FROM fl_employment_credits WHERE xp_applied=0 ORDER BY created LIMIT 20") or {})do
   if L.K:GrantXP(r.worker,'transportation',20,r.id) then L.U('UPDATE fl_employment_credits SET xp_applied=1 WHERE id=?',{r.id}) end
  end
 end
