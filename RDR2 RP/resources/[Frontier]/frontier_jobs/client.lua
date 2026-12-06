@@ -283,8 +283,8 @@ local function spawnEmployer(id,p)
    -- Use streamed terrain when available. The configured interaction point remains authoritative.
    local groundDeadline=GetGameTimer()+1500
    repeat
-    local ok,ground=GetGroundZFor_3dCoord(p.x+0.0,p.y+0.0,p.z+30.0,false)
-    if ok and type(ground)=='number' and math.abs(ground-p.z)<30 then z=ground;break end
+    local ok,ground=GetGroundZFor_3dCoord(p.x+0.0,p.y+0.0,p.z+2.0,false)
+    if ok and type(ground)=='number' and math.abs(ground-p.z)<1.5 then z=ground;break end
     Wait(100)
    until GetGameTimer()>=groundDeadline
    local ped=CreatePed(hash,p.x+0.0,p.y+0.0,z,p.heading+0.0,false,false,false,false)
@@ -301,6 +301,8 @@ local function spawnEmployer(id,p)
     setup('mission',SetEntityAsMissionEntity,ped,true,true)
     setup('outfit',Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
     setup('ground',PlaceEntityOnGroundProperly,ped,true)
+    local snapped=GetEntityCoords(ped)
+    if math.abs(snapped.z-z)>1.5 then setup('restore authored position',SetEntityCoordsNoOffset,ped,p.x+0.0,p.y+0.0,z,false,false,false) end
     setup('damage',SetEntityCanBeDamaged,ped,false)
     setup('invincible',SetEntityInvincible,ped,true)
     setup('blocking',SetBlockingOfNonTemporaryEvents,ped,true)

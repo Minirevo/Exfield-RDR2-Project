@@ -20,14 +20,14 @@ FrontierMedicalConfig={
  equipment={stethoscope='Stethoscope',thermometer='Thermometer',surgical_kit='Surgical instrument kit'},
  procedures={
   resuscitate={label='Bewusstsein wiederherstellen',supply='saline_solution',stages=2,duration=2100,perfect=95,acceptable=190,xp=18},
-  suture={label='Close deep wound',supply='suture_kit',stages=2,duration=1800,perfect=85,acceptable=170,xp=18},
-  extract={label='Remove retained object',supply='surgical_supplies',instrument='surgical_kit',stages=3,duration=1600,perfect=65,acceptable=135,xp=28},
-  haemostasis={label='Control internal bleeding',supply='surgical_supplies',instrument='surgical_kit',stages=3,duration=1650,perfect=70,acceptable=145,xp=32},
-  repair={label='Treat organ injury',supply='surgical_supplies',instrument='surgical_kit',stages=3,duration=1500,perfect=60,acceptable=130,xp=36},
-  realign={label='Realign fracture',supply='medical_splint',stages=2,duration=1750,perfect=80,acceptable=160,xp=24},
-  disinfect={label='Clean wound',supply='antiseptic',stages=1,duration=2200,perfect=110,acceptable=225,xp=8},
-  morphine={label='Administer morphine',supply='morphine',stages=1,duration=2150,perfect=105,acceptable=215,xp=8},
-  saline={label='Provide circulatory support',supply='saline_solution',stages=1,duration=2000,perfect=95,acceptable=190,xp=12}
+  suture={label='Tiefe Wunde vernähen',supply='suture_kit',stages=2,duration=1800,perfect=85,acceptable=170,xp=18},
+  extract={label='Fremdkörper entfernen',supply='surgical_supplies',instrument='surgical_kit',stages=3,duration=1600,perfect=65,acceptable=135,xp=28},
+  haemostasis={label='Innere Blutung stillen',supply='surgical_supplies',instrument='surgical_kit',stages=3,duration=1650,perfect=70,acceptable=145,xp=32},
+  repair={label='Organverletzung behandeln',supply='surgical_supplies',instrument='surgical_kit',stages=3,duration=1500,perfect=60,acceptable=130,xp=36},
+  realign={label='Bruch richten',supply='medical_splint',stages=2,duration=1750,perfect=80,acceptable=160,xp=24},
+  disinfect={label='Wunde reinigen',supply='antiseptic',stages=1,duration=2200,perfect=110,acceptable=225,xp=8},
+  morphine={label='Morphin verabreichen',supply='morphine',stages=1,duration=2150,perfect=105,acceptable=215,xp=8},
+  saline={label='Kreislauf stabilisieren',supply='saline_solution',stages=1,duration=2000,perfect=95,acceptable=190,xp=12}
  },
  items={bandage='Bandage',splint='Splint',tonic='Pain tonic'}
 }

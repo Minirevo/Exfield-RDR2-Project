@@ -166,10 +166,10 @@ CreateThread(function()
  while true do Wait(1500);local p=GetEntityCoords(PlayerPedId())
   if NetworkIsPlayerActive(PlayerId()) then
    for id,s in pairs(C.sites) do
-    if not blips[id] then pcall(function()local b=BlipAddForCoords(1664425300,s.x,s.y,s.z);SetBlipSprite(b,joaat('blip_shop_horse'),false);SetBlipName(b,s.name);blips[id]=b end)end
+    if not blips[id] or not DoesBlipExist(blips[id]) then pcall(function()local b=BlipAddForCoords(1664425300,s.x,s.y,s.z);SetBlipSprite(b,joaat('blip_shop_horse'),false);SetBlipName(b,s.name);blips[id]=b end)end
     if #(p-vector3(s.x,s.y,s.z))<45 and (not npcs[id] or not DoesEntityExist(npcs[id])) then
      local h=joaat('A_M_M_VALTOWNFOLK_01');RequestModel(h,false);local t=GetGameTimer()+3000;while not HasModelLoaded(h) and GetGameTimer()<t do Wait(50)end
-     if HasModelLoaded(h) then local n=s.npc;local ped=CreatePed(h,n[1],n[2],n[3],n[4],false,false,false,false);Wait(100);if DoesEntityExist(ped) then npcs[id]=ped;pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true);pcall(PlaceEntityOnGroundProperly,ped,true);SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true);FreezeEntityPosition(ped,true)end;SetModelAsNoLongerNeeded(h)end
+     if HasModelLoaded(h) then local n=s.npc;local ped=CreatePed(h,n[1],n[2],n[3],n[4],false,false,false,false);Wait(100);if DoesEntityExist(ped) then npcs[id]=ped;pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true);pcall(PlaceEntityOnGroundProperly,ped,true);if math.abs(GetEntityCoords(ped).z-n[3])>1.5 then pcall(SetEntityCoordsNoOffset,ped,n[1],n[2],n[3],false,false,false)end;SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true);FreezeEntityPosition(ped,true)end;SetModelAsNoLongerNeeded(h)end
     elseif npcs[id] and #(p-vector3(s.x,s.y,s.z))>60 then DeleteEntity(npcs[id]);npcs[id]=nil end
    end
   end

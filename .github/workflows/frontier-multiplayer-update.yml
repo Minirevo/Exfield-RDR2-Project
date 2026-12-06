@@ -1,0 +1,68 @@
+name: Frontier multiplayer update
+on:
+  push:
+    paths:
+      - '.github/workflows/frontier-multiplayer-update.yml'
+      - 'deployment/README_MULTIPLAYER_UPDATE.md'
+      - 'deployment/Frontier_Multiplayer_Update.sql'
+  workflow_dispatch:
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build FTP overlay
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, shutil, hashlib
+          base = '7c737e0bd989f0ed57d41eee89375400fb2ba230'
+          prefix = 'RDR2 RP/resources/'
+          out = pathlib.Path('package')
+          out.mkdir()
+          files = subprocess.check_output(['git','diff','--name-only','-z',base,'HEAD']).decode().split('\0')
+          for name in files:
+              if not name.startswith(prefix) or '/tests/' in name or '/sql/' in name or name.endswith('.md'):
+                  continue
+              source = pathlib.Path(name)
+              if source.is_file():
+                  target = out / 'resources' / name[len(prefix):]
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  shutil.copy2(source,target)
+          shutil.copy2('deployment/Frontier_Multiplayer_Update.sql',out/'Frontier_Multiplayer_Update.sql')
+          shutil.copy2('deployment/README_MULTIPLAYER_UPDATE.md',out/'README_FIRST.md')
+          paths = sorted(p for p in out.rglob('*') if p.is_file())
+          (out/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(out).as_posix()+'\n' for p in paths))
+          (out/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD']).decode())
+          print('Packaged',len(paths),'files')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Frontier_Multiplayer_Update
+          path: package/
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4
+      - name: Changed Frontier Lua and JavaScript syntax
+        run: |
+          python3 - <<'PY'
+          import subprocess,pathlib
+          names=subprocess.check_output(['git','diff','--name-only','-z','7c737e0bd989f0ed57d41eee89375400fb2ba230','HEAD']).decode().split('\0')
+          for name in names:
+              if '/[Frontier]/' in name and pathlib.Path(name).is_file():
+                  if name.endswith('.lua'): subprocess.check_call(['luac5.4','-p',name])
+                  if name.endswith('.js'): subprocess.check_call(['node','--check',name])
+          PY
+      - name: Medical and skill regression tests
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]/frontier_medical'
+          lua5.4 tests/model.lua
+          lua5.4 tests/professional.lua
+          cd ../frontier_skills
+          lua5.4 tests/guide.lua

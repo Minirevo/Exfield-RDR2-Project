@@ -77,6 +77,8 @@ local function spawn(id,s)
     pcall(Citizen.InvokeNative,0x283978A15512B2FE,p,true)
     -- VORP stores place the ped on the counter's streamed ground before freezing.
     pcall(PlaceEntityOnGroundProperly,p,true)
+    local snapped=GetEntityCoords(p)
+    if math.abs(snapped.z-n.z)>1.5 then pcall(SetEntityCoordsNoOffset,p,n.x+0.0,n.y+0.0,n.z+0.0,false,false,false) end
     pcall(SetEntityCanBeDamaged,p,false);pcall(SetEntityInvincible,p,true);pcall(SetBlockingOfNonTemporaryEvents,p,true)
     pcall(TaskStandStill,p,-1);pcall(FreezeEntityPosition,p,true)
     SetModelAsNoLongerNeeded(hash);return

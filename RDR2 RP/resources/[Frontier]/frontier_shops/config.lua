@@ -1,6 +1,6 @@
 -- VORP store coordinates copied from the bundled vorp_stores/config.lua.
 ShopConfig={
- reach=5.0,stream=35.0,maxLines=20,maxQuantity=100,maxTotal=250000,
+ reach=2.5,stream=35.0,maxLines=20,maxQuantity=100,maxTotal=250000,
  enableExperimentalBows=false, -- bow projection still requires a live test
  sites={
   valentine={name='Valentine General Store',kind='general',x=-324.628,y=803.9818,z=116.88,npc={x=-324.628,y=803.9818,z=116.88,h=-81.17,model='U_M_M_NbxGeneralStoreOwner_01'},sprite=1475879922},

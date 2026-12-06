@@ -26,11 +26,11 @@ end
 RegisterNetEvent(E..'dispatchMarker',function(number,pos)
  if source~=65535 or not playing() or type(number)~='number' or type(pos)~='table' or type(pos.x)~='number' or type(pos.y)~='number' or type(pos.z)~='number' then return end
  clearDispatchMarker()
- local ok,blip=pcall(Citizen.InvokeNative,0x554D9D53F696D002,joaat('BLIP_STYLE_CHALLENGE_OBJECTIVE'),pos.x,pos.y,pos.z,Citizen.ResultAsInteger())
+ local ok,blip=pcall(BlipAddForCoords,1664425300,pos.x,pos.y,pos.z)
  if ok and blip and blip~=0 then
   dispatchBlip=blip;dispatchNumber=number
-  pcall(SetBlipSprite,blip,joaat('blip_mp_travelling_saleswoman'),true)
-  pcall(Citizen.InvokeNative,0x9CB1A1623062F402,blip,'Medical emergency #'..number)
+  pcall(SetBlipSprite,blip,joaat('blip_shop_doctor'),false)
+  pcall(SetBlipName,blip,'Medizinischer Notfall #'..number)
  else
   TriggerEvent('chat:addMessage',{args={'Medical',('Map marker unavailable. Emergency coordinates: %.0f, %.0f'):format(pos.x,pos.y)}})
  end
@@ -243,11 +243,11 @@ CreateThread(function()
  while true do
   if playing() then
    for id,st in pairs(HC.stations) do
-    if not hospitalBlips[id] then
-     local ok,b=pcall(Citizen.InvokeNative,0x554D9D53F696D002,joaat('BLIP_STYLE_CHALLENGE_OBJECTIVE'),st.x,st.y,st.z,Citizen.ResultAsInteger())
+    if not hospitalBlips[id] or not DoesBlipExist(hospitalBlips[id]) then
+     local ok,b=pcall(BlipAddForCoords,1664425300,st.x,st.y,st.z)
      if ok and b and b~=0 then
-      hospitalBlips[id]=b;pcall(SetBlipSprite,b,joaat('blip_shop_doctor'),true)
-      pcall(Citizen.InvokeNative,0x9CB1A1623062F402,b,st.name)
+      hospitalBlips[id]=b;pcall(SetBlipSprite,b,joaat('blip_shop_doctor'),false)
+      pcall(SetBlipName,b,st.name)
      end
     end
    end
