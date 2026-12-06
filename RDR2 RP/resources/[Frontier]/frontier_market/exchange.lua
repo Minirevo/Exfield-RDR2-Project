@@ -170,7 +170,7 @@ function MarketExchange.step(cycle)
   -- Snapshot reads are not part of the checkout critical section.
   if refresh then
    view=read()
-   if changed then record(cycle,view);lastCycle=cycle end
+   if changed then lastCycle=cycle end
    nextRead=os.time()+P.overviewSeconds
   end
  end)
@@ -181,7 +181,7 @@ exports('ExchangeSnapshot',function(src)
  local who=exports.frontier_core:GetPlayerCharacterId(src);if not who then return false,'character_unavailable' end
  openUntil=os.time()+P.adminLeaseSeconds
  local result={offers=view.offers,requests=view.requests,products=view.products,asOf=view.asOf,issue=issue and 'Exchange update delayed' or (os.time()-view.asOf>P.overviewSeconds and 'Refreshing cached market data; reopen or refresh shortly' or nil)}
- local rows=Q([[SELECT cycle_key,TIMESTAMPDIFF(SECOND,'1970-01-01 00:00:00',recorded_at) AS at,payload FROM frontier_market_exchange_history ORDER BY recorded_at DESC LIMIT 97]])
+ local rows={} -- Detailed V3 market history is retired; existing rows are retained.
  result.history={}
  -- Summarize each product's best live ask/bid, excluding standing export bid from domestic price if better demand exists.
  for i=#(rows or {}),1,-1 do

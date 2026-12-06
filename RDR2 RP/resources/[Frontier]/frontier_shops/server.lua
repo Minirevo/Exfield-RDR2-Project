@@ -69,8 +69,8 @@ local function available(site)
     local v=ok and live[id]
     d.market=true;d.stock=v and v.stock or 0;d.marketUnavailable=not v
     d.buy=v and v.price or d.buy
-    -- Direct buyback for managed items uses procurement contracts instead.
-    d.sell=nil
+    -- Direct replenishment opportunity instead of NPC procurement contracts.
+    d.sell=v and v.buyback or nil;d.buybackSpace=v and v.buybackSpace or 0
    end
   end
  end
@@ -93,8 +93,8 @@ local function view(src,v)
  end
  v.farmAvailable=farm~=false
  v.ticket=uuid()
- v.marketPrices={}
- for id,d in pairs(catalog) do if d.market and not d.marketUnavailable then v.marketPrices[id]=d.buy end end
+ v.marketPrices={};v.marketBuybacks={}
+ for id,d in pairs(catalog) do if d.market and not d.marketUnavailable then v.marketPrices[id]=d.buy;v.marketBuybacks[id]=d.sell end end
  if sessions[src]==v and valid(src,v) then TriggerClientEvent(E..'view',src,{ticket=v.ticket,shop=C.sites[v.site].name,kind=C.types[C.sites[v.site].kind],cash=accounts.cash.balance_minor,weight=bag.weight,weightLimit=bag.weightLimit,catalog=list,orders=orders,farm=farm,farmUnavailable=farmUnavailable,maxQuantity=C.maxQuantity}) end
 end
 local function state(id,old,new,issue)
@@ -125,7 +125,13 @@ local function progress(o)
   if not ok then return false,r end
   U("UPDATE frontier_shops_orders SET state='failed',receipt=? WHERE id=? AND state='refund'",{r.operationId,o.id})
  elseif o.state=='take' then
-  local ok,r=inv:ShopBasket(o.character_id,o.id,'take',o.lines)
+  local lines=json.decode(o.lines)
+  local managed=lines and lines[1] and lines[1].marketSale==true
+  local ok,r
+  if managed then
+   if GetResourceState('frontier_market')~='started' then return false,'Market settlement pending' end
+   ok,r=exports.frontier_market:ProcessPlayerSale(o.id)
+  else ok,r=inv:ShopBasket(o.character_id,o.id,'take',o.lines) end
   if ok then state(o.id,'take','credit')
   elseif definite(r) then state(o.id,'take','failed',r)
   else return false,r end
@@ -179,12 +185,13 @@ RegisterNetEvent(E..'checkout',function(ticket,mode,lines)
   for _,line in ipairs(normalized) do
    local d=catalog[line.id]
    if d.market then
-    managed=true;need(mode=='buy' and not d.marketUnavailable and line.quantity<=d.stock,'Not enough shop stock. Refresh or try later.')
-    if not v.marketPrices or v.marketPrices[line.id]~=d.buy then
+    managed=true;need(not d.marketUnavailable and (mode=='buy' and line.quantity<=d.stock or mode=='sell' and d.sell and line.quantity<=d.buybackSpace),'Shop stock or demand changed. Refresh or try later.')
+    if (mode=='buy' and (not v.marketPrices or v.marketPrices[line.id]~=d.buy)) or (mode=='sell' and (not v.marketBuybacks or v.marketBuybacks[line.id]~=d.sell)) then
      msg(src,'Market price changed. Review the refreshed basket before confirming again.');view(src,v);return
     end
     -- This is the server-verified price, never a client-supplied value.
-    line.unitMinor=d.buy
+    line.unitMinor=mode=='buy' and d.buy or d.sell
+    if mode=='sell' then line.marketSale=true end
    else legacy=true end
   end
   need(not (managed and legacy),'Buy market-stock goods in a separate basket for this pilot.')
@@ -194,7 +201,7 @@ RegisterNetEvent(E..'checkout',function(ticket,mode,lines)
   local checked,why=inv:ShopBasket(v.character,ticket,mode=='buy' and 'previewGrant' or 'previewTake',payload);need(checked,why=='weight' and 'Satchel too heavy.' or why=='slots' and 'Not enough satchel slots.' or why=='insufficient_stock' and 'Not enough goods in your satchel.' or tostring(why))
   need(valid(src,v),'Move closer to the shop.')
   U([[INSERT INTO frontier_shops_orders(id,character_id,shop,mode,state,account,total,`lines`,created)
-   VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id]],{ticket,v.character,v.site,mode,managed and 'market' or (mode=='buy' and 'debit' or 'take'),a.cash.id,total,payload,os.time()})
+   VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE id=id]],{ticket,v.character,v.site,mode,managed and mode=='buy' and 'market' or (mode=='buy' and 'debit' or 'take'),a.cash.id,total,payload,os.time()})
   local o=advance(ticket)
   if o and o.state=='done' then msg(src,mode=='buy' and 'Purchase complete. Goods are in your satchel.' or 'Sale complete. You received cash.')
   elseif o and o.state=='failed' then msg(src,'Transaction failed or refunded: '..tostring(o.issue))

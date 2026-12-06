@@ -262,7 +262,7 @@ local function everyday(now)
  ORDER BY (CONCAT(f.id,':',p.item_id)<=?),CONCAT(f.id,':',p.item_id) LIMIT ?]],{counterCursor,math.max(1,math.min(50,math.floor(tonumber(P.counterMatchBatch) or 12)))}),'Counter offers unavailable')
  for _,o in ipairs(rows) do
   counterCursor=o.cursor_key
-  if policy.items[o.item_id] and C.products[o.item_id] then
+  if (MarketSimple or policy.items[o.item_id]) and C.products[o.item_id] then
    local info=seller(o.company,'commodity',o.fixture_id)
    if info and (not o.item_id:match('^farm_') or B:VerifyLicense('company',o.company,'agriculture')) then
     local reg=region(info);local price=tonumber(o.price);local p=C.products[o.item_id];local h=C.harbour.items[o.item_id]
@@ -325,7 +325,7 @@ function MarketSpecialty.step(now,admin)
    local rows=need(Q([[SELECT * FROM frontier_market_specialty WHERE state='open' ORDER BY (id<=?),id LIMIT ?]],{cursor,P.specialtyMatchBatch}),'Listings unavailable')
    for _,o in ipairs(rows) do cursor=o.id;tryMatch(o) end
    generateBoard()
-   if MarketSimple then everyday(now) end
+   if MarketSimple and math.random()<.75 then everyday(now) end
    nextMatch=os.time()+(MarketSimple and 180 or C.specialty.pollSeconds)
   end
  end)

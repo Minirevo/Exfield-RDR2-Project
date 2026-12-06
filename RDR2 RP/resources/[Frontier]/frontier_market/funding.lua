@@ -130,7 +130,7 @@ function MarketFunding.step(test,admin)
  if not nextRun or now>=nextRun or (lastCycle~=cycleKey and not issue) then
   nextRun=now+(test and 5 or 60);lastCycle=cycleKey
   local ok,e=pcall(recover)
-  if ok then issue=nil;nextRun=test and (os.time()+60) or (math.floor(os.time()/3600)+1)*3600 else
+  if ok then issue=nil;nextRun=os.time()+300 else
    local msg=tostring(e)
    if issue~=msg then print('[frontier_market/funding] '..msg) end
    issue=msg

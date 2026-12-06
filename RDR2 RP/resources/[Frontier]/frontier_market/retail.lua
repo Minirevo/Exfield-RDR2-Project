@@ -209,8 +209,19 @@ exports('GetRetailCatalog',function(site)
  if GetInvokingResource()~='frontier_shops' or not ready or not C.pilot[site] then return false,'Market stock unavailable' end
  local p=C.pilot[site];local ok,counts=pcall(stock,p.merchant)
  if not ok then return false,'Market stock unavailable' end
- local out={};for item,d in pairs(p.items) do out[item]={stock=counts[item] or 0,price=MarketSimple.price(p.merchant,item,d.retail,counts[item] or 0)} end
+ local out={};for item,d in pairs(p.items) do
+  local n=counts[item] or 0;local cap=MarketSimple.capacity(p.merchant,item) or n
+  local price=MarketSimple.price(p.merchant,item,d.retail,n)
+  out[item]={stock=n,price=price,buyback=n<cap/4 and math.max(1,math.floor(price*.55)) or nil,buybackSpace=math.max(0,cap-n)}
+ end
  return true,out
+end)
+exports('ProcessPlayerSale',function(order)
+ if GetInvokingResource()~='frontier_shops' or not ready then return false,'forbidden' end
+ local o=S("SELECT shop,mode FROM frontier_shops_orders WHERE id=?",{order})
+ local p=o and o.mode=='sell' and C.pilot[o.shop];if not p then return false,'invalid_request' end
+ local caps={};for item in pairs(p.items)do caps[item]=MarketSimple.capacity(p.merchant,item) end
+ return I:MarketRetailSale(order,p.merchant,caps)
 end)
 local function consume(cycle,site,p,item,d)
  local key=cycle..':'..site..':'..item

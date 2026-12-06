@@ -95,6 +95,42 @@ exports('MarketDeliverRetail',function(order)
  return Inventory.Commit(key,actor,fp,stock)
 end)
 
+-- A real player sale fills independent NPC stock and removes the goods in
+-- one revision-checked transaction. Payment is handled by the existing shop
+-- order journal only after this receipt succeeds.
+exports('MarketRetailSale',function(order,merchant,caps)
+ if not caller() or not uuid(order) or not id(merchant) or type(caps)~='table' then return false,'forbidden' end
+ local ok,o=Inventory.Db('single',[[SELECT s.* FROM frontier_shops_orders s JOIN frontier_market_merchants m ON m.id=? AND m.enabled=1 AND m.kind='retail' WHERE s.id=? AND s.mode='sell' AND s.state IN ('take','credit','done')]],{merchant,order})
+ if not ok or not o then return false,ok and 'invalid_request' or o end
+ local key='market:sale:'..order;local actor='resource:frontier_market'
+ local fp=json.encode({order,merchant,o.character_id,o.lines})
+ local verified,replay=Inventory.Replay(key,actor,fp);if not verified then return false,replay end;if replay then return true,key end
+ if o.state~='take' then return false,'missing_receipt' end
+ local lines=json.decode(o.lines)
+ if type(lines)~='table' or #lines<1 or #lines>20 then return false,'invalid_request' end
+ local b,player;ok,b=box(merchant);if not ok then return false,b end
+ ok,player=Inventory.Load('p_'..o.character_id);if not ok then return false,player end
+ local seen={}
+ for _,l in ipairs(lines)do
+  local cap=caps[l.id];local d=Inventory.items[l.id]
+  if l.marketSale~=true or seen[l.id] or not Inventory.Int(l.quantity,100) or not Inventory.Int(cap,1000) or not d or not d.stackable or not d.transfer or not d.store then return false,'invalid_request' end
+  seen[l.id]=true
+  local n=0;for _,s in pairs(b.slots)do if s.item==l.id then n=n+s.quantity end end
+  if n+l.quantity>cap then return false,'capacity' end
+  local left=l.quantity
+  for slot=1,player.slot_limit do
+   local s=player.slots[slot]
+   if s and s.item==l.id and s.metadata==d.metadata and not Inventory.IsDepartmentSupply(s) then
+    local count=math.min(left,s.quantity);local taken,v=Inventory.Take(player,slot,count);if not taken then return false,v end
+    local placed,why=Inventory.Place(b,v);if not placed then return false,why end
+    left=left-count;if left==0 then break end
+   end
+  end
+  if left>0 then return false,'insufficient_stock' end
+ end
+ return Inventory.Commit(key,actor,fp,b,player)
+end)
+
 -- Production converts inputs and output in the same atomic inventory revision.
 exports('MarketManufacture',function(job)
  if not caller() or not uuid(job) then return false,'forbidden' end
