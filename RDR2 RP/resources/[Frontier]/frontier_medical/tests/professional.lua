@@ -30,4 +30,17 @@ assert(not M.testInjury(s,'left_leg','organ',30,0))
 s=M.new();s.shock=500
 assert(M.applyProcedure(s,'chest','saline','success',0) and s.blood==1000 and s.shock==300)
 assert(not M.procedureEligible(s,'invalid','saline',0))
-print('Professional injury and procedure model tests passed')
+-- Recovery is deliberate, uses the existing operation journal, and never
+-- resurrects a terminal death or clears unrelated fractures.
+s=M.new();s.blood=320;s.shock=800;s.down=true
+M.testInjury(s,'left_leg','fracture',30,0)
+assert(M.procedureEligible(s,'chest','resuscitate',0))
+assert(M.applyProcedure(s,'chest','resuscitate','success',0))
+assert(not s.down and not s.dead and s.wounds.left_leg.fracture)
+s.dead=true;assert(not M.procedureEligible(s,'chest','resuscitate',0))
+s=M.new();s.blood=350;s.down=true;s.wounds.chest={bleed=100,internal=45}
+for i=1,60 do M.tick(s,i*5,false) end
+assert(not s.dead,'critical untreated bleeding should allow at least five minutes')
+assert(C.bones[55120]=='left_leg' and C.bones[45454]=='left_leg')
+assert(M.region('unmapped')=='unknown')
+print('Professional injury, prolonged survival and resuscitation model tests passed')

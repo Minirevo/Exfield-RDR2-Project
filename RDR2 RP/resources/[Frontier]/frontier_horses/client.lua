@@ -110,8 +110,10 @@ RegisterNetEvent(E..'close',function()if source==65535 then close()end end)
 RegisterNUICallback('close',function(_,cb)close();cb({ok=true})end)
 RegisterNUICallback('wagons',function(_,cb)if not opened then cb({ok=false});return end;close();cb({ok=true});SetTimeout(150,function()ExecuteCommand('freight')end)end)
 RegisterNUICallback('action',function(d,cb)if opened and ticket then TriggerServerEvent(E..'action',ticket,d.op,d.data or {});cb({ok=true})else cb({ok=false})end end)
+local horseSpawnToken
 RegisterNetEvent(E..'spawn',function(d)
- if source~=65535 then return end
+ if source~=65535 or type(d)~='table' or horseSpawnToken==d.token then return end
+ horseSpawnToken=d.token
  close()
  CreateThread(function()
   local h=joaat(d.model);RequestModel(h,false);local deadline=GetGameTimer()+7000

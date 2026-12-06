@@ -175,6 +175,11 @@ RegisterNetEvent(E..'fleetAck',function(id,net,nets)
   local vehicle=valid(net,T.model,2);local team={valid(nets[1],T.horse,1),valid(nets[2],T.horse,1)}
   for _,other in pairs(fleet)do check(other.entity~=vehicle and other.team[1]~=team[1] and other.team[1]~=team[2] and other.team[2]~=team[1] and other.team[2]~=team[2],'Transport entity already registered')end
   if GetResourceState('frontier_horses')=='started' then for _,horse in ipairs(team)do check(not exports.frontier_horses:SheriffRegisteredHorse(horse),'Cannot use a registered personal horse as fleet draft stock')end end
+  Entity(vehicle).state:set('frontierDraftTeam',{{slot=0,net=nets[1]},{slot=1,net=nets[2]}},true)
+  if type(SetEntityOrphanMode)=='function' then
+   pcall(SetEntityOrphanMode,vehicle,2)
+   for _,horse in ipairs(team)do pcall(SetEntityOrphanMode,horse,2)end
+  end
   fleet[src]={actor=d.id,entity=vehicle,net=net,team=team};spawnLeases[src]=nil
   TriggerClientEvent(E..'fleetAccepted',src,id,net);TriggerClientEvent(E..'fleetState',src,net);notify(src,'Department prison wagon ready.')
  end)

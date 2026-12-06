@@ -594,6 +594,14 @@ local function registerTeam(id, lease)
         true
     )
 
+    -- Publish the exact server-validated harness membership, never create
+    -- new horses in a streaming observer's client.
+    local draft={}
+    for i,assigned in ipairs(lease.horses) do
+        draft[i]={slot=tonumber(assigned.slot_no),net=ack.horseNets[i]}
+    end
+    Entity(v).state:set('frontierDraftTeam',draft,true)
+
     -- Preserve network entities after owner migration.
 
     if type(SetEntityOrphanMode) == 'function' then

@@ -25,9 +25,9 @@ assert(old.blood==500 and old.oxygen==1000 and old.trauma==0 and not old.nativeS
 assert(M.normalize({dead=true}).nativeSeen==true)
 -- The lab's melee scale must cause downing even without catastrophic bleeding.
 s=M.new()
-for i=1,14 do assert(M.applyRaw(s,'chest','blunt',12,0)) end
+for i=1,28 do assert(M.applyRaw(s,'chest','blunt',12,0)) end
 assert(s.down and not s.dead and s.trauma==672)
-for i=1,7 do M.applyRaw(s,'chest','blunt',12,0) end
+for i=1,14 do M.applyRaw(s,'chest','blunt',12,0) end
 assert(s.dead and s.down and not s.nativeSeen and M.status(s,0)=='dead')
 assert(not M.applyRaw(s,'chest','blunt',12,0))
 -- The provider must observe native death before an alive report starts a new life.
@@ -39,7 +39,7 @@ local respawned=M.reconcileProvider(s,false)
 assert(respawned.life==s.life+1 and not respawned.dead and respawned.trauma==0)
 local bypass=M.new();assert(M.reconcileProvider(bypass,true)==bypass and bypass.dead and bypass.nativeSeen)
 s=M.new();M.applyRaw(s,'chest','penetrating',29,0)
-assert(s.trauma==116 and M.bleed(s)>0)
+assert(s.trauma==58 and M.bleed(s)>0)
 s=M.new()
 for i=1,9 do M.drown(s,i) end
 assert(s.down and s.oxygen==325 and not next(s.wounds))
