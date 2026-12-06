@@ -1,7 +1,7 @@
 -- All money is integer cents. Gameplay prices are configurable, not historical claims.
 FrontierHospitalConfig={
  hourlyFunding=5000,initialFunding=10000,fundingInterval=3600,invoiceDueSeconds=86400,
- reach=4.0,spawnDistance=65.0,policeAce='frontier.medical.police',maxIssuePerHour=3,
+ reach=3.0,spawnDistance=65.0,policeAce='frontier.medical.police',maxIssuePerHour=60,salarySeconds=600,salaryMinor=50,
  stations={
   valentine={name='Valentine Hospital',x=-288.82,y=808.44,z=119.43,heading=90,model='U_M_M_VALDOCTOR_01'},
   strawberry={name='Strawberry Hospital',x=-1807.87,y=-430.77,z=158.83,heading=90,model='U_M_M_VALDOCTOR_01'},
@@ -9,10 +9,10 @@ FrontierHospitalConfig={
  },
  supplies={
   bread={label='Bread ration',price=20,max=5},apple={label='Apple',price=15,max=5},water={label='Drinking water',price=15,max=5},cooked_meat={label='Cooked meat ration',price=40,max=3},
-  bandage={label='Bandage',price=25,max=10},splint={label='Basic splint',price=50,max=4},tonic={label='Pain tonic',price=75,max=4},
+  bandage={label='Bandage',price=25,max=30},splint={label='Basic splint',price=50,max=10},tonic={label='Pain tonic',price=75,max=10},
   stethoscope={label='Stethoscope',price=250,max=1},thermometer={label='Thermometer',price=125,max=1},surgical_kit={label='Surgical instruments',price=500,max=1},
-  surgical_supplies={label='Surgical supplies',price=100,max=10},suture_kit={label='Suture kit',price=75,max=6},antiseptic={label='Antiseptic',price=50,max=6},
-  medical_splint={label='Medical splint',price=100,max=4},morphine={label='Morphine',price=150,max=6},saline_solution={label='Saline',price=125,max=6}
+  surgical_supplies={label='Surgical supplies',price=100,max=25},suture_kit={label='Suture kit',price=75,max=15},antiseptic={label='Antiseptic',price=50,max=15},
+  medical_splint={label='Medical splint',price=100,max=10},morphine={label='Morphine',price=150,max=15},saline_solution={label='Saline',price=125,max=15}
  },
  kits={
   rations={label='Shift provisions',items={bread=3,water=3,apple=2,cooked_meat=1}},

@@ -19,7 +19,7 @@ Config.AllowPlayerDeleteCharacter = true
 Config.ReloadCharCommand = "rc"
 
 -- Option to enable/disable the initial RDO intro
-Config.UseInitialAnimScene = true
+Config.UseInitialAnimScene = false
 
 -- this will show gold next to money in character selection
 Config.ShowGold = false
@@ -30,26 +30,7 @@ Config.showchardesc = true
 
 -- after creating character player will spawn here
 Config.SpawnCoords = {
-    { -- BLW
-        position = vector3(-687.3, -1242.249, 43.1),
-        heading = 90.58
-    },
-    { -- RHO
-        position = vector3(1227.77, -1304.7, 76.95),
-        heading = 140.49
-    },
-    { -- Emerald
-        position = vector3(1526.07, 444.58, 90.73),
-        heading = 265.95
-    },
-    { -- VAL
-        position = vector3(-174.3, 621.18, 114.08),
-        heading = 240.38
-    },
-    { -- Flatneck
-        position = vector3(-330.5, -350.76, 88.09),
-        heading = 20.96
-    },
+    { position = vector3(-281.0, 806.0, 119.4), heading = 240.0 },
 }
 
 

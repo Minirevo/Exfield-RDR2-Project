@@ -1,5 +1,5 @@
 FrontierBankConfig={
- reach=4,
+ reach=2.5,
  branches={
  valentine={name='Valentine',x=-308.02,y=773.82,z=116.7,npc={-308.02,773.82,116.7,18.69}},
  blackwater={name='Blackwater',x=-813.18,y=-1277.60,z=43.68,npc={-813.18,-1275.42,42.64,176.86}},

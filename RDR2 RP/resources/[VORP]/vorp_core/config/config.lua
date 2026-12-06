@@ -38,7 +38,7 @@ Config = {
 
     initGold                 = 0.0,          -- Initial gold amount for new players.
 
-    initMoney                = 200.0,        -- Initial money amount for new players.
+    initMoney                = 20.0,        -- Initial money amount for new players.
 
     initRol                  = 0.0,          -- Initial role-play currency amount for new players.
 
@@ -190,7 +190,7 @@ Config = {
 
     HealthOnResurrection     = 100,                                  -- Player health after being resurrected (max is 500).
 
-    RagdollOnResurrection    = true,                                 -- Enables ragdoll and revive effects upon resurrection.
+    RagdollOnResurrection    = false,                                 -- Enables ragdoll and revive effects upon resurrection.
 
     HealthRecharge           = { enable = true, multiplier = 0.37 }, -- Auto-recharge for health, with a multiplier for speed.
 

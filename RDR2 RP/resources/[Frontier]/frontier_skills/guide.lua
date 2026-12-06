@@ -36,6 +36,9 @@ entry('transportation','Logistics','Complete freight work and deliver goods.','C
 entry('farming','Agriculture','Work as a general farmhand at NPC farms.','Sign a farm contract and complete rotating crop and livestock tasks.','20 XP per completed NPC farm task.',{},'Skill levels unlock employment promotions and slightly wider farm minigame timing tolerances. Player-owned farming is unchanged.')
 entry('husbandry','Agriculture','Raise and care for livestock.','Animal care and breeding are available, but do not yet award this skill XP.','No XP source implemented.',{},'No level bonus is connected to livestock yet.','unlinked')
 entry('construction','Construction','Build and expand settlements.','Construction gameplay is available, but does not yet award this skill XP.','No XP source implemented.',{},'No level bonus is connected to construction yet.','unlinked')
+for _,id in ipairs({'bootlegging','smuggling','thievery','forgery'}) do
+ entry(id,'Kriminalität',R.names[id],'Kriminelle Aktivitäten abschließen.','Erfahrung gemäß bestätigter Aktivität.',{},'Nur tatsächlich implementierte Spielvorteile gelten.','xp_only')
+end
 local function effects(level)
  local t=(level-1)/99
  -- Read common gathering coefficients from the same rules as gameplay.
@@ -56,7 +59,7 @@ local definitions={
  acceptable={'Acceptable timing tolerance','%','bonus','Wider acceptable surgical timing tolerance before rounding.'}
 }
 function R.describe(id,xp)
- local s=R.stats(xp);local g=assert(guide[id],'Unknown skill guide: '..tostring(id))
+ local s=R.stats(xp);local g=guide[id] or {category='Sonstige',description='Keine Detailbeschreibung verfügbar.',training='Noch nicht dokumentiert.',xpSource='Noch nicht dokumentiert.',effects={},note='Keine zusätzlichen Boni dokumentiert.',status='unlinked'}
  local current,next,max=effects(s.level),effects(math.min(s.level+1,100)),effects(100)
  s.id=id;s.name=R.names[id];s.category=g.category;s.description=g.description;s.training=g.training;s.xpSource=g.xpSource;s.note=g.note;s.status=g.status
  s.nextLevel=s.level<100 and s.level+1 or nil
