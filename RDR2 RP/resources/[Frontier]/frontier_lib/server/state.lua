@@ -13,6 +13,8 @@ local function clone(x)
 end
 F.copy=clone
 local function family(t)
+ if t:match('^fbank_')then return 'bank' end
+ if t:match('^fp_')then return 'property' end
  if t:match('^fb_')then return 'business' end
  if t:match('^fl_') or t:match('^ft_')then return 'logistics' end
  if t:match('^fs_')then return 'sheriff' end
@@ -29,7 +31,7 @@ local function names(sql)
  local set={}
  if type(sql)~='string' then return set end
  for t in sql:lower():gmatch('[%a_][%w_]*')do
-  if t:match('^frontier_') or t:match('^f[blstfo]_')then set[t]=true end
+  if t:match('^frontier_') or t:match('^f[blstfop]_') or t:match('^fbank_')then set[t]=true end
  end
  return set
 end
