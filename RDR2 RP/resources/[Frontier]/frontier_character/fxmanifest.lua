@@ -5,7 +5,9 @@ lua54 'yes'
 version '1.0.0'
 description 'Frontier character ledger and player navigation'
 dependencies {'frontier_core','frontier_ui','oxmysql'}
-server_scripts {'@oxmysql/lib/MySQL.lua','news.lua','server.lua'}
+server_scripts {'@oxmysql/lib/MySQL.lua', '@frontier_lib/server/state.lua','news.lua','server.lua'}
 client_script 'client.lua'
 ui_page 'html/index.html'
 files {'html/index.html','html/app.js','html/style.css','html/wiki.js'}
+
+dependency 'frontier_lib'
