@@ -2150,6 +2150,7 @@ trusted('SheriffInventory',function(resource,mode,src,dept,key,extra)
   local bag;for _,b in ipairs(boxes)do if b.id=='p_'..character then bag=b end end
   if not bag then return false,'inventory_unavailable' end
   if mode=='return' then
+   local loaded,pending=Inventory.Load('r_'..character);if loaded then boxes[#boxes+1]=pending elseif pending~='not_found' then return false,pending end
    for _,b in ipairs(boxes)do for slot,v in pairs(b.slots)do if lawMeta(v)==dept then
     local m=json.decode(v.metadata);if m.checkout then return false,'Ammunition recovery pending' end
     local put,err=Inventory.Place(arm,v);if not put then return false,err end;b.slots[slot]=nil

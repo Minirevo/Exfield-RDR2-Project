@@ -4,7 +4,7 @@ local core,eco,inv=exports.frontier_core,exports.frontier_economy,exports.fronti
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
 local ready,busy=false,false
 local duty,views,custody,escort,accounts,reportAt={},{},{},{},{},{}
-local loadouts={}
+local loadouts,loadoutErrors={},{}
 local quick,identRequests,quickAt={}, {}, {}
 local fleet,spawnLeases,carried={},{},{}
 local T=C.transport
@@ -228,12 +228,26 @@ local function finishSwap(src,j)
  return true
 end
 local function prepareSwap(src,dept)
- if GetResourceState('frontier_medical')=='started' then
+ if not officer(src) and GetResourceState('frontier_medical')=='started' then
   local called,cleared,reason=pcall(function()return exports.frontier_medical:PreparePoliceDuty(src)end)
   check(called and cleared,reason or 'Medical duty equipment recovery pending; retry shortly')
  end
  local ok,why=inv:SheriffInventory('dutyReady',src,dept,'lawready:'..uid())
  check(ok,why)
+end
+local function recoverLoadout(src,who)
+ local j=loadouts[who]
+ if not j then return true end
+ if officer(src) then return false,'End duty first' end
+ if j.phase=='entering' then
+  local done,why=finishSwap(src,j);if not done then loadoutErrors[who]=tostring(why);return false,why end
+ end
+ if j.phase=='duty' then j=queueSwap(who,j.department,'leaving') end
+ if j.phase=='leaving' then
+  local done,why=finishSwap(src,j);if not done then loadoutErrors[who]=tostring(why);return false,why end
+ end
+ loadoutErrors[who]=nil
+ return true
 end
 local function stopDuty(src)
  local d=officer(src);if not d then duty[src]=nil;return end
@@ -264,7 +278,7 @@ local function sendView(src,mode,site)
  if mode=='field' then guard(src)end
  local v={actor=who,mode=mode,site=site,ticket=uid()};views[src]=v
  local former=not m and S('SELECT * FROM fs_members WHERE character_id=?',{who}) or nil
- local data={ticket=v.ticket,mode=mode,site=site,fleet=fleet[src]~=nil,loadoutPending=loadouts[who]~=nil and not d,former=former and former.department==site or false,name=site and C.stations[site].name or mode=='field' and 'Field operations' or 'Fines & wanted records',now=os.time(),member=m or false,duty=d or false,ranks=C.ranks,stations=C.stations}
+ local data={ticket=v.ticket,mode=mode,site=site,fleet=fleet[src]~=nil,loadoutPending=loadouts[who]~=nil and not d,loadoutError=loadoutErrors[who],loadoutPhase=loadouts[who] and loadouts[who].phase,former=former and former.department==site or false,name=site and C.stations[site].name or mode=='field' and 'Field operations' or 'Fines & wanted records',now=os.time(),member=m or false,duty=d or false,ranks=C.ranks,stations=C.stations}
  data.fines=Q('SELECT * FROM fs_fines WHERE suspect=? ORDER BY created DESC LIMIT 50',{who})
  data.wanted=Q("SELECT id,suspect_name,department,kind,reason,bounty,created FROM fs_warrants WHERE status='active' ORDER BY created DESC LIMIT 60")
  if mode~='bills' and (d or m and mode=='office' and m.department==site) then
@@ -388,6 +402,12 @@ RegisterNetEvent(E..'action',function(ticket,req)
   check(v.mode~='field' or officer(src),'Off duty')
   local op=req.op
   if op=='refresh' then return sendView(src,v.mode,v.site) end
+  if op=='recoverLoadout' then
+   check(v.mode=='office' and capable(src) and not officer(src),'Off-duty office visit required')
+   local ok,why=recoverLoadout(src,v.actor)
+   notify(src,ok and 'Personal inventory ready.' or ('Inventory recovery pending: '..tostring(why)))
+   return sendView(src,v.mode,v.site)
+  end
   if op=='pay' then payFine(src,req.id);return sendView(src,v.mode,v.site) end
   if op=='surrenderGear' then
    check(v.mode=='office' and capable(src),'Office required');local m=check(S('SELECT * FROM fs_members WHERE character_id=?',{v.actor}),'No service record');check(m.department==v.site and not officer(src) and not loadouts[v.actor],'Return to your former department off duty; wait for any loadout recovery');local ok,why=inv:SheriffInventory('return',src,m.department,'lawret:'..uid(),m.locker_id);check(ok,why);notify(src,'Service gear secured');return sendView(src,v.mode,v.site)
@@ -396,7 +416,7 @@ RegisterNetEvent(E..'action',function(ticket,req)
    check(v.mode=='office' and capable(src),'Office required')
    if officer(src) then stopDuty(src)else
     local m=check(member(cid(src)),'Not a department member');check(m.department==v.site,'Visit your assigned department')
-    check(not loadouts[m.character_id],'Previous duty inventory is being restored; refresh shortly')
+    if loadouts[m.character_id] then local recovered,reason=recoverLoadout(src,m.character_id);check(recovered,'Previous duty inventory recovery: '..tostring(reason)) end
     local ok,a=eco:GetCharacterAccounts(src);check(ok and a.characterId==cid(src),'Accounts unavailable')
     prepareSwap(src,m.department)
     local j=queueSwap(m.character_id,m.department,'entering')
@@ -568,9 +588,122 @@ RegisterCommand('sheriffappoint',function(src,args)
  if src~=0 and not IsPlayerAceAllowed(src,C.adminAce) then return end
  run(src,function()
   local t=tonumber(args[1]);local dept=args[2];check(t and C.stations[dept],'Usage: /sheriffappoint serverID department');local who=check(cid(t),'Character unavailable')
-  local prior=S('SELECT * FROM fs_members WHERE character_id=?',{who});check(not prior or prior.department==dept,'Transfer existing membership manually after returning all equipment')
+  local prior=S('SELECT * FROM fs_members WHERE character_id=?',{who})
   check(not V('SELECT character_id FROM fs_members WHERE department=? AND rank_no=4 AND active=1 AND character_id<>? LIMIT 1',{dept,who}),'Department already has a sheriff')
-  U([[INSERT INTO fs_members(character_id,department,rank_no,name,appointed_by,locker_id,created) VALUES(?,?,4,?,?,?,?) ON DUPLICATE KEY UPDATE rank_no=4,active=1]],{who,dept,name(t),'admin',uid(),os.time()});notify(t,'Appointed sheriff of '..C.stations[dept].name);notify(src,'Sheriff appointed')
+  if prior and prior.department~=dept then
+   check(not officer(t),'End current police duty before transferring departments')
+   check(capable(t),'Character must be loaded and conscious')
+   local recovered,reason=recoverLoadout(t,who);check(recovered,'Previous duty inventory recovery: '..tostring(reason))
+   prepareSwap(t,prior.department)
+   -- The former department's private locker remains intact. Return to that
+   -- department later by looking up its last audited locker assignment.
+   local oldJournal=S('SELECT * FROM fs_duty_loadouts WHERE character_id=?',{who})
+   check(not oldJournal or oldJournal.phase=='civilian','Previous duty recovery is pending')
+   local oldFirst=oldJournal and tonumber(oldJournal.first_swap) or 1
+   local saved,why=inv:SheriffInventory('return',t,prior.department,'lawret:'..uid(),prior.locker_id);check(saved,why)
+   local history=S("SELECT detail FROM fs_audit WHERE action='department_transfer' AND subject=? AND department=? ORDER BY id DESC LIMIT 1",{who,dept})
+   local locker,first=uid(),1
+   if history then
+    local decoded,record=pcall(json.decode,history.detail)
+    check(decoded and type(record)=='table' and type(record.locker)=='string' and #record.locker==32 and record.locker:match('^[a-f0-9]+
+ end)
+end,false)
+RegisterCommand('sheriffrelease',function(src,args)if src~=0 and not IsPlayerAceAllowed(src,C.adminAce) then return end;run(src,function()local t=tonumber(args[1]);local who=check(t and cid(t),'Target required');local c=custody[who];saveCustody(who,nil);sendCustody(t,nil,c and c.status=='jailed' and C.release or nil);audit('admin','admin','release',who)end)end,false)
+local function disconnect(src)
+ local d=duty[src];duty[src]=nil;deleteFleet(src);local who=cid(src);if who then carried[who]=nil end;views[src]=nil;quick[src]=nil;quickAt[src]=nil;identRequests[src]=nil;dutyHint(src,false)
+ for t,q in pairs(identRequests)do if q.officer==src then identRequests[t]=nil end end
+ for officerId,q in pairs(quick)do if q.target==src then quick[officerId]=nil;TriggerClientEvent(E..'quickClose',officerId)end end
+ for who,s in pairs(escort)do if s==src or online(who)==src then escort[who]=nil;sendCustody(online(who),custody[who])end end
+ if d then print('[frontier_sheriff] '..d.id..' left duty; issued gear locked until duty resumes')end
+end
+AddEventHandler('playerDropped',function()disconnect(source)end)
+AddEventHandler('frontier:playerUnloaded',function(p)disconnect(p.source);sendCustody(p.source,nil)end)
+AddEventHandler('frontier:playerLoaded',function(p)if ready then local c=custody[p.frontierCharacterId];sendCustody(p.source,c,c and c.status=='jailed' and C.jail or nil)end end)
+AddEventHandler('onResourceStop',function(n)if n==GetCurrentResourceName() then for src in pairs(fleet)do deleteFleet(src)end;for _,p in pairs(core:GetPlayers())do TriggerClientEvent(E..'custody',p.source,false,false)end end end)
+MySQL.ready(function()
+ while not ready do
+  local ok,why=pcall(function()
+   for dept in pairs(C.stations)do accounts[dept]=tonumber(check(V("SELECT id FROM frontier_economy_accounts WHERE owner_type='sheriff_service' AND owner_id=? AND account_type='treasury' AND currency='USD'",{dept}),'Apply Sheriff SQL migration'))end
+   Q('SELECT id FROM fs_payments LIMIT 0');for _,c in ipairs(Q('SELECT * FROM fs_custody'))do custody[c.suspect]=c end
+   for _,j in ipairs(Q("SELECT * FROM fs_duty_loadouts WHERE phase<>'civilian'"))do loadouts[j.character_id]=j end
+   for _,item in ipairs({'law_cuffs','law_badge'})do local ok,e=inv:RegisterItem(item,{name=C.supplies[item].label,description='Department property',grams=item=='law_cuffs' and 300 or 50,maxStack=1,category='Law enforcement'});check(ok,e)end
+   ready=true
+  end)
+  if not ok then print('[frontier_sheriff] Startup: '..tostring(why));Wait(5000)end
+ end
+ print('[frontier_sheriff] Ready')
+ local last=os.time();local nextFunding=0
+ while true do Wait(5000);if not busy then
+  run(nil,function()
+   local now=os.time();local elapsed=now-last;last=now
+   if now>=nextFunding then
+    nextFunding=now+60;local hour=math.floor(now/C.fundingSeconds)
+    for dept,acc in pairs(accounts)do
+     if not V('SELECT id FROM fs_payments WHERE id=?',{'fund:initial:'..dept}) then payment('fund:initial:'..dept,'fund',dept,'',0,acc,C.initialFunding)end
+     local key='fund:'..dept..':'..hour
+     if funds(dept)<C.treasuryCap and not V('SELECT id FROM fs_payments WHERE id=?',{key}) then payment(key,'fund',dept,'',0,acc,math.min(C.hourlyFunding,C.treasuryCap-funds(dept)))end
+    end
+   end
+   for src,d in pairs(duty)do
+    if cid(src)~=d.id then duty[src]=nil;quick[src]=nil;dutyHint(src,false)
+    elseif now>=d.nextPay then
+     if not restrained(src) then
+       local key='salary:'..d.session..':'..d.nextPay
+       payment(key,'salary',d.department,d.id,0,d.cash,C.ranks[d.rank].salary)
+       local ok=settle(key)
+       notify(src,ok and ('Duty salary paid: $%.2f'):format(C.ranks[d.rank].salary/100) or 'Salary journal queued')
+      end
+     d.nextPay=now+C.salarySeconds
+    end
+   end
+   financeTick();fleetTick()
+   -- A disconnected officer loses duty. Restore the exact civilian inventory
+   -- on the next loaded session, including after a resource/server restart.
+   for who,j in pairs(loadouts)do
+    local src=online(who)
+    if src and not officer(src) then
+     local called,done,why=pcall(recoverLoadout,src,who)
+     if called and done then
+      notify(src,'Personal inventory restored after duty interruption.')
+      local v=views[src];if v and v.mode=='office' and near(src,v.site) then sendView(src,v.mode,v.site) end
+     else
+      local reason=tostring(called and why or done)
+      if loadoutErrors[who]~=reason then print('[frontier_sheriff] Loadout recovery '..who..': '..reason) end
+      loadoutErrors[who]=reason
+     end
+    end
+   end
+   for who,c in pairs(custody)do
+    local src=online(who)
+    if R.held(c.status) then
+     if tonumber(c.expires)<=now then saveCustody(who,nil);sendCustody(src,nil)
+     elseif src then local e=escort[who];if e and (not officer(e) or R.distance(pos(src),pos(e))>12)then escort[who]=nil end;sendCustody(src,c)end
+    elseif c.status=='jailed' and src then
+     local left=R.tick(tonumber(c.remaining),elapsed)
+     if left<=0 then saveCustody(who,nil);sendCustody(src,nil,C.release);notify(src,'Sentence completed')
+     else c.remaining=left;U('UPDATE fs_custody SET remaining=?,updated=? WHERE suspect=?',{left,now,who});sendCustody(src,c,R.distance(pos(src),C.jail)>C.jail.radius and C.jail or nil)end
+    end
+   end
+  end)
+ end end
+end)
+) and (record.first==0 or record.first==1),'Former locker history invalid; administrator review required')
+    locker,first=record.locker,record.first
+   end
+   check(cid(t)==who,'Character changed')
+   local now=os.time();local op=uid()
+   check(MySQL.transaction.await({
+    {query='INSERT INTO fs_audit(actor,department,action,subject,detail,created) VALUES(?,?,?,?,?,?)',values={'admin',prior.department,'department_transfer',who,json.encode({locker=prior.locker_id,first=oldFirst,destination=dept}),now}},
+    {query='UPDATE fs_members SET department=?,rank_no=4,active=1,locker_id=?,name=? WHERE character_id=? AND department=?',values={dept,locker,name(t),who,prior.department}},
+    {query=[[INSERT INTO fs_duty_loadouts(character_id,department,phase,operation_id,first_swap,updated) VALUES(?,?,'civilian',?,?,?) ON DUPLICATE KEY UPDATE department=VALUES(department),phase='civilian',operation_id=VALUES(operation_id),first_swap=VALUES(first_swap),updated=VALUES(updated)]],values={who,dept,op,first,now}}
+   }),'Department transfer could not be saved')
+   loadouts[who]=nil;loadoutErrors[who]=nil
+   notify(t,'Transferred to '..C.stations[dept].name..'. Former department equipment secured.')
+  else
+   U([[INSERT INTO fs_members(character_id,department,rank_no,name,appointed_by,locker_id,created) VALUES(?,?,4,?,?,?,?) ON DUPLICATE KEY UPDATE rank_no=4,active=1]],{who,dept,name(t),'admin',uid(),os.time()})
+  end
+  notify(t,'Appointed sheriff of '..C.stations[dept].name);notify(src,'Sheriff appointed')
+  local v=views[t];if v and v.mode=='office' and near(t,v.site) then sendView(t,v.mode,v.site) end
  end)
 end,false)
 RegisterCommand('sheriffrelease',function(src,args)if src~=0 and not IsPlayerAceAllowed(src,C.adminAce) then return end;run(src,function()local t=tonumber(args[1]);local who=check(t and cid(t),'Target required');local c=custody[who];saveCustody(who,nil);sendCustody(t,nil,c and c.status=='jailed' and C.release or nil);audit('admin','admin','release',who)end)end,false)
