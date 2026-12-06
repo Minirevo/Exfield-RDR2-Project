@@ -61,10 +61,12 @@ local nextFinance=0
 local function financeTick(force)
  if not force and os.time()<nextFinance then return end
  nextFinance=os.time()+30
- for _,j in ipairs(Q("SELECT id FROM fs_payments WHERE state='pending' ORDER BY created LIMIT 40"))do settle(j.id)end
- U([[UPDATE fs_supply_orders o JOIN fs_payments p ON p.id=CONCAT('supply:',o.id) SET o.state=IF(p.state='paid','paid','declined') WHERE o.state='pending' AND p.state IN ('paid','failed')]])
- U([[UPDATE fs_fines f JOIN fs_payments p ON p.id=f.payment_id SET f.status=IF(p.state='paid','paid','pending'),f.paid_at=IF(p.state='paid',UNIX_TIMESTAMP(),NULL) WHERE f.status='paying' AND p.state IN ('paid','failed')]])
- U([[UPDATE fs_evidence e JOIN frontier_inventory_receipts r ON r.request_key=CONCAT('lawev:',e.id) AND r.actor='resource:frontier_sheriff' AND r.completed=TRUE SET e.state='held' WHERE e.state='pending']])
+ local scan=force and Q or FrontierState.scan
+ local update=force and U or FrontierState.maintenance
+ for _,j in ipairs(scan("SELECT id FROM fs_payments WHERE state='pending' ORDER BY created LIMIT 40"))do settle(j.id)end
+ update([[UPDATE fs_supply_orders o JOIN fs_payments p ON p.id=CONCAT('supply:',o.id) SET o.state=IF(p.state='paid','paid','declined') WHERE o.state='pending' AND p.state IN ('paid','failed')]])
+ update([[UPDATE fs_fines f JOIN fs_payments p ON p.id=f.payment_id SET f.status=IF(p.state='paid','paid','pending'),f.paid_at=IF(p.state='paid',UNIX_TIMESTAMP(),NULL) WHERE f.status='paying' AND p.state IN ('paid','failed')]])
+ update([[UPDATE fs_evidence e JOIN frontier_inventory_receipts r ON r.request_key=CONCAT('lawev:',e.id) AND r.actor='resource:frontier_sheriff' AND r.completed=TRUE SET e.state='held' WHERE e.state='pending']])
 end
 local function funds(dept)
  local ok,b=eco:GetAccountBalance(accounts[dept]);return ok and tonumber(b.balance_minor) or 0
@@ -656,9 +658,9 @@ MySQL.ready(function()
   run(nil,function()
    local now=os.time();local elapsed=now-last;last=now
    if now>=nextFunding then
-    nextFunding=now+60;local hour=math.floor(now/C.fundingSeconds)
+    nextFunding=now+300;local hour=math.floor(now/C.fundingSeconds)
     for dept,acc in pairs(accounts)do
-     if not V('SELECT id FROM fs_payments WHERE id=?',{'fund:initial:'..dept}) then payment('fund:initial:'..dept,'fund',dept,'',0,acc,C.initialFunding)end
+     if not FrontierState.memo('scalar','SELECT id FROM fs_payments WHERE id=?',{'fund:initial:'..dept}) then payment('fund:initial:'..dept,'fund',dept,'',0,acc,C.initialFunding)end
      local key='fund:'..dept..':'..hour
      if funds(dept)<C.treasuryCap and not V('SELECT id FROM fs_payments WHERE id=?',{key}) then payment(key,'fund',dept,'',0,acc,math.min(C.hourlyFunding,C.treasuryCap-funds(dept)))end
     end

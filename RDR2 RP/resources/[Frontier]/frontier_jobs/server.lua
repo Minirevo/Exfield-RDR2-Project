@@ -404,11 +404,11 @@ MySQL.ready(function()
      local t=now()
      if t>=nextExpiry then
      nextExpiry=t+60
-     U("UPDATE frontier_jobs_contracts SET state='returning' WHERE kind='npc' AND state IN ('active','loaning') AND expires<=?",{t})
-     U("UPDATE frontier_jobs_contracts SET state='refunding' WHERE kind='task' AND state IN ('open','active') AND expires<=?",{t})
-     U("UPDATE frontier_jobs_contracts SET state='cancelled' WHERE kind='recruitment' AND state='open' AND expires<=?",{t})
+     FrontierState.maintenance("UPDATE frontier_jobs_contracts SET state='returning' WHERE kind='npc' AND state IN ('active','loaning') AND expires<=UNIX_TIMESTAMP()")
+     FrontierState.maintenance("UPDATE frontier_jobs_contracts SET state='refunding' WHERE kind='task' AND state IN ('open','active') AND expires<=UNIX_TIMESTAMP()")
+     FrontierState.maintenance("UPDATE frontier_jobs_contracts SET state='cancelled' WHERE kind='recruitment' AND state='open' AND expires<=UNIX_TIMESTAMP()")
      end
-     for _,j in ipairs(Q("SELECT id,state FROM frontier_jobs_contracts WHERE state IN ('funding','delivering','paying','returning','refunding') ORDER BY created LIMIT 40")) do advance(j.id) end
+     for _,j in ipairs(FrontierState.scan("SELECT id,state FROM frontier_jobs_contracts WHERE state IN ('funding','delivering','paying','returning','refunding') ORDER BY created LIMIT 40")) do advance(j.id) end
      EmploymentV2.tick()
     end);busy=false;if not ok then print('[frontier_jobs] recovery: '..tostring(why)) end
    end

@@ -193,7 +193,7 @@ MySQL.ready(function()
  local nextLate=0
  while true do Wait(5000);if not busy then run(nil,function()
   local now=os.time()
-  for _,j in ipairs(Q("SELECT id FROM fbank_payments WHERE state='pending' ORDER BY created LIMIT 30"))do settle(j.id)end
+  for _,j in ipairs(FrontierState.scan("SELECT id FROM fbank_payments WHERE state='pending' ORDER BY created LIMIT 30"))do settle(j.id)end
   if now>=nextLate then
    nextLate=now+60
    U([[UPDATE fbank_loans SET late=1 WHERE state='active' AND late=0 AND paid<LEAST(total,FLOOR(GREATEST(0,CAST(? AS SIGNED)-CAST(started AS SIGNED))/86400)*installment)]],{now})

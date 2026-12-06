@@ -206,7 +206,7 @@ exports('ClaimLawEvent',function(src,id)
  return ok,why
 end)
 local function recover()
- for _,e in ipairs(Q("SELECT id,account_id,reward,template FROM frontier_world_events WHERE state='paying' LIMIT 20"))do
+ for _,e in ipairs(FrontierState.scan("SELECT id,account_id,reward,template FROM frontier_world_events WHERE state='paying' LIMIT 20"))do
   local ok,why
   if tonumber(e.account_id)==0 and templates[e.template] and templates[e.template].kind=='medical' then
    if started('frontier_medical') then ok,why=exports.frontier_medical:PayEventDepartment(e.id,tonumber(e.reward))end

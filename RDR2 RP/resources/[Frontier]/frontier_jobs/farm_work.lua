@@ -124,7 +124,7 @@ function F.tick()
  for src,w in pairs(sessions)do
   if not busy[src] and (current(src)~=w.worker or GetGameTimer()-w.stepAt>20000) then F.stop(src,'Farm work timed out') end
  end
- for _,r in ipairs(Q('SELECT id,worker FROM frontier_employment_farm_receipts WHERE xp_applied=0 ORDER BY id LIMIT 20') or {})do
+ for _,r in ipairs(FrontierState.scan('SELECT id,worker FROM frontier_employment_farm_receipts WHERE xp_applied=0 ORDER BY id LIMIT 20') or {})do
   if exports.frontier_skills:GrantXP(r.worker,'farming',20,r.id) then U('UPDATE frontier_employment_farm_receipts SET xp_applied=1 WHERE id=?',{r.id}) end
  end
 end

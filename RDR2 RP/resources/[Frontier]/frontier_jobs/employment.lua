@@ -402,15 +402,15 @@ function J.tick()
    local ok,msg=endShift(s,src);if ok then notice(src,msg) end
   else hudTask(src,s,a.profile) end
  end
- for _,s in ipairs(Q("SELECT * FROM frontier_employment_shifts WHERE state IN ('funding','active','paying','refunding') AND next_attempt<=? ORDER BY next_attempt,id LIMIT 40",{now()}))do
+ for _,s in ipairs(FrontierState.scan("SELECT * FROM frontier_employment_shifts WHERE state IN ('funding','active','paying','refunding') AND next_attempt<=UNIX_TIMESTAMP() ORDER BY next_attempt,id LIMIT 40",nil,30))do
   if not activeSession(s.id) then
    if s.state=='active' then endShift(s,nil) else advance(s.id) end
   end
   U("UPDATE frontier_employment_shifts SET next_attempt=? WHERE id=? AND state IN ('funding','active','paying','refunding')",{now()+30,s.id})
  end
- for _,c in ipairs(Q("SELECT * FROM frontier_employment_contracts WHERE state='resigning' ORDER BY created LIMIT 10"))do resignation(c) end
- U([[UPDATE frontier_employment_contracts c SET state='cancelled' WHERE kind='temporary' AND state='hired' AND created<?
- AND NOT EXISTS(SELECT 1 FROM frontier_employment_shifts s WHERE s.contract_id=c.id AND s.state IN ('funding','active','paying','refunding')) LIMIT 20]],{now()-86400})
+ for _,c in ipairs(FrontierState.scan("SELECT * FROM frontier_employment_contracts WHERE state='resigning' ORDER BY created LIMIT 10"))do resignation(c) end
+ FrontierState.maintenance([[UPDATE frontier_employment_contracts c SET state='cancelled' WHERE kind='temporary' AND state='hired' AND created<UNIX_TIMESTAMP()-86400
+ AND NOT EXISTS(SELECT 1 FROM frontier_employment_shifts s WHERE s.contract_id=c.id AND s.state IN ('funding','active','paying','refunding')) LIMIT 20]],nil,300)
 end
 MySQL.ready(function()
  local ok,e=pcall(function() S('SELECT id FROM frontier_employment_contracts LIMIT 1');S('SELECT id FROM frontier_employment_shifts LIMIT 1');S('SELECT claim_id FROM frontier_employment_harvests LIMIT 1');assert(tonumber(V([[SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE() AND ROUTINE_NAME='frontier_employment_harvest_v3' AND ROUTINE_TYPE='PROCEDURE']]))==1,'Apply sql/003_employment_gathering.sql') end)
