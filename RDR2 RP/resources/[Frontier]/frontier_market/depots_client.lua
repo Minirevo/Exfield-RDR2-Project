@@ -1,6 +1,6 @@
 
 local depots,peds,blips,attempts={},{},{},{}
-local prompt,group
+local last=0
 local function remove(id)local p=peds[id];if p and DoesEntityExist(p) then DeleteEntity(p) end;peds[id]=nil end
 RegisterNetEvent('frontier_market:depotList',function(rows)
  if source~=65535 or type(rows)~='table' then return end
@@ -11,7 +11,7 @@ RegisterNetEvent('frontier_market:depotList',function(rows)
   if seen[key] then seen[key].name=seen[key].name..' / '..d.name else seen[key]=d;depots[#depots+1]=d end
  end
  for _,d in ipairs(depots) do
-  if not blips[d.id] then
+  if not blips[d.id] or not DoesBlipExist(blips[d.id]) then
    local ok,b=pcall(BlipAddForCoords,1664425300,d.x+0.0,d.y+0.0,d.z+0.0)
    if ok and b and b~=0 then blips[d.id]=b;pcall(SetBlipSprite,b,1475879922,false);pcall(SetBlipName,b,d.name..' · Wholesale') end
   end
@@ -34,28 +34,32 @@ local function spawn(d)
  end
  SetModelAsNoLongerNeeded(h)
 end
-CreateThread(function()
- group=GetRandomIntInRange(0,0xffffff);prompt=UiPromptRegisterBegin()
- UiPromptSetControlAction(prompt,0x760A9C6F);UiPromptSetText(prompt,VarString(10,'LITERAL_STRING','Open wholesale exchange'))
- UiPromptSetEnabled(prompt,true);UiPromptSetVisible(prompt,true);UiPromptSetStandardMode(prompt,true);UiPromptSetGroup(prompt,group,0);UiPromptRegisterEnd(prompt)
- local last=0
- while true do
-  local sleep=400
-  if LocalPlayer.state.IsInSession and not IsNuiFocused() then
-   local p=GetEntityCoords(PlayerPedId());local nearest,best
-   for _,d in ipairs(depots) do local n=dist(p,d);if n<=36 and (not best or n<best) then nearest,best=d,n end end
-   if nearest then
-    sleep=0;UiPromptSetActiveGroupThisFrame(group,VarString(10,'LITERAL_STRING',nearest.name),0,0,0,0)
-    if UiPromptHasStandardModeCompleted(prompt,0) and GetGameTimer()-last>1500 then last=GetGameTimer();TriggerEvent('frontier_trade:openDepot',nearest.region,nearest.id) end
-   end
+AddEventHandler('frontier_interaction:wholesale',function(id)
+ if not LocalPlayer.state.IsInSession or IsNuiFocused() or GetGameTimer()-last<1500 then return end
+ local p=GetEntityCoords(PlayerPedId())
+ for _,d in ipairs(depots)do
+  if d.id==id and dist(p,d)<=36 then
+   last=GetGameTimer();TriggerEvent('frontier_trade:openDepot',d.region,d.id);return
   end
-  Wait(sleep)
+ end
+end)
+CreateThread(function()
+ while true do
+  local list={}
+  if LocalPlayer.state.IsInSession and not IsNuiFocused() then
+   local p=GetEntityCoords(PlayerPedId())
+   for _,d in ipairs(depots)do if dist(p,d)<=36 then
+    list[#list+1]={id=d.id,x=d.x,y=d.y,z=d.z,range=6,label='Wholesale exchange',detail=d.name,icon='shop',event='frontier_interaction:wholesale',data=d.id,priority=-1}
+   end end
+  end
+  exports.frontier_interaction:Publish(list);Wait(200)
  end
 end)
 CreateThread(function()
  while true do
   if LocalPlayer.state.IsInSession then
-   if #depots==0 then TriggerServerEvent('frontier_market:depotList') end
+   local missing=#depots==0;for _,d in ipairs(depots)do if not blips[d.id] or not DoesBlipExist(blips[d.id]) then missing=true;break end end
+   if missing then TriggerServerEvent('frontier_market:depotList') end
    local p=GetEntityCoords(PlayerPedId())
    for _,d in ipairs(depots) do if dist(p,d)<1600 then pcall(spawn,d) else remove(d.id);attempts[d.id]=nil end end
   else for id in pairs(peds) do remove(id) end end
@@ -64,7 +68,6 @@ CreateThread(function()
 end)
 AddEventHandler('onClientResourceStop',function(r)
  if r~=GetCurrentResourceName() then return end
- if prompt then UiPromptDelete(prompt) end
  for id in pairs(peds) do remove(id) end
  for _,b in pairs(blips) do pcall(RemoveBlip,b) end
 end)

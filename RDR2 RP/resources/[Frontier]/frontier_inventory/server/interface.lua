@@ -1071,6 +1071,57 @@ trusted('DeliverMedicalSupplies',function(resource,character,key,changes)
  return Inventory.Commit(key,actor,fingerprint,box)
 end)
 
+-- Private medical equipment locker, never exposed as ordinary storage.
+-- Each transfer is an atomic two-container receipt; only tagged supplies move.
+local medicalGearLast={}
+local function medicalGear(e)
+ local ok,m=pcall(json.decode,e.metadata)
+ return ok and type(m)=='table' and m.medical_department==true
+end
+trusted('MedicalDutyGear',function(resource,src,mode)
+ if resource~='frontier_medical' or (mode~='store' and mode~='restore') then return false,'forbidden' end
+ local who,why=Inventory.Session(src);if not who then return false,why end
+ if Inventory.WeaponSessions[src] or Inventory.AmmoRecoveryBusy[who] or Inventory.AmmoWrites[who] then return false,'inventory_busy' end
+ return admit(src,medicalGearLast,function()
+  local lockerId='medhold_'..who
+  local moved=0
+  local function transfer(from,to)
+   local changed=false
+   for slot,e in pairs(from.slots)do
+    if medicalGear(e) then
+     local ok,err=Inventory.Place(to,e);if not ok then return false,err end
+     moved=moved+e.quantity;from.slots[slot]=nil;changed=true
+    end
+   end
+   if not changed then return true end
+   if Inventory.Session(src)~=who then return false,'character_changed' end
+   local id=Inventory.Uuid();if not id then return false,'database_error' end
+   return Inventory.Commit('medgear:'..id,'resource:frontier_medical',json.encode({who,mode,from.id,to.id}),from,to)
+  end
+  if mode=='restore' then
+   local ok,locker=Inventory.Load(lockerId)
+   if not ok then return locker=='not_found',locker=='not_found' and 0 or locker end
+   if not next(locker.slots) then return true,0 end
+   local loaded,bag=Inventory.Player(src,who);if not loaded then return false,bag end
+   local saved,err=transfer(locker,bag);if not saved then return false,err end
+  else
+   for _,prefix in ipairs({'p_','e_','b_','r_'})do
+    local ok,box=Inventory.Load(prefix..who)
+    if not ok and box~='not_found' then return false,box end
+    if ok then
+     local has=false;for _,e in pairs(box.slots)do if medicalGear(e) then has=true;break end end
+     if has then
+      local made,err=Inventory.Ensure(lockerId,'storage',200,100000000);if not made then return false,err end
+      local loaded,locker=Inventory.Load(lockerId);if not loaded then return false,locker end
+      local saved,err=transfer(box,locker);if not saved then return false,err end
+     end
+    end
+   end
+  end
+  return true,moved
+ end,0)
+end)
+
 -- Read-only simulation against a fresh stock snapshot. No receipt, no mutation.
 trusted('CheckFarmBatch',function(resource,storage,changes)
  if resource~='frontier_farming' or type(storage)~='string' or not storage:match('^business_[a-f0-9]+$') or type(changes)~='table' or #changes>16 then return false,'invalid_request' end

@@ -727,18 +727,61 @@ RegisterCommand('mediccall',function(src,args)
  if not call then return notify(src,'Patient location unavailable.') end
  if target~=src or not created then notify(src,('Emergency #%d %s.'):format(call.number,created and 'sent' or 'already active')) end
 end,false)
+-- Service state is session-local, but issued equipment is durable.
+-- Recover interrupted duty on the next loaded character session.
+local gearRecovered,gearBusy,gearRetry={},{},{}
+local function policeDuty(src)
+ if GetResourceState('frontier_sheriff')~='started' then return false end
+ local ok,on=pcall(function()return exports.frontier_sheriff:IsOnDuty(src)end)
+ local checked,pending=pcall(function()return exports.frontier_sheriff:IsLoadoutTransition(src)end)
+ return not ok or not checked or on==true or pending==true
+end
+local function gear(src,mode)
+ local who=cid(src);if not who then return false,'character unavailable' end
+ if gearBusy[who] then return false,'equipment recovery in progress' end
+ gearBusy[who]=true
+ local called,ok,why=pcall(function()return inv:MedicalDutyGear(src,mode)end)
+ gearBusy[who]=nil
+ if not called then return false,tostring(ok) end
+ if not ok then return false,why end
+ if cid(src)~=who then return false,'character changed' end
+ if mode=='store' then gearRecovered[src]=who end
+ return true,why
+end
+exports('PreparePoliceDuty',function(src)
+ if GetInvokingResource()~='frontier_sheriff' then return false,'forbidden' end
+ if board.duty[src]==cid(src) and cid(src)~=nil then return false,'End medical duty first.' end
+ if gearRecovered[src]==cid(src) and cid(src)~=nil then return true end
+ return gear(src,'store')
+end)
+local function recoverMedicalGear()
+ for _,player in pairs(core:GetPlayers())do
+  local src=player.source;local who=cid(src)
+  if who and gearRecovered[src]~=who and board.duty[src]~=who and not policeDuty(src) and GetGameTimer()>=(gearRetry[src] or 0) then
+   gearRetry[src]=GetGameTimer()+10000
+   local ok,moved=gear(src,'store')
+   if ok and type(moved)=='number' and moved>0 then notify(src,'Medical equipment secured in your duty locker. Return to medical duty to retrieve it.') end
+  end
+ end
+end
 local function setDuty(src,mode,station)
  if src<=0 then return end
  if not medic(src) then return notify(src,'Medic licence or temporary medic access required.') end
  mode=mode or (board.duty[src] and 'off' or 'on')
  if mode=='off' then
+  local ok,why=gear(src,'store');if not ok then return notify(src,'Could not secure medical equipment: '..tostring(why)..'. Retry shortly.') end
   board.duty[src]=nil;H.dutyStation[src]=nil;H.dutySince[src]=nil
   for _,call in pairs(board.calls) do if call.responder==src then releaseCall(call,'medic off duty') end end
-  notify(src,'You are off duty.');return true
+  notify(src,'You are off duty. Medical equipment secured in your locker.');return true
  end
  if mode~='on' then return notify(src,'Usage: /medicduty on|off') end
  if not capable(src) then return notify(src,'You must be conscious to go on duty.') end
  if board.duty[src]==cid(src) then return true end
+ if policeDuty(src) then return notify(src,'End police duty before entering medical service.') end
+ local ok,why=gear(src,'restore')
+ if not ok then return notify(src,'Could not retrieve medical equipment: '..tostring(why)..'. Free bag space or retry shortly.') end
+ if policeDuty(src) then gear(src,'store');return notify(src,'End police duty before entering medical service.') end
+ gearRecovered[src]=nil
  board.duty[src]=cid(src);H.dutyStation[src]=station or 'field';H.dutySince[src]=os.time();notify(src,'You are on duty. Open /medicdesk for the emergency board.')
  for _,call in pairs(board.calls) do
   if not call.responder and call.bucket==GetPlayerRoutingBucket(src) and downPatient(call.source) then
@@ -787,6 +830,7 @@ local function releaseAssignedCall(src)
 end
 RegisterCommand('medicrelease',releaseAssignedCall,false)
 local function clear(src)
+ gearRecovered[src]=nil;gearRetry[src]=nil
  dispatchClear(src);H.clear(src)
  local o=operations[src]
  if o then
@@ -812,6 +856,8 @@ MySQL.ready(function()
   if not legacy() then
    for _,p in pairs(core:GetPlayers()) do local ok,err=pcall(tick,p);if not ok then print('[frontier_medical] '..tostring(err)) end end
   else cache={};reports={} end
+  local recoveryOk,recoveryErr=pcall(recoverMedicalGear)
+  if not recoveryOk then print('[frontier_medical] Equipment recovery: '..tostring(recoveryErr)) end
   local dispatchOk,dispatchErr=pcall(dispatchTick)
   if not dispatchOk then print('[frontier_medical] Dispatch refresh failed: '..tostring(dispatchErr)) end
   for src,v in pairs(views) do

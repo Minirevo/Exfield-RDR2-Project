@@ -228,6 +228,10 @@ local function finishSwap(src,j)
  return true
 end
 local function prepareSwap(src,dept)
+ if GetResourceState('frontier_medical')=='started' then
+  local called,cleared,reason=pcall(function()return exports.frontier_medical:PreparePoliceDuty(src)end)
+  check(called and cleared,reason or 'Medical duty equipment recovery pending; retry shortly')
+ end
  local ok,why=inv:SheriffInventory('dutyReady',src,dept,'lawready:'..uid())
  check(ok,why)
 end

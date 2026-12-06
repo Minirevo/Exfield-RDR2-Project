@@ -4,7 +4,7 @@ local ticket,opened,requested
 local farmToken,farmRequested
 local peds,blips,boards={},{},{}
 local attempts,spawnStatus={},{}
-local function radius(mode) return mode=='employer' and C.employerReach or C.reach end
+local function radius(mode) return mode=='employer' and C.employerReach or C.boardReach end
 local routeTarget,workplaceTarget
 local function close()
  if ticket then TriggerServerEvent(E..'close',ticket) end
@@ -192,9 +192,10 @@ local function createMarkers()
      local b=BlipAddForCoords(1664425300,p.x+0.0,p.y+0.0,p.z+0.0)
      if not b or b==0 or not DoesBlipExist(b) then error('blip creation failed') end
      blips[key]=b
-     SetBlipSprite(b,joaat(kind=='board' and C.boardSprite or C.employerSprite),false)
-     BlipAddModifier(b,joaat('BLIP_MODIFIER_MP_COLOR_32'))
-     SetBlipName(b,p.name)
+     local sprite=kind=='board' and C.boardSprite or (C.industry[id] and C.productionSprite or C.employerSprite)
+     pcall(SetBlipSprite,b,type(sprite)=='number' and sprite or joaat(sprite),false)
+     pcall(BlipAddModifier,b,joaat(C.industry[id] and 'BLIP_MODIFIER_MP_COLOR_8' or 'BLIP_MODIFIER_MP_COLOR_32'))
+     pcall(SetBlipName,b,p.name)
     end)
     if not ok then
      if blips[key] and DoesBlipExist(blips[key]) then RemoveBlip(blips[key]) end
@@ -209,8 +210,8 @@ end
 -- Character selection may reset map state. Recreate only missing blips after spawn.
 CreateThread(function()
  while true do
-  if NetworkIsPlayerActive(PlayerId()) then createMarkers() end
-  Wait(10000)
+  if LocalPlayer.state.IsInSession and NetworkIsPlayerActive(PlayerId()) then createMarkers() else removeMarkers() end
+  Wait(2000)
  end
 end)
 if GetConvarInt('frontier_dev_commands',0)==1 then
@@ -226,7 +227,7 @@ end)
 CreateThread(function()
  while true do
   local list={}
-  if not opened and not IsNuiFocused() and not farmToken and not farmRequested then
+  if LocalPlayer.state.IsInSession and not opened and not IsNuiFocused() and not farmToken and not farmRequested then
    local mode,id=nearest();local p=mode and (mode=='board' and C.boards or C.employers)[id]
    if p then list[1]={id=mode..':'..id,x=p.x,y=p.y,z=p.z,range=radius(mode),label=p.name,detail=mode=='board' and 'Find employment' or 'Employment office',icon='jobs',event='frontier_interaction:jobs',data={mode=mode,id=id}} end
   end
@@ -237,21 +238,24 @@ end)
 CreateThread(function()
  while true do
   local pos=GetEntityCoords(PlayerPedId())
-  if C.boardProp then
+  if C.boardProp and LocalPlayer.state.IsInSession then
    for id,p in pairs(C.boards) do
     local distance=(pos.x-p.x)^2+(pos.y-p.y)^2+(pos.z-p.z)^2
-    if distance<=C.stream^2 and boards[id]==nil then
+    if boards[id] and not DoesEntityExist(boards[id]) then boards[id]=nil end
+    if distance<=C.boardStream^2 and not boards[id] then
      local h=joaat(C.boardProp);RequestModel(h);local deadline=GetGameTimer()+1000
      while not HasModelLoaded(h) and GetGameTimer()<deadline do Wait(25) end
      if HasModelLoaded(h) then
-      local obj=CreateObject(h,p.x,p.y,p.z-0.9,false,false,false,false,false)
+      local obj=CreateObject(h,p.x+0.0,p.y+0.0,p.z-0.9,false,false,false,false,false)
       if obj and obj~=0 and DoesEntityExist(obj) then
-       boards[id]=obj;SetEntityAsMissionEntity(obj,true,true);SetEntityHeading(obj,p.heading or 0.0);FreezeEntityPosition(obj,true)
+       boards[id]=obj;SetEntityAsMissionEntity(obj,true,true);SetEntityCoordsNoOffset(obj,p.x+0.0,p.y+0.0,p.z-0.9,false,false,false);SetEntityHeading(obj,p.heading or 0.0);FreezeEntityPosition(obj,true)
       end
      else boards[id]=false end
      SetModelAsNoLongerNeeded(h)
-    elseif distance>C.stream^2 and boards[id]~=nil then if boards[id] then DeleteEntity(boards[id]) end;boards[id]=nil end
+    elseif distance>C.boardStream^2 and boards[id]~=nil then if boards[id] then DeleteEntity(boards[id]) end;boards[id]=nil end
    end
+  else
+   for id,obj in pairs(boards)do if obj and DoesEntityExist(obj) then DeleteEntity(obj) end;boards[id]=nil end
   end
   Wait(1500)
  end

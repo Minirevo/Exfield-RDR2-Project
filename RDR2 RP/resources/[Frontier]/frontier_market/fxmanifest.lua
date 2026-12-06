@@ -9,3 +9,5 @@ server_scripts {'@oxmysql/lib/MySQL.lua','@frontier_inventory/weapons.lua','conf
 dependencies {'oxmysql','frontier_economy','frontier_trade','frontier_inventory','frontier_production','frontier_gathering','frontier_farming'}
 
 client_script 'depots_client.lua'
+
+dependency 'frontier_interaction'

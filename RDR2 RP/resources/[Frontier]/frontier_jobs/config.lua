@@ -1,6 +1,7 @@
 -- Coordinates are provisional: check each prompt and NPC on the test server.
 JobsConfig={
- boardSprite='blip_job_board',employerSprite='blip_job',
+ boardSprite=1475879922,employerSprite=1475879922,productionSprite=1475879922,
+ boardReach=1.5,boardStream=35.0,
  boardProp='p_noticeboard01x', -- provisional asset, prompt still works if unavailable
  reach=2.0,employerReach=2.5,stream=85.0,spawnRetryMs=12000,fallbackPed='S_M_M_UNIBUTCHERS_01',duration=86400,postingDuration=604800,demandWindow=3600,defaultDemand=60,maxCompanyOpen=20,maxReward=100000,
  boards={

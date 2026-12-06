@@ -109,7 +109,7 @@ local function advance(id)
 end
 local function validView(src,v)
  if not v or cid(src)~=v.who then return false end
- if v.mode=='board' then return near(src,C.boards[v.place]) end
+ if v.mode=='board' then return near(src,C.boards[v.place],C.boardReach) end
  if v.mode=='employer' then return nearEmployer(src,v.place) end
  if v.mode=='manage' then return manage(v.who,v.place) end
  return v.mode=='personal'
