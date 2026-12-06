@@ -309,8 +309,9 @@ AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName() then 
 MySQL.ready(function()
  Q([[CREATE TABLE IF NOT EXISTS frontier_world_events (id CHAR(32) PRIMARY KEY,template VARCHAR(32) NOT NULL,town VARCHAR(24) NOT NULL,destination VARCHAR(24) NOT NULL DEFAULT '',actor VARCHAR(64) NOT NULL DEFAULT '',step INT NOT NULL DEFAULT 1,expires BIGINT UNSIGNED NOT NULL,announced TINYINT NOT NULL DEFAULT 0,state VARCHAR(16) NOT NULL DEFAULT 'open',account_id BIGINT UNSIGNED NOT NULL DEFAULT 0,reward INT NOT NULL DEFAULT 0,KEY event_state(state,expires)) ENGINE=InnoDB]])
  Q("ALTER TABLE frontier_world_events ADD COLUMN IF NOT EXISTS format_version TINYINT UNSIGNED NOT NULL DEFAULT 1")
- -- An interrupted escort resumes at surrender rather than pretending the NPC survived a restart.
- U("UPDATE frontier_world_events SET step=2 WHERE state='open' AND template IN ('fugitive','disturbance','robbery_report') AND step=3")
+ -- Active events reset at resource startup; preserve paying rewards and cargo cleanup.
+ U("UPDATE frontier_world_events SET state='expired' WHERE state='open'")
+ if started('frontier_sheriff') then U([[UPDATE fs_dispatch d JOIN frontier_world_events e ON e.id=d.id SET d.status='closed' WHERE d.reporter='world_event' AND d.status IN ('open','assigned') AND e.state<>'open']])end
  for _,e in ipairs(Q("SELECT * FROM frontier_world_events WHERE state='open' AND expires>?",{os.time()}))do if templates[e.template] and C.towns[e.town] then e.step=tonumber(e.step);e.expires=tonumber(e.expires);active[e.id]=e end end
  for k,v in pairs(C.intervals)do nextAt[k]=os.time()+math.random(v[1],v[2])end
  local items={world_event_parcel={'Sealed assignment parcel',750},world_event_contraband={'Sealed contraband consignment',1500},world_event_intelligence={'Rival gang documents',150},world_event_cargo={'Recovered cargo crate',3000}}
@@ -332,8 +333,12 @@ MySQL.ready(function()
  while true do
   Wait(C.checkSeconds*1000);locked(function()
    local now=os.time()
-   U("UPDATE frontier_world_events SET state='expired' WHERE state='open' AND expires<=?",{now})
-   if started('frontier_sheriff') then U([[UPDATE fs_dispatch d JOIN frontier_world_events e ON e.id=d.id SET d.status='closed' WHERE d.reporter='world_event' AND d.status IN ('open','assigned') AND (e.state<>'open' OR e.expires<=?)]],{now})end
+   -- Only issue expiration writes when an actual event has expired.
+   local expired=false;for _,e in pairs(active)do if e.expires<=now then expired=true;break end end
+   if expired then
+    U("UPDATE frontier_world_events SET state='expired' WHERE state='open' AND expires<=?",{now})
+    if started('frontier_sheriff') then U([[UPDATE fs_dispatch d JOIN frontier_world_events e ON e.id=d.id SET d.status='closed' WHERE d.reporter='world_event' AND d.status IN ('open','assigned') AND (e.state<>'open' OR e.expires<=?)]],{now})end
+   end
    local pn,en=0,0
    for id,e in pairs(active)do
     if e.expires<=now then dispatchEvent(e,true);active[id]=nil

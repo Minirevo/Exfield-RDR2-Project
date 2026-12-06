@@ -576,7 +576,7 @@ MySQL.ready(function()
  if not workplaceReady then print('[frontier_business] Apply 005_workplaces.sql; employee farm access disabled until migration') end
  CreateThread(function()
   local maintenance=0
-  while true do Wait(1000);run(function()
+  while true do Wait(5000);run(function()
    local j=S('SELECT * FROM fb_jobs ORDER BY created,id LIMIT 1')
    if j then process(j);return end
    local sale=S("SELECT * FROM fb_retail WHERE state IN ('reserve','payment','return') AND retry_at<=? ORDER BY retry_at,created,id LIMIT 1",{now()})
@@ -585,14 +585,14 @@ MySQL.ready(function()
     U('UPDATE fb_retail SET retry_at=? WHERE id=? AND state=?',{now()+10,sale.id,sale.state})
     if not ok then print('[frontier_business] retail recovery '..sale.id..': '..tostring(e)) end
    end
-   if now()>=maintenance then maintenance=now()+60;tick() end
+   if now()>=maintenance then maintenance=now()+300;tick() end
   end) end
  end)
  -- Receipts are an independent read/write projection, not a company action.
  CreateThread(function()
   local lastIssue
   while true do
-   Wait(10000)
+   Wait(60000)
    local ok,e=pcall(tradeReceipts)
    if not ok then if lastIssue~=tostring(e) then print('[frontier_business/receipts] '..tostring(e)) end;lastIssue=tostring(e)
    else lastIssue=nil end

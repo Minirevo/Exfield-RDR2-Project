@@ -516,7 +516,7 @@ RegisterCommand('productiondiagnostics',function(src)
 end,false)
 
 CreateThread(function()
- local hasJournal=false;local nextCheck=0
+ local hasJournal=false;local nextCheck,nextXp=0,0
  while true do
   Wait(5000)
   if not busy then for src,w in pairs(work)do if w.industrial and (w.cancelled or cid(src)~=w.actor or GetGameTimer()-w.started>w.ms+12000) then clearWork(src,'Company work stopped · '..w.completed..' batches completed · +'..w.earnedBonus..' cents bonuses') end end end
@@ -525,7 +525,8 @@ CreateThread(function()
    local ok,n=pcall(MySQL.scalar.await,[[SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='frontier_employment_industry_xp']])
    hasJournal=ok and tonumber(n)==1
   end
-  if hasJournal then
+  if hasJournal and now()>=nextXp then
+   nextXp=now()+30
    local ok,err=pcall(function()
     for _,v in ipairs(Q('SELECT id,worker,skill FROM frontier_employment_industry_xp WHERE applied=0 ORDER BY id LIMIT 20') or {})do
      local granted=K:GrantXP(v.worker,v.skill,20,v.id)

@@ -339,6 +339,9 @@ local function step(row)
 end
 
 local function tick()
+    -- One read determines whether any legacy work actually needs processing.
+    local known,pending=db('scalar',"SELECT COUNT(*) FROM frontier_production_jobs WHERE state IN ('running','reserve','wage','return','output')")
+    if not known or tonumber(pending)==0 then return false end
     db('update',[[
         UPDATE frontier_production_jobs SET state='output',remaining_seconds=0,retry_at=UTC_TIMESTAMP()
         WHERE state='running' AND mode='npc' AND completes_at<=UTC_TIMESTAMP()
@@ -371,6 +374,7 @@ local function tick()
         local worked=pcall(step,row)
         if not worked then defer(row) end
     end end
+    return true
 end
 
 AddEventHandler('frontier:playerLoaded',function(player)
@@ -418,8 +422,9 @@ MySQL.ready(function()
             local ok,initialized=pcall(initialize)
             ready=ok and initialized
         else
-            local ok=pcall(tick)
+            local ok,active=pcall(tick)
             if not ok or cfg.Debug then FrontierLib.Log(ok and 'INFO' or 'WARN',resource,'Production worker cycle',{ok=ok}) end
+            if ok and active==false then Wait(25000) end
         end
         Wait(cfg.TickMs)
     end

@@ -396,14 +396,18 @@ MySQL.ready(function()
    while true do local registered,why=inv:RegisterItem(item,definition);if registered then break end;print('[frontier_jobs] Loan registration: '..tostring(why));Wait(3000) end
   end
   ready=true;print('[frontier_jobs] ready')
+  local nextExpiry=0
   while true do
    Wait(5000)
    if not busy then
     busy=true;local ok,why=pcall(function()
      local t=now()
+     if t>=nextExpiry then
+     nextExpiry=t+60
      U("UPDATE frontier_jobs_contracts SET state='returning' WHERE kind='npc' AND state IN ('active','loaning') AND expires<=?",{t})
      U("UPDATE frontier_jobs_contracts SET state='refunding' WHERE kind='task' AND state IN ('open','active') AND expires<=?",{t})
      U("UPDATE frontier_jobs_contracts SET state='cancelled' WHERE kind='recruitment' AND state='open' AND expires<=?",{t})
+     end
      for _,j in ipairs(Q("SELECT id,state FROM frontier_jobs_contracts WHERE state IN ('funding','delivering','paying','returning','refunding') ORDER BY created LIMIT 40")) do advance(j.id) end
      EmploymentV2.tick()
     end);busy=false;if not ok then print('[frontier_jobs] recovery: '..tostring(why)) end

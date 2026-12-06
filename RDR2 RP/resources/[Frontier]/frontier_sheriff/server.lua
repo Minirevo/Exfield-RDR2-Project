@@ -57,7 +57,10 @@ local function settle(id)
  if r=='insufficient_funds' or r=='insufficient_balance' then U("UPDATE fs_payments SET state='failed' WHERE id=? AND state='pending'",{id}) end
  return false,r
 end
+local nextFinance=0
 local function financeTick()
+ if os.time()<nextFinance then return end
+ nextFinance=os.time()+30
  for _,j in ipairs(Q("SELECT id FROM fs_payments WHERE state='pending' ORDER BY created LIMIT 40"))do settle(j.id)end
  U([[UPDATE fs_supply_orders o JOIN fs_payments p ON p.id=CONCAT('supply:',o.id) SET o.state=IF(p.state='paid','paid','declined') WHERE o.state='pending' AND p.state IN ('paid','failed')]])
  U([[UPDATE fs_fines f JOIN fs_payments p ON p.id=f.payment_id SET f.status=IF(p.state='paid','paid','pending'),f.paid_at=IF(p.state='paid',UNIX_TIMESTAMP(),NULL) WHERE f.status='paying' AND p.state IN ('paid','failed')]])
