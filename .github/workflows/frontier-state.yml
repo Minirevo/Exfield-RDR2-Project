@@ -1,0 +1,56 @@
+name: Frontier state-first validation
+on:
+  push:
+    branches: [state-first-overhaul, main]
+    paths:
+      - 'RDR2 RP/resources/[Frontier]/**'
+      - '.github/workflows/frontier-state.yml'
+      - 'deployment/README_STATE_FIRST.md'
+  workflow_dispatch:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4
+      - name: Syntax and state tests
+        run: |
+          python3 - <<'PY'
+          import subprocess,pathlib
+          base='22d2e4af0a60abc80958737abcde84db356b1cd1'
+          for n in subprocess.check_output(['git','diff','--name-only','-z',base,'HEAD']).decode().split('\0'):
+              if n.endswith('.lua') and pathlib.Path(n).is_file():
+                  subprocess.check_call(['luac5.4','-p',n])
+          PY
+          cd 'RDR2 RP/resources/[Frontier]/frontier_lib'
+          lua5.4 tests/state.lua
+          cd ../frontier_market
+          lua5.4 tests/session_stock.lua
+          cd ../frontier_medical
+          lua5.4 tests/model.lua
+          lua5.4 tests/professional.lua
+          cd ../frontier_skills
+          lua5.4 tests/guide.lua
+      - name: Package exact state-first FTP overlay
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, shutil, hashlib
+          base='22d2e4af0a60abc80958737abcde84db356b1cd1'
+          prefix='RDR2 RP/resources/'
+          out=pathlib.Path('package')
+          out.mkdir()
+          for n in subprocess.check_output(['git','diff','--name-only','-z',base,'HEAD']).decode().split('\0'):
+              if n.startswith(prefix) and '/tests/' not in n and pathlib.Path(n).is_file():
+                  target=out/'resources'/n[len(prefix):]
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  shutil.copy2(n,target)
+          shutil.copy2('deployment/README_STATE_FIRST.md',out/'README_FIRST.md')
+          (out/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD']).decode())
+          (out/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(out).as_posix()+'\n' for p in sorted(out.rglob('*')) if p.is_file()))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Frontier_State_First
+          path: package/

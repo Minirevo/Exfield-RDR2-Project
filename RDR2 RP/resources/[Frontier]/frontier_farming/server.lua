@@ -874,7 +874,7 @@ CreateThread(function()
    for _,p in pairs(players) do
     local result={}
     for _,b in ipairs(prop:GetFarmBuildings(p.source)) do
-     local f=facilities[b.id];if f then local s=state(f);if not workLocks[f.id] and not mountLocks[f.id] then R.advance(s,os.time(),f.size) end;if mountLocks[f.id] and s.horses then local m=mounts[mountLocks[f.id]];if m then for i=#s.horses,1,-1 do if s.horses[i].id==m.horse then table.remove(s.horses,i) end end;R.horseCounts(s) end end;local lock=workLocks[f.id] and sessions[workLocks[f.id]];result[#result+1]={b=b,crop=s.crop,growth=s.growth,dead=s.dead,species=(not lock or (lock.phase~='slaughter' and lock.phase~='spawning')) and s.species or nil,female=s.female,male=s.male,young=s.young,horses=s.horses} elseif b.kind=='field' then result[#result+1]={b=b,growth=0} end
+     local f=facilities[b.id];if f then local s=state(f);if s.species~='horse' and not workLocks[f.id] and not mountLocks[f.id] then R.advance(s,os.time(),f.size) end;if mountLocks[f.id] and s.horses then local m=mounts[mountLocks[f.id]];if m then for i=#s.horses,1,-1 do if s.horses[i].id==m.horse then table.remove(s.horses,i) end end;R.horseCounts(s) end end;local lock=workLocks[f.id] and sessions[workLocks[f.id]];result[#result+1]={b=b,crop=s.crop,growth=s.growth,dead=s.dead,species=(not lock or (lock.phase~='slaughter' and lock.phase~='spawning')) and s.species or nil,female=s.female,male=s.male,young=s.young,horses=s.horses} elseif b.kind=='field' then result[#result+1]={b=b,growth=0} end
     end
     TriggerClientEvent(E..'world',p.source,result)
    end

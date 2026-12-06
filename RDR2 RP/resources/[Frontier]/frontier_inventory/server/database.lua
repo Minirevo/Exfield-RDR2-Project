@@ -24,6 +24,7 @@ function Inventory.Db(method, statement, args)
 end
 
 function Inventory.Uuid()
+    if FrontierState then return FrontierState.uuid() end
     local ok, id = Inventory.Db('scalar', 'SELECT UUID()')
     if ok and type(id) == 'string' and #id == 36 and id:match('^[a-f0-9-]+$') then return id end
 end
