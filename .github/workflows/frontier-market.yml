@@ -18,6 +18,8 @@ jobs:
           lua5.4 tests/retail.lua
           lua5.4 tests/supply.lua
           lua5.4 tests/exchange.lua
+          lua5.4 tests/source_batch.lua
+          lua5.4 tests/v3.lua
           luac5.4 -p depots_client.lua
           lua5.4 tests/commercial.lua
           lua5.4 tests/fast_matching.lua
