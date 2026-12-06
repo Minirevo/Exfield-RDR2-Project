@@ -75,10 +75,10 @@ exports('MarketSpecialtyPayment',function(id,phase)
   or o.seller_owner~=o.company or o.seller_type~='business' or o.seller_kind~='bank' or o.seller_currency~='USD' then return false,'forbidden' end
  local amount=tonumber(o.amount);if not Economy.PositiveInteger(amount,250000) then return false,'invalid_amount' end
  local prefix='market:retail:'..id..':specialty-'
+ local checked,payment=db('single',[[SELECT id,kind FROM frontier_economy_operations WHERE actor='market:commerce' AND request_key=? AND completed=1]],{prefix..'pay'})
+ if not checked then return false,payment end
  if phase~='pay' then
-  local checked,receipt=db('scalar',[[SELECT id FROM frontier_economy_operations WHERE actor='market:commerce' AND request_key=? AND completed=1]],{prefix..'pay'})
-  if not checked then return false,receipt end
-  if not receipt then return false,'missing_payment' end
+  if not payment then return false,'missing_payment' end
   local goods=tonumber(o.goods_taken)==1
   if o.category~='horse' then
    local read,found=db('scalar',[[SELECT request_key FROM frontier_inventory_receipts WHERE request_key=? AND actor='resource:frontier_market' AND completed=1]],{'market:specialty:'..id..':goods'})
@@ -93,6 +93,11 @@ exports('MarketSpecialtyPayment',function(id,phase)
  if not found or not hold then return false,'database_error' end
  local payer,seller=tonumber(o.buyer_bank),tonumber(o.seller_bank);hold=tonumber(hold)
  local from,to=payer,hold
- if phase=='settle' then from,to=hold,seller elseif phase=='refund' then from,to=hold,payer end
- return Economy.Apply('market:commerce','transfer',from,to,amount,{key=prefix..phase,reason='NPC specialty purchase '..phase,reference=id})
+ local kind='transfer'
+ -- A real player/company sale is the only time V4 generates customer money.
+ -- Legacy transfers replay with the exact original key and fingerprint.
+ if phase=='pay' and (not payment or payment.kind=='credit') then kind='credit';from=0
+ elseif phase=='settle' then from,to=hold,seller
+ elseif phase=='refund' then from,to=hold,payer;if payment.kind=='credit' then kind='debit';to=0 end end
+ return Economy.Apply('market:commerce',kind,from,to,amount,{key=prefix..phase,reason='NPC specialty purchase '..phase,reference=id})
 end)

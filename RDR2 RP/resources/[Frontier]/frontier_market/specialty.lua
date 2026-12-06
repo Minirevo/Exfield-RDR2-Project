@@ -146,10 +146,9 @@ local function usage(o)
  AND state IN ('pay','commission','goods','settle','done')]],{o.item_id,o.region,o.category})
 end
 local function availableMoney(wallet)
- if not wallet then return 0 end
- local pending=tonumber(V("SELECT COALESCE(SUM(amount),0) FROM frontier_market_specialty WHERE buyer_bank=? AND state='pay'",{wallet.id}))
- if pending==nil then return 0 end
- return math.max(0,tonumber(wallet.balance_minor)-pending)
+ -- Compatibility wallet identifies the region, but V4 creates only the
+ -- escrow needed for a real player purchase. Daily category caps remain.
+ return wallet and 250000 or 0
 end
 local function tryMatch(o)
  local info=seller(o.company,o.category,o.fixture_id)
@@ -326,12 +325,12 @@ function MarketSpecialty.step(now,admin)
    local rows=need(Q([[SELECT * FROM frontier_market_specialty WHERE state='open' ORDER BY (id<=?),id LIMIT ?]],{cursor,P.specialtyMatchBatch}),'Listings unavailable')
    for _,o in ipairs(rows) do cursor=o.id;tryMatch(o) end
    generateBoard()
-   -- Commodity demand is allocated by the regional V3 scheduler.
-   nextMatch=os.time()+C.specialty.pollSeconds
+   if MarketSimple then everyday(now) end
+   nextMatch=os.time()+(MarketSimple and 180 or C.specialty.pollSeconds)
   end
  end)
  busy=false
- if ok and (not overview or (admin and now>=nextRead)) then
+ if ok and admin and now>=nextRead then
   ok,e=pcall(function()
   overview={asOf=now,orders=need(Q([[SELECT id,company,region,category,item_id,quantity,amount,profile,mode,state,issue,reputation_delta FROM frontier_market_specialty ORDER BY created_at DESC LIMIT 50]]),'Specialty overview unavailable'),
    usage=need(Q([[SELECT region,category,SUM(quantity) AS units,SUM(amount) AS spend FROM frontier_market_specialty WHERE matched_at>=UTC_DATE() AND state IN ('pay','commission','goods','settle','done') GROUP BY region,category]]),'Specialty demand unavailable'),caps=C.specialty.caps}

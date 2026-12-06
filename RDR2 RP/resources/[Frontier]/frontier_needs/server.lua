@@ -1,25 +1,24 @@
 local C,M=FrontierNeedsConfig,FrontierNeedsModel
 local core=exports.frontier_core
-local ready=false
+local ready=true
+local states,consumptions,labour={},{},{}
+local function fresh()return {hunger=1000,thirst=1000,energy=1000,stamina=1000,capacity=1000,locked=false}end
 local cooldown,requests,knownDead={}, {}, {}
 local runtime={}
 local activityNames={idle=true,walk=true,jog=true,sprint=true,swim=true,mounted=true,unknown=true}
-local function db(method,sql,params)
- local ok,res=pcall(MySQL[method].await,sql,params)
- if not ok then print('[frontier_needs] Database error: '..method);return nil end
- return res
-end
 local function cid(src) return core:GetPlayerCharacterId(src) end
 local function legacyRunning()
  local state=GetResourceState('vorp_metabolism')
  return state=='started' or state=='starting'
 end
-local function ensure(id)
- return db('update','INSERT IGNORE INTO frontier_needs_state(character_id) VALUES (?)',{id})~=nil
-end
 local function read(id)
- return db('single','SELECT hunger,thirst,energy,stamina FROM frontier_needs_state WHERE character_id=?',{id})
+ if not states[id] then states[id]=fresh() end
+ return states[id]
 end
+exports('GetNeeds',function(id)
+ if GetInvokingResource()~='frontier_medical' or type(id)~='string' then return nil end
+ local s=read(id);return {hunger=s.hunger,thirst=s.thirst,energy=s.energy,stamina=s.stamina}
+end)
 local function native(name,...)
  local fn=_G[name];if type(fn)~='function' then return nil end
  local ok,v=pcall(fn,...);if ok then return v end
@@ -75,45 +74,29 @@ exports('QueueConsumption',function(src,id,item,key,actor,fp)
  if not e or type(key)~='string' or #key>80 or type(fp)~='string' or #fp>8192 then return false,'invalid_request' end
  local p=currentPed(src)
  if not p or dead(p,src) then return false,'restricted' end
- local old=db('single','SELECT character_id,item,actor,fingerprint FROM frontier_needs_consumptions WHERE request_key=?',{key})
- if old then return old.character_id==id and old.item==item and old.actor==actor and old.fingerprint==fp,'request_conflict' end
+ local old=consumptions[key]
+ if old then return old.id==id and old.item==item and old.actor==actor and old.fp==fp,'request_conflict' end
  local now=GetGameTimer()
  if cooldown[id] and now-cooldown[id]<C.consumeCooldownMs then
   TriggerClientEvent('frontier_inventory:consumptionCooldown',src,consumptionState(id));return false,'busy'
  end
- if not ensure(id) or cid(src)~=id then return false,'database_error' end
- local inserted=db('update',[[INSERT IGNORE INTO frontier_needs_consumptions
-  (request_key,character_id,item,actor,fingerprint,hunger,thirst,energy)
-  VALUES (?,?,?,?,?,?,?,?)]],{key,id,item,actor,fp,e.hunger,e.thirst,e.energy})
- if inserted~=1 then return false,'database_error' end
- cooldown[id]=GetGameTimer()
+ consumptions[key]={id=id,item=item,actor=actor,fp=fp,at=now}
+ cooldown[id]=now
  TriggerClientEvent('frontier_inventory:consumptionCooldown',src,consumptionState(id))
  return true
 end)
-local function applyQueue()
- local rows=db('query',[[SELECT o.request_key,o.character_id,o.item
- FROM frontier_needs_consumptions o
- JOIN frontier_inventory_receipts r ON r.request_key=o.request_key AND r.completed=TRUE
- AND BINARY r.actor=BINARY o.actor AND BINARY r.fingerprint=BINARY o.fingerprint
- WHERE o.applied=FALSE ORDER BY o.created_at LIMIT 100]]) or {}
- for _,row in ipairs(rows) do
-  -- Atomic state increment + applied marker. A repeat cannot restore twice.
-  local changed=db('update',[[UPDATE frontier_needs_state n
-   JOIN frontier_needs_consumptions o ON o.character_id=n.character_id
-   JOIN frontier_inventory_receipts r ON r.request_key=o.request_key AND r.completed=TRUE
-   AND BINARY r.actor=BINARY o.actor AND BINARY r.fingerprint=BINARY o.fingerprint
-   SET n.hunger=LEAST(1000,n.hunger+o.hunger),n.thirst=LEAST(1000,n.thirst+o.thirst),
-       n.energy=LEAST(1000,n.energy+o.energy),o.applied=TRUE
-   WHERE o.request_key=? AND o.applied=FALSE]],{row.request_key})
-  if changed and changed>0 then
-   for _,p in pairs(core:GetPlayers()) do
-    if p.frontierCharacterId==row.character_id and cid(p.source)==row.character_id then
-     TriggerClientEvent('frontier_needs:consumed',p.source,row.item)
-    end
-   end
-  end
- end
-end
+-- The inventory resource emits this server-local event only after the actual
+-- item debit commits. No database needs receipt or idle polling is required.
+AddEventHandler('frontier:inventoryItemUsed',function(src,id,item,key)
+ local o=consumptions[key]
+ if not o or o.id~=id or o.item~=item or o.applied then return end
+ o.applied=true
+ local s=read(id);local e=C.effects[item]
+ s.hunger=math.min(C.maximum,s.hunger+e.hunger)
+ s.thirst=math.min(C.maximum,s.thirst+e.thirst)
+ s.energy=math.min(C.maximum,s.energy+e.energy)
+ if cid(src)==id then TriggerClientEvent('frontier_needs:consumed',src,item) end
+end)
 -- Only trusted server resources decide labour type, cost and operation identity.
 local function labourCost(owner,kind,units)
  local costs=C.labour[owner];if not costs or type(kind)~='string' then return nil end
@@ -147,22 +130,13 @@ exports('SpendLabour',function(src,kind,key,units)
  local id,cost=workState(src,owner,kind,units or 1)
  if not id then return false,cost end
  key=owner..':'..key
- local existing=db('single','SELECT character_id,cost,applied FROM frontier_needs_labour WHERE request_key=?',{key})
- if existing then
-  if existing.character_id~=id or tonumber(existing.cost)~=cost then return false,'Work receipt conflict' end
-  if truth(existing.applied) or existing.applied=='1' then return true end
- else
-  if db('update','INSERT IGNORE INTO frontier_needs_labour(request_key,character_id,cost) VALUES (?,?,?)',{key,id,cost})==nil then return false,'Needs database unavailable' end
- end
- if cid(src)~=id then return false,'Character changed' end
- -- Atomic debit and receipt marker; retrying the same operation cannot debit twice.
- local changed=db('update',[[UPDATE frontier_needs_state n JOIN frontier_needs_labour l ON l.character_id=n.character_id
- SET n.stamina=n.stamina-l.cost,l.applied=TRUE
- WHERE l.request_key=? AND l.character_id=? AND l.cost=? AND l.applied=FALSE AND n.stamina>=l.cost]],{key,id,cost})
- if changed and changed>0 then return true end
- existing=db('single','SELECT character_id,cost,applied FROM frontier_needs_labour WHERE request_key=?',{key})
- if existing and existing.character_id==id and tonumber(existing.cost)==cost and (truth(existing.applied) or existing.applied=='1') then return true end
- return false,'Too exhausted or needs unavailable'
+ local existing=labour[key]
+ if existing then return existing.id==id and existing.cost==cost,'Work receipt conflict' end
+ local s=read(id)
+ if s.stamina<cost then return false,'Too exhausted' end
+ s.stamina=s.stamina-cost
+ labour[key]={id=id,cost=cost}
+ return true
 end)
 local function activityFor(ped,r)
  local recent=GetGameTimer()-r.sampleAt<3500 and r.sampleAt>0
@@ -185,16 +159,10 @@ local function tick(p)
  local r=session(src,id)
  if dead(ped,src) then knownDead[src]=id;return end
  if knownDead[src]==id then
-  if db('update','UPDATE frontier_needs_state SET hunger=1000,thirst=1000,energy=1000,stamina=1000 WHERE character_id=?',{id})~=nil then
-   knownDead[src]=nil;r.value=nil;r.phase=0;r.locked=false;r.damageAt=nil
-  end
+  states[id]=fresh();knownDead[src]=nil;r.value=nil;r.phase=0;r.locked=false;r.damageAt=nil
   return
  end
  local row=read(id)
- if not row then
-  if not ensure(id) then return end
-  row=read(id);if not row then return end
- end
  local old=values(row)
  for _,v in pairs(old) do if type(v)~='number' then return end end
  if old.stamina==nil or old.hunger==nil or old.thirst==nil or old.energy==nil then return end
@@ -204,13 +172,7 @@ local function tick(p)
  if old.stamina==0 then locked=true elseif locked==nil then locked=old.stamina<C.resumeSprint end
  local next=M.step(old,activity,phase==0,locked)
  if cid(src)~=id or runtime[src]~=r then return end
- if old.hunger~=next.hunger or old.thirst~=next.thirst or old.energy~=next.energy or old.stamina~=next.stamina then
-  -- Compare-and-swap: a concurrently applied consumption must not be overwritten.
-  local changed=db('update',[[UPDATE frontier_needs_state SET hunger=?,thirst=?,energy=?,stamina=?
-   WHERE character_id=? AND hunger=? AND thirst=? AND energy=? AND stamina=?]],
-   {next.hunger,next.thirst,next.energy,next.stamina,id,old.hunger,old.thirst,old.energy,old.stamina})
-  if changed~=1 then return end
- end
+ states[id]=next
  if cid(src)~=id or runtime[src]~=r or currentPed(src)~=ped then return end
  r.value=next;r.phase=phase;r.locked=next.locked;r.lastActivity=activity
  local pct=M.damage(next.hunger,next.thirst)
@@ -232,7 +194,7 @@ local function clear(src)
  requests[src]=nil;knownDead[src]=nil;runtime[src]=nil
 end
 AddEventHandler('playerDropped',function() clear(tonumber(source) or source) end)
-AddEventHandler('frontier:playerUnloaded',function(p) clear(p.source);cooldown[p.frontierCharacterId]=nil end)
+AddEventHandler('frontier:playerUnloaded',function(p) clear(p.source) end)
 RegisterCommand('frontierneedsstatus',function(src)
  if src==0 then print('[frontier_needs] Run /frontierneedsstatus in-game.');return end
  local id=cid(src);local r=runtime[src]
@@ -241,17 +203,11 @@ RegisterCommand('frontierneedsstatus',function(src)
   or ('No state yet | ready=%s | legacy=%s | character=%s'):format(tostring(ready),tostring(legacyRunning()),tostring(id~=nil))
  TriggerClientEvent('frontier_needs:diagnostic',src,msg)
 end,false)
-MySQL.ready(function()
- while not ready do
-  local a=db('query','SELECT character_id,stamina FROM frontier_needs_state LIMIT 0')
-  local b=db('query','SELECT request_key FROM frontier_needs_consumptions LIMIT 0')
-  local c=db('query','SELECT request_key FROM frontier_needs_labour LIMIT 0')
-  ready=a~=nil and b~=nil and c~=nil
-  if not ready then print('[frontier_needs] Apply sql/migrations/001_needs.sql, 002_stamina.sql and 003_labour.sql');Wait(5000) end
- end
- CreateThread(function() while true do if not legacyRunning() then applyQueue() end;Wait(1000) end end)
+CreateThread(function()
+ local nextCleanup=0
  while true do
   Wait(C.tickMs)
+  local now=GetGameTimer();if now>=nextCleanup then nextCleanup=now+60000;for k,o in pairs(consumptions)do if now-o.at>600000 then consumptions[k]=nil end end end
   if legacyRunning() then
    -- Do not let clients continue using stale state while legacy needs is active.
    runtime={}

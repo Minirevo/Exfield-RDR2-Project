@@ -245,6 +245,13 @@ function MarketV3.step()
  nextPass=os.time()+pause
  stats.cooldownSeconds=pause
 end
+local nextDrain=0
+function MarketV3.drainAuctions()
+ if os.time()<nextDrain then return end
+ local ok,e=pcall(auctions)
+ nextDrain=os.time()+30
+ if not ok then print('[frontier_market] Legacy auction recovery: '..tostring(e)) end
+end
 function MarketV3.overview()return stats end
 RegisterCommand('marketv3stats',function(src)
  if src~=0 and not IsPlayerAceAllowed(src,'frontier.trade.admin') then return end

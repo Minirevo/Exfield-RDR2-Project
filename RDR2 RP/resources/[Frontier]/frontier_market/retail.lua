@@ -28,6 +28,7 @@ local function policy(site,p,item,d)
 end
 local function priceKey(merchant,item)return merchant..':'..item end
 local function priceFor(merchant,item,d)
+ if MarketSimple then return {retail=d.retail and MarketSimple.price(merchant,item,d.retail),wholesale=d.wholesale,cap=math.ceil(d.wholesale*C.supply.importPremium)} end
  return prices[priceKey(merchant,item)] or {retail=d.retail,wholesale=d.wholesale,cap=math.ceil(d.wholesale*C.supply.importPremium)}
 end
 local function loadPrices()
@@ -208,7 +209,7 @@ exports('GetRetailCatalog',function(site)
  if GetInvokingResource()~='frontier_shops' or not ready or not C.pilot[site] then return false,'Market stock unavailable' end
  local p=C.pilot[site];local ok,counts=pcall(stock,p.merchant)
  if not ok then return false,'Market stock unavailable' end
- local out={};for item,d in pairs(p.items) do out[item]={stock=counts[item] or 0,price=priceFor(p.merchant,item,d).retail} end
+ local out={};for item,d in pairs(p.items) do out[item]={stock=counts[item] or 0,price=MarketSimple.price(p.merchant,item,d.retail,counts[item] or 0)} end
  return true,out
 end)
 local function consume(cycle,site,p,item,d)
@@ -365,7 +366,7 @@ function MarketRetail.step(cycle,admin)
  local ok,e=pcall(function()
   if not ready then
    if busy then return end
-   busy=true;local seeded,err=pcall(seed);busy=false
+   busy=true;local seeded,err=pcall(function()ready=true end);busy=false
    if not seeded then error(err,0) end
   end
   if not nextRecovery or now>=nextRecovery then recover();nextRecovery=os.time()+P.recoverySeconds end
@@ -389,6 +390,6 @@ function MarketRetail.reviewSite(site,cycle)
 end
 function MarketRetail.refreshPrices(cycle) updatePrices(cycle) end
 function MarketRetail.price(site,item)
- local p=C.pilot[site];local d=p and p.items[item];return d and priceFor(p.merchant,item,d).retail
+ local p=C.pilot[site];local d=p and p.items[item];return d and MarketSimple.price(p.merchant,item,d.retail)
 end
 function MarketRetail.overview()return {data=snapshot,history=trendHistory,issue=issue and 'Retail delayed; see server console' or (not snapshot and 'Waiting for real shop stock' or nil)} end

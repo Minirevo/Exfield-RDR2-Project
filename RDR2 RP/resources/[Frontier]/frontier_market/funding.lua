@@ -103,7 +103,7 @@ local function read()
   local v=indexed[r.owner_type..':'..r.owner_id]
   if v then for _,k in ipairs({'funding','today','inflow','outflow'}) do v[k]=tonumber(r[k]) or 0 end end
  end
- local out={enabled=C.funding.enabled==true,asOf=os.time(),regions={},merchants={},recent=recent,pending=tonumber(pending.n),
+ local out={enabled=false,asOf=os.time(),regions={},merchants={},recent=recent,pending=tonumber(pending.n),
   populationBalance=0,merchantBalance=0,issued=0,issuedToday=0,hourly=0,cap=0}
  for id,r in pairs(C.regions) do
   local v=indexed['market_population:'..id] or {}
@@ -129,14 +129,14 @@ function MarketFunding.step(test,admin)
  local cycleKey=test and (mode..':'..test.hour) or ('normal:'..math.floor(now/3600))
  if not nextRun or now>=nextRun or (lastCycle~=cycleKey and not issue) then
   nextRun=now+(test and 5 or 60);lastCycle=cycleKey
-  local ok,e=pcall(cycle,test)
+  local ok,e=pcall(recover)
   if ok then issue=nil;nextRun=test and (os.time()+60) or (math.floor(os.time()/3600)+1)*3600 else
    local msg=tostring(e)
    if issue~=msg then print('[frontier_market/funding] '..msg) end
    issue=msg
   end
  end
- if not snapshot or (admin and (not nextRead or now>=nextRead or lastReadMode~=mode)) then
+ if admin and (not nextRead or now>=nextRead or lastReadMode~=mode) then
   lastReadMode=mode;nextRead=now+C.performance.fundingOverviewSeconds
   local ok,data=pcall(read)
   if ok then snapshot=data else

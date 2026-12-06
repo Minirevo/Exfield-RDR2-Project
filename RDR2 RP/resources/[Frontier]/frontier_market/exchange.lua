@@ -13,7 +13,7 @@ local function sources()
  for id,p in pairs(C.primary) do out[id]={point=p.point,items=p.items} end
  out[C.harbour.id]={point=C.harbour.point,items=C.harbour.items}
  for id,p in pairs(C.wholesaleManufacturers) do
-  local m=C.supply.producers[id];out[id]={point=p.point,items={[m.output]={ask=p.ask,cap=m.target,reserve=m.reserve,manufactured=true}}}
+  local m=C.supply.producers[id];out[id]={point=p.point,items={[m.output]={ask=p.ask,cap=m.target,reserve=0,manufactured=true}}}
  end
  return out
 end
@@ -44,16 +44,7 @@ local function exportBid(id,item,d)
 end
 local function price(id,item,d,count,quotes)
  local ask=R.ask(d.ask,count,d.cap,id==C.harbour.id and C.harbour.items[item].bid or nil)
- if d.manufactured then
-  local p=C.supply.producers[id];local ok,recipe=exports.frontier_production:MarketRecipe(p.recipe)
-  if ok then
-   local cost=0;for input,n in pairs(recipe.inputs) do
-    local q=quotes and quotes[id..':'..input] or (not quotes and tonumber(V('SELECT wholesale_minor FROM frontier_market_prices WHERE merchant=? AND item_id=?',{id,input}))) or p.inputs[input].wholesale
-    cost=cost+n*q
-   end
-   ask=math.max(ask,math.ceil(cost/recipe.quantity)+2)
-  end
- end
+ if MarketSimple then ask=MarketSimple.price(id,item,d.ask,count) end
  if id==C.harbour.id then ask=math.max(d.bid and exportBid(id,item,d)+1 or 1,math.ceil(ask*eventFactor(id,item,'ask')))end
  return ask
 end
@@ -132,7 +123,7 @@ local function read()
  FROM frontier_market_merchants m JOIN frontier_stock_quantities q ON q.container_id=CONVERT(CONCAT('mkt_',m.id) USING ascii) COLLATE ascii_bin WHERE m.enabled=1]]),'Wholesale stock unavailable'))do
   allStock[r.merchant]=allStock[r.merchant] or {};allStock[r.merchant][r.item_id]=tonumber(r.quantity) or 0
  end
- for _,r in ipairs(need(Q('SELECT merchant,item_id,wholesale_minor FROM frontier_market_prices'),'Wholesale quotes unavailable'))do quotes[r.merchant..':'..r.item_id]=tonumber(r.wholesale_minor) end
+ -- V4 prices are derived directly from each merchant's independent stock.
  local pending={}
  for _,r in ipairs(need(Q([[SELECT s.supplier,s.item_id,SUM(s.quantity) AS n FROM frontier_market_supply s JOIN frontier_trade_deliveries d ON d.id=s.delivery_id WHERE d.state='stock' GROUP BY s.supplier,s.item_id]]),'Pending supply unavailable')) do
   pending[r.supplier..':'..r.item_id]=tonumber(r.n)

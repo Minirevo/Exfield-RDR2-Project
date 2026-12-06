@@ -31,8 +31,8 @@ local function init()
    ON DUPLICATE KEY UPDATE region_id=VALUES(region_id),name=VALUES(name),kind=VALUES(kind),profile_json=VALUES(profile_json),enabled=1]],values={id,m.region,m.name,m.kind,json.encode(m)}}
  end
  assert(MySQL.transaction.await(statements),'Merchant registry initialization failed')
- current=loadSnapshot();ready=true
- print('[frontier_market] Ready - Economy V3; real stock, scheduled demand and auctions')
+ MarketSimple.initialize();current=R.project(C,nil,{},math.floor(os.time()/C.tickSeconds));ready=true
+ print('[frontier_market] Ready - Economy V4 independent stock') 
 end
 local function signals()
  local requests=Q([[SELECT market_id,item_id,SUM(quantity-settled_quantity) AS amount
@@ -110,6 +110,7 @@ exports('SetTestSpeed',function(rate)
  if GetInvokingResource()~='frontier_admin' then return false,'forbidden' end
  if not MarketClock.allowed(rate) then return false,'Invalid speed' end
  if rate==1 then endTest();return true end
+ if MarketSimple then return false,'Accelerated economy simulation retired in V4' end
  if not enabled() then return false,'Test mode is disabled in server.cfg' end
  if not ready or not current then return false,'Market is not ready' end
  if changing then return false,'Clock change already in progress' end
@@ -127,24 +128,20 @@ MySQL.ready(function()
  CreateThread(function()
   local nextLedger,nextNormal,lastLedgerMode=0,0,nil
   while true do
-   if testClock and not enabled() then endTest() end
+   if testClock then endTest() end
    local now=os.time()
-   local s=testClock
-   if s then
-    local ok,e=pcall(testStep,s)
-    if not ok then report(e) else lastError=nil end
-   elseif now>=nextNormal then
-    nextNormal=now+math.max(1,math.floor(C.pollMs/1000))
-    local ok,e=pcall(function()if not ready then init() end;tick() end)
-    if not ok then report(e) end
+   if not ready and now>=nextNormal then
+    nextNormal=now+30
+    local ok,e=pcall(init);if not ok then report(e) end
    end
    local admin=os.time()<adminUntil
    if ready then
-    local active=testClock
-    MarketFunding.step(active and {token=active.token,hour=math.floor(active.elapsed/3600)} or nil,admin)
-    local cycle=active and (testTick>0 and ('t:'..active.token..':'..testTick) or nil) or (not active and current and ('n:'..current.epoch) or nil)
+    local ok,e=pcall(MarketSimple.step)
+    if not ok then report(e) else lastError=nil end
+    local cycle='n:'..math.floor(now/C.tickSeconds)
+    MarketFunding.step(nil,admin)
     MarketRetail.step(cycle,admin)
-    if MarketRetail.isReady() then MarketExchange.step(cycle);MarketSupply.step(cycle,admin);MarketV3.step() end
+    if MarketRetail.isReady() then MarketExchange.step(cycle);MarketSupply.step(cycle,admin);MarketV3.drainAuctions() end
     MarketSpecialty.step(os.time(),admin)
    end
    local mode=testClock and testClock.token or 'normal'
@@ -162,6 +159,6 @@ exports('GetAdminOverview',function()
  if GetInvokingResource()~='frontier_admin' then return false,'forbidden' end
  adminUntil=os.time()+C.performance.adminLeaseSeconds
  return true,{mode='commerce',ready=ready,market=testSnapshot or current,ledger=overview,funding=MarketFunding.overview(),clock=clockView(),retail=MarketRetail.overview(),supply=MarketSupply.overview(),specialty=MarketSpecialty.overview(),
-  performance=MarketV3.overview(),marketIssue=lastError and 'Market simulation delayed; see server console' or (not current and 'Waiting for first snapshot' or nil),
+  performance=MarketSimple.overview(),marketIssue=lastError and 'Market simulation delayed; see server console' or (not current and 'Waiting for first snapshot' or nil),
   ledgerIssue=lastLedgerError or (not overview and 'Waiting for ledger snapshot' or nil),tickSeconds=C.tickSeconds,serverTime=os.time()}
 end)

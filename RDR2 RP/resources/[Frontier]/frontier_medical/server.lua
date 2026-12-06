@@ -2,6 +2,8 @@ local C,M,Q=FrontierMedicalConfig,FrontierMedicalModel,FrontierMedicalQTE
 local core,inv=exports.frontier_core,exports.frontier_inventory
 local E='frontier_medical:'
 local ready=false
+local physiology,treatments,treated,xpPending,chargePending={},{},{},{},{}
+local bootLife=os.time()
 local cache,views,working,reports,lastOpen,lastAction={},{},{},{},{},{}
 local reportCounter=0
 local D=FrontierMedicalDispatch
@@ -49,20 +51,16 @@ local function death(src)
  if not ok or v==nil then return nil end
  return v==true or v==1 or v=='1' or v=='true'
 end
+local function copy(s)return json.decode(json.encode(s)) end
 local function read(id)
- local row=db('single','SELECT state,revision FROM frontier_medical_state WHERE character_id=?',{id})
- if not row then
-  if db('update','INSERT IGNORE INTO frontier_medical_state(character_id,state) VALUES (?,?)',{id,json.encode(M.new())})==nil then return end
-  row=db('single','SELECT state,revision FROM frontier_medical_state WHERE character_id=?',{id})
- end
- if not row then return end
- local ok,s=pcall(json.decode,row.state)
- if not ok or type(s)~='table' or type(s.wounds)~='table' then return end
- return M.normalize(s),tonumber(row.revision)
+ local r=physiology[id]
+ if not r then r={state=M.new(bootLife),revision=0};physiology[id]=r end
+ return copy(r.state),r.revision
 end
 local function write(id,s,rev)
- local n=db('update','UPDATE frontier_medical_state SET state=?,revision=revision+1 WHERE character_id=? AND revision=?',{json.encode(s),id,rev})
- return n==1
+ local r=physiology[id]
+ if not r or r.revision~=rev then return false end
+ r.state=copy(s);r.revision=rev+1;return true
 end
 local function notify(src,msg) TriggerClientEvent(E..'notice',src,tostring(msg)) end
 local function reportSession(src,id,life)
@@ -169,11 +167,10 @@ exports('ApplyDeprivation',function(src,id,pct)
 end)
 local function queue(id,s,item,region,key,actor,fp)
  if not M.eligible(s,item,region,os.time()) then return false,'No eligible injury' end
- local n=db('update',[[INSERT IGNORE INTO frontier_medical_treatments(request_key,patient,life,item,region,actor,fingerprint)
- VALUES (?,?,?,?,?,?,?)]],{key,id,s.life,item,region,actor,fp})
- if n==1 then return true end
- local old=db('single','SELECT patient,life,item,region,actor,fingerprint FROM frontier_medical_treatments WHERE request_key=?',{key})
- return old and old.patient==id and tonumber(old.life)==s.life and old.item==item and old.region==region and old.actor==actor and old.fingerprint==fp,'Treatment receipt conflict'
+ local old=treatments[key]
+ if old then return old.patient==id and old.life==s.life and old.item==item and old.region==region and old.actor==actor and old.fp==fp,'Treatment receipt conflict' end
+ treatments[key]={patient=id,life=s.life,item=item,region=region,actor=actor,fp=fp,at=os.time()}
+ return true
 end
 exports('QueueConsumption',function(src,id,item,key,actor,fp)
  if GetInvokingResource()~='frontier_inventory' or not C.items[item] or cid(src)~=id or actor~='player:'..id then return false,'forbidden' end
@@ -185,25 +182,26 @@ exports('QueueConsumption',function(src,id,item,key,actor,fp)
  local ok=queue(id,s,item,region,key,actor,fp)
  return ok==true,ok and nil or 'use_failed'
 end)
-local function applyTreatments()
- local rows=db('query',[[SELECT t.* FROM frontier_medical_treatments t JOIN frontier_inventory_receipts r
- ON r.request_key=t.request_key AND r.completed=TRUE AND BINARY r.actor=BINARY t.actor AND BINARY r.fingerprint=BINARY t.fingerprint
- WHERE t.applied=FALSE ORDER BY t.created_at LIMIT 100]]) or {}
- for _,t in ipairs(rows) do
-  local s,rev=read(t.patient)
-  if s then
-   local changed=tonumber(t.life)==s.life and M.treat(s,t.item,t.region,os.time())
-   -- Update patient and mark receipt applied in one statement; a new life cannot receive old treatment.
-   local n=db('update',[[UPDATE frontier_medical_state m JOIN frontier_medical_treatments t ON t.patient=m.character_id
-   JOIN frontier_inventory_receipts r ON r.request_key=t.request_key AND r.completed=TRUE AND BINARY r.actor=BINARY t.actor AND BINARY r.fingerprint=BINARY t.fingerprint
-   LEFT JOIN frontier_medical_charges c ON c.request_key=t.request_key
-   SET m.state=?,m.revision=m.revision+1,t.applied=TRUE,c.eligible=IF(?=1,TRUE,FALSE) WHERE t.request_key=? AND t.applied=FALSE AND m.revision=?]],{json.encode(s),changed and 1 or 0,t.request_key,rev})
-   if n and n>0 and changed then
-    for _,p in pairs(core:GetPlayers()) do if p.frontierCharacterId==t.patient then publish(p.source,t.patient,s,rev+1);notify(p.source,C.items[t.item]..' applied') end end
-   end
-  end
- end
+local function recordCharge(key)
+ chargePending[key]=true
+ local n=db('update','UPDATE frontier_medical_charges SET eligible=TRUE WHERE request_key=?',{key})
+ if n~=nil then chargePending[key]=nil end
 end
+local function applyTreatment(key)
+ local t=treatments[key]
+ if not t or t.applied then return false end
+ t.applied=true
+ local s,rev=read(t.patient)
+ if s.life~=t.life or not M.treat(s,t.item,t.region,os.time()) or not write(t.patient,s,rev) then return false end
+ treated[t.patient]=(treated[t.patient] or 0)+1
+ for _,p in pairs(core:GetPlayers())do if p.frontierCharacterId==t.patient then publish(p.source,t.patient,s,rev+1);notify(p.source,C.items[t.item]..' applied') end end
+ if t.actor=='resource:frontier_medical' then recordCharge(key) end
+ return true
+end
+AddEventHandler('frontier:inventoryItemUsed',function(src,id,item,key)
+ local t=treatments[key]
+ if t and t.patient==id and t.item==item and t.actor=='player:'..id then applyTreatment(key) end
+end)
 local function validRegion(region)
  for _,r in ipairs(C.regions) do if r==region then return true end end
  return false
@@ -314,7 +312,7 @@ RegisterNetEvent(E..'action',function(ticket,action,region,item)
    H.capture(src,v,key,item,region,current.life)
    if not validView(src,v) or working[src]~=w then return end
    local paid,why=inv:RemoveItem(src,item,1,nil,key)
-   if not paid then notify(src,'Treatment not completed: '..tostring(why)) else notify(src,'Treatment submitted') end
+   if not paid then notify(src,'Treatment not completed: '..tostring(why)) else applyTreatment(key);notify(src,'Treatment submitted') end
   else notify(src,'Treatment interrupted') end
   if working[src]==w then working[src]=nil end
   snapshot(src,v)
@@ -337,12 +335,22 @@ finishOperation=function(src,o,outcome)
  o.finishing=true
  if not o.key then releaseOperation(src,o);return end
  if Q.isSuccessful(outcome) and not operationValid(src,o) then outcome='failed' end
- -- On DB uncertainty the row remains pending and expires as a paid failure.
- local n=db('update',[[UPDATE frontier_medical_operations SET outcome=? WHERE request_key=? AND outcome='pending' AND applied=FALSE]],{outcome,o.key})
+ local changed=false
+ if o.paid then
+  local s,rev=read(o.patient)
+  changed=s.life==o.life and M.applyProcedure(s,o.region,o.id,outcome,os.time()) and write(o.patient,s,rev)
+  if changed then
+   if Q.isSuccessful(outcome) then
+    treated[o.patient]=(treated[o.patient] or 0)+1
+    if not o.testing then xpPending[o.key]={doctor=o.doctor,xp=Q.xp(o.def.xp,outcome)};recordCharge(o.key) end
+   end
+   for _,p in pairs(core:GetPlayers())do if p.frontierCharacterId==o.patient then publish(p.source,o.patient,s,rev+1);notify(p.source,Q.isSuccessful(outcome) and 'Professional treatment applied.' or 'Treatment complication.') end end
+  end
+ end
  releaseOperation(src,o)
  if cid(src)==o.doctor then
   TriggerClientEvent(E..'operationEnd',src,o.key)
-  notify(src,n==1 and (outcome=='success' and 'Perfect procedure; awaiting medical record.' or outcome=='acceptable' and 'Acceptable procedure; treatment completed safely.' or outcome=='complication' and 'Procedure complication. Reassess the patient.' or 'Procedure failed or interrupted.') or 'Procedure outcome pending.')
+  notify(src,changed and (Q.isSuccessful(outcome) and 'Procedure completed.' or 'Procedure complication.') or 'Procedure failed or interrupted.')
   if validView(src,o.view) then snapshot(src,o.view) end
  end
 end
@@ -373,10 +381,6 @@ beginOperation=function(src,v,r,id)
  local function refuse(msg) releaseOperation(src,o);if cid(src)==v.actor then notify(src,msg) end end
  local current=read(v.patient)
  if not current or current.life~=v.life or not M.procedureEligible(current,r,id,os.time()) or not operationValid(src,o) then return refuse('Patient no longer eligible.') end
- local pending=db('scalar',[[SELECT COUNT(*) FROM frontier_medical_operations o
- LEFT JOIN frontier_inventory_receipts r ON r.request_key=o.request_key AND r.completed=TRUE AND BINARY r.actor=BINARY 'resource:frontier_medical' AND BINARY r.fingerprint=BINARY o.fingerprint
- WHERE o.patient=? AND o.applied=FALSE AND (o.expires_at>=? OR r.request_key IS NOT NULL)]],{v.patient,os.time()})
- if pending==nil or tonumber(pending)>0 then return refuse('A previous operation is still being resolved.') end
  local ok,has=inv:HasItem(src,def.supply,1)
  if not ok or not has then return refuse('Missing supply: '..def.supply) end
  if def.instrument then
@@ -391,13 +395,7 @@ beginOperation=function(src,v,r,id)
  if not uuid or not operationValid(src,o) then return refuse('Procedure interrupted.') end
  o.key='op:'..uuid:gsub('-','')
  o.life=current.life
- local fp=json.encode({'change',false,v.actor,false,def.supply,1,false})
- local inserted=db('update',[[INSERT INTO frontier_medical_operations(request_key,patient,life,doctor,region,procedure_id,fingerprint,expires_at,testing)
- VALUES(?,?,?,?,?,?,?,?,?)]],{o.key,v.patient,o.life,v.actor,r,id,fp,o.expires,testing(src) and 1 or 0})
- if inserted~=1 or not operationValid(src,o) then
-  if inserted==1 then finishOperation(src,o,'failed') else refuse('Operation could not be recorded.') end
-  return
- end
+ o.testing=testing(src)
  H.capture(src,v,o.key,id,r,o.life)
  if not operationValid(src,o) then return finishOperation(src,o,'failed') end
  local paid,why=inv:RemoveItem(src,def.supply,1,nil,o.key)
@@ -406,6 +404,7 @@ beginOperation=function(src,v,r,id)
   if cid(src)==v.actor then notify(src,'Supply payment not confirmed: '..tostring(why)) end
   return
  end
+ o.paid=true
  if not operationValid(src,o) then finishOperation(src,o,'failed');return end
  snapshot(src,v);sendStage(src,o)
 end
@@ -420,42 +419,12 @@ RegisterNetEvent(E..'operationPress',function(key,stage)
  if o.stage>=o.def.stages then return finishOperation(src,o,o.quality) end
  sendStage(src,o)
 end)
-local function applyOperations()
- local now=os.time()
- local rows=db('query',[[SELECT o.* FROM frontier_medical_operations o JOIN frontier_inventory_receipts r
- ON r.request_key=o.request_key AND r.completed=TRUE AND BINARY r.actor=BINARY 'resource:frontier_medical' AND BINARY r.fingerprint=BINARY o.fingerprint
- WHERE o.applied=FALSE AND (o.outcome<>'pending' OR o.expires_at<=?) ORDER BY o.expires_at LIMIT 100]],{now}) or {}
- for _,o in ipairs(rows) do
-  local state,rev=read(o.patient)
-  if state then
-   local result=o.outcome=='pending' and 'failed' or o.outcome
-   local changed=tonumber(o.life)==state.life and M.applyProcedure(state,o.region,o.procedure_id,result,now)
-   local xp=changed and Q.isSuccessful(result) and not (o.testing==true or tonumber(o.testing)==1)
-   local n=db('update',[[UPDATE frontier_medical_state m JOIN frontier_medical_operations o ON o.patient=m.character_id
-    JOIN frontier_inventory_receipts r ON r.request_key=o.request_key AND r.completed=TRUE AND BINARY r.actor=BINARY 'resource:frontier_medical' AND BINARY r.fingerprint=BINARY o.fingerprint
-    LEFT JOIN frontier_medical_charges c ON c.request_key=o.request_key
-   SET m.state=?,m.revision=m.revision+1,o.applied=TRUE,o.outcome=?,o.xp_due=?,c.eligible=IF(?=1,TRUE,FALSE)
-    WHERE o.request_key=? AND o.applied=FALSE AND m.revision=? AND o.outcome=?]],
-    {json.encode(state),result,xp and 1 or 0,xp and 1 or 0,o.request_key,rev,o.outcome})
-   if n and n>0 then
-    for _,p in pairs(core:GetPlayers()) do
-     if p.frontierCharacterId==o.patient then publish(p.source,o.patient,state,rev+1);if changed then notify(p.source,Q.isSuccessful(result) and 'Professional treatment applied.' or 'Treatment complication.') end end
-     if p.frontierCharacterId==o.doctor and Q.isSuccessful(result) and not changed then notify(p.source,'Treatment no longer applicable; supplies spent.') end
-    end
-   end
-  end
+local function recoverActualCharges()
+ for key in pairs(chargePending)do recordCharge(key) end
+ for key,o in pairs(xpPending)do
+  if o.xp<=0 or exports.frontier_skills:GrantXP(o.doctor,'doctoring',o.xp,key) then xpPending[key]=nil end
  end
- local awards=db('query',[[SELECT request_key,doctor,procedure_id,outcome FROM frontier_medical_operations WHERE xp_due=TRUE AND xp_awarded=FALSE LIMIT 100]]) or {}
- for _,o in ipairs(awards) do
-  local def=C.procedures[o.procedure_id]
-  local xp=def and Q.xp(def.xp,o.outcome) or 0
-  if xp>0 and exports.frontier_skills:GrantXP(o.doctor,'doctoring',xp,o.request_key) then
-   db('update','UPDATE frontier_medical_operations SET xp_awarded=TRUE WHERE request_key=?',{o.request_key})
-  end
- end
- -- Remove only old unpaid attempts, not paid receipts or unresolved outcomes.
- db('update',[[DELETE o FROM frontier_medical_operations o LEFT JOIN frontier_inventory_receipts r ON r.request_key=o.request_key
- WHERE o.applied=FALSE AND o.expires_at<? AND r.request_key IS NULL]],{now-86400})
+ local now=os.time();for key,t in pairs(treatments)do if now-t.at>600 then treatments[key]=nil end end
 end
 -- The server console is an explicit trusted grant path. It does not depend
 -- on transient player ACE principals. The grant is bound to one character
@@ -511,9 +480,6 @@ RegisterCommand('medicalinjure',function(src,args)
  if not reset and (not validRegion(r) or type(kind)~='string' or type(raw)~='number' or raw%1~=0 or raw<1 or raw>200) then
   return notify(src,'Usage: /medicalinjure <region> <penetrating|blunt|fall|cut|burn|bite|fracture|internal|organ|bullet|splinter|deep|shock> [raw 1-200], or reset')
  end
- local pending=db('scalar',[[SELECT COUNT(*) FROM frontier_medical_operations o JOIN frontier_inventory_receipts r
- ON r.request_key=o.request_key AND r.completed=TRUE WHERE o.patient=? AND o.applied=FALSE]],{id})
- if pending==nil or tonumber(pending)>0 then return notify(src,'Wait for previous operation to resolve.') end
  for _=1,5 do
   local state,rev=read(id)
   if not state or state.dead or cid(src)~=id then return notify(src,'Test reset cannot resurrect a dead character.') end
@@ -536,7 +502,7 @@ local function tick(p)
  local wasDead=s.dead
  s=M.reconcileProvider(s,providerDead)
  if not wasDead and not s.dead and not adminGod(src,id) then
-  local n=db('single','SELECT hunger,thirst FROM frontier_needs_state WHERE character_id=?',{id})
+  local n=GetResourceState('frontier_needs')=='started' and exports.frontier_needs:GetNeeds(id) or nil
   M.tick(s,os.time(),n and tonumber(n.hunger)>100 and tonumber(n.thirst)>100)
  end
  if cid(src)~=id then return end
@@ -595,7 +561,7 @@ exports('RegisterEventPatient',function(id,index,case)
   state.pain=300+seed%150;state.shock=150+seed%180;state.blood=720+seed%80
  else return false end
  M.updateDown(state,now)
- if db('update','INSERT IGNORE INTO frontier_medical_state(character_id,state) VALUES (?,?)',{key,json.encode(state)})==nil then return false end
+ if not physiology[key] then physiology[key]={state=state,revision=0} end
  local s=read(key);return s~=nil,s and summary(s)
 end)
 exports('TickEventPatient',function(id,index,advance)
@@ -609,8 +575,7 @@ exports('TickEventPatient',function(id,index,advance)
  local info=summary(s)
  -- Don't reward passive healing: at least one confirmed inventory-backed treatment is required.
  if info.stable then
-  local count=db('scalar',[[SELECT (SELECT COUNT(*) FROM frontier_medical_treatments WHERE patient=? AND applied=TRUE)+(SELECT COUNT(*) FROM frontier_medical_operations WHERE patient=? AND applied=TRUE AND outcome IN ('success','acceptable'))]],{key,key})
-  info.stable=tonumber(count or 0)>0
+  info.stable=(treated[key] or 0)>0
  end
  return true,info
 end)
@@ -848,10 +813,10 @@ H.init({db=db,cid=cid,medic=medic,testing=testing,ace=ace,capable=capable,nearby
  snapshot=snapshot,legacy=legacy,position=position,views=views,working=working,board=board,responderReady=responderReady,acceptCall=acceptCall,releaseCall=releaseAssignedCall})
 MySQL.ready(function()
  while not ready do
-  ready=db('query','SELECT character_id FROM frontier_medical_state LIMIT 0')~=nil and db('query','SELECT request_key FROM frontier_medical_treatments LIMIT 0')~=nil and db('query','SELECT request_key FROM frontier_medical_operations LIMIT 0')~=nil and H.schema()
+  ready=H.schema()
   if not ready then print('[frontier_medical] Apply sql/migrations/001_medical.sql, 002_professional.sql, 003_hospital.sql and economy 007');Wait(5000) end
  end
- CreateThread(function() while true do if not legacy() then applyTreatments();applyOperations() end;Wait(1000) end end)
+ CreateThread(function() while true do if not legacy() then recoverActualCharges() end;Wait(15000) end end)
  while true do
   if not legacy() then
    for _,p in pairs(core:GetPlayers()) do local ok,err=pcall(tick,p);if not ok then print('[frontier_medical] '..tostring(err)) end end
