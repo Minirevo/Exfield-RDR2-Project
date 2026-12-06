@@ -65,7 +65,8 @@ exports('DispatchMarketSupply',function(request,supplier,kind,quantity,wait,cycl
 end)
 exports('CloseMarketSupplyContracts',function()
  if not caller() then return false,'forbidden' end
- local rows=Q([[SELECT c.id,c.seller_id FROM frontier_market_supply s
+ local scan=FrontierState and FrontierState.scan or Q
+ local rows=scan([[SELECT c.id,c.seller_id FROM frontier_market_supply s
  JOIN frontier_trade_contracts c ON c.id=s.contract_id JOIN frontier_trade_deliveries d ON d.id=s.delivery_id
  WHERE c.state='active' AND c.active_delivery IS NULL AND d.state IN ('complete','rejected') LIMIT 8]])
  if not rows then return false,'database_error' end

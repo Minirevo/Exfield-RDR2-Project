@@ -1,6 +1,7 @@
 local C,R=MarketConfig,MarketSupplyRules
 local I,T=exports.frontier_inventory,exports.frontier_trade
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
+local Scan=FrontierState and FrontierState.scan or Q
 local lastCycle,nextRead,snapshot,issue,nextRecovery,retryAt
 local P=C.performance
 local function need(ok,msg)if not ok then error(tostring(msg),0) end;return ok end
@@ -18,7 +19,7 @@ local function recipes()
 end
 local recoveryCursor=''
 local function recovery()
- local rows=need(Q([[SELECT id,v3_reserved FROM frontier_market_manufacture WHERE state='pending' AND due_at<=UTC_TIMESTAMP() ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch}),'Manufacture journal unavailable')
+ local rows=need(Scan([[SELECT id,v3_reserved FROM frontier_market_manufacture WHERE state='pending' AND due_at<=UTC_TIMESTAMP() ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch},60),'Manufacture journal unavailable')
  local started=GetGameTimer()
  for _,v in ipairs(rows) do
   recoveryCursor=v.id

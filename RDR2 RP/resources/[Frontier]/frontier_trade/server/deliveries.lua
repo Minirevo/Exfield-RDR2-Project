@@ -4,8 +4,9 @@ local inventory = exports.frontier_inventory
 local pending = {}
 local marketErrors,marketWorker={}, {lastRun=0,issue=nil}
 
-local function db(method, sql, args)
-    local ok, result = pcall(MySQL[method].await, sql, args)
+local function db(method, sql, args, idle)
+    local fn=idle and FrontierState and FrontierState.scan or MySQL[method].await
+    local ok, result = pcall(fn, sql, args, idle)
     if not ok then
         FrontierLib.Log('ERROR', GetCurrentResourceName(), 'Trade delivery database call failed', { method = method, error = tostring(result):sub(1,500) })
         marketWorker.issue=tostring(result):sub(1,300)
@@ -193,7 +194,7 @@ local function step(row)
 end
 
 local function run()
-    local arrivals=db('query',[[SELECT d.id,r.buyer_id,r.item_id,d.quantity FROM frontier_market_bulk_transit t JOIN frontier_trade_deliveries d ON d.id=t.delivery_id JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id JOIN frontier_market_procurement p ON p.request_id=r.id WHERE d.state='complete' AND d.claimed_at IS NULL AND d.retry_at<=UTC_TIMESTAMP() ORDER BY d.retry_at,d.id LIMIT 8]])
+    local arrivals=db('query',[[SELECT d.id,r.buyer_id,r.item_id,d.quantity FROM frontier_market_bulk_transit t JOIN frontier_trade_deliveries d ON d.id=t.delivery_id JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id JOIN frontier_market_procurement p ON p.request_id=r.id WHERE d.state='complete' AND d.claimed_at IS NULL AND d.retry_at<=UTC_TIMESTAMP() ORDER BY d.retry_at,d.id LIMIT 8]],nil,60)
     for _,r in ipairs(arrivals or {}) do
         local ok=inventory:ClaimTradeDelivery(r.id,r.buyer_id,r.item_id,tonumber(r.quantity))
         if ok then db('update','UPDATE frontier_trade_deliveries SET claimed_at=UTC_TIMESTAMP() WHERE id=? AND claimed_at IS NULL',{r.id})
@@ -203,12 +204,12 @@ local function run()
     -- The same Trade cancellation procedure protects in-flight goods/payment.
     local finishedJobs=db('query',[[SELECT c.id,c.seller_id FROM frontier_market_job_deliveries j
      JOIN frontier_trade_deliveries d ON d.id=j.delivery_id JOIN frontier_trade_contracts c ON c.id=j.contract_id
-     WHERE d.state IN ('complete','rejected') AND c.state='active' AND c.active_delivery IS NULL LIMIT 30]])
+     WHERE d.state IN ('complete','rejected') AND c.state='active' AND c.active_delivery IS NULL LIMIT 30]],nil,300)
     if finishedJobs then for _,j in ipairs(finishedJobs) do procedure('cancel',j.id,nil,j.seller_id) end end
     local expired = db('query', [[
         SELECT id FROM frontier_trade_contracts WHERE state='active' AND due_at<=UTC_TIMESTAMP()
           AND active_delivery IS NULL ORDER BY due_at,id LIMIT 20
-    ]])
+    ]],nil,120)
     if expired then for _, row in ipairs(expired) do procedure('expire', row.id) end end
     -- Detect NPC routing by its persisted dispatch row, not by a name heuristic.
     local rows = db('query', [[
@@ -220,7 +221,7 @@ local function run()
         LEFT JOIN frontier_market_company_supply cs ON cs.delivery_id=d.id
         WHERE d.state IN ('stock','payment') AND d.retry_at<=UTC_TIMESTAMP()
         ORDER BY d.retry_at,d.id LIMIT 8
-    ]])
+    ]],nil,60)
     if not rows then return end
     marketWorker.lastRun=os.time();marketWorker.issue=nil
     for _, row in ipairs(rows) do

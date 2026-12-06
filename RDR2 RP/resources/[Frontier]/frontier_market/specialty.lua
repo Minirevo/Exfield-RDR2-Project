@@ -256,7 +256,8 @@ end)end,false)
 local counterCursor=''
 local function everyday(now)
  local policy=C.specialty.everyday
- local rows=need(Q([[SELECT f.id AS fixture_id,f.owner_id AS company,p.item_id,p.price,CONCAT(f.id,':',p.item_id) AS cursor_key
+ local scan=FrontierState and FrontierState.scan or Q
+ local rows=need(scan([[SELECT f.id AS fixture_id,f.owner_id AS company,p.item_id,p.price,CONCAT(f.id,':',p.item_id) AS cursor_key
  FROM fb_prices p JOIN fb_fixtures f ON f.id=p.fixture_id JOIN fb_companies b ON b.id=f.owner_id AND b.status='active'
  WHERE f.kind='counter' AND f.owner_type='company' AND p.price>0
  ORDER BY (CONCAT(f.id,':',p.item_id)<=?),CONCAT(f.id,':',p.item_id) LIMIT ?]],{counterCursor,math.max(1,math.min(50,math.floor(tonumber(P.counterMatchBatch) or 12)))}),'Counter offers unavailable')
@@ -292,9 +293,11 @@ local function everyday(now)
  end
 end
 local recoveryCursor=''
+local Scan=FrontierState and FrontierState.scan or Q
+local Maintenance=FrontierState and FrontierState.maintenance or U
 local function recover()
- U([[UPDATE frontier_market_specialty SET state='refund',issue='Commission expired; NPC funds returning',reputation_delta=-5 WHERE state='commission' AND deadline<=UTC_TIMESTAMP()]])
- for _,o in ipairs(Q([[SELECT * FROM frontier_market_specialty WHERE state IN ('pay','goods','settle','refund') ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch}) or {}) do
+ Maintenance([[UPDATE frontier_market_specialty SET state='refund',issue='Commission expired; NPC funds returning',reputation_delta=-5 WHERE state='commission' AND deadline<=UTC_TIMESTAMP()]])
+ for _,o in ipairs(Scan([[SELECT * FROM frontier_market_specialty WHERE state IN ('pay','goods','settle','refund') ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch}) or {}) do
   recoveryCursor=o.id
   if o.state=='goods' then
    local ok,e
@@ -322,9 +325,9 @@ function MarketSpecialty.step(now,admin)
  local ok,e=pcall(function()
   if now>=nextRecovery then recover();nextRecovery=os.time()+P.recoverySeconds end
   if now>=nextMatch then
-   local rows=need(Q([[SELECT * FROM frontier_market_specialty WHERE state='open' ORDER BY (id<=?),id LIMIT ?]],{cursor,P.specialtyMatchBatch}),'Listings unavailable')
+   local rows=need(Scan([[SELECT * FROM frontier_market_specialty WHERE state='open' ORDER BY (id<=?),id LIMIT ?]],{cursor,P.specialtyMatchBatch}),'Listings unavailable')
    for _,o in ipairs(rows) do cursor=o.id;tryMatch(o) end
-   generateBoard()
+   -- Retain existing player commissions, but do not generate simulated NPC boards.
    if MarketSimple and math.random()<.75 then everyday(now) end
    nextMatch=os.time()+(MarketSimple and 180 or C.specialty.pollSeconds)
   end

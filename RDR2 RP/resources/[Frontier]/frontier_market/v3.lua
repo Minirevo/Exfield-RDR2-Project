@@ -64,8 +64,9 @@ function MarketV3.initialize()
 end
 local function auctions()
  local started=GetGameTimer()
- local rows=need(Q([[SELECT request_id,stage,award_id,winner,IF(close_at<=UTC_TIMESTAMP(),1,0) AS closing FROM frontier_market_auctions
- WHERE stage IN ('prepare','open','award') AND due_at<=UTC_TIMESTAMP() ORDER BY due_at,request_id LIMIT ?]],{C.v3.auctionBatch}),'Auction queue unavailable')
+ local scan=FrontierState and FrontierState.scan or Q
+ local rows=need(scan([[SELECT request_id,stage,award_id,winner,IF(close_at<=UTC_TIMESTAMP(),1,0) AS closing FROM frontier_market_auctions
+ WHERE (stage IN ('prepare','award') OR (stage='open' AND close_at<=UTC_TIMESTAMP())) AND due_at<=UTC_TIMESTAMP() ORDER BY due_at,request_id LIMIT ?]],{C.v3.auctionBatch},60),'Auction queue unavailable')
  for _,r in ipairs(rows) do
   local ok,e=pcall(function()
    if r.stage=='award' then

@@ -19,7 +19,8 @@ local function plan(typ,id,hour,amount,cap,wallet,override)
  assert(saved~=nil,'Funding intent write failed')
 end
 local function recover()
- local rows=Q("SELECT request_key FROM frontier_market_funding WHERE state='pending' ORDER BY created_at,request_key LIMIT 100")
+ local scan=FrontierState and FrontierState.scan or Q
+ local rows=scan("SELECT request_key FROM frontier_market_funding WHERE state='pending' ORDER BY created_at,request_key LIMIT 100")
  assert(rows,'Funding journal unavailable')
  for _,j in ipairs(rows) do
   local ok,receipt=E:FundMarketIntent(j.request_key)
@@ -27,6 +28,7 @@ local function recover()
   local saved=U("UPDATE frontier_market_funding SET state='done',receipt=?,completed_at=UTC_TIMESTAMP(6) WHERE request_key=? AND state='pending'",{receipt.operationId,j.request_key})
   assert(saved~=nil,'Funding receipt write failed')
  end
+ if #rows==0 then return end
  local pending=S("SELECT COUNT(*) AS n FROM frontier_market_funding WHERE state='pending'")
  assert(pending and tonumber(pending.n)==0,'More funding intents await recovery')
 end

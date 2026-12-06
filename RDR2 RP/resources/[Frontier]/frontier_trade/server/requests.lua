@@ -11,8 +11,9 @@ local function reference(value)
     return type(value) == 'string' and #value == 36 and value:match('^[a-f0-9-]+$')
 end
 
-local function db(method, statement, params)
-    local ok, result = pcall(MySQL[method].await, statement, params)
+local function db(method, statement, params, idle)
+    local fn=idle and FrontierState and (method=='query' and FrontierState.scan or method=='update' and FrontierState.maintenance) or MySQL[method].await
+    local ok, result = pcall(fn, statement, params, idle)
 
     if not ok then
         FrontierLib.Log('ERROR', resource, 'Trade query failed', {
@@ -161,13 +162,13 @@ local function tick()
         UPDATE frontier_trade_requests SET state = 'refund', retry_at = UTC_TIMESTAMP(), attempts = 0
         WHERE state = 'open' AND active_contract IS NULL AND expires_at <= UTC_TIMESTAMP()
         ORDER BY expires_at, id LIMIT ?
-    ]], { config.Batch })
+    ]], { config.Batch }, 120)
     if not expired then return end
     local known, rows = db('query', [[
         SELECT id, buyer_id, bank_id, budget_minor, state, attempts, settled_quantity, spent_minor FROM frontier_trade_requests
         WHERE state IN ('funding','refund') AND retry_at <= UTC_TIMESTAMP()
         ORDER BY retry_at, id LIMIT ?
-    ]], { config.Batch })
+    ]], { config.Batch }, 60)
     if known then for _, row in ipairs(rows) do step(row) end end
 end
 

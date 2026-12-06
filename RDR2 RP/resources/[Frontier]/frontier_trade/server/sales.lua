@@ -2,8 +2,9 @@ local core, economy, inventory = exports.frontier_core, exports.frontier_economy
 local cfg = TradeConfig
 local busy = {}
 
-local function db(method, statement, args)
-    local ok, result = pcall(MySQL[method].await, statement, args)
+local function db(method, statement, args, idle)
+    local fn=idle and FrontierState and (method=='query' and FrontierState.scan or method=='update' and FrontierState.maintenance) or MySQL[method].await
+    local ok, result = pcall(fn, statement, args, idle)
     if ok then return result end
     FrontierLib.Log('WARN','frontier_trade','Sale database request failed',{method=method})
 end
@@ -161,17 +162,17 @@ MySQL.ready(function()
             UPDATE frontier_trade_offers SET state='return',retry_at=UTC_TIMESTAMP()
             WHERE state='open' AND active_sale IS NULL AND expires_at<=UTC_TIMESTAMP()
             ORDER BY expires_at,id LIMIT ?
-        ]],{cfg.Batch})
+        ]],{cfg.Batch},120)
         process(db('query',[[
             SELECT id,seller_id,item_id,quantity,available,state FROM frontier_trade_offers
             WHERE state IN ('stock','return') AND retry_at<=UTC_TIMESTAMP() ORDER BY retry_at,id LIMIT ?
-        ]],{cfg.Batch}),offerStep)
+        ]],{cfg.Batch},60),offerStep)
         process(db('query',[[
             SELECT s.id,s.offer_id,s.buyer_id,s.buyer_bank,s.quantity,s.state,o.seller_id,o.seller_bank,o.item_id,o.unit_minor
             FROM frontier_trade_sales s JOIN frontier_trade_offers o ON o.id=s.offer_id
             WHERE s.state IN ('stock','payment','reverse') AND s.retry_at<=UTC_TIMESTAMP()
             ORDER BY s.retry_at,s.id LIMIT ?
-        ]],{cfg.Batch}),saleStep)
+        ]],{cfg.Batch},60),saleStep)
         Wait(cfg.WorkerIntervalMs)
     end
 end)
