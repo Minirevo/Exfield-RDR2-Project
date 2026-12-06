@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS fl_employment_leases(
  courier_started BIGINT UNSIGNED NOT NULL DEFAULT 0,
  courier_picked BIGINT UNSIGNED NOT NULL DEFAULT 0,
  courier_delivered BIGINT UNSIGNED NOT NULL DEFAULT 0,
- active_wagon CHAR(32) CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN returned_at=0 THEN wagon_id ELSE NULL END) STORED,
+ active_wagon CHAR(32) CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN returned_at=0 THEN RTRIM(wagon_id) ELSE NULL END) STORED,
  UNIQUE KEY ix_fleet_active_wagon(active_wagon),KEY ix_fleet_wagon_history(wagon_id,returned_at),
  KEY ix_fleet_open(returned_at,shift_id),
  FOREIGN KEY(shift_id) REFERENCES frontier_employment_shifts(id)

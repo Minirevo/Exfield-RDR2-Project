@@ -1876,7 +1876,7 @@ CREATE TABLE IF NOT EXISTS fb_production_orders (
  recipe VARCHAR(64) NOT NULL, recipe_name VARCHAR(100) NOT NULL, output_item VARCHAR(64) NOT NULL,
  target_units INT UNSIGNED NOT NULL, units_per_batch INT UNSIGNED NOT NULL,
  state ENUM('open','closed') NOT NULL DEFAULT 'open',created BIGINT UNSIGNED NOT NULL,
- active_station CHAR(32) CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN state='open' THEN station_id ELSE NULL END) STORED,
+ active_station CHAR(32) CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN state='open' THEN RTRIM(station_id) ELSE NULL END) STORED,
  UNIQUE KEY ix_company_order_active(active_station),KEY ix_company_order_company(company_id,state)
 ) ENGINE=InnoDB;
 ALTER TABLE frontier_production_station_jobs ADD COLUMN IF NOT EXISTS company_order_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL,
@@ -4633,7 +4633,7 @@ CREATE TABLE IF NOT EXISTS fl_employment_leases(
  courier_started BIGINT UNSIGNED NOT NULL DEFAULT 0,
  courier_picked BIGINT UNSIGNED NOT NULL DEFAULT 0,
  courier_delivered BIGINT UNSIGNED NOT NULL DEFAULT 0,
- active_wagon CHAR(32) CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN returned_at=0 THEN wagon_id ELSE NULL END) STORED,
+ active_wagon CHAR(32) CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN returned_at=0 THEN RTRIM(wagon_id) ELSE NULL END) STORED,
  UNIQUE KEY ix_fleet_active_wagon(active_wagon),KEY ix_fleet_wagon_history(wagon_id,returned_at),
  KEY ix_fleet_open(returned_at,shift_id),
  FOREIGN KEY(shift_id) REFERENCES frontier_employment_shifts(id)
