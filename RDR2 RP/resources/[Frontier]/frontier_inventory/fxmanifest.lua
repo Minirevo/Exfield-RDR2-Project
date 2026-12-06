@@ -8,7 +8,7 @@ description 'Frontier character inventories, storage and ground pickups'
 dependencies { '/onesync', 'oxmysql', 'frontier_lib', 'frontier_core' }
 shared_scripts {'config.lua','weapons.lua'}
 server_scripts {
-    '@oxmysql/lib/MySQL.lua',
+    '@oxmysql/lib/MySQL.lua', '@frontier_lib/server/state.lua',
     '@frontier_lib/shared/utils.lua',
     '@frontier_lib/server/logger.lua',
     'server/database.lua',

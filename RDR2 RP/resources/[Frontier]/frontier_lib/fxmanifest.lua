@@ -14,3 +14,6 @@ shared_scripts {
 server_scripts {
     'server/logger.lua',
 }
+
+server_script 'server/diagnostics.lua'
+files {'server/state.lua'}
