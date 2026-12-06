@@ -312,15 +312,22 @@ end)
 
 MySQL.ready(function()
     while not Inventory.ready do
-        local ok, seeded = pcall(Inventory.BootItems)
-        if ok and seeded then
-            local available = not Config.TestStorage or Inventory.CreateStorage(Config.TestStorage)
-            Inventory.RecoveryEnforced = available == true
-            Inventory.ready = available == true
-        end
+        local ok, seeded, issue = pcall(function()
+            local seeded, reason=Inventory.BootItems()
+            if not seeded then return false, reason or 'item_bootstrap' end
+            if Config.TestStorage then
+                local available, why=Inventory.CreateStorage(Config.TestStorage)
+                if not available then return false, 'test_storage:'..tostring(why) end
+            end
+            return true
+        end)
+        Inventory.RecoveryEnforced = ok and seeded == true
+        Inventory.ready = Inventory.RecoveryEnforced
         if not Inventory.ready then
-            Inventory.Log('ERROR', 'Inventory schema or configured definitions unavailable')
+            Inventory.Log('ERROR', 'Inventory startup failed', {reason=tostring(ok and issue or seeded):sub(1,500)})
             Wait(5000)
+        else
+            Inventory.Log('INFO','Inventory ready')
         end
     end
     CreateThread(function()

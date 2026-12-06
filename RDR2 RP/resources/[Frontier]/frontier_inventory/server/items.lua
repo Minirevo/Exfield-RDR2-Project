@@ -256,21 +256,66 @@ function Inventory.Register(owner, id, input)
 end
 
 function Inventory.BootItems()
-    local ok, rows = Inventory.Db('query', 'SELECT id, owner_resource, definition FROM frontier_inventory_items')
-    if not ok then return false end
-    for _, row in ipairs(rows) do
-        local def = normalize(row.id, json.decode(row.definition))
-        if not def then return false end
-        def.owner = row.owner_resource
-        Inventory.items[row.id] = def
+    local function readAll()
+        local ok, rows = Inventory.Db('query', 'SELECT id, owner_resource, definition FROM frontier_inventory_items')
+        if not ok or type(rows) ~= 'table' then return nil, 'read_items' end
+        local saved = {}
+        for _, row in ipairs(rows) do
+            local decoded, raw = pcall(json.decode, row.definition)
+            local def = decoded and normalize(row.id, raw)
+            if not def then
+                Inventory.Log('ERROR', 'Invalid saved inventory definition', {item=row.id, owner=row.owner_resource})
+                return nil, 'invalid_saved_definition'
+            end
+            def.owner = row.owner_resource
+            Inventory.items[row.id] = def
+            saved[row.id] = {owner=row.owner_resource, raw=raw}
+        end
+        return saved
+    end
+    local saved, issue = readAll()
+    if not saved then return false, issue end
+    local missing, expected = {}, {}
+    for id, input in pairs(defaults) do
+        local def = normalize(id, input)
+        if not def then
+            Inventory.Log('ERROR', 'Invalid configured default item', {item=id})
+            return false, 'invalid_default'
+        end
+        expected[id] = def
+        if not saved[id] then missing[#missing+1] = id end
+    end
+    -- Seed missing defaults in bounded batches. Preserve all existing definitions;
+    -- conflicting definitions still use the original strict registration path.
+    table.sort(missing)
+    for first=1,#missing,40 do
+        local values, args = {}, {}
+        for i=first,math.min(first+39,#missing) do
+            local id=missing[i]
+            local def=expected[id]
+            values[#values+1]='(?,?,?,?,?)'
+            for _,v in ipairs({id,Inventory.resource,json.encode(def),def.grams,def.maxStack}) do args[#args+1]=v end
+        end
+        local ok, reason=Inventory.Db('update',
+            'INSERT INTO frontier_inventory_items (id,owner_resource,definition,grams,max_stack) VALUES '
+            ..table.concat(values,',')..' ON DUPLICATE KEY UPDATE id=id',args)
+        if not ok then return false,reason end
+    end
+    if #missing>0 then
+        saved,issue=readAll()
+        if not saved then return false,issue end
     end
     for id, def in pairs(defaults) do
-        local registered,reason=Inventory.Register(Inventory.resource,id,def)
-        if not registered then
-            Inventory.Log('ERROR','Default item registration failed',{item=id,reason=reason})
-            return false
+        local row=saved[id]
+        if not row or row.owner~=Inventory.resource or not sameDefinition(row.raw,expected[id]) then
+            local registered,reason=Inventory.Register(Inventory.resource,id,def)
+            if not registered then
+                Inventory.Log('ERROR','Default item registration failed',{item=id,reason=reason})
+                return false,reason
+            end
         end
     end
+    Inventory.Log('INFO','Default inventory definitions verified',{inserted=#missing})
     for _,id in ipairs({'bread','apple','water','cooked_meat'}) do
         Inventory.handlers[id]={owner=Inventory.resource,consume=true,callback=function()
             return GetResourceState('frontier_needs')=='started'
