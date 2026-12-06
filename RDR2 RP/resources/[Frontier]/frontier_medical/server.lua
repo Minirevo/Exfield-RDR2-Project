@@ -54,6 +54,7 @@ end
 local function copy(s)return json.decode(json.encode(s)) end
 local function read(id)
  local r=physiology[id]
+ if not r and id:sub(1,4)=='npc:' then return nil end
  if not r then r={state=M.new(bootLife),revision=0};physiology[id]=r end
  return copy(r.state),r.revision
 end
@@ -192,7 +193,7 @@ local function applyTreatment(key)
  if not t or t.applied then return false end
  t.applied=true
  local s,rev=read(t.patient)
- if s.life~=t.life or not M.treat(s,t.item,t.region,os.time()) or not write(t.patient,s,rev) then return false end
+ if not s or s.life~=t.life or not M.treat(s,t.item,t.region,os.time()) or not write(t.patient,s,rev) then return false end
  treated[t.patient]=(treated[t.patient] or 0)+1
  for _,p in pairs(core:GetPlayers())do if p.frontierCharacterId==t.patient then publish(p.source,t.patient,s,rev+1);notify(p.source,C.items[t.item]..' applied') end end
  if t.actor=='resource:frontier_medical' then recordCharge(key) end
@@ -341,7 +342,7 @@ finishOperation=function(src,o,outcome)
  local changed=false
  if o.paid then
   local s,rev=read(o.patient)
-  changed=s.life==o.life and M.applyProcedure(s,o.region,o.id,outcome,os.time()) and write(o.patient,s,rev)
+  changed=s and s.life==o.life and M.applyProcedure(s,o.region,o.id,outcome,os.time()) and write(o.patient,s,rev)
   if changed then
    if Q.isSuccessful(outcome) then
     treated[o.patient]=(treated[o.patient] or 0)+1
@@ -566,6 +567,10 @@ exports('RegisterEventPatient',function(id,index,case)
  M.updateDown(state,now)
  if not physiology[key] then physiology[key]={state=state,revision=0} end
  local s=read(key);return s~=nil,s and summary(s)
+end)
+exports('ForgetEventPatients',function(id)
+ if GetInvokingResource()~='frontier_events' then return end
+ for i=1,4 do local key=eventKey(id,i);if key then physiology[key]=nil;treated[key]=nil end end
 end)
 exports('TickEventPatient',function(id,index,advance)
  if GetInvokingResource()~='frontier_events' or not ready then return false end

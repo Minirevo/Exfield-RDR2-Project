@@ -58,8 +58,8 @@ local function settle(id)
  return false,r
 end
 local nextFinance=0
-local function financeTick()
- if os.time()<nextFinance then return end
+local function financeTick(force)
+ if not force and os.time()<nextFinance then return end
  nextFinance=os.time()+30
  for _,j in ipairs(Q("SELECT id FROM fs_payments WHERE state='pending' ORDER BY created LIMIT 40"))do settle(j.id)end
  U([[UPDATE fs_supply_orders o JOIN fs_payments p ON p.id=CONCAT('supply:',o.id) SET o.state=IF(p.state='paid','paid','declined') WHERE o.state='pending' AND p.state IN ('paid','failed')]])
@@ -313,7 +313,7 @@ local function supply(src,v,d,req)
  local m=check(member(d.id),'Membership missing')
  local pending=S("SELECT * FROM fs_supply_orders WHERE officer=? AND state IN ('pending','paid') ORDER BY created LIMIT 1",{d.id})
  if req.op=='collect' then
-  check(pending,'No pending supply order');financeTick();pending=S('SELECT * FROM fs_supply_orders WHERE id=?',{pending.id});check(pending.state=='paid','Payment pending or declined')
+  check(pending,'No pending supply order');financeTick(true);pending=S('SELECT * FROM fs_supply_orders WHERE id=?',{pending.id});check(pending.state=='paid','Payment pending or declined')
   local ok,why=inv:SheriffInventory('issue',src,d.department,'lawissue:'..pending.id,pending.id);check(ok,why);U("UPDATE fs_supply_orders SET state='delivered' WHERE id=? AND state='paid'",{pending.id});return notify(src,'Equipment collected')
  end
  if req.op=='retrieveGear' then local ok,why=inv:SheriffInventory('retrieve',src,d.department,'lawtake:'..uid(),m.locker_id);check(ok,why);return end
@@ -324,7 +324,7 @@ local function supply(src,v,d,req)
  check(spent+total<=C.ranks[d.rank].limit,'Hourly procurement allowance reached')
  local id=uid()
  check(MySQL.transaction.await({{query="INSERT INTO fs_supply_orders(id,officer,department,items,amount,created) VALUES(?,?,?,?,?,?)",values={id,d.id,d.department,json.encode(rows),total,os.time()}},{query="INSERT INTO fs_payments(id,kind,department,character_id,debit_id,credit_id,amount,created) VALUES(?,'supply',?,?,?,0,?,?)",values={'supply:'..id,d.department,d.id,accounts[d.department],total,os.time()}}}),'Order unavailable')
- financeTick();local order=S('SELECT * FROM fs_supply_orders WHERE id=?',{id})
+ financeTick(true);local order=S('SELECT * FROM fs_supply_orders WHERE id=?',{id})
  if order.state=='paid' then local granted,why=inv:SheriffInventory('issue',src,d.department,'lawissue:'..id,id);if granted then U("UPDATE fs_supply_orders SET state='delivered' WHERE id=?",{id});notify(src,'Department equipment issued')else notify(src,'Paid; collect after freeing inventory: '..tostring(why))end else notify(src,'Order '..order.state)end
 end
 local function payFine(src,id)
@@ -332,7 +332,7 @@ local function payFine(src,id)
  local ok,a=eco:GetCharacterAccounts(src);check(ok and a.characterId==who,'Bank unavailable')
  local k='fine:'..uid()
  check(MySQL.transaction.await({{query="UPDATE fs_fines SET status='paying',payment_id=? WHERE id=? AND suspect=? AND status='pending'",values={k,id,who}},{query="INSERT INTO fs_payments(id,kind,department,character_id,debit_id,credit_id,amount,created) SELECT ?,'fine',?,?,?,?,?,? FROM fs_fines WHERE id=? AND suspect=? AND status='paying' AND payment_id=?",values={k,f.department,who,a.bank.id,accounts[f.department],tonumber(f.amount),os.time(),id,who,k}}}),'Payment unavailable')
- financeTick();notify(src,'Fine payment processed; check its status.')
+ financeTick(true);notify(src,'Fine payment processed; check its status.')
 end
 local function dispatch(category,description,p,reporter)
  check(p and type(p.x)=='number' and type(p.y)=='number' and type(p.z)=='number' and math.abs(p.x)<100000 and math.abs(p.y)<100000 and math.abs(p.z)<100000 and R.text(description,255),'Invalid report')

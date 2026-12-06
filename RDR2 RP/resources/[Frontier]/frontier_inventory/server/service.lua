@@ -282,7 +282,10 @@ local function use(ctx, container, slot)
     end
     if handler.consume then Inventory.Take(container, slot, 1) end
     local saved, result, replayed = commit(ctx, container)
-    if saved then TriggerEvent('frontier:inventoryItemUsed', ctx.source, ctx.id, stack.item, ctx.key) end
+    if saved then
+        if replayed then TriggerEvent('frontier:inventoryUseReplay',ctx.source,ctx.id,ctx.key)
+        else TriggerEvent('frontier:inventoryItemUsed', ctx.source, ctx.id, stack.item, ctx.key) end
+    end
     return saved, result
 end
 

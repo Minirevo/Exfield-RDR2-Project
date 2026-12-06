@@ -31,7 +31,7 @@ local function init()
    ON DUPLICATE KEY UPDATE region_id=VALUES(region_id),name=VALUES(name),kind=VALUES(kind),profile_json=VALUES(profile_json),enabled=1]],values={id,m.region,m.name,m.kind,json.encode(m)}}
  end
  assert(MySQL.transaction.await(statements),'Merchant registry initialization failed')
- MarketSimple.initialize();current=R.project(C,nil,{},math.floor(os.time()/C.tickSeconds));ready=true
+ MarketSimple.initialize();current=MarketSimple.snapshot();ready=true
  print('[frontier_market] Ready - Economy V4 independent stock') 
 end
 local function signals()
@@ -158,7 +158,7 @@ end)
 exports('GetAdminOverview',function()
  if GetInvokingResource()~='frontier_admin' then return false,'forbidden' end
  adminUntil=os.time()+C.performance.adminLeaseSeconds
- return true,{mode='commerce',ready=ready,market=testSnapshot or current,ledger=overview,funding=MarketFunding.overview(),clock=clockView(),retail=MarketRetail.overview(),supply=MarketSupply.overview(),specialty=MarketSpecialty.overview(),
+ return true,{mode='commerce',ready=ready,market=ready and MarketSimple.snapshot() or current,ledger=overview,funding=MarketFunding.overview(),clock=clockView(),retail=MarketRetail.overview(),supply=MarketSupply.overview(),specialty=MarketSpecialty.overview(),
   performance=MarketSimple.overview(),marketIssue=lastError and 'Market simulation delayed; see server console' or (not current and 'Waiting for first snapshot' or nil),
   ledgerIssue=lastLedgerError or (not overview and 'Waiting for ledger snapshot' or nil),tickSeconds=C.tickSeconds,serverTime=os.time()}
 end)

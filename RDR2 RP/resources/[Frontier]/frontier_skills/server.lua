@@ -3,11 +3,21 @@ local core=exports.frontier_core
 local allowed={frontier_jobs=true,frontier_gathering=true,frontier_farming=true,frontier_production=true,frontier_property=true,frontier_logistics=true,frontier_medical=true,frontier_outlaw=true}
 local function character(src) return core:GetPlayerCharacterId(src) end
 local function valid(id) return type(id)=='string' and #id<=64 and id:match('^f_[a-f0-9]+$') end
+local cached,versions={},{}
+local function load(id)
+ local v=cached[id];local now=GetGameTimer()
+ if v and now-v.at<60000 then return v.xp end
+ local ver=versions[id] or 0
+ local ok,rows=pcall(MySQL.query.await,'SELECT skill,SUM(xp) AS xp FROM frontier_skill_events WHERE character_id=? GROUP BY skill',{id})
+ if not ok or type(rows)~='table' then return end
+ local xp={};for _,r in ipairs(rows)do xp[r.skill]=tonumber(r.xp) end
+ if (versions[id] or 0)==ver then cached[id]={at=now,xp=xp} end
+ return xp
+end
 local function stats(id,skill)
  if not valid(id) or not R.names[skill] then return false,'invalid_skill' end
- local ok,xp=pcall(MySQL.scalar.await,'SELECT COALESCE(SUM(xp),0) FROM frontier_skill_events WHERE character_id=? AND skill=?',{id,skill})
- if not ok then return false,'database_error' end
- return true,R.stats(xp)
+ local xp=load(id);if not xp then return false,'database_error' end
+ return true,R.stats(xp[skill])
 end
 exports('GetSkill',function(src,skill)
  if not allowed[GetInvokingResource()] then return false,'forbidden' end
@@ -27,6 +37,7 @@ exports('GrantXP',function(id,skill,xp,key)
  end)
  if not ok or not row then return false,'database_error' end
  if row.character_id~=id or row.skill~=skill or tonumber(row.xp)~=xp then return false,'request_conflict' end
+ cached[id]=nil;versions[id]=(versions[id] or 0)+1
  return true
 end)
 local last={}

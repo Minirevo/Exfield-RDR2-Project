@@ -12,7 +12,7 @@ local stats={tasks=0,auctions=0,failed=0,lastMs=0,queueDue=0,mode='independent-s
 local function key(m,i)return m..':'..i end
 local function add(m,i,cap,rate)
  cap=math.max(10,math.min(1000,math.floor(cap)))
- products[key(m,i)]={merchant=m,item=i,cap=cap,rate=math.max(1,math.floor(rate))}
+ products[key(m,i)]={merchant=m,item=i,cap=cap,rate=math.max(0,math.floor(rate))}
 end
 local function ordered()
  local out={};for _,v in pairs(products)do out[#out+1]=v end
@@ -58,7 +58,12 @@ function MarketSimple.initialize()
  end end
  for m,p in pairs(C.primary)do for i,d in pairs(p.items)do add(m,i,d.cap,d.rate or 1)end end
  for i,d in pairs(C.harbour.items)do add(C.harbour.id,i,d.cap,d.rate or 1)end
- for m,p in pairs(C.supply.producers)do add(m,p.output,p.target,2)end
+ for m,p in pairs(C.supply.producers)do
+  add(m,p.output,p.target,2)
+  -- Real workers still need ingredients; independent workplace reserves
+  -- are not purchased through NPC contracts or depleted by the simulation.
+  for i,d in pairs(p.inputs or {})do if i~=p.output then add(m,i,d.target or 120,0) end end
+ end
  assert(U([[INSERT IGNORE INTO frontier_inventory_containers(id,kind,slot_limit,weight_limit)
  SELECT CONCAT('mkt_',id),'storage',200,100000000 FROM frontier_market_merchants WHERE enabled=1 AND kind IN ('retail','production','wholesale')]])~=nil,'Market containers unavailable')
  -- Wallet identities are retained for existing player-facing transaction APIs,
@@ -98,7 +103,7 @@ function MarketSimple.step()
   if quantity<=math.floor(p.cap/4) then low[k]=low[k] or now else low[k]=nil end
   if low[k] and now-low[k]>=delay then
    fill[#fill+1]={merchant=p.merchant,item=p.item,amount=p.cap}
-  elseif available>0 and not protected[k] then
+  elseif available>0 and p.rate>0 and not protected[k] then
    dec[#dec+1]={merchant=p.merchant,item=p.item,amount=math.min(available,p.rate)}
   end
  end
@@ -110,5 +115,22 @@ function MarketSimple.step()
  end
  for _,r in ipairs(fill)do low[key(r.merchant,r.item)]=nil end
  refresh();stats.tasks=stats.tasks+1;stats.lastMs=GetGameTimer()-started
+end
+function MarketSimple.snapshot()
+ local v={epoch=math.floor(os.time()/C.tickSeconds),created=os.time(),mode='independent-stock',regions={},products=C.products,merchants=C.merchants}
+ for id,r in pairs(C.regions)do v.regions[id]={name=r.name,population=r.population,focus=r.focus,items={},availability=0} end
+ for k,p in pairs(products)do
+  local s=stock[k];local n=s and math.max(0,s.quantity-s.reserved) or 0
+  local region=v.regions[C.merchants[p.merchant].region]
+  if region then
+   local a=region.items[p.item] or {shadowStock=0,target=0,demand=0,production=0,unmet=0,offers=0,requests=0}
+   a.shadowStock=a.shadowStock+n;a.target=a.target+p.cap;a.demand=a.demand+p.rate
+   a.price=MarketSimple.price(p.merchant,p.item,C.products[p.item].base,n);a.reference=a.price
+   a.shortage=math.max(0,a.target-a.shadowStock);a.availability=math.min(100,a.shadowStock/math.max(1,a.target)*100)
+   region.items[p.item]=a
+  end
+ end
+ for _,r in pairs(v.regions)do local n=0;for _,a in pairs(r.items)do r.availability=r.availability+a.availability;n=n+1 end;r.availability=r.availability/math.max(1,n) end
+ return v
 end
 function MarketSimple.overview()return stats end

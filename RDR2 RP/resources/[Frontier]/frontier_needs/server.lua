@@ -160,9 +160,9 @@ local function tick(p)
  if cid(src)~=id then return end
  local ped=currentPed(src);if not ped then return end
  local r=session(src,id)
- if dead(ped,src) then knownDead[src]=id;return end
- if knownDead[src]==id then
-  states[id]=fresh();knownDead[src]=nil;r.value=nil;r.phase=0;r.locked=false;r.damageAt=nil
+ if dead(ped,src) then knownDead[id]=true;return end
+ if knownDead[id] then
+  states[id]=fresh();knownDead[id]=nil;r.value=nil;r.phase=0;r.locked=false;r.damageAt=nil
   return
  end
  local row=read(id)
@@ -194,7 +194,7 @@ local function tick(p)
  end
 end
 local function clear(src)
- requests[src]=nil;knownDead[src]=nil;runtime[src]=nil
+ requests[src]=nil;runtime[src]=nil
 end
 AddEventHandler('playerDropped',function() clear(tonumber(source) or source) end)
 AddEventHandler('frontier:playerUnloaded',function(p) clear(p.source) end)

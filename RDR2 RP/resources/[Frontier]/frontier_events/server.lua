@@ -53,6 +53,7 @@ end
 local dispatchRegistered={}
 local function dispatchEvent(e,close)
  local t=templates[e.template]
+ if close and t.kind=='medical' and started('frontier_medical') then exports.frontier_medical:ForgetEventPatients(e.id) end
  if t.kind=='law' and started('frontier_sheriff') then
   if not close and dispatchRegistered[e.id] then return true end
   local called,ok=pcall(function()return exports.frontier_sheriff:WorldEventDispatch(e.id,t.title..' · '..C.towns[e.town].name,scene(e),close==true)end)
@@ -126,7 +127,7 @@ local function claim(src,e)
  if e.actor=='' then
   if not localEvent(src,e,t.kind,who) then return false,'This incident is outside your current service area.' end
   for _,other in pairs(active)do if other.actor==who then return false,'Finish your current event first.' end end
-  if U("UPDATE frontier_world_events SET actor=? WHERE id=? AND actor='' AND state='open' AND expires>?",{who,e.id,os.time()})~=1 then return false,'Event has already been claimed.' end
+  if e.durable and U("UPDATE frontier_world_events SET actor=? WHERE id=? AND actor='' AND state='open' AND expires>?",{who,e.id,os.time()})~=1 then return false,'Event has already been claimed.' end
   e.actor=who
  end
  assignLawDispatch(e,who)
@@ -139,7 +140,7 @@ local function news(e,t)
  local body=t.body..(' Affected goods: %s. Import ask %+.0f%%; export bid %+.0f%%; incoming supply %+.0f%%.'):format(table.concat(labels,', '),(t.ask-1)*100,(t.bid-1)*100,(t.rate-1)*100)
  if t.kind=='town' then body=body..(' Regional demand %+.0f%%; matching local source output %+.0f%%.'):format(((t.demand or 1)-1)*100,((t.localRate or 1)-1)*100)end
  local ok=exports.frontier_character:PublishNews({key='world:'..e.id,region=t.kind=='market' and 'global' or e.town,category=t.kind=='market' and 'trade' or 'town',headline=t.title,body=body,expires=e.expires})
- if ok then U('UPDATE frontier_world_events SET announced=1 WHERE id=?',{e.id});e.announced=1 end
+ if ok then if e.durable then U('UPDATE frontier_world_events SET announced=1 WHERE id=?',{e.id}) end;e.announced=1 end
 end
 local function spawn(kind,forced,forcedTown)
  local candidates,townIds={},{}
@@ -169,9 +170,15 @@ local function spawn(kind,forced,forcedTown)
  local town=chosen.town or townIds[math.random(#townIds)]
  local dest=''
  if kind=='criminal' then repeat dest=townIds[math.random(#townIds)] until dest~=town end
- local id=V("SELECT REPLACE(LOWER(UUID()),'-','')");local now=os.time()
- local e={id=id,template=t.id,town=town,destination=dest,actor='',step=1,expires=now+t.duration,announced=0,format_version=3}
- U('INSERT INTO frontier_world_events(id,template,town,destination,expires,format_version) VALUES(?,?,?,?,?,3)',{id,t.id,town,dest,e.expires});active[id]=e
+ local durable=kind=='criminal'
+ local id=durable and V("SELECT REPLACE(LOWER(UUID()),'-','')") or ('%08x%08x%08x%08x'):format(os.time(),math.random(0,0x7fffffff),math.random(0,0x7fffffff),math.random(0,0x7fffffff))
+ if type(id)~='string' or #id~=32 or active[id] then return end
+ local now=os.time()
+ local e={id=id,template=t.id,town=town,destination=dest,actor='',step=1,expires=now+t.duration,announced=0,format_version=3,durable=durable}
+ if durable then
+  if U('INSERT INTO frontier_world_events(id,template,town,destination,expires,format_version) VALUES(?,?,?,?,?,3)',{id,t.id,town,dest,e.expires})~=1 then return end
+ end
+ active[id]=e
  if physical(t) then
   dispatchEvent(e,false)
   for _,p in pairs(core:GetPlayers())do if eligible(p.source,kind) and localEvent(p.source,e,kind,cid(p.source)) then notify(p.source,t.title..' · '..C.towns[town].name..' — /events to review')end end
@@ -233,11 +240,11 @@ F.init({
   return ok and p or nil
  end,
  advance=function(e,step)
-  if U("UPDATE frontier_world_events SET step=? WHERE id=? AND state='open' AND step=?",{step,e.id,e.step})~=1 then return false end
+  if e.durable and U("UPDATE frontier_world_events SET step=? WHERE id=? AND state='open' AND step=?",{step,e.id,e.step})~=1 then return false end
   e.step=step;return true
  end,
  fail=function(e)
-  if U("UPDATE frontier_world_events SET state='failed' WHERE id=? AND actor=? AND state='open'",{e.id,e.actor})~=1 then return false end
+  if e.durable and U("UPDATE frontier_world_events SET state='failed' WHERE id=? AND actor=? AND state='open'",{e.id,e.actor})~=1 then return false end
   active[e.id]=nil;dispatchEvent(e,true);return true
  end,
  complete=function(src,e,mult,message)
@@ -248,7 +255,18 @@ F.init({
    account=a.cash.id
   end
   local reward=math.max(1,math.floor(t.reward*math.max(0,math.min(1,mult or 1))+.5))
-  if U("UPDATE frontier_world_events SET state='paying',account_id=?,reward=? WHERE id=? AND state='open' AND actor=? AND step=?",{account,reward,e.id,e.actor,e.step})~=1 then notify(src,'Completion could not be saved. Retry.');return false end
+  local saved
+  if e.durable then
+   saved=U("UPDATE frontier_world_events SET state='paying',account_id=?,reward=? WHERE id=? AND state='open' AND actor=? AND step=?",{account,reward,e.id,e.actor,e.step})
+  else
+   saved=U([[INSERT IGNORE INTO frontier_world_events(id,template,town,destination,actor,step,expires,announced,state,account_id,reward,format_version)
+    VALUES(?,?,?,?,?,?,?,0,'paying',?,?,3)]],{e.id,e.template,e.town,e.destination,e.actor,e.step,e.expires,account,reward})
+   if saved==0 then
+    local old=S("SELECT actor,account_id,reward,state FROM frontier_world_events WHERE id=?",{e.id})
+    if old and old.actor==e.actor and tonumber(old.account_id)==account and tonumber(old.reward)==reward and (old.state=='paying' or old.state=='done') then saved=1 end
+   end
+  end
+  if saved~=1 then notify(src,'Completion could not be saved. Retry.');return false end
   active[e.id]=nil;dispatchEvent(e,true);recover();notify(src,(message or 'Event complete')..': $'..string.format('%.2f',reward/100));return true
  end
 })
@@ -287,7 +305,7 @@ RegisterCommand('eventreset',function(src,args)
  local template=args[1];if not templates[template] then if src>0 then notify(src,'Usage: /eventreset template_id')else print('Usage: eventreset template_id')end;return end
  locked(function()
   for id,e in pairs(active)do
-   if e.template==template and U("UPDATE frontier_world_events SET state='expired' WHERE id=? AND state='open'",{id})==1 then dispatchEvent(e,true);active[id]=nil end
+   if e.template==template and (not e.durable or U("UPDATE frontier_world_events SET state='expired' WHERE id=? AND state='open'",{id})==1) then dispatchEvent(e,true);active[id]=nil end
   end
   F.tick();publish();if src>0 then notify(src,'Open events reset: '..template)else print('Open events reset: '..template)end
  end)
@@ -311,7 +329,7 @@ MySQL.ready(function()
  Q("ALTER TABLE frontier_world_events ADD COLUMN IF NOT EXISTS format_version TINYINT UNSIGNED NOT NULL DEFAULT 1")
  -- Active events reset at resource startup; preserve paying rewards and cargo cleanup.
  U("UPDATE frontier_world_events SET state='expired' WHERE state='open'")
- if started('frontier_sheriff') then U([[UPDATE fs_dispatch d JOIN frontier_world_events e ON e.id=d.id SET d.status='closed' WHERE d.reporter='world_event' AND d.status IN ('open','assigned') AND e.state<>'open']])end
+ if started('frontier_sheriff') then U([[UPDATE fs_dispatch d LEFT JOIN frontier_world_events e ON e.id=d.id SET d.status='closed' WHERE d.reporter='world_event' AND d.status IN ('open','assigned') AND (e.id IS NULL OR e.state<>'open')]])end
  for _,e in ipairs(Q("SELECT * FROM frontier_world_events WHERE state='open' AND expires>?",{os.time()}))do if templates[e.template] and C.towns[e.town] then e.step=tonumber(e.step);e.expires=tonumber(e.expires);active[e.id]=e end end
  for k,v in pairs(C.intervals)do nextAt[k]=os.time()+math.random(v[1],v[2])end
  local items={world_event_parcel={'Sealed assignment parcel',750},world_event_contraband={'Sealed contraband consignment',1500},world_event_intelligence={'Rival gang documents',150},world_event_cargo={'Recovered cargo crate',3000}}
@@ -334,7 +352,7 @@ MySQL.ready(function()
   Wait(C.checkSeconds*1000);locked(function()
    local now=os.time()
    -- Only issue expiration writes when an actual event has expired.
-   local expired=false;for _,e in pairs(active)do if e.expires<=now then expired=true;break end end
+   local expired=false;for _,e in pairs(active)do if e.durable and e.expires<=now then expired=true;break end end
    if expired then
     U("UPDATE frontier_world_events SET state='expired' WHERE state='open' AND expires<=?",{now})
     if started('frontier_sheriff') then U([[UPDATE fs_dispatch d JOIN frontier_world_events e ON e.id=d.id SET d.status='closed' WHERE d.reporter='world_event' AND d.status IN ('open','assigned') AND (e.state<>'open' OR e.expires<=?)]],{now})end
