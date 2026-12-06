@@ -2004,7 +2004,7 @@ exports('AdminSelfItem',function(src,item,n)
  return ok,e
 end)
 
-local lawItems={bread=true,apple=true,water=true,cooked_meat=true,weapon_cattleman=true,weapon_schofield=true,weapon_lancaster=true,weapon_pump=true,ammo_revolver=true,ammo_repeater=true,ammo_shotgun=true,law_cuffs=true,law_badge=true,weapon_oil=true}
+local lawItems={bread=true,apple=true,water=true,cooked_meat=true,bandage=true,tonic=true,weapon_cattleman=true,weapon_schofield=true,weapon_lancaster=true,weapon_pump=true,ammo_revolver=true,ammo_repeater=true,ammo_shotgun=true,law_cuffs=true,law_badge=true,weapon_oil=true}
 local function lawMeta(e)
  local ok,m=pcall(json.decode,e.metadata);return ok and type(m)=='table' and m.sheriff_department or nil
 end

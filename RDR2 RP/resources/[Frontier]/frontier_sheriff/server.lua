@@ -249,6 +249,11 @@ local function stopDuty(src)
  duty[src]=nil;quick[src]=nil;dutyHint(src,false);for who,s in pairs(escort)do if s==src then escort[who]=nil;sendCustody(online(who),custody[who])end end
  deleteFleet(src);audit(d.id,d.department,'duty_off',d.id);notify(src,'Off duty. Personal inventory restored; duty equipment secured.')
 end
+local function localWorldDispatch(src,id)
+ if GetResourceState('frontier_events')~='started' then return false end
+ local ok,value=pcall(function()return exports.frontier_events:IsLawEventLocal(src,id)end)
+ return ok and value==true
+end
 local function sendView(src,mode,site)
  local who=check(cid(src),'Character unavailable');local d=officer(src);local m=member(who)
  if mode=='office' then check(site and near(src,site),'Approach a sheriff office') end
@@ -269,7 +274,10 @@ local function sendView(src,mode,site)
    data.notes=Q("SELECT n.* FROM fs_notes n JOIN fs_cases c ON c.id=n.case_id WHERE c.status='open' ORDER BY n.id DESC LIMIT 100")
    data.warrants=Q("SELECT * FROM fs_warrants ORDER BY created DESC LIMIT 80")
    data.evidence=Q("SELECT * FROM fs_evidence ORDER BY created DESC LIMIT 80")
-   data.dispatch=Q("SELECT * FROM fs_dispatch WHERE status IN ('open','assigned') ORDER BY created DESC LIMIT 50")
+   data.dispatch={}
+   for _,call in ipairs(Q("SELECT * FROM fs_dispatch WHERE status IN ('open','assigned') ORDER BY created DESC LIMIT 100"))do
+    if call.reporter~='world_event' or localWorldDispatch(src,call.id) then data.dispatch[#data.dispatch+1]=call;if #data.dispatch>=50 then break end end
+   end
    data.issuedFines=Q('SELECT * FROM fs_fines WHERE department=? ORDER BY created DESC LIMIT 60',{dept})
    data.custody=Q('SELECT * FROM fs_custody ORDER BY updated DESC LIMIT 60')
    data.stolen=Q("SELECT id,name,model,owner_type,owner_id,stable_id,x,y,z FROM fl_wagons WHERE stolen=1 AND state<>'destroyed' LIMIT 50")
@@ -321,7 +329,7 @@ exports('WorldEventDispatch',function(id,description,p,close)
  if close then U("UPDATE fs_dispatch SET status='closed' WHERE id=? AND reporter='world_event'",{id});return true end
  if not p or not R.text(description,255) then return false end
  local n=U("INSERT IGNORE INTO fs_dispatch(id,reporter,category,description,x,y,z,created) VALUES(?,'world_event','event',?,?,?,?,?)",{id,description,p.x,p.y,p.z,os.time()})
- if n==1 then for src in pairs(duty)do if officer(src) then notify(src,'Dispatch: '..description);TriggerClientEvent(E..'dispatch',src,{id=id,description=description,x=p.x,y=p.y,z=p.z})end end end
+ if n==1 then for src in pairs(duty)do if officer(src) and localWorldDispatch(src,id) then notify(src,'Dispatch: '..description);TriggerClientEvent(E..'dispatch',src,{id=id,description=description,x=p.x,y=p.y,z=p.z})end end end
  return true
 end)
 RegisterNetEvent(E..'report',function(description)local src=source;run(src,function()

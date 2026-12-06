@@ -210,9 +210,11 @@ function F.init(context)
     for i,desc in ipairs(d.actors)do
      assert(pending[d.id]==a,'Scene cancelled')
      local p=desc.point;local z=d.template=='robbery_report' and p.z or A.ground(p)
-     assert(z,'Scene terrain is not loaded')
+     assert(z,('Scene terrain not loaded at %.1f %.1f %.1f (actor %d)'):format(p.x,p.y,p.z,i))
      local hash=model(desc.model);assert(hash,'NPC model unavailable')
-     local ped=CreatePed(hash,p.x+0.0,p.y+0.0,z+0.0,0.0,false,false,false,false);SetModelAsNoLongerNeeded(hash)
+     local ped=CreatePed(hash,p.x+0.0,p.y+0.0,z+0.0,0.0,true,true,false,false)
+     if not ped or ped==0 or not DoesEntityExist(ped) then ped=CreatePed(hash,p.x+0.0,p.y+0.0,z+0.0,0.0,false,false,false,false) end
+     SetModelAsNoLongerNeeded(hash)
      assert(ped and ped~=0 and DoesEntityExist(ped),'NPC creation failed')
      a.peds[i]=ped
      SetEntityAsMissionEntity(ped,true,true);pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
@@ -230,7 +232,7 @@ function F.init(context)
      pcall(FreezeEntityPosition,ped,true)
      a.nets[i]=requestNetwork(ped);assert(a.nets[i],'NPC network registration failed')
     end
-    local deadline=GetGameTimer()+12000
+    local deadline=GetGameTimer()+25000
     repeat
      TriggerServerEvent(E..'sceneRegister',d.id,d.lease,a.nets);Wait(1000)
     until a.accepted or pending[d.id]~=a or GetGameTimer()>=deadline

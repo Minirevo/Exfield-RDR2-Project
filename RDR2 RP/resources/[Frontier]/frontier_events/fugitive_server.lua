@@ -72,7 +72,7 @@ local function finish(e,r,mult,msg)
 end
 local function plan(e,src,kind)
  local anchor=A.scene(e);local seed=R.seed(e.id,0)
- local r={id=e.id,src=src,step=e.step,kind=kind,template=e.template,anchor=anchor,actors={},untilAt=GetGameTimer()+45000,lease=e.id..':'..GetGameTimer()}
+ local r={id=e.id,src=src,step=e.step,kind=kind,template=e.template,anchor=anchor,actors={},untilAt=GetGameTimer()+90000,lease=e.id..':'..GetGameTimer()}
  local count=1
  if kind=='law' then count=R.groupSize(seed);if e.template=='disturbance' then count=math.max(2,count)end
  elseif kind=='medical' and e.template=='work_accident' then count=1+seed%2
@@ -133,7 +133,7 @@ local function register(src,id,lease,nets)
    a.medical=info;a.stable=info and info.stable
   end
  end
- r.registered=true;r.lease=nil;r.initDeadline=GetGameTimer()+12000
+ r.registered=true;r.lease=nil;r.initDeadline=GetGameTimer()+20000
  TriggerClientEvent(E..'sceneAccepted',src,id,nets)
  for _,a in ipairs(r.actors)do state(r,a)end
 end

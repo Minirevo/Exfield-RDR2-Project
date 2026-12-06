@@ -11,7 +11,9 @@ exports('GetIntimidationTarget',function(site)
 end)
 local function nearest()
  local p=GetEntityCoords(PlayerPedId())
- for k,b in pairs(C.branches)do if (p.x-b.x)^2+(p.y-b.y)^2+(p.z-b.z)^2<=C.reach^2 then return k end end
+ local best,score
+ for k,b in pairs(C.branches)do local d=(p.x-b.x)^2+(p.y-b.y)^2+(p.z-b.z)^2;if d<=C.reach^2 and (not score or d<score) then best,score=k,d end end
+ return best
 end
 local function close()
  if ticket then TriggerServerEvent(E..'close',ticket)end
@@ -45,13 +47,14 @@ CreateThread(function()
   local p=GetEntityCoords(PlayerPedId())
   for id,b in pairs(C.branches)do
    local dist=(p.x-b.x)^2+(p.y-b.y)^2+(p.z-b.z)^2
+   if npcs[id] and not DoesEntityExist(npcs[id]) then npcs[id]=nil;reacting[id]=nil end
    if dist<3600 and not npcs[id] then
     local h=joaat('S_M_M_BankClerk_01');RequestModel(h,false)
     local deadline=GetGameTimer()+3000
     while not HasModelLoaded(h) and GetGameTimer()<deadline do Wait(50)end
     if HasModelLoaded(h) then
      local n=b.npc;local ok,ped=pcall(CreatePed,h,n[1],n[2],n[3],n[4],false,false,false,false)
-     if ok and ped and DoesEntityExist(ped) then npcs[id]=ped;pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true);SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true);FreezeEntityPosition(ped,true)end
+     if ok and ped and DoesEntityExist(ped) then npcs[id]=ped;pcall(SetEntityAsMissionEntity,ped,true,true);pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true);SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true);FreezeEntityPosition(ped,true)end
      SetModelAsNoLongerNeeded(h)
     end
    elseif dist>6400 and npcs[id] then DeleteEntity(npcs[id]);npcs[id]=nil;reacting[id]=nil end
@@ -71,7 +74,7 @@ CreateThread(function()
    elseif not active and reacting[branch] then reacting[branch]=nil;pcall(ClearPedTasks,ped);pcall(TaskStandStill,ped,-1)end
   end end
   local list={}
-  if id and not threatened(id) and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then local b=C.branches[id];list[1]={id=id,x=b.x,y=b.y,z=b.z,range=C.reach,label=b.name..' National Bank',detail='Accounts · loans · safe deposit',icon='bank',event='frontier_interaction:bankDesk'}end
+  if id and not threatened(id) and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then local b=C.branches[id];list[1]={id=id,x=b.x,y=b.y,z=b.z,range=C.reach,label=b.name..' National Bank',detail='Accounts · loans · safe deposit',icon='bank',priority=1,event='frontier_interaction:bankDesk'}end
   exports.frontier_interaction:Publish(list);Wait(200)
  end
 end)

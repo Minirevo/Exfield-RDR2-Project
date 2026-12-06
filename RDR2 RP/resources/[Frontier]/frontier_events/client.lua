@@ -14,19 +14,19 @@ local function notice(msg)if GetResourceState('frontier_hud')=='started' then Tr
 local function horizontal(a,b)return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function ground(p)
  pcall(RequestCollisionAtCoord,p.x+0.0,p.y+0.0,p.z+0.0)
- local untilAt=GetGameTimer()+2000
+ local untilAt=GetGameTimer()+4000
  repeat
   local ok,found,z
-  if type(GetGroundZFor_3dCoord)=='function' then ok,found,z=pcall(GetGroundZFor_3dCoord,p.x+0.0,p.y+0.0,p.z+30.0,false)end
+  if type(GetGroundZFor_3dCoord)=='function' then ok,found,z=pcall(GetGroundZFor_3dCoord,p.x+0.0,p.y+0.0,p.z+35.0,false)end
   if not ok or not (found==true or found==1) then
-   ok,found,z=pcall(function()return Citizen.InvokeNative(0x24FA4267BB8D2431,p.x+0.0,p.y+0.0,p.z+30.0,Citizen.PointerValueFloat(),false,Citizen.ReturnResultAnyway())end)
+   ok,found,z=pcall(function()return Citizen.InvokeNative(0x24FA4267BB8D2431,p.x+0.0,p.y+0.0,p.z+35.0,Citizen.PointerValueFloat(),false,Citizen.ReturnResultAnyway())end)
   end
-  if ok and (found==true or found==1) and type(z)=='number' and z<=p.z+3.0 and z>=p.z-12.0 then return z end
+  if ok and (found==true or found==1) and type(z)=='number' and math.abs(z-p.z)<=25.0 then return z end
   Wait(100)
  until GetGameTimer()>=untilAt
  local v=GetEntityCoords(PlayerPedId())
  -- Avoid floating actors: no guessed height when the terrain query fails.
- if horizontal(v,p)<=4 then return v.z end
+ if horizontal(v,p)<=4 and math.abs(v.z-p.z)<=25 then return v.z end
 end
 RegisterNetEvent(E..'notice',function(msg)if source==65535 then notice(msg)end end)
 local function clearRoute()

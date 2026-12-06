@@ -25,6 +25,27 @@ local function eligible(src,kind)
  if kind=='criminal' then return serviceCheck('frontier_outlaw','CanTakeWorldEvent',src) end
  return false
 end
+-- NPC emergency missions follow the nearest populated service town, not the duty office.
+local function regional(kind)return kind=='medical' or kind=='law' end
+local function serviceTown(src)
+ local ped=GetPlayerPed(src);if ped==0 or GetPlayerRoutingBucket(src)~=0 then return end
+ local v=GetEntityCoords(ped);local best,score
+ for id,t in pairs(C.towns)do
+  local d=(v.x-t.x)^2+(v.y-t.y)^2
+  if d<=C.serviceTownRadius^2 and (not score or d<score or d==score and id<best) then best,score=id,d end
+ end
+ return best
+end
+local function localEvent(src,e,kind,who)
+ if not regional(kind) then return true end
+ if e.actor~='' then return e.actor==who end
+ return serviceTown(src)==e.town
+end
+exports('IsLawEventLocal',function(src,id)
+ if GetInvokingResource()~='frontier_sheriff' then return false end
+ local e=active[id];local who=cid(src)
+ return who~=nil and e~=nil and templates[e.template].kind=='law' and e.expires>os.time() and localEvent(src,e,'law',who)
+end)
 local function physical(t)return t.steps~=nil end
 local function scene(e)
  return C.sceneFor(e)
@@ -63,7 +84,7 @@ local function sendList(src,request)
    local t=templates[e.template]
    if t and physical(t) and e.expires>now and (e.actor=='' or e.actor==who) then
     if roles[t.kind]==nil then roles[t.kind]=eligible(src,t.kind) end
-    if roles[t.kind] then
+    if roles[t.kind] and localEvent(src,e,t.kind,who) then
      local step=tonumber(e.step) or 1
      local point=F.point(e)
      if point and t.steps[step] then list[#list+1]={id=id,title=t.title,body=t.body,kind=t.kind,template=t.id,stage=step,step=t.steps[step],point=point,claimed=e.actor~='',expires=e.expires}end
@@ -103,6 +124,7 @@ local function claim(src,e)
  if not who or not t or not physical(t) or e.expires<=os.time() or not eligible(src,t.kind) then return false,'Event is no longer available or you are not on duty.' end
  if e.actor~='' and e.actor~=who then return false,'Another responder has this event.' end
  if e.actor=='' then
+  if not localEvent(src,e,t.kind,who) then return false,'This incident is outside your current service area.' end
   for _,other in pairs(active)do if other.actor==who then return false,'Finish your current event first.' end end
   if U("UPDATE frontier_world_events SET actor=? WHERE id=? AND actor='' AND state='open' AND expires>?",{who,e.id,os.time()})~=1 then return false,'Event has already been claimed.' end
   e.actor=who
@@ -120,15 +142,31 @@ local function news(e,t)
  if ok then U('UPDATE frontier_world_events SET announced=1 WHERE id=?',{e.id});e.announced=1 end
 end
 local function spawn(kind,forced,forcedTown)
- local candidates={}
+ local candidates,townIds={},{}
+ for id in pairs(C.towns)do townIds[#townIds+1]=id end
+ local serviced={}
+ if regional(kind) and not forced then
+  for _,player in pairs(core:GetPlayers())do
+   if eligible(player.source,kind) then local id=serviceTown(player.source);if id then serviced[id]=true end end
+  end
+ end
  for _,t in ipairs(C.templates)do if t.kind==kind and (not forced or t.id==forced) then
-  local duplicate=false;for _,e in pairs(active)do local old=templates[e.template];if old and (old.id==t.id or t.item and old.item==t.item) then duplicate=true end end
-  if not duplicate then candidates[#candidates+1]=t end
+  if regional(kind) then
+   for _,town in ipairs(townIds)do
+    if (forcedTown and town==forcedTown) or (not forcedTown and (forced or serviced[town])) then
+     local duplicate=false
+     for _,e in pairs(active)do if e.template==t.id and e.town==town and e.expires>os.time() then duplicate=true;break end end
+     if not duplicate then candidates[#candidates+1]={template=t,town=town} end
+    end
+   end
+  else
+   local duplicate=false;for _,e in pairs(active)do local old=templates[e.template];if old and (old.id==t.id or t.item and old.item==t.item) then duplicate=true end end
+   if not duplicate then candidates[#candidates+1]={template=t,town=t.town or forcedTown} end
+  end
  end end
  if #candidates==0 then return end
- local t=candidates[math.random(#candidates)]
- local townIds={};for id in pairs(C.towns)do townIds[#townIds+1]=id end
- local town=t.town or forcedTown or townIds[math.random(#townIds)]
+ local chosen=candidates[math.random(#candidates)];local t=chosen.template
+ local town=chosen.town or townIds[math.random(#townIds)]
  local dest=''
  if kind=='criminal' then repeat dest=townIds[math.random(#townIds)] until dest~=town end
  local id=V("SELECT REPLACE(LOWER(UUID()),'-','')");local now=os.time()
@@ -136,7 +174,7 @@ local function spawn(kind,forced,forcedTown)
  U('INSERT INTO frontier_world_events(id,template,town,destination,expires,format_version) VALUES(?,?,?,?,?,3)',{id,t.id,town,dest,e.expires});active[id]=e
  if physical(t) then
   dispatchEvent(e,false)
-  for _,p in pairs(core:GetPlayers())do if eligible(p.source,kind) then notify(p.source,t.title..' · '..C.towns[town].name..' — /events to review')end end
+  for _,p in pairs(core:GetPlayers())do if eligible(p.source,kind) and localEvent(p.source,e,kind,cid(p.source)) then notify(p.source,t.title..' · '..C.towns[town].name..' — /events to review')end end
  else news(e,t)end
  return e
 end
@@ -305,7 +343,7 @@ MySQL.ready(function()
    for k,v in pairs(C.intervals)do if now>=nextAt[k] then
     local isPhysical=k~='market' and k~='town';local allowed=not isPhysical
     if isPhysical then for _,p in pairs(core:GetPlayers())do if eligible(p.source,k) then allowed=true;break end end end
-    if allowed and (isPhysical and pn<C.maxPhysical or not isPhysical and en<C.maxEconomic) then spawn(k);if isPhysical then pn=pn+1 else en=en+1 end end
+    if allowed and (isPhysical and pn<C.maxPhysical or not isPhysical and en<C.maxEconomic) then local created=spawn(k);if created then if isPhysical then pn=pn+1 else en=en+1 end end end
     nextAt[k]=now+math.random(v[1],v[2])
    end end
    publish()
