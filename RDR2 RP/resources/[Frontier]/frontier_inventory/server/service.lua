@@ -170,9 +170,19 @@ function Inventory.CreateStorage(input)
     return true, input.id
 end
 
+local nearbyCache={}
+local nextCacheSweep=0
 function Inventory.NearbyDrops(position)
     local range = Config.VisibilityDistance
-    return Inventory.Db('query', [[
+    local now=GetGameTimer()
+    if now>=nextCacheSweep then
+        nextCacheSweep=now+30000
+        for k,v in pairs(nearbyCache)do if now-v.at>10000 then nearbyCache[k]=nil end end
+    end
+    local k=position.bucket..':'..math.floor(position.x/4)..':'..math.floor(position.y/4)..':'..math.floor(position.z/4)
+    local saved=nearbyCache[k]
+    if saved and now-saved.at<8000 then return true,saved.rows end
+    local ok,rows=Inventory.Db('query', [[
         SELECT c.id, c.x, c.y, c.z, s.item_id, s.quantity FROM frontier_inventory_containers c
         JOIN frontier_inventory_slots s ON s.container_id = c.id AND s.slot = 1
         WHERE c.kind = 'ground' AND c.bucket = ? AND c.expires_at > UTC_TIMESTAMP()
@@ -181,6 +191,8 @@ function Inventory.NearbyDrops(position)
         LIMIT 40
     ]], { position.bucket, position.x-range, position.x+range, position.y-range, position.y+range,
         position.z-range, position.z+range, position.x, position.y, position.z })
+    if ok then nearbyCache[k]={at=now,rows=rows} end
+    return ok,rows
 end
 
 local function newDrop(key, position)
@@ -270,7 +282,7 @@ local function use(ctx, container, slot)
     end
     if handler.consume then Inventory.Take(container, slot, 1) end
     local saved, result, replayed = commit(ctx, container)
-    if saved and not replayed then TriggerEvent('frontier:inventoryItemUsed', ctx.source, ctx.id, stack.item, ctx.key) end
+    if saved then TriggerEvent('frontier:inventoryItemUsed', ctx.source, ctx.id, stack.item, ctx.key) end
     return saved, result
 end
 
@@ -281,7 +293,10 @@ function Inventory.Act(ctx, action, data)
     ctx.generation = Inventory.Generation(ctx.source)
     local checked, replay = Inventory.Replay(ctx.key, ctx.actor, ctx.fingerprint)
     if not checked then return false, replay end
-    if replay then return true, ctx.key end
+    if replay then
+        if action=='use' then TriggerEvent('frontier:inventoryUseReplay',ctx.source,ctx.id,ctx.key) end
+        return true, ctx.key
+    end
     local ok, player = Inventory.Player(ctx.source, ctx.id)
     if not ok then return false, player end
     if not revise(player, data.revision) then return false, 'conflict' end

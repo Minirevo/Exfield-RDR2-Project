@@ -55,7 +55,7 @@ function Economy.Apply(actor, kind, debitId, creditId, amount, options)
         if row.owner_type == 'market_population' or row.owner_type == 'market_merchant' or row.owner_type == 'market_retail_hold' then
             marketAccount = row
             local grant=actor=='market:funding' and row.owner_type~='market_retail_hold' and kind=='credit' and debitId==0 and tonumber(row.id)==creditId and key:match('^market:')
-            local commerce=actor=='market:commerce' and key:match('^market:retail:') and (kind=='transfer' or (row.owner_type=='market_retail_hold' and kind=='debit' and tonumber(row.id)==debitId and key:match(':exchange%-import$')))
+            local commerce=actor=='market:commerce' and key:match('^market:retail:') and (kind=='transfer' or (row.owner_type=='market_retail_hold' and ((kind=='debit' and tonumber(row.id)==debitId and (key:match(':exchange%-import$') or key:match(':specialty%-refund$'))) or (kind=='credit' and debitId==0 and tonumber(row.id)==creditId and key:match(':specialty%-pay$')))))
             local procurement=actor=='trade:escrow' and row.owner_type=='market_merchant' and kind=='transfer'
             if not grant and not commerce and not procurement then return false,'forbidden' end
         end

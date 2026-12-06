@@ -58,7 +58,7 @@ RegisterNetEvent('frontier_needs:request',function(sequence,activity)
  -- Only an activity hint; clients cannot submit needs values or restore amounts.
  r.activity=type(activity)=='string' and activityNames[activity] and activity or 'unknown'
  r.sampleAt=now
- if r.value and cid(src)==id then TriggerClientEvent('frontier_needs:state',src,sequence,r.value) end
+ if cid(src)==id then TriggerClientEvent('frontier_needs:state',src,sequence,read(id)) end
 end)
 local function consumptionState(id)
  local elapsed=cooldown[id] and math.max(0,GetGameTimer()-cooldown[id]) or C.consumeCooldownMs
@@ -96,6 +96,9 @@ AddEventHandler('frontier:inventoryItemUsed',function(src,id,item,key)
  s.thirst=math.min(C.maximum,s.thirst+e.thirst)
  s.energy=math.min(C.maximum,s.energy+e.energy)
  if cid(src)==id then TriggerClientEvent('frontier_needs:consumed',src,item) end
+end)
+AddEventHandler('frontier:inventoryUseReplay',function(src,id,key)
+ local o=consumptions[key];if o and o.id==id and not o.applied then TriggerEvent('frontier:inventoryItemUsed',src,id,o.item,key) end
 end)
 -- Only trusted server resources decide labour type, cost and operation identity.
 local function labourCost(owner,kind,units)

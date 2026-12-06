@@ -202,6 +202,9 @@ AddEventHandler('frontier:inventoryItemUsed',function(src,id,item,key)
  local t=treatments[key]
  if t and t.patient==id and t.item==item and t.actor=='player:'..id then applyTreatment(key) end
 end)
+AddEventHandler('frontier:inventoryUseReplay',function(src,id,key)
+ local t=treatments[key];if t and t.patient==id and t.actor=='player:'..id and not t.applied then applyTreatment(key) end
+end)
 local function validRegion(region)
  for _,r in ipairs(C.regions) do if r==region then return true end end
  return false

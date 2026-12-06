@@ -76,6 +76,7 @@ function MarketSimple.initialize()
  for i=1,#fill,80 do local part={};for j=i,math.min(i+79,#fill)do part[#part+1]=fill[j]end;batch({},part)end
  refresh();nextTick=os.time()+interval
 end
+function MarketSimple.capacity(m,i)local p=products[key(m,i)];return p and p.cap end
 function MarketSimple.price(m,i,base,count)
  local k=key(m,i);local p=products[k]
  if not p then return base end
@@ -89,13 +90,15 @@ function MarketSimple.step()
  local started=GetGameTimer();local now=os.time();nextTick=now+interval
  refresh()
  local dec,fill={},{}
+ local protected={}
+ for _,r in ipairs(assert(Q([[SELECT DISTINCT s.supplier,s.item_id FROM frontier_market_supply s JOIN frontier_trade_deliveries d ON d.id=s.delivery_id WHERE d.state='stock']])) )do protected[key(r.supplier,r.item_id)]=true end
  for _,p in ipairs(ordered())do
   local k=key(p.merchant,p.item);local s=stock[k];local quantity=s and s.quantity or 0
   local available=math.max(0,quantity-(s and s.reserved or 0))
   if quantity<=math.floor(p.cap/4) then low[k]=low[k] or now else low[k]=nil end
   if low[k] and now-low[k]>=delay then
    fill[#fill+1]={merchant=p.merchant,item=p.item,amount=p.cap}
-  elseif available>0 then
+  elseif available>0 and not protected[k] then
    dec[#dec+1]={merchant=p.merchant,item=p.item,amount=math.min(available,p.rate)}
   end
  end
