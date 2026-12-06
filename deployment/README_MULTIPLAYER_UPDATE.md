@@ -24,3 +24,6 @@
 
 ## Known limitations
 Live RedM multiplayer verification is not available in this package. Native door states, exact spawn locations, key bindings, wagon/horse synchronization, NPC escort and marker behavior remain retest items. This update adds targeted database optimizations, not a complete database performance overhaul. German localization is partial (new medical procedures, hospital supplies, fear HUD and selected notifications); other menus still contain English. NPC placement guards reduce large incorrect height snaps but do not validate every location. Existing character money is not reset. No full resource reinstall or destructive database migration is needed.
+
+
+Packaging-only branch for sheriff duty recovery and department transfer hotfix 4803d94. No SQL migration required.
