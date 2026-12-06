@@ -128,6 +128,32 @@ CreateThread(function()
   else ragPed=nil;Wait(100) end
  end
 end)
+-- J targets nearest player in front; Shift+J opens self. Server validates reach and identity.
+CreateThread(function()
+ while true do
+  if playing() and not opened and not hospitalTicket and not IsNuiFocused() and not (state and (state.down or state.dead)) then
+   local selfChart=IsControlPressed(0,C.chartModifier)
+   local candidate,best=nil,C.reach
+   if not selfChart then
+    local ped=PlayerPedId();local p=GetEntityCoords(ped);local f=GetEntityForwardVector(ped)
+    for _,player in ipairs(GetActivePlayers()) do
+     if player~=PlayerId() then
+      local q=GetEntityCoords(GetPlayerPed(player));local dx,dy=q.x-p.x,q.y-p.y;local distance=#(q-p)
+      if distance<best and dx*f.x+dy*f.y>0 then candidate=GetPlayerServerId(player);best=distance end
+     end
+    end
+   end
+   if selfChart or candidate then
+    DisableControlAction(0,C.chartKey,true)
+    if IsDisabledControlJustPressed(0,C.chartKey) then
+     requestAt=GetGameTimer()
+     TriggerServerEvent(E..'open',selfChart and GetPlayerServerId(PlayerId()) or candidate)
+    end
+   end
+   Wait(0)
+  else Wait(200) end
+ end
+end)
 RegisterCommand('medical',function(_,args)
  if not playing() or opened or hospitalTicket or IsNuiFocused() or (state and state.down) then return end
  local target=tonumber(args[1]) or GetPlayerServerId(PlayerId())

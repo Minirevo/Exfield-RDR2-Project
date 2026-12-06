@@ -139,7 +139,9 @@ local function apply(s,p,target)
   A.anim(p,'script_proc@robberies@homestead@lonnies_shack@deception','hands_up_loop',-1,25)
  elseif mode=='secured' or mode=='escort' then
   unarm(p);pcall(SetEnableHandcuffs,p,true)
-  if mode=='escort' then Citizen.InvokeNative(0x304AE42E357B8C7E,p,target,.55,-.85,0.0,1.0,-1,1.0,true,false,true,false,false,false)
+  if mode=='escort' then
+   -- Keep the suspect as a networked pedestrian; avoid attachment/teleport.
+   Citizen.InvokeNative(0x304AE42E357B8C7E,p,target,.55,-1.2,0.0,1.0,-1,1.0,true,false,true,false,false,false)
   else pcall(TaskStandStill,p,-1)end
  elseif mode=='patientDown' or mode=='patientInjured' or mode=='patientDead' then
   pcall(SetPedToRagdoll,p,2500,2500,0,false,false,false)
@@ -270,10 +272,19 @@ function F.init(context)
   end)
   A.notice('Applying handcuffs — stay beside the suspect.')
  end)
- local fearLabel,fearAt=nil,0
- RegisterNetEvent(E..'sceneFear',function(id,index,label)
-  if source~=65535 then return end
-  if label~=fearLabel or GetGameTimer()-fearAt>5000 then fearLabel=label;fearAt=GetGameTimer();A.notice(label)end
+ local fearAt=0
+ RegisterNetEvent(E..'sceneFear',function(id,index,label,fear,low,high)
+  if source~=65535 or type(fear)~='number' then return end
+  fearAt=GetGameTimer()
+  SendNUIMessage({type='fear',label=label,value=fear,low=low,high=high})
+ end)
+ CreateThread(function()
+  while true do
+   if fearAt>0 and (GetGameTimer()-fearAt>1800 or IsNuiFocused() or not LocalPlayer.state.IsInSession) then
+    SendNUIMessage({type='fearHide'});fearAt=0
+   end
+   Wait(250)
+  end
  end)
  CreateThread(function()
   local wasShooting=false;local lastShot=0

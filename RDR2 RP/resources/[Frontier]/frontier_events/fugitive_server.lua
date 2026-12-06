@@ -17,7 +17,12 @@ local function pos(src)
 end
 local function pedOf(a)
  local p=a and a.net and NetworkGetEntityFromNetworkId(a.net)
- if not p or p==0 or p~=a.entity or not DoesEntityExist(p) or GetEntityType(p)~=1 then return nil end
+ if not p or p==0 or not DoesEntityExist(p) or GetEntityType(p)~=1 then return nil end
+ if p~=a.entity then
+  local tag=Entity(p).state.frontierEventActor
+  if type(tag)~='table' or tag.id~=a.eventId or tag.index~=a.index then return nil end
+  a.entity=p
+ end
  return p
 end
 local function valid(src,e,r)
@@ -119,7 +124,9 @@ local function register(src,id,lease,nets)
   found[i]=p
  end
  for i,a in ipairs(r.actors)do
-  a.entity=found[i];a.net=nets[i]
+  a.entity=found[i];a.net=nets[i];a.eventId=id
+  Entity(a.entity).state:set('frontierEventActor',{id=id,index=i},true)
+  if type(SetEntityOrphanMode)=='function' then pcall(SetEntityOrphanMode,a.entity,2) end
   if a.patient then
    local ok,info=A.patientRegister(e,i)
    if not ok then clear(id);A.notice(src,'Medical patient registry unavailable; retry.');return end
@@ -235,12 +242,17 @@ function F.tick()
   elseif not r.registered then
    if now>r.untilAt then clear(id);A.notice(r.src,'Scene creation timed out. Approaching again will retry.')end
   else
-   local officer=pos(r.src);local lost=false;local allLive=true
+   local officer=pos(r.src);local lost=false;local waiting=false;local allLive=true
    for _,a in ipairs(r.actors)do
     local p=pedOf(a)
     if not p then
-     if not r.started or a.index==1 or not neutral(a) then lost=true;break end
+     if not r.started or a.index==1 or not neutral(a) then
+      a.missingSince=a.missingSince or now
+      if now-a.missingSince>15000 then lost=true else waiting=true end
+      break
+     end
     else
+     a.missingSince=nil
      if not a.live then allLive=false end
      local ok,h=pcall(GetEntityHealth,p)
      if ok and type(h)=='number' and h>0 and not a.confirmedDead then a.serverBaseline=a.serverBaseline or h end
@@ -249,6 +261,8 @@ function F.tick()
    if lost or not officer then
     if r.kind=='law' and e.step==3 then A.advance(e,2);A.publish()end
     clear(id);A.notice(r.src,'Scene network state was lost. Return to the search area.')
+   elseif waiting then
+    -- Brief entity migration/streaming gaps must not terminate the mission.
    elseif r.started and r.kind~='law' and dist(officer,r.anchor)>C.fugitive.activationRadius+100 then
     clear(id);A.notice(r.src,'Scene streamed out. Return to the incident to continue.')
    elseif not r.started then
@@ -282,7 +296,10 @@ function F.tick()
       if deadConfirmed(a) then
        if a.phase~='dead' then phase(r,a,'dead');if a.index==1 and r.kind=='law'then A.notice(r.src,'Main suspect deceased. Confirm the body for a reduced reward.')end end
       elseif a.phase=='escort' then
-       if d>100 then if a.index==1 then fail(e,r,'You lost the prisoner. No reward.');break else phase(r,a,'escaped')end end
+       if d>100 then
+        a.farSince=a.farSince or now
+        if now-a.farSince>15000 then if a.index==1 then fail(e,r,'Gefangener entkommen. Keine Belohnung.');break else phase(r,a,'escaped')end end
+       else a.farSince=nil end
       elseif a.phase=='secured' or a.phase=='surrender' then
        if a.cuffAt then
         if d>C.fugitive.cuffReach then a.cuffAt=nil;A.notice(r.src,'Cuffing interrupted.')
@@ -364,7 +381,7 @@ function F.init(context)
    if a.fear>profile.high then a.holdAt=nil;local reaction=profile.armed and 'fight' or 'flee';if a.phase~=reaction then phase(r,a,reaction)end
    elseif a.fear<profile.low then a.holdAt=nil
    else a.holdAt=a.holdAt or now end
-   TriggerClientEvent(E..'sceneFear',src,id,index,a.fear<profile.low and 'Defiant' or a.fear>profile.high and 'Panicking' or 'Ready to surrender — maintain pressure')
+   TriggerClientEvent(E..'sceneFear',src,id,index,a.fear<profile.low and 'Widersetzt sich' or a.fear>profile.high and 'Panisch' or 'Bereit aufzugeben',a.fear,profile.low,profile.high)
   end)
  end)
  exports('EventPatientAccess',function(src,id,index,net)

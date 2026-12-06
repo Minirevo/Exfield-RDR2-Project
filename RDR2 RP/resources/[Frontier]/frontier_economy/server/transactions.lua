@@ -82,17 +82,11 @@ function Economy.Apply(actor, kind, debitId, creditId, amount, options)
 
     if actor ~= 'trade:escrow' and actor ~= 'market:commerce' then
         -- Company accounts are not generic resource wallets. Business and the verified Trade escrow adapter are the only writers.
-        if actor ~= 'resource:frontier_business' and actor ~= 'transport:journal' and actor ~= 'bank:journal' then
-            local checked,company=Economy.Db('scalar',"SELECT COUNT(*) FROM frontier_economy_accounts WHERE id IN (?,?) AND owner_type='business'",{debitId,creditId})
-            if not checked then return false,company end
-            if tonumber(company)~=0 then return false,'forbidden' end
+        -- Reuse the authoritative account metadata already read above.
+        for _,row in ipairs(medRows or {}) do
+            if row.owner_type=='business' and actor~='resource:frontier_business' and actor~='transport:journal' and actor~='bank:journal' then return false,'forbidden' end
+            if row.owner_type=='trade_hold' or row.owner_type=='trade_npc' then return false,'forbidden' end
         end
-        local checked, reserved = Economy.Db('scalar', [[
-            SELECT COUNT(*) FROM frontier_economy_accounts
-            WHERE id IN (?, ?) AND owner_type IN ('trade_hold','trade_npc')
-        ]], { debitId, creditId })
-        if not checked then return false, reserved end
-        if tonumber(reserved) ~= 0 then return false, 'forbidden' end
     end
 
     local ok, result = Economy.Db('query', applySql, {

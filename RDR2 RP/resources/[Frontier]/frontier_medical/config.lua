@@ -1,6 +1,6 @@
 FrontierMedicalConfig={
  tickMs=5000, max=1000, downBlood=350,wakeBlood=450,downPain=900,wakePain=700,
- bloodRecovery=3,bleedingScale=20,painRecovery=4,woundRecovery=2,bandageStrength=60,
+ bloodRecovery=3,bleedingScale=30,painRecovery=4,woundRecovery=2,bandageStrength=60,
  treatmentMs=5000,viewMs=120000,reach=3.0,tonicSeconds=180,tonicRelief=300,
  maxDamageReport=60,
  -- Guarded mode parameters established in the development lab.
@@ -10,8 +10,9 @@ FrontierMedicalConfig={
  downOxygen=350,wakeOxygen=650,drowningPerReport=75,oxygenRecovery=100,drowningQuietSeconds=5,
  drowningRawThreshold=250,deprivationPerPct=10,downDeprivation=850,wakeDeprivation=650,deprivationRecovery=10,
  regions={'head','chest','abdomen','left_arm','right_arm','left_leg','right_leg','unknown'},
- -- RDR3 bone tags; unrecognized hit bones are recorded as unspecified chest trauma.
- bones={ [21030]='head',[14283]='head',[55120]='head',[14410]='chest',[14411]='chest',[14412]='chest',[14413]='chest',[56200]='abdomen',[45454]='left_arm',[53675]='left_arm',[34606]='left_arm',[54890]='right_arm',[54187]='right_arm',[22798]='right_arm',[65478]='left_leg',[55149]='left_leg',[45465]='left_leg',[6884]='right_leg',[43312]='right_leg',[33646]='right_leg' },
+ -- RDR3 bone tags verified against femga/rdr3_discoveries player_zero skeleton; unknown stays unknown.
+ bones={ [21030]='head',[14283]='head',[14284]='head',[14288]='head',[54890]='head',[14410]='abdomen',[14411]='chest',[14412]='chest',[14413]='chest',[14414]='chest',[11569]='abdomen',[56200]='abdomen',[30226]='left_arm',[37873]='left_arm',[53675]='left_arm',[34606]='left_arm',[54802]='right_arm',[46065]='right_arm',[54187]='right_arm',[22798]='right_arm',[65478]='left_leg',[55120]='left_leg',[45454]='left_leg',[6884]='right_leg',[43312]='right_leg',[33646]='right_leg' },
+ chartKey=0xF3830D8E,chartModifier=0x8FFC75D6,
  -- Professional medicine: gameplay tuning, not real clinical values.
  medicAce='frontier.medical.medic',adminAce='frontier.medical.admin',
  dispatch={automatic=true,reminderMs=60000,markerMove=10},

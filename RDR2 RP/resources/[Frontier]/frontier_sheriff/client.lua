@@ -310,9 +310,12 @@ CreateThread(function()
   end
   if onDuty and not custody and not opened and not quickTicket and not IsNuiFocused() and LocalPlayer.state.IsInSession then
    local now=GetGameTimer();if now-lastScan>=150 then candidate=lookedAt();lastScan=now end
-   if candidate then
+   local overview=IsControlPressed(0,0x8FFC75D6)
+   if candidate or overview then
     DisableControlAction(0,C.fieldKey,true)
-    if IsDisabledControlJustPressed(0,C.fieldKey) then requestQuick(candidate)end
+    if IsDisabledControlJustPressed(0,C.fieldKey) then
+     if overview then open(nearest() and 'office' or 'field') else requestQuick(candidate) end
+    end
    end
    Wait(0)
   elseif idRequest then Wait(0)else candidate=nil;Wait(150)end

@@ -21,7 +21,7 @@ local function ground(p)
   if not ok or not (found==true or found==1) then
    ok,found,z=pcall(function()return Citizen.InvokeNative(0x24FA4267BB8D2431,p.x+0.0,p.y+0.0,p.z+30.0,Citizen.PointerValueFloat(),false,Citizen.ReturnResultAnyway())end)
   end
-  if ok and (found==true or found==1) and type(z)=='number' and math.abs(z-p.z)<=25 then return z end
+  if ok and (found==true or found==1) and type(z)=='number' and z<=p.z+3.0 and z>=p.z-12.0 then return z end
   Wait(100)
  until GetGameTimer()>=untilAt
  local v=GetEntityCoords(PlayerPedId())

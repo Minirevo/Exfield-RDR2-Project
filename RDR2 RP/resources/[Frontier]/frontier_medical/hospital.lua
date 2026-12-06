@@ -123,12 +123,24 @@ local function order(src,v,kind,id,count)
  local prior=query('scalar',"SELECT COUNT(*) FROM frontier_medical_supply_orders WHERE doctor=? AND status IN ('pending','paid')",{v.actor})
  if prior==nil or tonumber(prior)>0 then return A.notify(src,'An earlier supply order is pending. Use Collect pending order.') end
  local hour=math.floor(os.time()/3600)
- local n=query('scalar',"SELECT COUNT(*) FROM frontier_medical_supply_orders WHERE doctor=? AND funding_hour=? AND status<>'declined'",{v.actor,hour})
- if n==nil or tonumber(n)>=C.maxIssuePerHour then return A.notify(src,'Hourly supply issue limit reached.') end
+ local issued=query('query',"SELECT items_json FROM frontier_medical_supply_orders WHERE doctor=? AND funding_hour=? AND status<>'declined'",{v.actor,hour})
+ if not issued then return A.notify(src,'Materialausgabe derzeit nicht verfügbar.') end
+ if #issued>=C.maxIssuePerHour then return A.notify(src,'Sicherheitslimit für Bestellungen erreicht.') end
  local counted,owned=inv:GetItemCounts(src,supplyIds)
  if not counted then return A.notify(src,'Inventar nicht verfügbar.') end
  local lines,amount=R.plan(kind,id,count,owned)
- if not lines or #lines==0 or amount<=0 then return A.notify(src,'Invalid selection or already sufficiently equipped.') end
+ if not lines or #lines==0 or amount<=0 then return A.notify(src,'Ungültige Auswahl oder bereits ausreichend ausgerüstet.') end
+ local used={}
+ for _,o in ipairs(issued) do
+  local decoded=json.decode(o.items_json)
+  if type(decoded)~='table' then return A.notify(src,'Materialhistorie nicht verfügbar.') end
+  for _,l in ipairs(decoded) do used[l.item]=(used[l.item] or 0)+(tonumber(l.count) or 0) end
+ end
+ for _,l in ipairs(lines) do
+  if (used[l.item] or 0)+l.count>C.supplies[l.item].max*3 then
+   return A.notify(src,'Stündliches Nachfülllimit: '..C.supplies[l.item].label)
+  end
+ end
  local uid=query('scalar',"SELECT REPLACE(UUID(),'-','')")
  if not uid or not allowed(src,v) or not A.duty(src) then return end
  local o={id=uid,doctor=v.actor,hospital=v.station,amount_minor=amount,items_json=json.encode(lines),status='pending'}

@@ -6,3 +6,6 @@ dependencies {'/onesync','oxmysql','frontier_core','frontier_economy','frontier_
 shared_scripts {'config.lua','locations.lua','scene_rules.lua'}
 server_scripts {'@oxmysql/lib/MySQL.lua','fugitive_server.lua','server.lua'}
 client_scripts {'fugitive_client.lua','client.lua'}
+
+ui_page 'html/fear.html'
+files {'html/fear.html'}
