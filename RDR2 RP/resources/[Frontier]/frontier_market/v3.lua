@@ -63,6 +63,7 @@ function MarketV3.initialize()
  initialized=true
 end
 local function auctions()
+ local started=GetGameTimer()
  local rows=need(Q([[SELECT request_id,stage,award_id,winner,IF(close_at<=UTC_TIMESTAMP(),1,0) AS closing FROM frontier_market_auctions
  WHERE stage IN ('prepare','open','award') AND due_at<=UTC_TIMESTAMP() ORDER BY due_at,request_id LIMIT ?]],{C.v3.auctionBatch}),'Auction queue unavailable')
  for _,r in ipairs(rows) do
@@ -97,6 +98,7 @@ local function auctions()
    U("UPDATE frontier_market_auctions SET due_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 30 SECOND) WHERE request_id=? AND stage<>'closed'",{r.request_id})
    print('[frontier_market/v3] auction '..r.request_id..': '..tostring(e))
   end
+  if GetGameTimer()-started>=(C.v3.passBudgetMs or 500) then break end
   Wait(0)
  end
 end
@@ -216,7 +218,6 @@ local function task(r)
 end
 function MarketV3.step()
  if os.time()<nextPass then return end
- nextPass=os.time()+3
  local started=GetGameTimer()
  local ok,e=pcall(function()
   MarketV3.initialize()
@@ -232,12 +233,17 @@ function MarketV3.step()
     U('UPDATE frontier_market_v3_tasks SET next_attempt=? WHERE task_key=? AND due_at=?',{os.time()+60,r.task_key,r.due_at})
     print('[frontier_market/v3] '..r.task_key..': '..tostring(why))
    end
-   if GetGameTimer()-started>=500 then break end
+   if GetGameTimer()-started>=(C.v3.passBudgetMs or 500) then break end
    Wait(0)
   end
  end)
  stats.lastMs=GetGameTimer()-started
- if not ok then stats.failed=stats.failed+1;print('[frontier_market/v3] '..tostring(e));nextPass=os.time()+15 end
+ -- Delay begins after work completes; never immediately repeat an overdue pass.
+ local pause=C.v3.passSeconds or 3
+ if stats.lastMs>2000 then pause=math.max(pause,15) end
+ if not ok then stats.failed=stats.failed+1;print('[frontier_market/v3] '..tostring(e));pause=math.max(pause,30) end
+ nextPass=os.time()+pause
+ stats.cooldownSeconds=pause
 end
 function MarketV3.overview()return stats end
 RegisterCommand('marketv3stats',function(src)

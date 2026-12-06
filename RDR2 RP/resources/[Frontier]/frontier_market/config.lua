@@ -174,8 +174,8 @@ MarketConfig.specialty.commissions.institutional={
 -- Wall-clock maintenance is independent of simulation speed.
 -- Slow SQL must not cause the worker to immediately repeat a heavy pass.
 MarketConfig.performance={
- recoverySeconds=10, recoveryBatch=5, reviewSeconds=60,
- freightSeconds=10, overviewSeconds=60, adminOverviewSeconds=15,
+ recoverySeconds=15, recoveryBatch=3, sourceRecoveryBatch=3, backgroundBudgetMs=1000, reviewSeconds=60,
+ freightSeconds=10, overviewSeconds=60, adminOverviewSeconds=60,
  adminLeaseSeconds=30, fundingOverviewSeconds=120, ledgerSeconds=120,
  testMinTickSeconds=15, freightPerPass=3,
  companyMatchBatch=10, specialtyMatchBatch=10, counterMatchBatch=12

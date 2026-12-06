@@ -87,14 +87,17 @@ local function inbound(merchant,item)
  return (tonumber(row.ordered) or 0)+(tonumber(row.unclaimed) or 0),tonumber(row.open_orders) or 0,tonumber(row.committed) or 0,tonumber(row.available_orders) or 0,tonumber(row.emergency_orders) or 0
 end
 local function bootstrap()
+ local existing={}
+ for _,r in ipairs(need(Q('SELECT merchant,item_id,quantity,state FROM frontier_market_stock_buffer'),'Opening buffer unavailable'))do existing[priceKey(r.merchant,r.item_id)]=r end
  local sites={}
  for site,p in pairs(C.pilot) do sites[site]=p end
  for id,p in pairs(C.supply.producers) do sites[id]={merchant=id,items=p.inputs} end
  for site,p in pairs(sites) do
-  local counts=stock(p.merchant)
+  local counts
   for item,d in pairs(p.items) do
-   local row=S('SELECT quantity,state FROM frontier_market_stock_buffer WHERE merchant=? AND item_id=?',{p.merchant,item})
+   local row=existing[priceKey(p.merchant,item)]
    if not row then
+    counts=counts or stock(p.merchant)
     local target=policy(site,p,item,d)
     local incoming=inbound(p.merchant,item)
     local n=math.max(0,target-(counts[item] or 0)-incoming)
@@ -112,14 +115,19 @@ local function bootstrap()
  end
 end
 local function seed()
+ local existing={}
+ for _,r in ipairs(need(Q('SELECT merchant,item_id,quantity,state FROM frontier_market_seeds'),'Seed journal unavailable'))do existing[priceKey(r.merchant,r.item_id)]=r end
  local sites={}
  for site,p in pairs(C.pilot) do sites[site]=p end
  for id,p in pairs(C.supply.producers) do sites[id]={merchant=id,items=p.inputs} end
  for site,p in pairs(sites) do
   need(C.merchants[p.merchant],'Unknown pilot merchant')
   for item,d in pairs(p.items) do
-   need(U('INSERT IGNORE INTO frontier_market_seeds(merchant,item_id,quantity) VALUES(?,?,?)',{p.merchant,item,d.seed})~=nil,'Seed journal unavailable')
-   local r=S('SELECT * FROM frontier_market_seeds WHERE merchant=? AND item_id=?',{p.merchant,item})
+   local r=existing[priceKey(p.merchant,item)]
+   if not r then
+    need(U('INSERT IGNORE INTO frontier_market_seeds(merchant,item_id,quantity) VALUES(?,?,?)',{p.merchant,item,d.seed})~=nil,'Seed journal unavailable')
+    r=S('SELECT * FROM frontier_market_seeds WHERE merchant=? AND item_id=?',{p.merchant,item})
+   end
    need(r,'Missing seed intent')
    if r.state=='pending' then
     local ok,e=I:MarketSeed(p.merchant,item,tonumber(r.quantity));need(ok,e)
@@ -252,7 +260,8 @@ local freightCursor=0
 local function recover()
  local rows=Q([[SELECT id FROM frontier_market_retail WHERE state IN ('pay','goods','settle','refund') ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch})
  need(rows,'Retail recovery unavailable')
- for _,o in ipairs(rows) do recoveryCursor=o.id;advance(o.id);Wait(0) end
+ local started=GetGameTimer()
+ for _,o in ipairs(rows) do recoveryCursor=o.id;advance(o.id);if GetGameTimer()-started>=P.backgroundBudgetMs then break end;Wait(0) end
 end
 local function freight()
  local merchants={}
@@ -296,6 +305,21 @@ local function recordTrend(cycle,data)
 end
 local function read()
  local out={asOf=os.time(),shops={},orders={},requests={},inputPrices={}}
+ -- Read-only admin totals: group all incoming stock in two queries instead
+ -- of running six correlated subqueries per catalogue item.
+ local requests,deliveries,allStock={},{},{}
+ for _,r in ipairs(need(Q([[SELECT p.merchant,p.item_id,SUM(r.quantity-r.settled_quantity) AS ordered,COUNT(*) AS open_orders
+ FROM frontier_market_procurement p JOIN frontier_trade_requests r ON r.id=p.request_id
+ WHERE r.state IN ('funding','open') GROUP BY p.merchant,p.item_id]]),'Incoming requests unavailable'))do requests[priceKey(r.merchant,r.item_id)]=r end
+ for _,r in ipairs(need(Q([[SELECT p.merchant,p.item_id,
+ SUM(CASE WHEN d.state='complete' AND d.claimed_at IS NULL THEN d.quantity ELSE 0 END) AS unclaimed,
+ SUM(CASE WHEN d.state IN ('stock','payment') OR (d.state='complete' AND d.claimed_at IS NULL AND NOT EXISTS(SELECT 1 FROM frontier_market_freight f WHERE f.delivery_id=d.id AND f.state='pending')) THEN d.quantity ELSE 0 END) AS committed
+ FROM frontier_market_procurement p JOIN frontier_trade_contracts c ON c.request_id=p.request_id
+ JOIN frontier_trade_deliveries d ON d.contract_id=c.id
+ WHERE d.state IN ('stock','payment') OR (d.state='complete' AND d.claimed_at IS NULL)
+ GROUP BY p.merchant,p.item_id]]),'Incoming deliveries unavailable'))do deliveries[priceKey(r.merchant,r.item_id)]=r end
+ for _,r in ipairs(need(Q([[SELECT m.id AS merchant,q.item_id,q.quantity-q.reserved AS quantity
+ FROM frontier_market_merchants m JOIN frontier_stock_quantities q ON q.container_id=CONVERT(CONCAT('mkt_',m.id) USING ascii) COLLATE ascii_bin WHERE m.enabled=1]]),'Retail stock unavailable'))do allStock[r.merchant]=allStock[r.merchant] or {};allStock[r.merchant][r.item_id]=tonumber(r.quantity) or 0 end
  for id,p in pairs(C.supply.producers) do
   for item,d in pairs(p.inputs) do
    local current=priceFor(id,item,d)
@@ -303,10 +327,11 @@ local function read()
   end
  end
  for site,p in pairs(C.pilot) do
-  local counts=stock(p.merchant);local v={name=C.merchants[p.merchant].name,region=C.merchants[p.merchant].region,merchant=p.merchant,items={}}
+  local counts=allStock[p.merchant] or {};local v={name=C.merchants[p.merchant].name,region=C.merchants[p.merchant].region,merchant=p.merchant,items={}}
   for item,d in pairs(p.items) do
    local target,minimum,_,_,demand=policy(site,p,item,d)
-   local incoming,open,committed=inbound(p.merchant,item)
+   local k=priceKey(p.merchant,item);local a,b=requests[k] or {},deliveries[k] or {}
+   local incoming,open,committed=(tonumber(a.ordered) or 0)+(tonumber(b.unclaimed) or 0),tonumber(a.open_orders) or 0,tonumber(b.committed) or 0
    local current=priceFor(p.merchant,item,d)
    local intensity,planned,phase=R.demandProfile(current.cycle,C.merchants[p.merchant].region,demand,C.demandPattern)
    v.items[item]={name=C.products[item].name,stock=counts[item] or 0,target=target,minimum=minimum,price=priceFor(p.merchant,item,d).retail,wholesale=priceFor(p.merchant,item,d).wholesale,priceBase=d.retail,wholesaleBase=d.wholesale,importCap=priceFor(p.merchant,item,d).cap,incoming=incoming,openOrders=open,demand=demand,committed=committed,demandFactor=intensity,plannedDemand=planned,demandHour=phase/4,urgent=R.urgentNeed(counts[item] or 0,committed,demand,C.stockPolicy)>0}
@@ -349,7 +374,7 @@ function MarketRetail.step(cycle,admin)
   if changed then lastCycle=cycle end
   -- Restock and consumption are scheduled by MarketV3.
   -- Read-only statistics must not hold the player checkout lock.
-  if changed or not snapshot or (admin and (not nextRead or now>=nextRead)) then
+  if admin and (not nextRead or now>=nextRead) then
    snapshot=read();nextRead=os.time()+P.adminOverviewSeconds
    recordTrend(lastCycle,snapshot)
   end
@@ -360,7 +385,7 @@ end
 function MarketRetail.reviewSite(site,cycle)
  local p=C.pilot[site];if not p then return end
  local counts=stock(p.merchant)
- for item,d in pairs(p.items) do procure(cycle,site,p,item,d,counts) end
+ for item,d in pairs(p.items) do procure(cycle,site,p,item,d,counts);Wait(0) end
 end
 function MarketRetail.refreshPrices(cycle) updatePrices(cycle) end
 function MarketRetail.price(site,item)

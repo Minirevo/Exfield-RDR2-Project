@@ -42,13 +42,13 @@ end
 local function exportBid(id,item,d)
  return math.max(1,math.floor(d.bid*eventFactor(id,item,'bid')+.5))
 end
-local function price(id,item,d,count)
+local function price(id,item,d,count,quotes)
  local ask=R.ask(d.ask,count,d.cap,id==C.harbour.id and C.harbour.items[item].bid or nil)
  if d.manufactured then
   local p=C.supply.producers[id];local ok,recipe=exports.frontier_production:MarketRecipe(p.recipe)
   if ok then
    local cost=0;for input,n in pairs(recipe.inputs) do
-    local q=tonumber(V('SELECT wholesale_minor FROM frontier_market_prices WHERE merchant=? AND item_id=?',{id,input})) or p.inputs[input].wholesale
+    local q=quotes and quotes[id..':'..input] or (not quotes and tonumber(V('SELECT wholesale_minor FROM frontier_market_prices WHERE merchant=? AND item_id=?',{id,input}))) or p.inputs[input].wholesale
     cost=cost+n*q
    end
    ask=math.max(ask,math.ceil(cost/recipe.quantity)+2)
@@ -58,28 +58,44 @@ local function price(id,item,d,count)
  return ask
 end
 local skip={stock_cap=true,slots=true,weight=true,invalid_item=true}
+local sourceCursor=''
 local function recoverSources()
- for _,r in ipairs(need(Q("SELECT id FROM frontier_market_source_runs WHERE state='pending' ORDER BY created_at LIMIT "..P.recoveryBatch),'Source journal unavailable')) do
+ local started=GetGameTimer()
+ local rows=need(Q("SELECT id FROM frontier_market_source_runs WHERE state='pending' ORDER BY (id<=?),id LIMIT ?",{sourceCursor,P.sourceRecoveryBatch}),'Source journal unavailable')
+ for _,r in ipairs(rows) do
+  sourceCursor=r.id
   local ok,e=I:MarketSourceRun(r.id)
-  if ok or skip[e] then U('UPDATE frontier_market_source_runs SET state=? WHERE id=? AND state=\'pending\'',{ok and 'done' or 'skipped',r.id})
+  if ok or skip[e] then U("UPDATE frontier_market_source_runs SET state=? WHERE id=? AND state='pending'",{ok and 'done' or 'skipped',r.id})
   else print('[frontier_market/source] '..r.id..' '..tostring(e)) end
+  if GetGameTimer()-started>=P.backgroundBudgetMs then break end
  end
 end
 local function produce(cycle,only)
  for id,p in pairs(sources()) do
   if id==only then
-  local counts=stock(id)
+  -- Planning is one batched write, not a UUID round trip and an insert for
+  -- each commodity. Use total physical stock, including reserved units.
+  local counts,pending={},{}
+  for _,r in ipairs(need(Q('SELECT item_id,quantity FROM frontier_stock_quantities WHERE container_id=?',{'mkt_'..id}),'Source stock unavailable'))do counts[r.item_id]=tonumber(r.quantity) or 0 end
+  for _,r in ipairs(need(Q("SELECT DISTINCT item_id FROM frontier_market_source_runs WHERE merchant=? AND state='pending'",{id}),'Pending source runs unavailable'))do pending[r.item_id]=true end
   local playerOutput={}
   local due=type(cycle)=='string' and tonumber(cycle:match('^v3:(%d+)$'))
   if due and GetResourceState('frontier_jobs')=='started' and ({strawberry_mill=true,annesburg_mine=true,annesburg_metals=true,strawberry_hunters=true,blackwater_fish=true,rhodes_quarry=true,emerald_ranch_farm=true,rhodes_fields=true})[id] then
    playerOutput=exports.frontier_jobs:MarketEmploymentOutput(id,due-C.v3.sourceSeconds,due) or {}
   end
-  for item,d in pairs(p.items) do
-   if d.rate then
+  local values,params={},{}
+  local items={};for item in pairs(p.items)do items[#items+1]=item end;table.sort(items)
+  for _,item in ipairs(items) do
+   local d=p.items[item]
+   if d.rate and not pending[item] then
     local n=R.stockRun(counts[item] or 0,math.max(0,math.floor(d.rate*eventFactor(id,item,'rate')+.5)-(playerOutput[item] or 0)),d.cap)
-    if n>0 then U([[INSERT IGNORE INTO frontier_market_source_runs(id,merchant,item_id,cycle_key,quantity,stock_cap) VALUES(?,?,?,?,?,?)]],{uuid(),id,item,cycle,n,d.cap}) end
+    if n>0 then
+     values[#values+1]='(LOWER(UUID()),?,?,?,?,?)'
+     for _,v in ipairs({id,item,cycle,n,d.cap})do params[#params+1]=v end
+    end
    end
   end
+  if #values>0 then need(U('INSERT IGNORE INTO frontier_market_source_runs(id,merchant,item_id,cycle_key,quantity,stock_cap) VALUES '..table.concat(values,','),params)~=nil,'Source plan unavailable') end
   end
  end
 end
@@ -111,17 +127,23 @@ local function recoverOrders()
 end
 local function read()
  local out={offers={},requests={},products=C.products,asOf=os.time()}
+ local allStock,quotes={},{}
+ for _,r in ipairs(need(Q([[SELECT m.id AS merchant,q.item_id,q.quantity-q.reserved AS quantity
+ FROM frontier_market_merchants m JOIN frontier_stock_quantities q ON q.container_id=CONVERT(CONCAT('mkt_',m.id) USING ascii) COLLATE ascii_bin WHERE m.enabled=1]]),'Wholesale stock unavailable'))do
+  allStock[r.merchant]=allStock[r.merchant] or {};allStock[r.merchant][r.item_id]=tonumber(r.quantity) or 0
+ end
+ for _,r in ipairs(need(Q('SELECT merchant,item_id,wholesale_minor FROM frontier_market_prices'),'Wholesale quotes unavailable'))do quotes[r.merchant..':'..r.item_id]=tonumber(r.wholesale_minor) end
  local pending={}
  for _,r in ipairs(need(Q([[SELECT s.supplier,s.item_id,SUM(s.quantity) AS n FROM frontier_market_supply s JOIN frontier_trade_deliveries d ON d.id=s.delivery_id WHERE d.state='stock' GROUP BY s.supplier,s.item_id]]),'Pending supply unavailable')) do
   pending[r.supplier..':'..r.item_id]=tonumber(r.n)
  end
  for id,p in pairs(sources()) do
-  local counts=stock(id)
+  local counts=allStock[id] or {}
   for item,d in pairs(p.items) do
    local count=counts[item] or 0
    local n=R.available(count,pending[id..':'..item] or 0,d.reserve or 0)
    local base={merchant=id,name=C.merchants[id].name,region=C.merchants[id].region,item=item,point=p.point}
-   out.offers[#out.offers+1]={merchant=base.merchant,name=base.name,region=base.region,item=item,point=base.point,kind='buy',price=price(id,item,d,count),quantity=n}
+   out.offers[#out.offers+1]={merchant=base.merchant,name=base.name,region=base.region,item=item,point=base.point,kind='buy',price=price(id,item,d,count,quotes),quantity=n}
    if id==C.harbour.id and d.bid then out.offers[#out.offers+1]={merchant=id,name=base.name,region=base.region,item=item,point=p.point,kind='export',price=exportBid(id,item,d)} end
   end
  end
@@ -142,13 +164,13 @@ end
 function MarketExchange.step(cycle)
  if busy then return end
  local now=os.time();local changed=cycle and cycle~=lastCycle
- local refresh=not view or changed or (now<openUntil and now>=nextRead)
+ local refresh=(not view or changed or now<openUntil) and now>=nextRead
  if not changed and now<nextRecover and not refresh then return end
  local ok,e=pcall(function()
-  if now>=nextRecover or changed then
+  if now>=nextRecover then
    busy=true
    local ran,err=pcall(function()
-    recoverSources();recoverOrders()
+    recoverOrders();recoverSources()
     -- Primary source runs are scheduled by MarketV3.
    end)
    busy=false;nextRecover=os.time()+P.recoverySeconds

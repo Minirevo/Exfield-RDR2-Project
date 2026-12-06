@@ -19,6 +19,7 @@ end
 local recoveryCursor=''
 local function recovery()
  local rows=need(Q([[SELECT id,v3_reserved FROM frontier_market_manufacture WHERE state='pending' AND due_at<=UTC_TIMESTAMP() ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch}),'Manufacture journal unavailable')
+ local started=GetGameTimer()
  for _,v in ipairs(rows) do
   recoveryCursor=v.id
   if v.v3_reserved==true or tonumber(v.v3_reserved)==1 then
@@ -30,6 +31,7 @@ local function recovery()
    local ok,e=I:MarketManufacture(v.id);need(ok,e)
    need(U("UPDATE frontier_market_manufacture SET state='done' WHERE id=? AND state='pending'",{v.id})~=nil,'Manufacture confirmation failed')
   end
+  if GetGameTimer()-started>=P.backgroundBudgetMs then break end
  end
  local ok,e=T:CloseMarketSupplyContracts();need(ok,e)
 end
@@ -178,7 +180,7 @@ function MarketSupply.step(cycle,admin)
    lastCycle=cycle
   end
   -- Auctions replace automatic offer matching.
-  if changed or not snapshot or (admin and (not nextRead or now>=nextRead)) then
+  if admin and (not nextRead or now>=nextRead) then
    snapshot=read();nextRead=os.time()+P.adminOverviewSeconds
   end
   if snapshot then snapshot.companyMatching=MarketCommercial.diagnostics() end
