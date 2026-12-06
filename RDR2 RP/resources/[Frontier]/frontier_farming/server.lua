@@ -2,6 +2,8 @@ local C,R=FarmConfig,FarmRules
 local E='frontier_farming:'
 local core,inv,prop,biz=exports.frontier_core,exports.frontier_inventory,exports.frontier_property,exports.frontier_business
 local ready,busy=false,false
+local Scan=FrontierState and FrontierState.scan or MySQL.query.await
+local Snapshot=FrontierState and FrontierState.snapshot or MySQL.query.await
 local sessions,rate={},{}
 local workLocks,mounts,mountLocks,waterWork={},{},{},{}
 local function unlock(src)
@@ -17,7 +19,7 @@ local function cid(src) return core:GetPlayerCharacterId(src) end
 local function row(id) if type(id)~='string' or #id~=32 or not id:match('^[a-f0-9]+$') then return end;return MySQL.single.await('SELECT * FROM ff_facilities WHERE id=?',{id}) end
 local function state(f) return json.decode(f.state) end
 local function save(f,s) MySQL.update.await('UPDATE ff_facilities SET state=? WHERE id=?',{json.encode(s),f.id}) end
-local function uuid() return (MySQL.scalar.await('SELECT UUID()'):gsub('-','')) end
+local function uuid() return ((FrontierState and FrontierState.uuid() or MySQL.scalar.await('SELECT UUID()')):gsub('-','')) end
 local function near(src,b)
  local p=GetPlayerPed(src);if p==0 or GetPlayerRoutingBucket(src)~=0 then return false end
  local v=GetEntityCoords(p);return (v.x-b.x)^2+(v.y-b.y)^2<=(math.max(b.width,b.length)/2+C.reach)^2 and math.abs(v.z-b.z)<6
@@ -850,19 +852,15 @@ MySQL.ready(function()
  print('[frontier_farming] Ready for agricultural deliveries (v1.2)')
  while true do
   run(nil,function()
-   for _,j in ipairs(MySQL.query.await("SELECT * FROM ff_horse_sales WHERE phase='payment' LIMIT 50")) do local ok,e=horseSaleStep(j);if not ok then print('[frontier_farming] horse sale '..j.id..': '..tostring(e)) end end
-   for _,j in ipairs(MySQL.query.await("SELECT * FROM ff_public_horse_sales WHERE phase='payment' LIMIT 50")) do local ok,e=publicSaleStep(j);if not ok then print('[frontier_farming] public horse sale '..j.id..': '..tostring(e)) end end
-   for _,j in ipairs(MySQL.query.await("SELECT * FROM ff_orders WHERE phase IN ('payment','paid') ORDER BY created LIMIT 50")) do local ok,e=orderStep(j);if not ok then print('[frontier_farming] supply order '..j.id..': '..tostring(e)) end end
-   for _,j in ipairs(MySQL.query.await('SELECT * FROM ff_operations')) do
+   for _,j in ipairs(Scan("SELECT * FROM ff_horse_sales WHERE phase='payment' LIMIT 50")) do local ok,e=horseSaleStep(j);if not ok then print('[frontier_farming] horse sale '..j.id..': '..tostring(e)) end end
+   for _,j in ipairs(Scan("SELECT * FROM ff_public_horse_sales WHERE phase='payment' LIMIT 50")) do local ok,e=publicSaleStep(j);if not ok then print('[frontier_farming] public horse sale '..j.id..': '..tostring(e)) end end
+   for _,j in ipairs(Scan("SELECT * FROM ff_orders WHERE phase IN ('payment','paid') ORDER BY created LIMIT 50")) do local ok,e=orderStep(j);if not ok then print('[frontier_farming] supply order '..j.id..': '..tostring(e)) end end
+   for _,j in ipairs(Scan('SELECT * FROM ff_operations')) do
     local ok,err=finish(j)
     if not ok and ({insufficient_stock=true,weight=true,slots=true,stack_conflict=true,conflict=true,invalid_item=true})[err] then MySQL.update.await('DELETE FROM ff_operations WHERE id=?',{j.id}) end
    end
-   for _,f in ipairs(MySQL.query.await('SELECT * FROM ff_facilities')) do if not locked(f.id) then
-    local s=state(f);local b=prop:FarmBuilding(f.plot,f.id,f.owner_id)
-    if b then R.advance(s,os.time(),f.size);save(f,s)
-     -- Eggs remain in the enclosure until the player selects Collect eggs.
-    end
-   end end
+   -- Crop/animal progression is derived from the last saved timestamp.
+   -- User actions advance and persist their facility; idle farms do not write.
   end)
   Wait(C.tick*1000)
  end
@@ -871,10 +869,12 @@ CreateThread(function()
  while true do
   Wait(3000)
   if ready and not busy then
-   for _,p in pairs(core:GetPlayers()) do
+   local players=core:GetPlayers()
+   local facilities={};if next(players) then for _,f in ipairs(Snapshot('SELECT * FROM ff_facilities'))do facilities[f.id]=f end end
+   for _,p in pairs(players) do
     local result={}
     for _,b in ipairs(prop:GetFarmBuildings(p.source)) do
-     local f=row(b.id);if f then local s=state(f);if mountLocks[f.id] and s.horses then local m=mounts[mountLocks[f.id]];if m then for i=#s.horses,1,-1 do if s.horses[i].id==m.horse then table.remove(s.horses,i) end end;R.horseCounts(s) end end;local lock=workLocks[f.id] and sessions[workLocks[f.id]];result[#result+1]={b=b,crop=s.crop,growth=s.growth,dead=s.dead,species=(not lock or (lock.phase~='slaughter' and lock.phase~='spawning')) and s.species or nil,female=s.female,male=s.male,young=s.young,horses=s.horses} elseif b.kind=='field' then result[#result+1]={b=b,growth=0} end
+     local f=facilities[b.id];if f then local s=state(f);if not workLocks[f.id] and not mountLocks[f.id] then R.advance(s,os.time(),f.size) end;if mountLocks[f.id] and s.horses then local m=mounts[mountLocks[f.id]];if m then for i=#s.horses,1,-1 do if s.horses[i].id==m.horse then table.remove(s.horses,i) end end;R.horseCounts(s) end end;local lock=workLocks[f.id] and sessions[workLocks[f.id]];result[#result+1]={b=b,crop=s.crop,growth=s.growth,dead=s.dead,species=(not lock or (lock.phase~='slaughter' and lock.phase~='spawning')) and s.species or nil,female=s.female,male=s.male,young=s.young,horses=s.horses} elseif b.kind=='field' then result[#result+1]={b=b,growth=0} end
     end
     TriggerClientEvent(E..'world',p.source,result)
    end

@@ -97,7 +97,7 @@ for _,method in ipairs({'query','single','scalar','update','insert','transaction
    local ok,result=pcall(original,sql,args,...)
    local elapsed=math.max(0,GetGameTimer()-start)
    metrics.queries=metrics.queries+1;metrics.ms=metrics.ms+elapsed;metrics.maxMs=math.max(metrics.maxMs,elapsed)
-   if not ok then metrics.errors=metrics.errors+1;error(result,0)end
+   if not ok then metrics.errors=metrics.errors+1;observe(method,sql,true);error(result,0)end
    observe(method,sql,result)
    return result
   end

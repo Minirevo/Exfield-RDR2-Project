@@ -10,6 +10,10 @@ local ready=false
 local salary={}
 local supplyIds={};for id in pairs(C.supplies) do supplyIds[#supplyIds+1]=id end;table.sort(supplyIds)
 local function query(method,sql,args) return A.db(method,sql,args) end
+local function scan(sql,args)
+ if not FrontierState then return query('query',sql,args) end
+ local ok,v=pcall(FrontierState.scan,sql,args);if ok then return v end
+end
 local function name(src)
  local p=core:GetPlayer(src)
  return p and (p.name or p.characterData and p.characterData.name) or ('Character #'..src)
@@ -364,11 +368,11 @@ function H.init(context)
       end
      end
      for src in pairs(salary) do if not A.board.duty[src] then salary[src]=nil end end
-     for _,o in ipairs(query('query',"SELECT * FROM frontier_medical_supply_orders WHERE status='pending' ORDER BY created_at LIMIT 30") or {}) do
+     for _,o in ipairs(scan("SELECT * FROM frontier_medical_supply_orders WHERE status='pending' ORDER BY created_at LIMIT 30") or {}) do
       -- Do not race the interactive request; retry durable debits only when its character has no request in progress.
       local src=online(o.doctor);if not src or not locks[src] then debitOrder(o) end
      end
-     for _,row in ipairs(query('query',"SELECT * FROM frontier_medical_invoices WHERE status='paying' ORDER BY id LIMIT 30") or {}) do
+     for _,row in ipairs(scan("SELECT * FROM frontier_medical_invoices WHERE status='paying' ORDER BY id LIMIT 30") or {}) do
       local src=online(row.patient);if not src or not locks[src] then payInvoice(row) end
      end
     end)

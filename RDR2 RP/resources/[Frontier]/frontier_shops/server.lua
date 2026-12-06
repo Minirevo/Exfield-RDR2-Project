@@ -232,7 +232,7 @@ MySQL.ready(function()
    if not busy then
     busy=true
     local good,e=pcall(function()
-     for _,o in ipairs(Q("SELECT id FROM frontier_shops_orders WHERE state IN ('debit','grant','refund','take','credit','market') ORDER BY created LIMIT 30")) do advance(o.id) end
+     for _,o in ipairs((FrontierState and FrontierState.scan or Q)("SELECT id FROM frontier_shops_orders WHERE state IN ('debit','grant','refund','take','credit','market') ORDER BY created LIMIT 30")) do advance(o.id) end
     end)
     busy=false;if not good then print('[frontier_shops] Recovery: '..tostring(e)) end
    end

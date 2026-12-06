@@ -264,7 +264,7 @@ RegisterNetEvent(E..'open',function(target)
  local now=GetGameTimer();if lastOpen[src] and now-lastOpen[src]<1000 then return end;lastOpen[src]=now
  if not capable(src) or not nearby(src,target) or working[src] or H.isOpen(src) then return notify(src,'Patient unavailable or too far away') end
  local actor,patient=cid(src),cid(target)
- local ticket=db('scalar','SELECT UUID()');if not ticket or cid(src)~=actor or cid(target)~=patient then return end
+ local ticket=(FrontierState and FrontierState.uuid() or db('scalar','SELECT UUID()'));if not ticket or cid(src)~=actor or cid(target)~=patient then return end
  local v={ticket=ticket,actor=actor,patient=patient,target=target,expires=now+C.viewMs,examined={},profExam={},pulse=false}
  views[src]=v;snapshot(src,v)
 end)
@@ -301,7 +301,7 @@ RegisterNetEvent(E..'action',function(ticket,action,region,item)
  local s=read(v.patient)
  if not s or s.life~=v.life or not M.observedTreatment(s,item,region,os.time(),v.examined[region],src==v.target) then return notify(src,'No eligible observed injury for that treatment') end
  local ok,has=inv:HasItem(src,item,1);if not ok or not has then return notify(src,'Missing '..C.items[item]) end
- local key=db('scalar','SELECT UUID()');if not key or not validView(src,v) or working[src] then return end
+ local key=(FrontierState and FrontierState.uuid() or db('scalar','SELECT UUID()'));if not key or not validView(src,v) or working[src] then return end
  key='med:'..key:gsub('-','')
  local w={view=v,key=key};working[src]=w;snapshot(src,v)
  SetTimeout(C.treatmentMs,function()
@@ -395,7 +395,7 @@ beginOperation=function(src,v,r,id)
  local level=skillOk and skill.level or 1
  o.perfect,o.acceptable=Q.windows(def,level)
  o.quality='success'
- local uuid=db('scalar','SELECT UUID()')
+ local uuid=(FrontierState and FrontierState.uuid() or db('scalar','SELECT UUID()'))
  if not uuid or not operationValid(src,o) then return refuse('Procedure interrupted.') end
  o.key='op:'..uuid:gsub('-','')
  o.life=current.life
@@ -599,7 +599,7 @@ RegisterNetEvent(E..'openEventPatient',function(id,index,net)
  local src=source;local key=eventKey(id,index)
  if not key or working[src] or H.isOpen(src) or not accessEvent(src,id,index,net) then return notify(src,'Incident patient unavailable or too far away.')end
  local now=GetGameTimer();if lastOpen[src] and now-lastOpen[src]<1000 then return end;lastOpen[src]=now
- local ticket=db('scalar','SELECT UUID()');local actor=cid(src)
+ local ticket=(FrontierState and FrontierState.uuid() or db('scalar','SELECT UUID()'));local actor=cid(src)
  if not ticket or not actor or not accessEvent(src,id,index,net) then return end
  local v={ticket=ticket,actor=actor,patient=key,target=-net,npc=true,event=id,index=index,net=net,expires=now+C.viewMs,examined={},profExam={},pulse=false}
  views[src]=v;snapshot(src,v)

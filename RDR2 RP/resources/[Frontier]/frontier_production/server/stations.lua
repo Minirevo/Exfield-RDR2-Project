@@ -499,7 +499,7 @@ MySQL.ready(function()
  while true do
   Wait(C.tickMs)
   if ProductionConfig.Enabled then run(nil,function()
-   local jobs=Q('SELECT * FROM frontier_production_station_jobs WHERE state IN '..active..' AND retry_at<=? ORDER BY created_at,id LIMIT 100',{now()})
+   local jobs=(FrontierState and FrontierState.scan or Q)('SELECT * FROM frontier_production_station_jobs WHERE state IN '..active..' AND retry_at<=UNIX_TIMESTAMP() ORDER BY created_at,id LIMIT 100',nil,30)
    for _,j in ipairs(jobs) do local ok,err=pcall(step,j);if not ok then print('[frontier_production/stations] job '..j.id..': '..tostring(err));defer(j,'Worker error; see server console') end end
   end) end
  end
@@ -528,7 +528,7 @@ CreateThread(function()
   if hasJournal and now()>=nextXp then
    nextXp=now()+30
    local ok,err=pcall(function()
-    for _,v in ipairs(Q('SELECT id,worker,skill FROM frontier_employment_industry_xp WHERE applied=0 ORDER BY id LIMIT 20') or {})do
+    for _,v in ipairs((FrontierState and FrontierState.scan or Q)('SELECT id,worker,skill FROM frontier_employment_industry_xp WHERE applied=0 ORDER BY id LIMIT 20') or {})do
      local granted=K:GrantXP(v.worker,v.skill,20,v.id)
      if granted then U('UPDATE frontier_employment_industry_xp SET applied=1 WHERE id=?',{v.id}) end
     end

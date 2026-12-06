@@ -1,6 +1,8 @@
 local C=BusinessConfig
 local core,eco,inv=exports.frontier_core,exports.frontier_economy,exports.frontier_inventory
 local Q,U,S=MySQL.query.await,MySQL.update.await,MySQL.single.await
+local Scan=FrontierState and FrontierState.scan or Q
+local Snapshot=FrontierState and FrontierState.snapshot or Q
 local ready,busy=false,false
 local workplaceReady=false
 local companyDuty={}
@@ -13,7 +15,7 @@ local function now() return os.time() end
 local function uuid()
  -- Keep UUID() as text across oxmysql's MySQL driver; CHAR()/SPACE() in
  -- the previous SQL expression produced a binary Buffer instead of a string.
- local raw=MySQL.scalar.await('SELECT UUID()')
+ local raw=FrontierState and FrontierState.uuid() or MySQL.scalar.await('SELECT UUID()')
  if type(raw)~='string' then error('Business UUID unavailable: expected SQL text',0) end
  local id=raw:gsub('-',''):lower()
  if #id~=32 or not id:match('^[a-f0-9]+$') then error('Invalid business UUID',0) end
@@ -557,19 +559,61 @@ local function tick()
   U('UPDATE fb_companies SET next_dividend=? WHERE id=?',{schedule,b.id})
  end
 end
+-- Accrue work time in memory. Load the roster once, invalidate on actual
+-- rank/membership/company changes, and journal only a real paycheck.
+local payrollState,payrollFlush={},false
 local function payroll()
- for _,p in pairs(core:GetPlayers()) do
-  local who=p.frontierCharacterId;local e=employee(who)
-  if e then local b=company(e.company_id);if b and b.status=='active' and ((not rankPolicy(e.rank_id) and not decode(e.rights).construction) or dutyActive(who,e)) then
-   local seconds=tonumber(e.seconds_online)+10
-   if seconds>=C.payInterval then
-    local wage=tonumber(e.wage);local to=bank(who)
-    if wage>0 and to then local id=uuid();tx({sql('UPDATE fb_employees SET seconds_online=?,pay_seq=pay_seq+1 WHERE character_id=?',{seconds-C.payInterval,who}),sql('INSERT INTO fb_jobs(id,kind,payload,created) VALUES(?,?,?,?)',{id,'payroll',encode({company=b.id,actor=who,from=account(b),to=to,amount=wage}),now()})})
-    else U('UPDATE fb_employees SET seconds_online=? WHERE character_id=?',{seconds-C.payInterval,who}) end
-   else U('UPDATE fb_employees SET seconds_online=? WHERE character_id=?',{seconds,who}) end
-  end end
+ local players=core:GetPlayers()
+ if not next(players) and not next(payrollState) then return end
+ local policyJoin=workplaceReady and ' LEFT JOIN fb_workplace_policies w ON w.rank_id=e.rank_id' or ''
+ local policyColumn=workplaceReady and ',w.policy AS workplace_policy' or ''
+ local rows=Snapshot('SELECT e.*,r.wage,r.rights,b.status AS company_status'..policyColumn..' FROM fb_employees e JOIN fb_ranks r ON r.id=e.rank_id JOIN fb_companies b ON b.id=e.company_id'..policyJoin)
+ local roster,online={},{}
+ for _,e in ipairs(rows)do roster[e.character_id]=e end
+ local t=now()
+ for _,p in pairs(players)do
+  local who=p.frontierCharacterId;online[who]=true
+  local e=roster[who]
+  if e and e.company_status=='active' then
+   local a=payrollState[who];local seq=tonumber(e.pay_seq) or 0
+   if not a or a.company~=e.company_id or a.rank~=e.rank_id then
+    a={company=e.company_id,rank=e.rank_id,seq=seq,seconds=tonumber(e.seconds_online) or 0,last=t,saved=t};payrollState[who]=a
+   end
+   if a.pending and seq>a.seq then a.seconds=math.max(0,a.seconds-C.payInterval);a.pending=nil;a.seq=seq end
+   if (not e.workplace_policy and not decode(e.rights).construction) or dutyActive(who,e) then
+    local delta=math.max(0,math.min(30,t-a.last));a.seconds=a.seconds+delta
+    if delta>0 then a.dirty=true end
+   end
+   a.last=t
+   if a.seconds>=C.payInterval then
+    local fresh=employee(who);local b=fresh and company(fresh.company_id)
+    if fresh and b and b.status=='active' and fresh.company_id==a.company and fresh.rank_id==a.rank and ((not rankPolicy(fresh.rank_id) and not decode(fresh.rights).construction) or dutyActive(who,fresh)) then
+     local wage=tonumber(fresh.wage) or 0;local to=wage>0 and bank(who)
+     if wage<=0 then a.seconds=a.seconds-C.payInterval;a.dirty=true
+     elseif to then
+      local seqNow=tonumber(fresh.pay_seq) or 0
+      if a.pending and seqNow>a.seq then a.seconds=math.max(0,a.seconds-C.payInterval);a.pending=nil;a.seq=seqNow
+      else
+       a.seq=seqNow;a.pending=a.pending or uuid()
+       local remaining=math.max(0,a.seconds-C.payInterval)
+       tx({sql('UPDATE fb_employees SET seconds_online=?,pay_seq=pay_seq+1 WHERE character_id=?',{remaining,who}),sql('INSERT INTO fb_jobs(id,kind,payload,created) VALUES(?,?,?,?)',{a.pending,'payroll',encode({company=b.id,actor=who,from=account(b),to=to,amount=wage}),t})})
+       a.seconds=remaining;a.seq=seqNow+1;a.pending=nil;a.dirty=false;a.saved=t
+      end
+     end
+    end
+   end
+  else payrollState[who]=nil end
  end
+ for who,a in pairs(payrollState)do
+  if not a.pending and a.dirty and (payrollFlush or not online[who] or t-a.saved>=300) then
+   local saved=U('UPDATE fb_employees SET seconds_online=? WHERE character_id=? AND company_id=? AND rank_id=? AND pay_seq=?',{a.seconds,who,a.company,a.rank,a.seq})
+   if saved~=nil then a.dirty=false;a.saved=t end
+  end
+  if not online[who] and not a.pending and not a.dirty then payrollState[who]=nil end
+ end
+ payrollFlush=false
 end
+AddEventHandler('frontier:state:flush',function()payrollFlush=true end)
 MySQL.ready(function()
  requireThat(S('SELECT COUNT(*) AS n FROM fb_companies'),'Apply business migration');ready=true
  workplaceReady=pcall(function() S('SELECT rank_id FROM fb_workplace_policies LIMIT 1');S('SELECT facility_id FROM fb_workplace_names LIMIT 1');S('SELECT id FROM fb_production_orders LIMIT 1');S('SELECT company_order_id FROM frontier_production_station_jobs LIMIT 1') end)
@@ -577,9 +621,9 @@ MySQL.ready(function()
  CreateThread(function()
   local maintenance=0
   while true do Wait(5000);run(function()
-   local j=S('SELECT * FROM fb_jobs ORDER BY created,id LIMIT 1')
+   local j=(Scan('SELECT * FROM fb_jobs ORDER BY created,id LIMIT 1') or {})[1]
    if j then process(j);return end
-   local sale=S("SELECT * FROM fb_retail WHERE state IN ('reserve','payment','return') AND retry_at<=? ORDER BY retry_at,created,id LIMIT 1",{now()})
+   local sale=(Scan("SELECT * FROM fb_retail WHERE state IN ('reserve','payment','return') AND retry_at<=UNIX_TIMESTAMP() ORDER BY retry_at,created,id LIMIT 1",nil,60) or {})[1]
    if sale then
     local ok,e=pcall(retailStep,sale)
     U('UPDATE fb_retail SET retry_at=? WHERE id=? AND state=?',{now()+10,sale.id,sale.state})

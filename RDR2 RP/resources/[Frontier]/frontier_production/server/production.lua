@@ -340,8 +340,9 @@ end
 
 local function tick()
     -- One read determines whether any legacy work actually needs processing.
-    local known,pending=db('scalar',"SELECT COUNT(*) FROM frontier_production_jobs WHERE state IN ('running','reserve','wage','return','output')")
-    if not known or tonumber(pending)==0 then return false end
+    local scan=FrontierState and FrontierState.scan or MySQL.query.await
+    local known,pending=pcall(scan,"SELECT id FROM frontier_production_jobs WHERE state IN ('running','reserve','wage','return','output') LIMIT 1")
+    if not known or not pending or #pending==0 then return false end
     db('update',[[
         UPDATE frontier_production_jobs SET state='output',remaining_seconds=0,retry_at=UTC_TIMESTAMP()
         WHERE state='running' AND mode='npc' AND completes_at<=UTC_TIMESTAMP()

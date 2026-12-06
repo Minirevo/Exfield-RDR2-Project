@@ -9,7 +9,7 @@ local active,leases,views,rate={}, {}, {}, {}
 local function check(ok,msg) if not ok then error(msg or 'Denied',0) end;return ok end
 local function cid(src) return core:GetPlayerCharacterId(src) end
 local function tell(src,msg) if src then TriggerClientEvent(E..'notice',src,tostring(msg)) else print('[frontier_horses] '..tostring(msg)) end end
-local function uuid() return V('SELECT LOWER(UUID())') end
+local function uuid() return FrontierState and FrontierState.uuid() or V('SELECT LOWER(UUID())') end
 local function pos(src)
  local p=GetPlayerPed(src);if p==0 or GetPlayerRoutingBucket(src)~=0 or not cid(src) then return end
  if GetResourceState('frontier_medical')=='started' and not exports.frontier_medical:CanAct(src) then return end
@@ -513,7 +513,7 @@ MySQL.ready(function()
  end
  CreateThread(function()
   while true do Wait(5000);if not busy then run(nil,function()
-   for _,o in ipairs(Q("SELECT * FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') ORDER BY created LIMIT 30")) do finishOrder(o) end
+   for _,o in ipairs((FrontierState and FrontierState.scan or Q)("SELECT * FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') ORDER BY created LIMIT 30")) do finishOrder(o) end
    for src,m in pairs(active) do
     local l=leases[src]
     if (l and l.untilTime<os.time()) or cid(src)~=m.actor or (m.ped~=0 and not DoesEntityExist(m.ped)) then store(src)
