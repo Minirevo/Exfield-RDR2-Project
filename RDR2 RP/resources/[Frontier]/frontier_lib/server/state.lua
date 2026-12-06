@@ -119,7 +119,7 @@ local function lookup(mode,method,sql,args,ttl)
  local value=MySQL[method].await(sql,args or {})
  local empty=method=='query' and type(value)=='table' and next(value)==nil
  local zero=method=='update' and tonumber(value)==0
- if before==stamp(deps) and ((mode=='memo' and value~=nil) or (mode=='scan' and empty) or (mode=='maintenance' and zero))then
+ if before==stamp(deps) and ((mode=='memo' and value~=nil and not empty) or (mode=='scan' and empty) or (mode=='maintenance' and zero))then
   if not cache[key]then count=count+1 end
   cache[key]={stamp=before,expires=now+ttl,value=clone(value)}
  elseif cache[key]then cache[key]=nil;count=count-1 end

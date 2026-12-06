@@ -37,9 +37,19 @@ end
 
 -- Weak-key original slot snapshots never escape this module or survive a load.
 local originals=setmetatable({}, {__mode='k'})
+-- Cached row sets are cloned before being turned into mutable inventory
+-- objects. Revisions and receipts are still checked by the SQL commit.
+local function loadRows(id,sql,args)
+ if FrontierState and (id:match('^[pebr]_') or id:match('^mkt_')) then
+  local ok,rows=pcall(FrontierState.memo,'query',sql,args,300)
+  if ok and type(rows)=='table' then return true,rows end
+  return false,'database_error'
+ end
+ return Inventory.Db('query',sql,args)
+end
 function Inventory.Load(id)
     if id:sub(1,4)=='mkt_' then
-        local ok,rows=Inventory.Db('query',[[SELECT c.id,c.kind,c.revision,c.weight_limit,c.label,s.item_id,s.quantity,s.reserved
+        local ok,rows=loadRows(id,[[SELECT c.id,c.kind,c.revision,c.weight_limit,c.label,s.item_id,s.quantity,s.reserved
           FROM frontier_inventory_containers c LEFT JOIN frontier_stock_quantities s ON s.container_id=c.id AND s.quantity>0
           WHERE c.id=? ORDER BY s.item_id]],{id})
         if not ok then return false,rows end
@@ -58,9 +68,9 @@ function Inventory.Load(id)
         originals[b]={revision=b.revision,bulk=before}
         return true,b
     end
-    local ok, rows = Inventory.Db('query', [[
+    local ok, rows = loadRows(id, [[
         SELECT c.id, c.kind, c.slot_limit, c.weight_limit, c.revision, c.label, c.access_ace,
-               c.x, c.y, c.z, c.bucket, c.distance_limit, s.slot, s.item_id, s.quantity, s.metadata, s.instance_id
+               c.x, c.y, c.z, c.bucket, c.distance_limit, TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),c.expires_at) AS ground_ttl, s.slot, s.item_id, s.quantity, s.metadata, s.instance_id
         FROM frontier_inventory_containers c LEFT JOIN frontier_inventory_slots s ON s.container_id = c.id
         WHERE c.id = ? AND (c.expires_at IS NULL OR c.expires_at > UTC_TIMESTAMP())
         ORDER BY s.slot
@@ -182,6 +192,8 @@ local function commitContainers(key, actor, fingerprint, routine, ...)
     )
 
     if not ok then
+        if Inventory.GroundUncertain then for _,c in ipairs({...})do if c.kind=='ground' then Inventory.GroundUncertain() end end end
+        if FrontierState then FrontierState.changed({['@inventory']=true}) end
         Inventory.Log('ERROR', 'Inventory SQL call failed')
         return false, result
     end
@@ -199,10 +211,16 @@ local function commitContainers(key, actor, fingerprint, routine, ...)
     })
 
     if row.code ~= 'ok' then
+        if row.code=='conflict' and FrontierState then FrontierState.changed({['@inventory']=true}) end
         return false, row.code
     end
-
-    return true, key, tonumber(row.replayed) == 1
+    local replayed=tonumber(row.replayed)==1
+    if Inventory.RecordGround then
+        for _,c in ipairs({...})do if c.kind=='ground' then
+            if replayed then Inventory.GroundUncertain() else Inventory.RecordGround(c) end
+        end end
+    end
+    return true, key, replayed
 end
 
 -- Existing callers retain the original two-container routine.

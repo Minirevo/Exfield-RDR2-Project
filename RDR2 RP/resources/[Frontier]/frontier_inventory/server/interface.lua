@@ -319,6 +319,7 @@ MySQL.ready(function()
                 local available, why=Inventory.CreateStorage(Config.TestStorage)
                 if not available then return false, 'test_storage:'..tostring(why) end
             end
+            if Inventory.InitializeGround and not Inventory.InitializeGround() then return false,'ground_snapshot' end
             return true
         end)
         Inventory.RecoveryEnforced = ok and seeded == true

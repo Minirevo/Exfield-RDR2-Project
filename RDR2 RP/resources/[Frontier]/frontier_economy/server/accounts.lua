@@ -1,6 +1,12 @@
 local core = exports.frontier_core
 local pending = {}
 local cutoverReady = false
+local function read(method,sql,args)
+    if not FrontierState then return Economy.Db(method,sql,args) end
+    local ok,value=pcall(FrontierState.memo,method,sql,args,300)
+    if not ok then return false,'database_error' end
+    return true,value
+end
 
 local function checkCutover()
     if cutoverReady then return true end
@@ -49,7 +55,7 @@ function Economy.GetCharacterAccounts(playerSource)
     if not ready then return false, issue end
 
     local function readAccounts()
-        return Economy.Db('query', [[
+        return read('query', [[
             SELECT CAST(id AS CHAR) AS id, account_type, balance_minor, currency
             FROM frontier_economy_accounts
             WHERE owner_type = 'character' AND owner_id = ? AND account_type IN ('cash', 'bank')
@@ -91,7 +97,7 @@ function Economy.GetAccountBalance(accountId)
     if not Economy.PositiveInteger(accountId, Economy.MaxId) then
         return false, 'invalid_account'
     end
-    local ok, row = Economy.Db('single', [[
+    local ok, row = read('single', [[
         SELECT CAST(id AS CHAR) AS id, account_type, balance_minor, currency
         FROM frontier_economy_accounts WHERE id = ?
     ]], { accountId })

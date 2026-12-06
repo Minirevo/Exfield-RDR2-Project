@@ -170,29 +170,46 @@ function Inventory.CreateStorage(input)
     return true, input.id
 end
 
-local nearbyCache={}
-local nextCacheSweep=0
+-- Ground markers are a session projection, not a position-dependent SQL
+-- query. The pickup itself still checks the durable container and its revision.
+local ground,groundReady,groundLoading={},false,false
+function Inventory.GroundUncertain()groundReady=false end
+function Inventory.InitializeGround()
+ if groundReady then return true end
+ if groundLoading then return false end
+ groundLoading=true
+ local ok,rows=Inventory.Db('query',[[SELECT c.id,c.x,c.y,c.z,c.bucket,
+ TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),c.expires_at) AS ttl,s.item_id,s.quantity
+ FROM frontier_inventory_containers c JOIN frontier_inventory_slots s ON s.container_id=c.id AND s.slot=1
+ WHERE c.kind='ground' AND c.expires_at>UTC_TIMESTAMP()]])
+ groundLoading=false
+ if not ok or type(rows)~='table' then return false end
+ local nextGround={};local now=os.time()
+ for _,r in ipairs(rows)do r.expires=now+math.max(0,tonumber(r.ttl) or 0);nextGround[r.id]=r end
+ ground=nextGround;groundReady=true;return true
+end
+function Inventory.RecordGround(c)
+ local s=c.slots[1]
+ if not s then ground[c.id]=nil;return end
+ local previous=ground[c.id]
+ ground[c.id]={id=c.id,x=c.x,y=c.y,z=c.z,bucket=c.bucket,item_id=s.item,quantity=s.quantity,
+ expires=previous and previous.expires or os.time()+math.max(0,tonumber(c.ground_ttl) or Config.GroundExpirySeconds)}
+end
 function Inventory.NearbyDrops(position)
-    local range = Config.VisibilityDistance
-    local now=GetGameTimer()
-    if now>=nextCacheSweep then
-        nextCacheSweep=now+30000
-        for k,v in pairs(nearbyCache)do if now-v.at>10000 then nearbyCache[k]=nil end end
-    end
-    local k=position.bucket..':'..math.floor(position.x/4)..':'..math.floor(position.y/4)..':'..math.floor(position.z/4)
-    local saved=nearbyCache[k]
-    if saved and now-saved.at<8000 then return true,saved.rows end
-    local ok,rows=Inventory.Db('query', [[
-        SELECT c.id, c.x, c.y, c.z, s.item_id, s.quantity FROM frontier_inventory_containers c
-        JOIN frontier_inventory_slots s ON s.container_id = c.id AND s.slot = 1
-        WHERE c.kind = 'ground' AND c.bucket = ? AND c.expires_at > UTC_TIMESTAMP()
-            AND c.x BETWEEN ? AND ? AND c.y BETWEEN ? AND ? AND c.z BETWEEN ? AND ?
-        ORDER BY POW(c.x - ?, 2) + POW(c.y - ?, 2) + POW(c.z - ?, 2)
-        LIMIT 40
-    ]], { position.bucket, position.x-range, position.x+range, position.y-range, position.y+range,
-        position.z-range, position.z+range, position.x, position.y, position.z })
-    if ok then nearbyCache[k]={at=now,rows=rows} end
-    return ok,rows
+ if not Inventory.InitializeGround()then return false,'database_error' end
+ local range=Config.VisibilityDistance;local now=os.time();local rows={}
+ for id,r in pairs(ground)do
+  if r.expires<=now then ground[id]=nil
+  elseif tonumber(r.bucket)==tonumber(position.bucket) then
+   local x,y,z=r.x-position.x,r.y-position.y,r.z-position.z
+   if math.abs(x)<=range and math.abs(y)<=range and math.abs(z)<=range then
+    rows[#rows+1]={id=id,x=r.x,y=r.y,z=r.z,item_id=r.item_id,quantity=r.quantity,distance=x*x+y*y+z*z}
+   end
+  end
+ end
+ table.sort(rows,function(x,y)return x.distance<y.distance end)
+ while #rows>40 do rows[#rows]=nil end
+ return true,rows
 end
 
 local function newDrop(key, position)
