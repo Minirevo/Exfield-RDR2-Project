@@ -1,10 +1,11 @@
 'use strict';
-const chart=document.querySelector('#chart'),labels={head:'Head',chest:'Chest',abdomen:'Abdomen',left_arm:'Left arm',right_arm:'Right arm',left_leg:'Left leg',right_leg:'Right leg'};
+const chart=document.querySelector('#chart'),labels={unknown:'Unklare Trefferregion',head:'Kopf',chest:'Chest',abdomen:'Abdomen',left_arm:'Left arm',right_arm:'Right arm',left_leg:'Left leg',right_leg:'Right leg'};
 const regions=[...document.querySelectorAll('svg [data-region]')];
 const hit=document.querySelector('#hit'),symptoms=document.querySelector('#symptoms'),vignette=document.querySelector('#injury-vignette');
 let data=null,region='chest',tab='assessment',hitTimer=null,operation=null,animation=null,billing=null;
 const post=(route,payload={})=>fetch('https://'+GetParentResourceName()+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).catch(()=>{});
 function select(r){if(!labels[r]||operation||data?.busy)return;region=r;render();}
+document.querySelector('#unknown-region').onclick=()=>select('unknown');
 const tabs=[...document.querySelectorAll('[data-tab]')],panels=[...document.querySelectorAll('[data-panel]')];
 function renderTabs(){
  if((tab==='procedures'&&!data?.medic)||(tab==='billing'&&!data?.billing))tab='assessment';

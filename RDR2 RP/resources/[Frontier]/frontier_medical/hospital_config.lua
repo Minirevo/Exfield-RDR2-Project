@@ -21,6 +21,7 @@ FrontierHospitalConfig={
   medication={label='Medication kit',items={morphine=3,saline_solution=3}}
  },
  fees={
+  resuscitate={label='Bewusstsein wiederhergestellt',price=300},
   bandage={label='Bandage applied',price=75},splint={label='Basic fracture stabilisation',price=100},tonic={label='Pain tonic administered',price=125},
   disinfect={label='Wound cleaning',price=100},extract={label='Foreign object removal',price=500},haemostasis={label='Internal bleeding control',price=400},
   repair={label='Organ injury treatment',price=600},suture={label='Deep wound closure',price=200},realign={label='Fracture realignment',price=300},

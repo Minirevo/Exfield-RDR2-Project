@@ -7,6 +7,8 @@ local A,account
 local sessions,locks,last={}, {}, {}
 local processing,characterLocks,funded={},{},{}
 local ready=false
+local salary={}
+local supplyIds={};for id in pairs(C.supplies) do supplyIds[#supplyIds+1]=id end;table.sort(supplyIds)
 local function query(method,sql,args) return A.db(method,sql,args) end
 local function name(src)
  local p=core:GetPlayer(src)
@@ -123,12 +125,8 @@ local function order(src,v,kind,id,count)
  local hour=math.floor(os.time()/3600)
  local n=query('scalar',"SELECT COUNT(*) FROM frontier_medical_supply_orders WHERE doctor=? AND funding_hour=? AND status<>'declined'",{v.actor,hour})
  if n==nil or tonumber(n)>=C.maxIssuePerHour then return A.notify(src,'Hourly supply issue limit reached.') end
- local owned={}
- for item in pairs(C.supplies) do
-  local ok,qty=inv:GetItemCount(src,item)
-  if not ok then return A.notify(src,'Inventory unavailable.') end
-  owned[item]=tonumber(qty) or 0
- end
+ local counted,owned=inv:GetItemCounts(src,supplyIds)
+ if not counted then return A.notify(src,'Inventar nicht verfügbar.') end
  local lines,amount=R.plan(kind,id,count,owned)
  if not lines or #lines==0 or amount<=0 then return A.notify(src,'Invalid selection or already sufficiently equipped.') end
  local uid=query('scalar',"SELECT REPLACE(UUID(),'-','')")
@@ -237,7 +235,7 @@ local function view(src,v,search,before)
   payload.duty=A.duty(src)==true;payload.supplies=C.supplies;payload.kits=C.kits;payload.owned={}
   payload.unbilled=query('query',[[SELECT MIN(request_key) AS charge_key,MIN(patient_name) AS patient_name,life,COUNT(*) AS count,SUM(price_minor) AS amount_minor,MIN(created_at) AS created_at
    FROM frontier_medical_charges WHERE doctor=? AND eligible=TRUE AND invoice_id IS NULL GROUP BY patient,life ORDER BY created_at DESC LIMIT 40]],{v.actor}) or {}
-  for item in pairs(C.supplies) do local ok,n=inv:GetItemCount(src,item);if ok then payload.owned[item]=n end end
+  local counted,owned=inv:GetItemCounts(src,supplyIds);if counted then payload.owned=owned end
   local ok,balance=eco:GetAccountBalance(account);if ok then payload.balance=balance.balance_minor end
   local ok2,history=eco:GetAccountTransactions(account,30);if ok2 then payload.ledger=history end
   payload.orders=query('query',[[SELECT id,doctor_name,hospital,amount_minor,status,created_at,items_json,debit_receipt FROM frontier_medical_supply_orders ORDER BY created_at DESC,id DESC LIMIT 40]]) or {}
@@ -263,7 +261,8 @@ local function view(src,v,search,before)
 end
 local function run(src,fn)
  local actor=A.cid(src)
- if not actor or locks[src] or characterLocks[actor] then return end
+ if not actor then return A.notify(src,'Charakter wird noch geladen.') end
+ if locks[src] or characterLocks[actor] then return A.notify(src,'Anfrage läuft bereits. Bitte erneut versuchen.') end
  local t=GetGameTimer();if last[src] and t-last[src]<400 then return end;last[src]=t
  local lock={};locks[src]=lock;characterLocks[actor]=lock
  local ok,err=pcall(fn)
@@ -280,7 +279,12 @@ function H.init(context)
   if mode~='station' and mode~='field' and mode~='patient' and mode~='police' then return end
   run(src,function()
    local v={actor=A.cid(src),mode=mode,station=type(station)=='string' and station or nil}
-   if not v.actor or not allowed(src,v) or A.views[src] or A.working[src] then return A.notify(src,'Hospital access unavailable.') end
+   if not ready then return A.notify(src,'Krankenhaus wird noch initialisiert.') end
+   if mode=='station' and not A.medic(src) then return A.notify(src,'Keine Sanitäterberechtigung (frontier.medical.medic).') end
+   if mode=='station' and not nearStation(src,v.station) then return A.notify(src,'Bitte näher an den Schalter treten.') end
+   local able,why=A.capable(src)
+   if not able then return A.notify(src,'Krankenhaus nicht verfügbar: '..tostring(why)) end
+   if not v.actor or not allowed(src,v) or A.views[src] or A.working[src] then return A.notify(src,'Krankenhaus nicht verfügbar. Patientenakte schließen und erneut versuchen.') end
    local existing=sessions[src]
    if existing and allowed(src,existing) and existing.mode==mode and existing.station==v.station then return view(src,existing) end
    v.ticket=query('scalar','SELECT UUID()')
@@ -325,6 +329,29 @@ function H.init(context)
       local ok,why=eco:CreditAccount(account,C.hourlyFunding,{key='med-state:'..hour,reason='Hourly state medical funding',reference=tostring(hour)})
       if ok or why=='idempotency_conflict' then funded.hour=hour end
      end
+     -- Same generated-state payroll principle as law enforcement. Per-character
+     -- time-slot keys make retries idempotent and prevent rejoin double payments.
+     local now=os.time()
+     for src,who in pairs(A.board.duty) do
+      local since=H.dutySince[src]
+      local entry=salary[src]
+      if not since or not A.duty(src) or A.testing(src) then salary[src]=nil
+      else
+       if not entry or entry.who~=who or entry.since~=since then entry={who=who,since=since,next=since+C.salarySeconds};salary[src]=entry end
+       if now>=entry.next and A.responderReady(src) then
+        local found,accounts=eco:GetCharacterAccounts(src)
+        if found and accounts.characterId==who and A.duty(src) and not A.testing(src) then
+         local slot=math.floor(entry.next/C.salarySeconds)
+         local paid,reason=eco:CreditAccount(accounts.cash.id,C.salaryMinor,{key='med-salary:'..who..':'..slot,reason='Medic duty salary',reference=tostring(slot)})
+         if paid or reason=='idempotency_conflict' then
+          entry.next=now+C.salarySeconds
+          if paid then A.notify(src,('Dienstlohn: $%.2f'):format(C.salaryMinor/100)) end
+         end
+        end
+       end
+      end
+     end
+     for src in pairs(salary) do if not A.board.duty[src] then salary[src]=nil end end
      for _,o in ipairs(query('query',"SELECT * FROM frontier_medical_supply_orders WHERE status='pending' ORDER BY created_at LIMIT 30") or {}) do
       -- Do not race the interactive request; retry durable debits only when its character has no request in progress.
       local src=online(o.doctor);if not src or not locks[src] then debitOrder(o) end

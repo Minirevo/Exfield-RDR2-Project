@@ -129,7 +129,7 @@ CreateThread(function()
  end
 end)
 RegisterCommand('medical',function(_,args)
- if not playing() or opened or hospitalTicket or (state and state.down) then return end
+ if not playing() or opened or hospitalTicket or IsNuiFocused() or (state and state.down) then return end
  local target=tonumber(args[1]) or GetPlayerServerId(PlayerId())
  requestAt=GetGameTimer()
  TriggerServerEvent(E..'open',target)
@@ -180,7 +180,9 @@ RegisterCommand('medicalreports',function() hospitalOpen('police') end,false)
 RegisterNetEvent(E..'hospitalView',function(d)
  if source~=65535 or not playing() or opened or not state or state.down or state.dead or type(d)~='table' or type(d.ticket)~='string' then return end
  if hospitalTicket and hospitalTicket~=d.ticket then return end
- if not hospitalTicket and (not hospitalRequested or GetGameTimer()-hospitalRequested>15000) then return end
+ if not hospitalTicket and (not hospitalRequested or GetGameTimer()-hospitalRequested>60000 or IsNuiFocused()) then
+  TriggerServerEvent(E..'hospitalClose',d.ticket);return
+ end
  local first=not hospitalTicket;hospitalTicket=d.ticket;hospitalRequested=nil
  if first then SetNuiFocus(true,true) end
  SendNUIMessage({type='hospitalView',data=d})
@@ -209,6 +211,29 @@ end)
 -- Station coordinates come from the retired VORP medical resource.
 -- Local scenery peds; no client coordinates are trusted by the server.
 local HC=FrontierHospitalConfig
+-- Permanent hospital map markers; separate from moving emergency markers.
+local hospitalBlips={}
+CreateThread(function()
+ while true do
+  if playing() then
+   for id,st in pairs(HC.stations) do
+    if not hospitalBlips[id] then
+     local ok,b=pcall(Citizen.InvokeNative,0x554D9D53F696D002,joaat('BLIP_STYLE_CHALLENGE_OBJECTIVE'),st.x,st.y,st.z,Citizen.ResultAsInteger())
+     if ok and b and b~=0 then
+      hospitalBlips[id]=b;pcall(SetBlipSprite,b,joaat('blip_shop_doctor'),true)
+      pcall(Citizen.InvokeNative,0x9CB1A1623062F402,b,st.name)
+     end
+    end
+   end
+  else
+   for id,b in pairs(hospitalBlips) do pcall(RemoveBlip,b);hospitalBlips[id]=nil end
+  end
+  Wait(2000)
+ end
+end)
+AddEventHandler('onClientResourceStop',function(r)
+ if r==GetCurrentResourceName() then for _,b in pairs(hospitalBlips) do pcall(RemoveBlip,b) end end
+end)
 RegisterCommand('hospital',function()
  if not playing() then return end
  local pos=GetEntityCoords(PlayerPedId())

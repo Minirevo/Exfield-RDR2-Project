@@ -24,7 +24,7 @@ function M.reconcileProvider(s,providerDead)
  end
  return s
 end
-function M.region(r) return valid[r] and r or 'chest' end
+function M.region(r) return valid[r] and r or 'unknown' end
 function M.bleed(s)
  local n=0;for _,w in pairs(s.wounds) do n=n+(w.bleed or 0) end;return math.min(150,n)
 end
@@ -104,7 +104,7 @@ function M.tick(s,now,nourished)
  M.updateDown(s,now)
  if s.dead then return end
  local bleeding=math.min(150,M.bleed(s)+(M.internalBleed and M.internalBleed(s) or 0))
- if bleeding>0 then s.blood=clamp(s.blood-bleeding)
+ if bleeding>0 then s.blood=clamp(s.blood-math.max(1,math.ceil(bleeding/(C.bleedingScale or 1))))
  elseif nourished then s.blood=clamp(s.blood+C.bloodRecovery) end
  s.pain=clamp(s.pain-C.painRecovery)
  if now-s.lastDrowning>=C.drowningQuietSeconds then s.oxygen=clamp(s.oxygen+C.oxygenRecovery) end
@@ -157,7 +157,7 @@ function M.restrictions(s)
  return {down=s.down or s.dead or s.blood<=0,legs=legs,arms=arms}
 end
 local visibleNames={penetrating='Gunshot / puncture wound',cut='Cut',bite='Bite wound',burn='Burn',blunt='Bruising',fall='Impact injury'}
-local regionNames={head='head',chest='chest',abdomen='abdomen',left_arm='left arm',right_arm='right arm',left_leg='left leg',right_leg='right leg'}
+local regionNames={unknown='body (location uncertain)',head='head',chest='chest',abdomen='abdomen',left_arm='left arm',right_arm='right arm',left_leg='left leg',right_leg='right leg'}
 function M.visible(s,r)
  local w=s.wounds[r]
  if not w then return {wounded=false,bleeding=false,description='No obvious wound'} end

@@ -379,6 +379,20 @@ trusted('GetInventory', function(_, source)
     return ok, ok and Inventory.Present(box) or box
 end)
 trusted('GetItemCount', function(_, source, item) return itemCount(source, item) end)
+-- One authoritative bag snapshot for a whole requested catalogue.
+trusted('GetItemCounts',function(_,source,items)
+ if type(items)~='table' or #items>128 then return false,'invalid_request' end
+ local requested={}
+ for _,id in ipairs(items) do
+  if not Inventory.Id(id,48) or not Inventory.items[id] then return false,'invalid_item' end
+  requested[id]=0
+ end
+ local ok,box=playerBox(source);if not ok then return false,box end
+ for _,entry in pairs(box.slots) do
+  if requested[entry.item]~=nil then requested[entry.item]=requested[entry.item]+entry.quantity end
+ end
+ return true,requested
+end)
 trusted('HasItem', function(_, source, item, quantity)
     if not Inventory.Int(quantity, 10000) then return false, 'quantity' end
     local ok, count = itemCount(source, item)

@@ -67,6 +67,9 @@ end
 function M.procedureEligible(s,r,id,now)
  if s.dead or s.blood<=0 or M.region(r)~=r or not C.procedures[id] then return false end
  local w=s.wounds[r]
+ if id=='resuscitate' then
+  return r=='chest' and s.down==true and s.blood>=300 and s.oxygen>=C.wakeOxygen and s.deprivation<=C.wakeDeprivation and M.bleed(s)==0 and M.internalBleed(s)==0
+ end
  if id=='saline' then return s.blood<850 or (s.shock or 0)>300 end
  if id=='morphine' then return s.pain>=100 and (s.tonicUntil or 0)<=now end
  if not w then return false end
@@ -94,6 +97,12 @@ function M.applyProcedure(s,r,id,outcome,now)
   elseif id=='realign' then w.aligned=true;w.splinted=true;w.bone=40
   elseif id=='disinfect' then w.dirty=false
   elseif id=='morphine' then s.tonicUntil=now+C.tonicSeconds;s.pain=math.max(0,s.pain-200);s.oxygen=math.max(100,s.oxygen-30)
+  elseif id=='resuscitate' then
+   -- Gameplay-only stabilization: leave all wounds and fractures intact.
+   s.blood=math.max(s.blood,C.wakeBlood)
+   s.pain=math.min(s.pain,C.wakePain-1)
+   s.trauma=math.min(s.trauma,C.wakeTrauma)
+   s.shock=math.min(s.shock,C.shockWake)
   elseif id=='saline' then
    -- Temporary circulatory support, not replacement red cells.
    s.shock=math.max(0,(s.shock or 0)-200)

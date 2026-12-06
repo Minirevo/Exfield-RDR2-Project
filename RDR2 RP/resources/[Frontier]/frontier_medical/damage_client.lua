@@ -131,9 +131,11 @@ for _,name in ipairs({'WEAPON_MELEE_KNIFE','WEAPON_MELEE_KNIFE_JAWBONE','WEAPON_
 local drownHashes={[joaat('WEAPON_DROWNING')]=true,[joaat('WEAPON_DROWNING_IN_VEHICLE')]=true}
 local function region(p)
  local ok,bone=get('GetPedLastDamageBone',p)
- if truth(ok) and type(bone)=='number' then return C.bones[bone] or 'chest' end
- if type(ok)=='number' and ok>1 and bone==nil then return C.bones[ok] or 'chest' end
- return 'chest'
+ local tag=truth(ok) and type(bone)=='number' and bone or type(ok)=='number' and ok>1 and bone==nil and ok or nil
+ if tag and C.bones[tag] then return C.bones[tag] end
+ -- Unknown native bone tags must not fabricate a chest/organ injury.
+ if tag and GetConvarInt('frontier_medical_debug_bones',0)==1 then print('[frontier_medical] Unmapped hit bone '..tag) end
+ return 'unknown'
 end
 local function damageKind(p,raw)
  local inWater=truth(get('IsEntityInWater',p)) or truth(get('IsPedSwimming',p)) or truth(get('IsPedSwimmingUnderWater',p))
