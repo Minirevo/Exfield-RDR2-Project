@@ -5,7 +5,7 @@ local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scal
 local ready,busy=false,false
 local sessions,last={},{}
 local function now() return os.time() end
-local function uuid() return V('SELECT LOWER(UUID())') end
+local function uuid() return FrontierState.uuid() end
 local function cid(src) return core:GetPlayerCharacterId(src) end
 local function name(src) local p=core:GetPlayer(src);return p and p.name or GetPlayerName(src) or 'Unknown' end
 local function need(ok,msg) if not ok then error(msg,0) end return ok end
@@ -396,22 +396,40 @@ MySQL.ready(function()
    while true do local registered,why=inv:RegisterItem(item,definition);if registered then break end;print('[frontier_jobs] Loan registration: '..tostring(why));Wait(3000) end
   end
   ready=true;print('[frontier_jobs] ready')
-  local nextExpiry=0
-  while true do
-   Wait(5000)
-   if not busy then
-    busy=true;local ok,why=pcall(function()
-     local t=now()
-     if t>=nextExpiry then
-     nextExpiry=t+60
-     FrontierState.maintenance("UPDATE frontier_jobs_contracts SET state='returning' WHERE kind='npc' AND state IN ('active','loaning') AND expires<=UNIX_TIMESTAMP()")
-     FrontierState.maintenance("UPDATE frontier_jobs_contracts SET state='refunding' WHERE kind='task' AND state IN ('open','active') AND expires<=UNIX_TIMESTAMP()")
-     FrontierState.maintenance("UPDATE frontier_jobs_contracts SET state='cancelled' WHERE kind='recruitment' AND state='open' AND expires<=UNIX_TIMESTAMP()")
-     end
-     for _,j in ipairs(FrontierState.scan("SELECT id,state FROM frontier_jobs_contracts WHERE state IN ('funding','delivering','paying','returning','refunding') ORDER BY created LIMIT 40")) do advance(j.id) end
-     EmploymentV2.tick()
-    end);busy=false;if not ok then print('[frontier_jobs] recovery: '..tostring(why)) end
+  local scheduler=FrontierState.scheduler()
+  local watch='SELECT id FROM frontier_jobs_contracts'
+  local function office(fn)
+   return function()
+    if busy then return 1000 end
+    busy=true;local ok,result=pcall(fn);busy=false
+    if not ok then print('[frontier_jobs] recovery: '..tostring(result));error('worker failed',0) end
+    return result
    end
   end
+  scheduler.add('expiry',{interval=60000,min=1000,watch=watch},office(function()
+   -- Indexed minimum deadlines instead of executing three empty UPDATEs.
+   local due=tonumber(V([[SELECT MIN(due) FROM (
+    SELECT MIN(expires) AS due FROM frontier_jobs_contracts WHERE kind='npc' AND state IN ('active','loaning')
+    UNION ALL SELECT MIN(expires) FROM frontier_jobs_contracts WHERE kind='task' AND state IN ('open','active')
+    UNION ALL SELECT MIN(expires) FROM frontier_jobs_contracts WHERE kind='recruitment' AND state='open'
+   ) AS deadlines]]))
+   if not due then return 60000 end
+   local t=now()
+   if due>t then return math.min(60000,(due-t)*1000) end
+   U("UPDATE frontier_jobs_contracts SET state='returning' WHERE kind='npc' AND state IN ('active','loaning') AND expires<=UNIX_TIMESTAMP()")
+   U("UPDATE frontier_jobs_contracts SET state='refunding' WHERE kind='task' AND state IN ('open','active') AND expires<=UNIX_TIMESTAMP()")
+   U("UPDATE frontier_jobs_contracts SET state='cancelled' WHERE kind='recruitment' AND state='open' AND expires<=UNIX_TIMESTAMP()")
+   return 1000
+  end))
+  scheduler.add('contract-recovery',{interval=60000,min=5000,watch=watch},office(function()
+   local rows=assert(Q("SELECT id,state FROM frontier_jobs_contracts WHERE state IN ('funding','delivering','paying','returning','refunding') ORDER BY created,id LIMIT 40"))
+   for _,j in ipairs(rows)do advance(j.id) end
+   return #rows>0 and 5000 or 60000
+  end))
+  scheduler.add('employment',{interval=15000,min=1000},office(function()EmploymentV2.tick()end))
+  AddEventHandler('frontier:state:report',function(reset)
+   if not reset then print('[frontier_jobs/scheduler] '..json.encode(scheduler.stats())) end
+  end)
+  while true do Wait(scheduler.step()) end
  end)
 end)

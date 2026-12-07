@@ -127,7 +127,12 @@ end)
 MySQL.ready(function()
  CreateThread(function()
   local nextLedger,nextNormal,lastLedgerMode=0,0,nil
-  while true do
+  local scheduler=FrontierState.scheduler()
+  local function safe(name,fn,...)
+   local ok,err=pcall(fn,...)
+   if not ok then report(name..': '..tostring(err)) end
+  end
+  scheduler.add('market-dispatch',{interval=1000,min=1000},function()
    if testClock then endTest() end
    local now=os.time()
    if not ready and now>=nextNormal then
@@ -139,10 +144,14 @@ MySQL.ready(function()
     local ok,e=pcall(MarketSimple.step)
     if not ok then report(e) else lastError=nil end
     local cycle='n:'..math.floor(now/C.tickSeconds)
-    MarketFunding.step(nil,admin)
-    MarketRetail.step(cycle,admin)
-    if MarketRetail.isReady() then MarketExchange.step(cycle);MarketSupply.step(cycle,admin);MarketV3.drainAuctions() end
-    MarketSpecialty.step(os.time(),admin)
+    safe('funding',MarketFunding.step,nil,admin)
+    safe('retail',MarketRetail.step,cycle,admin)
+    if MarketRetail.isReady() then
+     safe('exchange',MarketExchange.step,cycle)
+     safe('supply',MarketSupply.step,cycle,admin)
+     safe('auctions',MarketV3.drainAuctions)
+    end
+    safe('specialty',MarketSpecialty.step,os.time(),admin)
    end
    local mode=testClock and testClock.token or 'normal'
    if admin and (os.time()>=nextLedger or lastLedgerMode~=mode) then
@@ -151,8 +160,8 @@ MySQL.ready(function()
     if good then overview=data;lastLedgerError=nil
     else if not lastLedgerError then print('[frontier_market] Ledger read failed: '..tostring(data)) end;lastLedgerError='Ledger unavailable; see server console' end
    end
-   Wait(1000)
-  end
+  end)
+  while true do Wait(scheduler.step()) end
  end)
 end)
 exports('GetAdminOverview',function()

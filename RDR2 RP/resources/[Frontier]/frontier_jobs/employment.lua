@@ -5,7 +5,7 @@ local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scal
 local core,inv,eco=exports.frontier_core,exports.frontier_inventory,exports.frontier_economy
 local C=JobsConfig
 local ready,industryReady,farmReady,freightReady=false,false,false,false
-local active,bonusCache={},{}
+local active,bonusCache,hudCache={},{},{}
 local nextRecovery=0
 local profiles={
  mine={employer='annesburg_mine',name='Annesburg Mining Company',profession='mining',tool='pickaxe',quota=30,reward=150,
@@ -41,7 +41,7 @@ local positions={
 }
 local function now()return os.time()end
 local function who(src)return core:GetPlayerCharacterId(src)end
-local function uuid()return V('SELECT LOWER(UUID())')end
+local function uuid()return FrontierState and FrontierState.uuid and FrontierState.uuid() or V('SELECT LOWER(UUID())')end
 local function need(ok,msg)if not ok then error(msg,0)end;return ok end
 local function byEmployer(id)for k,p in pairs(profiles)do if p.employer==id then return p,k end end end
 local function position(id)for _,p in ipairs(positions)do if p.id==id then return p end end end
@@ -78,17 +78,20 @@ local function hudTask(src,s,p)
  if not src or not s or not p then return end
  local quota=tonumber(s.quota) or 0
  local temporary=s.kind=='temporary'
- TriggerClientEvent('frontier_hud:task',src,{title=p.name,detail=temporary and 'Contract assignment' or 'On duty',current=temporary and (tonumber(s.contract_units) or 0) or (tonumber(s.units) or 0),total=temporary and quota or nil,earned=not temporary and (math.floor((tonumber(s.work_seconds) or 0)*(tonumber(s.hourly) or 0)/3600)+(tonumber(s.bonus) or 0)) or nil})
+ local data={title=p.name,detail=temporary and 'Contract assignment' or 'On duty',current=temporary and (tonumber(s.contract_units) or 0) or (tonumber(s.units) or 0),total=temporary and quota or nil,earned=not temporary and (math.floor((tonumber(s.work_seconds) or 0)*(tonumber(s.hourly) or 0)/3600)+(tonumber(s.bonus) or 0)) or nil}
+ local sig=table.concat({data.title,data.detail,tostring(data.current),tostring(data.total),tostring(data.earned)},'\0')
+ if hudCache[src]~=sig then hudCache[src]=sig;TriggerClientEvent('frontier_hud:task',src,data) end
 end
 local function detach(src)
  if src then
-  active[src]=nil
+  active[src]=nil;hudCache[src]=nil
   TriggerClientEvent('frontier_hud:task',src,false)
   if FarmWork then FarmWork.stop(src,'Duty ended') end
   if GetResourceState('frontier_inventory')=='started' then inv:EmploymentEquipment(src,false) end
  end
 end
 local function attach(src,s,c,p)
+ hudCache[src]=nil
  active[src]={id=s.id,who=s.worker,contract=c.id,profile=p,tool=not p.industrial and not p.farm and not p.freight and toolFor(s,c,p) or nil}
  inv:EmploymentEquipment(src,not p.industrial and not p.farm and not p.freight)
  s.kind=c.kind;s.quota=c.quota;s.contract_units=c.units;hudTask(src,s,p)
@@ -369,7 +372,7 @@ exports('IndustrialDuty',function(src)
  local r=GetInvokingResource();if r~='frontier_production' and r~='frontier_gathering' then return false end
  local a=active[src];return a and (a.profile.industrial==true or a.profile.farm==true or a.profile.freight==true) and who(src)==a.who or false
 end)
-AddEventHandler('playerDropped',function()active[source]=nil;if FarmWork then FarmWork.stop(source,'Disconnected',true) end end)
+AddEventHandler('playerDropped',function()active[source]=nil;hudCache[source]=nil;if FarmWork then FarmWork.stop(source,'Disconnected',true) end end)
 AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName() then for src in pairs(active)do detach(src)end end end)
 exports('MarketEmploymentOutput',function(merchant,from,to)
  if GetInvokingResource()~='frontier_market' or not ready then return {} end
@@ -395,12 +398,25 @@ function J.tick()
  nextRecovery=now()+15
  if farmReady and FarmWork then local ok,err=pcall(FarmWork.tick);if not ok then print('[frontier_jobs/farm] Recovery: '..tostring(err)) end end
  -- Only active player sessions and indexed unsettled shifts; no NPC worker simulation.
- for src,a in pairs(active)do
-  local s=S('SELECT s.*,c.kind,c.quota,c.units AS contract_units FROM frontier_employment_shifts s JOIN frontier_employment_contracts c ON c.id=s.contract_id WHERE s.id=?',{a.id})
-  if not s or s.state~='active' then detach(src)
-  elseif who(src)~=a.who or not inv:GetJobsPosition(src) or now()-tonumber(s.last_action)>=(a.profile.freight and 7200 or 900) or (s.kind=='temporary' and tonumber(s.contract_units)>=tonumber(s.quota)) then
-   local ok,msg=endShift(s,src);if ok then notice(src,msg) end
-  else hudTask(src,s,a.profile) end
+ local sessions={}
+ for src,a in pairs(active)do sessions[#sessions+1]={src=src,session=a} end
+ -- Bounded batched active-session reads, not one round trip per employee.
+ for first=1,#sessions,32 do
+  local ids,marks={},{}
+  local last=math.min(#sessions,first+31)
+  for i=first,last do ids[#ids+1]=sessions[i].session.id;marks[#marks+1]='?' end
+  local rows=assert(Q('SELECT s.*,c.kind,c.quota,c.units AS contract_units FROM frontier_employment_shifts s JOIN frontier_employment_contracts c ON c.id=s.contract_id WHERE s.id IN ('..table.concat(marks,',')..')',ids))
+  local byId={};for _,s in ipairs(rows)do byId[s.id]=s end
+  for i=first,last do
+   local src,a=sessions[i].src,sessions[i].session
+   if active[src]==a then
+    local s=byId[a.id]
+    if not s or s.state~='active' then detach(src)
+    elseif who(src)~=a.who or not inv:GetJobsPosition(src) or now()-tonumber(s.last_action)>=(a.profile.freight and 7200 or 900) or (s.kind=='temporary' and tonumber(s.contract_units)>=tonumber(s.quota)) then
+     local ok,msg=endShift(s,src);if ok then notice(src,msg) end
+    else hudTask(src,s,a.profile) end
+   end
+  end
  end
  for _,s in ipairs(FrontierState.scan("SELECT * FROM frontier_employment_shifts WHERE state IN ('funding','active','paying','refunding') AND next_attempt<=UNIX_TIMESTAMP() ORDER BY next_attempt,id LIMIT 40",nil,30))do
   if not activeSession(s.id) then

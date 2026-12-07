@@ -4,8 +4,9 @@ function R.rank(targets,p,cam,forward)
  local out={}
  for _,t in ipairs(targets)do
   local dx,dy,dz=t.x-p.x,t.y-p.y,t.z-p.z
-  local dist=math.sqrt(dx*dx+dy*dy+dz*dz)
-  if dist<=t.range then
+  local squared=dx*dx+dy*dy+dz*dz
+  if squared<=t.range*t.range then
+   local dist=math.sqrt(squared)
    local x,y,z=t.x-cam.x,t.y-cam.y,t.z+.5-cam.z
    local n=math.sqrt(x*x+y*y+z*z)
    local dot=n>.01 and (x*forward.x+y*forward.y+z*forward.z)/n or 1

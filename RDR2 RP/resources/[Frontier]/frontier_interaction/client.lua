@@ -40,9 +40,16 @@ local function choose()
  for resource,p in pairs(providers)do
   if now<p.expires then for _,t in ipairs(p.targets)do all[#all+1]=t end else providers[resource]=nil end
  end
- local pos=GetEntityCoords(PlayerPedId());local cam=GetGameplayCamCoord();local rot=GetGameplayCamRot(2)
+ if #all==0 then ranked={};selected=nil;pinned=nil;display();return end
+ local pos=GetEntityCoords(PlayerPedId());local nearby={}
+ for _,t in ipairs(all)do
+  local dx,dy,dz=t.x-pos.x,t.y-pos.y,t.z-pos.z
+  if dx*dx+dy*dy+dz*dz<=t.range*t.range then nearby[#nearby+1]=t end
+ end
+ if #nearby==0 then ranked={};selected=nil;pinned=nil;display();return end
+ local cam=GetGameplayCamCoord();local rot=GetGameplayCamRot(2)
  local yaw,pitch=math.rad(rot.z),math.rad(rot.x)
- ranked=R.rank(all,pos,cam,{x=-math.sin(yaw)*math.cos(pitch),y=math.cos(yaw)*math.cos(pitch),z=math.sin(pitch)})
+ ranked=R.rank(nearby,pos,cam,{x=-math.sin(yaw)*math.cos(pitch),y=math.cos(yaw)*math.cos(pitch),z=math.sin(pitch)})
  selected=ranked[1]
  if pinned then
   local found=false;for _,a in ipairs(ranked)do if a.target.key==pinned then selected=a;found=true;break end end
@@ -58,7 +65,15 @@ local function cycle(step)
 end
 local function interact()
  if hidden() or GetGameTimer()-lastInput<C.cooldownMs or not selected then return end
- local t=selected.target;local p=GetEntityCoords(PlayerPedId())
+ local t
+ for _,provider in pairs(providers)do
+  if GetGameTimer()<provider.expires then
+   for _,candidate in ipairs(provider.targets)do if candidate.key==selected.target.key then t=candidate;break end end
+   if t then break end
+  end
+ end
+ if not t then choose();return end
+ local p=GetEntityCoords(PlayerPedId())
  if (p.x-t.x)^2+(p.y-t.y)^2+(p.z-t.z)^2>t.range*t.range then return end
  lastInput=GetGameTimer();TriggerEvent(t.event,t.data)
 end
