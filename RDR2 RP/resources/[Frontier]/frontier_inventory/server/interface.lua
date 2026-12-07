@@ -84,7 +84,7 @@ local function nearby(source, position)
 end
 
 local function snapshot(source, id, storageId, includeHeader)
-    local ok, player = Inventory.Player(source, id)
+    local ok, player = Inventory.Player(source, id, not storageId)
     if not ok then return false, player end
     local loaded,belt=Inventory.Belt(source,id)
     if not loaded then return false,belt end
@@ -209,6 +209,10 @@ RegisterNetEvent(events .. 'request', function(ticket, seq, action, payload)
             local refreshed,updated=snapshot(source,view.id,view.storage,true);if refreshed then observed=updated end
             return applied,issue
         end
+        if not view.storage and type(payload)=='table' and not Inventory.LayoutMatches('p_'..view.id,payload.revision,payload.layoutVersion) then
+            local found,dataNow=snapshot(source,view.id,view.storage);if found then observed=dataNow end
+            return false,'conflict'
+        end
         if action=='equip' then
             if type(payload)~='table' or (payload.side~='player' and payload.side~='belt') or not Inventory.Int(payload.slot,200) or not revision(payload.revision) or not revision(payload.beltRevision) then return false,'invalid_request' end
             local applied,issue=selectTool(source,payload.side,payload.slot,payload.revision,payload.beltRevision)
@@ -227,7 +231,25 @@ RegisterNetEvent(events .. 'request', function(ticket, seq, action, payload)
         data.beltRevision=payload.beltRevision
         data.revision = payload.revision
         data.storageRevision = view.storage and payload.storageRevision or nil
+        data.layoutVersion=payload.layoutVersion
         local first=seq>(view.highestSequence or 0)
+        if not view.storage and (action=='move' or action=='split' or action=='sort') then
+            local fp=fingerprint(action,data,nil)
+            if not first then
+                if view.layoutReply and view.layoutReply.seq==seq and view.layoutReply.fp==fp then
+                    local found,updated=snapshot(source,view.id,nil);if found then observed=updated end
+                    return true,'ok'
+                end
+                return false,'conflict'
+            end
+            local applied,patch=Inventory.Arrange('p_'..view.id,action,data,function()return views[source]==view and Inventory.Session(source)==view.id end)
+            if applied then
+                view.highestSequence=seq;view.layoutReply={seq=seq,fp=fp};playerPatch=patch
+                return true,'ok'
+            end
+            local found,updated=snapshot(source,view.id,nil);if found then observed=updated end
+            return false,patch
+        end
         view.highestSequence=math.max(seq,view.highestSequence or 0)
         local ctx={ id = view.id, source = source, storage = view.storage,
             guard = function() return views[source] == view end, key = view.ticket .. ':' .. seq,

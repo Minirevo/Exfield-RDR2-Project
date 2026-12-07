@@ -48,7 +48,7 @@ local function loadRows(id,sql,args)
  end
  return Inventory.Db('query',sql,args)
 end
-function Inventory.Load(id)
+local function loadRaw(id)
     if id:sub(1,4)=='mkt_' then
         local ok,rows=loadRows(id,[[SELECT c.id,c.kind,c.revision,c.weight_limit,c.label,s.item_id,s.quantity,s.reserved
           FROM frontier_inventory_containers c LEFT JOIN frontier_stock_quantities s ON s.container_id=c.id AND s.quantity>0
@@ -116,7 +116,7 @@ end
 local function same(a,b)
     return a and b and a.item==b.item and a.quantity==b.quantity and a.metadata==b.metadata and a.instance==b.instance
 end
-local function commitContainers(key, actor, fingerprint, routine, ...)
+local function commitRaw(key, actor, fingerprint, routine, ...)
     local changes = {}
     local v3=false
     for _,c in ipairs({...}) do if c.bulk or c.commercial then v3=true end end
@@ -224,6 +224,139 @@ local function commitContainers(key, actor, fingerprint, routine, ...)
     return true, key, replayed
 end
 
+-- Same-satchel layout changes are server-authoritative, but do not change
+-- ownership, quantities or metadata totals. Persist the final arrangement
+-- using the existing revision-checked atomic routine. Never defer a grant,
+-- consumption, drop, equipment transfer or any cross-container mutation.
+local layouts,committedLayout={},{}
+local function copy(t)
+ if type(t)~='table'then return t end
+ local r={};for k,v in pairs(t)do r[k]=copy(v)end;return r
+end
+local function decorate(box)
+ local c=committedLayout[box.id]
+ if c and c.revision==box.revision then box.layoutVersion=c.token end
+ return box
+end
+function Inventory.FlushLayout(id)
+ local e=layouts[id]
+ if not e then return true end
+ if e.flushing then return false,'busy' end
+ e.flushing=true;e.attempted=true
+ e.base.slots=copy(e.current.slots)
+ local ran,ok,why,replay=pcall(commitRaw,e.key,'player:'..id:sub(3),e.fingerprint,
+  'CALL frontier_inventory_commit_v1(?,?,?,?)',e.base)
+ e.flushing=false
+ if not ran then Inventory.Log('ERROR','Layout checkpoint raised');return false,'database_error' end
+ if ok then
+  committedLayout[id]={revision=e.current.revision,token=e.current.layoutVersion}
+  layouts[id]=nil
+  return true
+ end
+ if why=='conflict' then
+  -- Another durable writer changed the bag. Only the arrangement is lost;
+  -- never overwrite the new assets or attempt to replay a stale layout.
+  layouts[id]=nil;committedLayout[id]=nil
+  Inventory.Log('WARN','Satchel layout changed concurrently; reload required')
+ end
+ return false,why
+end
+function Inventory.Load(id)
+ local ok,why=Inventory.FlushLayout(id);if not ok then return false,why end
+ local loaded,box=loadRaw(id);if not loaded then return false,box end
+ return true,decorate(box)
+end
+function Inventory.LoadLayout(id)
+ local e=layouts[id]
+ if e then return true,copy(e.current) end
+ return Inventory.Load(id)
+end
+function Inventory.LayoutMatches(id,revision,token)
+ local e=layouts[id];local c=committedLayout[id]
+ if e then return revision==e.current.revision and token==e.current.layoutVersion end
+ if c and revision==c.revision then return token==c.token end
+ return true
+end
+function Inventory.Arrange(id,action,d,guard)
+ local e=layouts[id]
+ if e and (e.flushing or e.attempted) then return false,'busy' end
+ local loaded,box=Inventory.LoadLayout(id)
+ if not loaded then return false,box end
+ if guard and not guard() then return false,'character' end
+ if box.kind~='player' or box.revision~=d.revision or not Inventory.LayoutMatches(id,d.revision,d.layoutVersion) then return false,'conflict' end
+ local before=copy(box)
+ local ok,why
+ if action=='sort' then
+  local ordered=Inventory.Present(box).slots
+  table.sort(ordered,function(a,b)return a.item==b.item and a.slot<b.slot or a.item<b.item end)
+  local packed={};for i,row in ipairs(ordered)do packed[i]=box.slots[row.slot]end
+  box.slots=packed;ok=true
+ else
+  ok,why=Inventory.Move(box,d.slot,d.target,d.quantity,action=='split')
+ end
+ if not ok then return false,why end
+ -- Re-check conservation including unique instances and exact metadata.
+ local function total(b)
+  local sums={}
+  for _,s in pairs(b.slots)do
+   local k=json.encode({s.item,s.metadata,s.instance or false})
+   sums[k]=(sums[k] or 0)+s.quantity
+  end
+  return sums
+ end
+ local a,z=total(before),total(box)
+ for k,n in pairs(a)do if z[k]~=n then return false,'invalid_request' end end
+ for k,n in pairs(z)do if a[k]~=n then return false,'invalid_request' end end
+ if not e then
+  local op=Inventory.Uuid();if not op then return false,'database_error' end
+  -- Preserve the exact original SQL snapshot; no DB revision bump per move.
+  before.layoutVersion=nil
+  originals[before]=originals[box]
+  if not originals[before] then return false,'conflict' end
+  e={base=before,key='layout:'..op,fingerprint='layout:'..op,created=os.time(),count=0}
+  layouts[id]=e
+ end
+ e.count=e.count+1
+ box.revision=e.base.revision+1
+ box.layoutVersion=e.key..':'..e.count
+ e.current=box
+ return true,Inventory.Present(box,true)
+end
+local function commitContainers(key,actor,fingerprint,routine,...)
+ for _,c in ipairs({...})do
+  if layouts[c.id] then
+   local ok,why=Inventory.FlushLayout(c.id);if not ok then return false,why end
+   -- The caller loaded the old canonical revision before a layout edit.
+   -- Reject and let the existing retry path load the new slot positions.
+   return false,'conflict'
+  end
+ end
+ return commitRaw(key,actor,fingerprint,routine,...)
+end
+local flushRequested={}
+AddEventHandler('frontier:playerUnloaded',function(p)
+ if type(p)=='table' and type(p.frontierCharacterId)=='string' then flushRequested['p_'..p.frontierCharacterId]=true end
+end)
+AddEventHandler('frontier:state:flush',function()
+ for id in pairs(layouts)do flushRequested[id]=true end
+end)
+CreateThread(function()
+ while true do
+  Wait(5000)
+  for id,e in pairs(layouts)do
+   if flushRequested[id] or os.time()-e.created>=(InventoryConfig.LayoutCheckpointSeconds or 300) then
+    local ok,why=Inventory.FlushLayout(id)
+    if ok or why=='conflict' then flushRequested[id]=nil end
+   end
+  end
+  for id in pairs(flushRequested)do if not layouts[id]then flushRequested[id]=nil end end
+ end
+end)
+RegisterCommand('frontierlayoutstatus',function(src)
+ if src~=0 then return end
+ local n=0;for id,e in pairs(layouts)do n=n+1;print(('[frontier_inventory] pending layout %s edits=%d attempted=%s'):format(id,e.count,tostring(e.attempted)))end
+ print(('[frontier_inventory] %d pending satchel checkpoints'):format(n))
+end,false)
 -- Existing callers retain the original two-container routine.
 function Inventory.Commit(key,actor,fingerprint,...)
     return commitContainers(key,actor,fingerprint,'CALL frontier_inventory_commit_v1(?, ?, ?, ?)',...)

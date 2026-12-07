@@ -17,6 +17,7 @@ InventoryConfig = {
     CleanupMs = 300000,
     RequestIntervalMs = 250,
     RequestTimeoutMs = 15000,
+    LayoutCheckpointSeconds = 300,
     StorageSlots = 40,
     StorageWeightGrams = 50000,
     RestrictDead = false,

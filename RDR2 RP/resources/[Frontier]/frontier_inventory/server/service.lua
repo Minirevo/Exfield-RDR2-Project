@@ -65,9 +65,9 @@ function Inventory.CloseEnough(a, b, distance)
         and (a.x-b.x)^2 + (a.y-b.y)^2 + (a.z-b.z)^2 <= distance^2
 end
 
-function Inventory.Player(source, id)
+function Inventory.Player(source, id, layout)
     local owner = 'p_' .. id
-    local ok, container = Inventory.Load(owner)
+    local ok, container = (layout and Inventory.LoadLayout or Inventory.Load)(owner)
     if not ok and container == 'not_found' then
         ok, container = Inventory.Ensure(owner, 'player', Config.Slots, Config.WeightGrams)
         if ok then ok, container = Inventory.Load(owner) end

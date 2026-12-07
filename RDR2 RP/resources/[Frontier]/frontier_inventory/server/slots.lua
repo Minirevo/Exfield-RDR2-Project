@@ -113,7 +113,7 @@ function Inventory.Present(container, forBrowser)
     end
     table.sort(slots, function(a, b) return a.slot < b.slot end)
     return { slots = slots, capacity = container.slot_limit, weight = Inventory.Weight(container),
-        commercial=container.commercial==true, weightLimit = container.weight_limit, available = container.slot_limit - used, label = container.label, revision = container.revision }
+        commercial=container.commercial==true, weightLimit = container.weight_limit, available = container.slot_limit - used, label = container.label, revision = container.revision, layoutVersion=container.layoutVersion }
 end
 
 -- Department-issued stock is not a tradable commodity. Ordinary copies of
