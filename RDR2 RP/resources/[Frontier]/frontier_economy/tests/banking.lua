@@ -64,6 +64,20 @@ function Economy.Db(method, query, params)
         tickets = tickets + 1
         return true, ('00000000-0000-0000-0000-%012d'):format(tickets)
     end
+    if query:find('SELECT id, owner_type, owner_id, account_type FROM frontier_economy_accounts', 1, true) then
+        -- Exercise the production account-type authorization query; do not
+        -- mistake it for a transaction history request.
+        local rows = {}
+        for src, a in pairs(accounts) do
+            for kind, account in pairs(a) do
+                if account.id == params[1] or account.id == params[2] then
+                    rows[#rows + 1] = { id = account.id, owner_type = 'character',
+                        owner_id = playerIds[src], account_type = kind }
+                end
+            end
+        end
+        return true, rows
+    end
     if not query:find('CALL', 1, true) then
         assert(params[2] == 25 and params[1] == 11)
         return true, {

@@ -95,6 +95,14 @@ function test(kind, html, source, viewport={width:1600,height:900}) {
   emit({type:'close'});assert(body.hidden);
  }
 }
-function run(root){for(const [kind,resource] of [['inventory','frontier_inventory'],['logistics','frontier_logistics']]){const dir=path.join(root,resource,'html');for(const viewport of [{width:1600,height:900},{width:1024,height:720},{width:800,height:600}])test(kind,fs.readFileSync(path.join(dir,'index.html'),'utf8'),fs.readFileSync(path.join(dir,'app.js'),'utf8'),viewport);console.log(kind+' UI contract passed')}}
+function run(root){for(const [kind,resource] of [['inventory','frontier_inventory'],['logistics','frontier_logistics']]){
+ const dir=path.join(root,resource,'html');
+ const app=fs.readFileSync(path.join(dir,'app.js'),'utf8');
+ // Match the actual HTML script loading order; the visual slot layout is
+ // a required dependency, not a server-side inventory mutation.
+ const source=kind==='inventory'?fs.readFileSync(path.join(dir,'layout.js'),'utf8')+'\n'+app:app;
+ for(const viewport of [{width:1600,height:900},{width:1024,height:720},{width:800,height:600}])test(kind,fs.readFileSync(path.join(dir,'index.html'),'utf8'),source,viewport);
+ console.log(kind+' UI contract passed')
+}}
 module.exports={test};
 if(require.main===module)run(path.resolve(__dirname,'../..'));

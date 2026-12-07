@@ -39,6 +39,7 @@ MarketRetailRules={demandProfile=function()return 1 end}
 exports.frontier_business.MarketSpecialtySeller=function()return {bank=2,x=0,y=0,z=0} end
 local queued=0
 GetGameTimer=function()return 0 end
+GetResourceState=function()return 'missing' end
 Wait=function()end
 MySQL.query.await=function(sql)
  if sql:find('FROM fb_prices p JOIN fb_fixtures',1,true) then return {{fixture='counter',company='business',item_id='bread',price=20,stock=50,reputation=50}} end
