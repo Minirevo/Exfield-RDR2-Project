@@ -84,17 +84,22 @@ local function nearby(source, position)
 end
 
 local function snapshot(source, id, storageId, includeHeader)
-    local ok, player = Inventory.Player(source, id)
-    if not ok then return false, player end
-    local loaded,belt=Inventory.Belt(source,id)
-    if not loaded then return false,belt end
+    -- A regular open/refresh uses one immutable projection instead of
+    -- four independent container round trips. Missing containers still use
+    -- their original provisioning paths and all session guards remain.
+    if Inventory.Session(source)~=id then return false,'character' end
+    local ok,all=Inventory.LoadPrivateMany({'p_'..id,'b_'..id,'e_'..id,'r_'..id})
+    if not ok then return false,all end
+    local player,belt,equipment,refunds=all['p_'..id],all['b_'..id],all['e_'..id],all['r_'..id]
+    if not player then local got;got,player=Inventory.Player(source,id);if not got then return false,player end end
+    if not belt then local got;got,belt=Inventory.Belt(source,id);if not got then return false,belt end end
+    if not equipment then local got;got,equipment=Inventory.Equipment(source,id);if not got then return false,equipment end end
+    if not refunds then local got;got,refunds=Inventory.PendingAmmo(id);if not got then refunds=nil end end
+    if Inventory.Session(source)~=id then return false,'character' end
     local state = { characterId=id, player = Inventory.Present(player, true), belt=Inventory.Present(belt,true) }
-    local got,equipment=Inventory.Equipment(source,id)
-    if not got then return false,equipment end
     state.equipment=Inventory.Present(equipment,true)
     state.equipment.ammoCapacity=Config.QuickAmmoCapacity or 30
-    local pending,refunds=Inventory.PendingAmmo(id)
-    state.pendingAmmo=pending and Inventory.PendingAmmoCount(refunds) or nil
+    state.pendingAmmo=refunds and Inventory.PendingAmmoCount(refunds) or nil
     state.equipped=equipped(source,id,player,belt) or false
     if storageId then
         local loaded, storage = Inventory.Storage(source, storageId)

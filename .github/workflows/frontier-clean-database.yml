@@ -19,7 +19,7 @@ jobs:
           MYSQL_ROOT_PASSWORD: frontier_ci_only
           MYSQL_DATABASE: frontier_clean_ci
         options: >-
-          --health-cmd="mysqladmin ping -h localhost -pfrontier_ci_only"
+          --health-cmd="if command -v mariadb-admin >/dev/null 2>&1; then mariadb-admin ping -h localhost -pfrontier_ci_only; else mysqladmin ping -h localhost -pfrontier_ci_only; fi"
           --health-interval=5s --health-timeout=5s --health-retries=25
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +44,10 @@ jobs:
           test "$actual" = "1:2000"
           actual=$(docker exec -i -e MYSQL_PWD=frontier_ci_only "$DB_CONTAINER" mariadb -uroot -N -B frontier_clean_ci -e "SELECT COUNT(*) FROM frontier_economy_operations WHERE actor='system:provision' AND request_key='opening:ci_opening_cash';")
           test "$actual" = "1"
+          # Synthetic concurrent account initialization and replay, not live RedM.
+          seq 1 32 | xargs -P 8 -I '{}' docker exec -i -e MYSQL_PWD=frontier_ci_only "$DB_CONTAINER" mariadb -uroot frontier_clean_ci -e "CALL frontier_economy_provision_v1('ci_worker_{}'); CALL frontier_economy_provision_v1('ci_worker_{}');"
+          actual=$(docker exec -i -e MYSQL_PWD=frontier_ci_only "$DB_CONTAINER" mariadb -uroot -N -B frontier_clean_ci -e "SELECT CONCAT(COUNT(*),':',COALESCE(SUM(balance_minor),0)) FROM frontier_economy_accounts WHERE owner_type='character' AND owner_id LIKE 'ci_worker_%' AND account_type='cash';")
+          test "$actual" = "32:64000"
           if docker exec -i -e MYSQL_PWD=frontier_ci_only "$DB_CONTAINER" mariadb -uroot frontier_clean_ci < deployment/Frontier_Clean_Install.sql; then
             echo "ERROR: nonempty database accepted" >&2
             exit 1

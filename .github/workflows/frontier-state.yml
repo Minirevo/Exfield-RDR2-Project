@@ -3,9 +3,10 @@ on:
   push:
     branches: [state-first-overhaul, main]
     paths:
-      - 'RDR2 RP/resources/[Frontier]/**'
+      - 'RDR2 RP/resources/**'
       - '.github/workflows/frontier-state.yml'
       - 'deployment/README_STATE_FIRST.md'
+      - 'deployment/README_PERFORMANCE_V2.md'
   workflow_dispatch:
 jobs:
   verify:
@@ -36,6 +37,8 @@ jobs:
           lua5.4 tests/professional.lua
           cd ../frontier_skills
           lua5.4 tests/guide.lua
+          cd ../frontier_interaction
+          lua5.4 tests/rules.lua
       - name: Package exact state-first FTP overlay
         run: |
           python3 - <<'PY'
@@ -50,6 +53,8 @@ jobs:
                   target.parent.mkdir(parents=True,exist_ok=True)
                   shutil.copy2(n,target)
           shutil.copy2('deployment/README_STATE_FIRST.md',out/'README_FIRST.md')
+          shutil.copy2('deployment/README_PERFORMANCE_V2.md',out/'README_PERFORMANCE_V2.md')
+          shutil.copy2('deployment/Frontier_Clean_Install.sql',out/'Frontier_Clean_Install.sql')
           (out/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD']).decode())
           (out/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(out).as_posix()+'\n' for p in sorted(out.rglob('*')) if p.is_file()))
           PY

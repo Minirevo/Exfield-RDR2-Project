@@ -48,3 +48,32 @@ rows={{id=77}}
 for i=1,32 do local v=F.memo('query','SELECT id FROM frontier_inventory_containers WHERE id=?',{'p_shared'});assert(v[1].id==77);v[1].id=i end
 assert(calls==baseline+1,'32 independent view reads share one immutable cache projection')
 print('scheduler recovery and 32-session projection tests passed')
+
+-- Actual cooperative read coalescing: fake the minimal Cfx promise contract.
+-- Use a separate query and suspend its SQL leader before the result arrives.
+local waiting={}
+promise={new=function()
+ local p={ready=false,waiters={}}
+ function p:resolve(v)self.ready=true;self.value=v;for _,co in ipairs(self.waiters)do waiting[#waiting+1]=co end end
+ return p
+end}
+Citizen={Await=function(p)
+ if not p.ready then p.waiters[#p.waiters+1]=coroutine.running();coroutine.yield() end
+ return p.value
+end}
+local sqlReads=0
+MySQL.query.await=function()
+ sqlReads=sqlReads+1;coroutine.yield()
+ return {{id=123}}
+end
+local received={}
+local function session(n)
+ local q=F.memo('query','SELECT id FROM frontier_inventory_containers WHERE id=?',{'p_concurrent'})
+ received[n]=q[1].id;q[1].id=n
+end
+local a=coroutine.create(function()session(1)end)
+local b=coroutine.create(function()session(2)end)
+assert(coroutine.resume(a));assert(coroutine.resume(b));assert(sqlReads==1)
+assert(coroutine.resume(a));assert(#waiting==1 and waiting[1]==b)
+assert(coroutine.resume(b));assert(received[1]==123 and received[2]==123 and sqlReads==1)
+print('cooperative in-flight projection coalescing passed')
