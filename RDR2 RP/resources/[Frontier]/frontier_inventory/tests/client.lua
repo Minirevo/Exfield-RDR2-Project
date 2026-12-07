@@ -14,6 +14,7 @@ local timers={}
 function SetTimeout(ms,fn) timers[#timers+1]={ms=ms,fn=fn} end
 function CreateThread() end
 function exports() end
+function GetResourceState() return 'missing' end
 function IsPauseMenuActive() return false end
 function SetNuiFocus(mouse, keyboard) focus[#focus+1] = { mouse, keyboard } end
 function SetNuiFocusKeepInput(value) assert(value == false) end
