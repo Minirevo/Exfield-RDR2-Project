@@ -209,7 +209,7 @@ RegisterNetEvent(events .. 'request', function(ticket, seq, action, payload)
             local refreshed,updated=snapshot(source,view.id,view.storage,true);if refreshed then observed=updated end
             return applied,issue
         end
-        if not view.storage and type(payload)=='table' and not Inventory.LayoutMatches('p_'..view.id,payload.revision,payload.layoutVersion) then
+        if not view.storage and action~='move' and action~='split' and action~='sort' and type(payload)=='table' and not Inventory.LayoutMatches('p_'..view.id,payload.revision,payload.layoutVersion) then
             local found,dataNow=snapshot(source,view.id,view.storage);if found then observed=dataNow end
             return false,'conflict'
         end
@@ -234,7 +234,7 @@ RegisterNetEvent(events .. 'request', function(ticket, seq, action, payload)
         data.layoutVersion=payload.layoutVersion
         local first=seq>(view.highestSequence or 0)
         if not view.storage and (action=='move' or action=='split' or action=='sort') then
-            local fp=fingerprint(action,data,nil)
+            local fp=json.encode({fingerprint(action,data,nil),data.layoutVersion or false})
             if not first then
                 if view.layoutReply and view.layoutReply.seq==seq and view.layoutReply.fp==fp then
                     local found,updated=snapshot(source,view.id,nil);if found then observed=updated end

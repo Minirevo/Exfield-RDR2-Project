@@ -565,7 +565,7 @@ MySQL.ready(function()
   end)end end
  end)
  while true do Wait(5000);if not busy then run(nil,function()
-  local now=os.time();W.tick(now)
+  local now=os.time();if next(core:GetPlayers())then W.tick(now)end
   for _,j in ipairs(FrontierState.scan("SELECT * FROM fo_orders WHERE active_actor IS NOT NULL AND state IN ('debit','credit','finalize') ORDER BY created LIMIT 20"))do
    local ok,e=pcall(advance,j,online(j.actor));if not ok then print('[frontier_outlaw] Journal: '..tostring(e))end
   end

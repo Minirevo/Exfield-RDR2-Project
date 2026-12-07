@@ -45,11 +45,11 @@ function Economy.Apply(actor, kind, debitId, creditId, amount, options)
 
     -- The medical treasury is not a business or a personal bank account.
     -- No generic transfer OUT is allowed even from the Medical resource.
-    local medOk, medRows = Economy.Db('query', [[
-        SELECT id, owner_type, owner_id, account_type FROM frontier_economy_accounts
-        WHERE id IN (?, ?)
-    ]], { debitId, creditId })
-    if not medOk then return false, medRows end
+    local metaSql=[[SELECT id, owner_type, owner_id, account_type FROM frontier_economy_accounts WHERE id IN (?, ?)]]
+    local medOk,medRows
+    if FrontierState then medOk,medRows=pcall(FrontierState.snapshot,metaSql,{debitId,creditId},60)
+    else medOk,medRows=Economy.Db('query',metaSql,{debitId,creditId}) end
+    if not medOk then return false, 'database_error' end
     local marketAccount
     for _, row in ipairs(medRows or {}) do
         if row.owner_type == 'market_population' or row.owner_type == 'market_merchant' or row.owner_type == 'market_retail_hold' then

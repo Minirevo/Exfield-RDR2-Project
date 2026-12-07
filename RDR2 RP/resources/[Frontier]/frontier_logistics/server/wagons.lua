@@ -1030,9 +1030,10 @@ function L.flushWorld()
 end
 function L.worldTick()
     local players = L.Core:GetPlayers()
+    if not next(players) and not next(L.entities) then return end
 
     for _, w in ipairs(
-        L.Q("SELECT * FROM fl_wagons WHERE state='world'")
+        L.Snapshot("SELECT * FROM fl_wagons WHERE state='world'")
     ) do
 
         local e = L.entities[w.id]

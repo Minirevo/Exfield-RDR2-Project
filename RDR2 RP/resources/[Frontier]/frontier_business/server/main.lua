@@ -26,10 +26,11 @@ local function decode(v) return json.decode(v) end
 local function cid(src) return core:GetPlayerCharacterId(src) end
 local function integer(n,lo,hi) return type(n)=='number' and n==n and n%1==0 and n>=lo and n<=hi end
 local function str(v,n) return type(v)=='string' and #v>0 and #v<=n and utf8.len(v) and not v:find('%c') end
-local function company(id) if type(id)=='string' then return S('SELECT * FROM fb_companies WHERE id=?',{id}) end end
-local function shares(id) return Q('SELECT character_id,units FROM fb_shares WHERE company_id=? ORDER BY character_id',{id}) end
-local function isOwner(id,who) return MySQL.scalar.await('SELECT units FROM fb_shares WHERE company_id=? AND character_id=?',{id,who}) end
-local function employee(who) return S('SELECT e.*,r.level_no,r.wage,r.rights,r.name AS rank_name FROM fb_employees e JOIN fb_ranks r ON r.id=e.rank_id WHERE e.character_id=?',{who}) end
+local function optional(method,q,args)if FrontierState then return FrontierState.optional(method,q,args,60)end;return MySQL[method].await(q,args)end
+local function company(id) if type(id)=='string' then return optional('single','SELECT * FROM fb_companies WHERE id=?',{id}) end end
+local function shares(id) return Snapshot('SELECT character_id,units FROM fb_shares WHERE company_id=? ORDER BY character_id',{id}) end
+local function isOwner(id,who) return optional('scalar','SELECT units FROM fb_shares WHERE company_id=? AND character_id=?',{id,who}) end
+local function employee(who) return optional('single','SELECT e.*,r.level_no,r.wage,r.rights,r.name AS rank_name FROM fb_employees e JOIN fb_ranks r ON r.id=e.rank_id WHERE e.character_id=?',{who}) end
 local function allowed(b,who,perm)
  if not b or b.status~='active' or not who then return false end
  if isOwner(b.id,who) then return true end
@@ -171,7 +172,7 @@ local function propertyOwner(who,sid) return tonumber(MySQL.scalar.await("SELECT
 -- Rank policies are opt-in for existing ranks. Once enabled, omitted facilities are denied.
 local function rankPolicy(rank)
  if not workplaceReady then return nil end
- local r=S('SELECT policy FROM fb_workplace_policies WHERE rank_id=?',{rank})
+ local r=optional('single','SELECT policy FROM fb_workplace_policies WHERE rank_id=?',{rank})
  return r and decode(r.policy) or nil
 end
 local function farmGrant(id,who,plot)

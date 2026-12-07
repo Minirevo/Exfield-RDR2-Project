@@ -10,7 +10,7 @@ local fleet,spawnLeases,carried={},{},{}
 local T=C.transport
 local function dutyHint(src,on)if src and src>0 then TriggerClientEvent(E..'dutyHint',src,on==true)end end
 local function check(x,msg)if not x then error(msg or 'Denied',0)end;return x end
-local function uid()return check(V("SELECT REPLACE(LOWER(UUID()),'-','')"),'Database unavailable')end
+local function uid()if FrontierState then return (FrontierState.uuid():gsub('-',''))end;return check(V("SELECT REPLACE(LOWER(UUID()),'-','')"),'Database unavailable')end
 local function cid(src)return core:GetPlayerCharacterId(src)end
 local function name(src)local p=core:GetPlayer(src);return tostring(p and (p.name or p.characterData and p.characterData.name) or ('Character #'..src)):sub(1,100)end
 local function notify(src,msg)if src and src>0 then TriggerClientEvent(E..'notice',src,tostring(msg))else print('[frontier_sheriff] '..tostring(msg))end end
@@ -18,7 +18,7 @@ local function pos(src)local p=GetPlayerPed(src);if p==0 or GetPlayerRoutingBuck
 local function near(src,site)return C.stations[site] and R.distance(pos(src),C.stations[site])<=C.reach end
 local function station(src)for k in pairs(C.stations)do if near(src,k) then return k end end end
 local function online(id)for _,p in pairs(core:GetPlayers())do if p.frontierCharacterId==id then return p.source end end end
-local function member(id)return id and S('SELECT * FROM fs_members WHERE character_id=? AND active=1',{id})end
+local function member(id)if not id then return end;if FrontierState then return FrontierState.optional('single','SELECT * FROM fs_members WHERE character_id=? AND active=1',{id},60)end;return S('SELECT * FROM fs_members WHERE character_id=? AND active=1',{id})end
 local function officer(src)
  local d=duty[src];return d and d.id==cid(src) and d or nil
 end

@@ -53,7 +53,7 @@ function Core.IsCharacterId(id)
     return type(id) == 'string' and #id == 34 and id:match('^f_[a-f0-9]+$') ~= nil
 end
 
-function Frontier.GetCharacterData(id)
+local function readCharacter(id)
     if not Core.IsCharacterId(id) then return false, 'invalid_character_id' end
     local ok, data = database('single', [[
         SELECT character_id AS frontierCharacterId, firstname, lastname, full_name AS name,
@@ -69,6 +69,12 @@ function Frontier.GetCharacterData(id)
     return true, data
 end
 
+function Frontier.GetCharacterData(id)
+    if not Core.IsCharacterId(id) then return false,'invalid_character_id' end
+    for _,record in pairs(Core.Players)do if record.frontierCharacterId==id then return true,Core.Copy(record.characterData)end end
+    return readCharacter(id)
+end
+
 local function optionalProfile(data, key)
     local value = data[key]
     if validField(fields[key], value) then return value end
@@ -82,12 +88,20 @@ function Core.ResolveCharacter(provider, selected)
         return false, 'invalid_provider_identity'
     end
 
-    local ok, candidate = database('scalar', "SELECT CONCAT('f_', REPLACE(UUID(), '-', ''))")
-    if not ok then return false, candidate end
-    if not Core.IsCharacterId(candidate) then return false, 'database_error' end
-
-    local account = selected.identifier or selected.license
-    account = validText(account, 128) and account or ''
+    local account=selected.identifier or selected.license
+    account=validText(account,128) and account or ''
+    local found,existing=database('single',[[SELECT id,account_identifier FROM frontier_character_identities WHERE provider=? AND provider_character_id=?]],{provider,external})
+    if not found then return false,existing end
+    if existing and existing.account_identifier then
+        if existing.account_identifier~=account then return false,'provider_account_conflict' end
+        local loaded,data=readCharacter(existing.id)
+        if loaded then return true,data end
+        if data~='character_not_found' then return false,data end
+    end
+    local ok,candidate
+    if FrontierState then ok,candidate=true,'f_'..FrontierState.uuid():gsub('-','') else ok,candidate=database('scalar',"SELECT CONCAT('f_', REPLACE(UUID(), '-', ''))") end
+    if not ok then return false,candidate end
+    if not Core.IsCharacterId(candidate) then return false,'database_error' end
     local saved, err = database('transaction', {
         {
             query = [[
@@ -137,7 +151,7 @@ function Core.ResolveCharacter(provider, selected)
     if identity.account_identifier and identity.account_identifier ~= account then
         return false, 'provider_account_conflict'
     end
-    local loaded, data = Frontier.GetCharacterData(identity.id)
+    local loaded, data = readCharacter(identity.id)
     if loaded and identity.id == candidate then
         TriggerEvent('frontier:characterCreated', identity.id, Core.Copy(data))
     end
@@ -168,7 +182,7 @@ function Frontier.UpdateCharacterData(id, expectedVersion, patch)
     if not ok then return false, changed end
     if changed ~= 1 then return false, 'character_missing_or_version_conflict' end
 
-    local loaded, data = Frontier.GetCharacterData(id)
+    local loaded, data = readCharacter(id)
     if not loaded then
         FrontierLib.Log('WARN', resource, 'Character update committed but reload failed')
         return false, 'update_committed_reload_failed'

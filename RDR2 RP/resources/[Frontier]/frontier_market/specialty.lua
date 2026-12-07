@@ -296,7 +296,8 @@ local recoveryCursor=''
 local Scan=FrontierState and FrontierState.scan or Q
 local Maintenance=FrontierState and FrontierState.maintenance or U
 local function recover()
- Maintenance([[UPDATE frontier_market_specialty SET state='refund',issue='Commission expired; NPC funds returning',reputation_delta=-5 WHERE state='commission' AND deadline<=UTC_TIMESTAMP()]])
+ local due=Scan([[SELECT id FROM frontier_market_specialty WHERE state='commission' AND deadline<=UTC_TIMESTAMP() LIMIT 20]],nil,60)
+ for _,r in ipairs(due or {})do U([[UPDATE frontier_market_specialty SET state='refund',issue='Commission expired; NPC funds returning',reputation_delta=-5 WHERE id=? AND state='commission' AND deadline<=UTC_TIMESTAMP()]],{r.id})end
  for _,o in ipairs(Scan([[SELECT * FROM frontier_market_specialty WHERE state IN ('pay','goods','settle','refund') ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch}) or {}) do
   recoveryCursor=o.id
   if o.state=='goods' then
