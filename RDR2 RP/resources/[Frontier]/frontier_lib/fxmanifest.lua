@@ -15,5 +15,7 @@ server_scripts {
     'server/logger.lua',
 }
 
+dependency 'oxmysql'
+server_script '@oxmysql/lib/MySQL.lua'
 server_script 'server/diagnostics.lua'
 files {'server/state.lua'}

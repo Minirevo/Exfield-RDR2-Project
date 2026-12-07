@@ -27,3 +27,24 @@ MySQL.update.await('UPDATE fp_buildings SET id=3')
 rows={{id=3}};assert(F.snapshot(q)[1].id==3,'property invalidation')
 assert(F.uuid():match('^%x%x%x%x%x%x%x%x%-%x%x%x%x%-4%x%x%x%-[89ab]%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$'))
 print('state cache tests passed')
+
+local time=0
+local sched=F.scheduler(function()return time end)
+local runs=0
+sched.add('jobs',{interval=60000,min=1000,watch='SELECT id FROM frontier_jobs_contracts'},function()runs=runs+1 end)
+assert(sched.step()==0 and runs==1)
+for i=1,100 do assert(sched.step()>0)end
+assert(runs==1,'idle scheduler must not rerun SQL work')
+time=1000;F.changed({frontier_jobs_contracts=true});assert(sched.step()==0 and runs==2,'mutation wakes job')
+time=2000;F.changed({fs_members=true});assert(sched.step()>0 and runs==2,'unrelated mutation does not wake job')
+time=61000;assert(sched.step()==0 and runs==3,'bounded recovery fallback')
+local retries=F.scheduler(function()return time end)
+retries.add('fault',{interval=1000,min=1000},function()error('injected failure')end)
+assert(retries.step()==0 and retries.stats().fault.errors==1)
+assert(retries.step()>0,'failed task backs off')
+time=time+5000;assert(retries.step()==0 and retries.stats().fault.errors==2)
+local baseline=calls
+rows={{id=77}}
+for i=1,32 do local v=F.memo('query','SELECT id FROM frontier_inventory_containers WHERE id=?',{'p_shared'});assert(v[1].id==77);v[1].id=i end
+assert(calls==baseline+1,'32 independent view reads share one immutable cache projection')
+print('scheduler recovery and 32-session projection tests passed')
