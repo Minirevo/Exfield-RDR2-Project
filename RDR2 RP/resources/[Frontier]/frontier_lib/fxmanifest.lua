@@ -17,3 +17,5 @@ server_scripts {
 
 server_script 'server/diagnostics.lua'
 files {'server/state.lua'}
+
+server_scripts {'server/db_queue.lua','server/db_gate.lua'}

@@ -32,3 +32,19 @@ exports('UpdateCharacterData', function(id, expectedVersion, patch)
     end
     return Frontier.UpdateCharacterData(id, expectedVersion, patch)
 end)
+
+-- End-to-end driver probe, independent of any gameplay table or transaction.
+local probing=false
+RegisterCommand('frontierdbprobe',function(src,args)
+ if src~=0 or probing then return end
+ local n=math.max(1,math.min(10,tonumber(args[1]) or 5));probing=true
+ CreateThread(function()
+  for i=1,n do
+   local start=GetGameTimer()
+   local ok,v=pcall(MySQL.scalar.await,'SELECT 1')
+   print(('[frontierdbprobe] %d/%d SELECT 1: %d ms (%s)'):format(i,n,GetGameTimer()-start,ok and tostring(v) or 'error'))
+   Wait(1000)
+  end
+  probing=false
+ end)
+end,false)
