@@ -15,9 +15,9 @@ function Inventory.Log(level, message, context)
 end
 
 function Inventory.Db(method, statement, args)
-    local started=GetGameTimer()
+    local started=type(GetGameTimer)=='function' and GetGameTimer() or 0
     local ok, value = pcall(MySQL[method].await, statement, args)
-    local elapsed=math.max(0,GetGameTimer()-started)
+    local elapsed=type(GetGameTimer)=='function' and math.max(0,GetGameTimer()-started) or 0
     if elapsed>=500 then
         local operation=type(statement)=='string' and (statement:match('^%s*[Cc][Aa][Ll][Ll]%s+([%w_]+)') or statement:match('^%s*(%a+)')) or method
         print(('[frontier_inventory] db-await %s %dms (includes driver/network/SQL)'):format(operation or method,elapsed))
@@ -293,6 +293,7 @@ end
 
 -- Console-only, bounded manual diagnostic. Await time includes driver/pool,
 -- network and SQL execution; it is not MariaDB CPU time.
+if type(RegisterCommand)=='function' then
 RegisterCommand('frontierdbprobe',function(src,args)
  if src~=0 then return end
  local n=math.max(1,math.min(10,math.floor(tonumber(args[1]) or 5)))
@@ -308,3 +309,4 @@ RegisterCommand('frontierdbprobe',function(src,args)
   print(('[frontierdbprobe] SELECT 1 await samples ms: %s | avg=%.1f'):format(table.concat(samples,', '),total/#samples))
  end)
 end,true)
+end
