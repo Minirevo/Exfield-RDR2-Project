@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: ['10.4.32', '10.11']
+        version: ['10.4.32', '10.11', '11.4']
     services:
       mariadb:
         image: mariadb:${{ matrix.version }}
@@ -36,6 +36,14 @@ jobs:
           SELECT COUNT(*) AS event_count FROM frontier_world_events;
           SELECT COUNT(*) AS procedures FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE();
           SQL
+          docker exec -i -e MYSQL_PWD=frontier_ci_only "$DB_CONTAINER" mariadb -uroot frontier_clean_ci <<'SQL'
+          CALL frontier_economy_provision_v1('ci_opening_cash');
+          CALL frontier_economy_provision_v1('ci_opening_cash');
+          SQL
+          actual=$(docker exec -i -e MYSQL_PWD=frontier_ci_only "$DB_CONTAINER" mariadb -uroot -N -B frontier_clean_ci -e "SELECT CONCAT(COUNT(*),':',COALESCE(SUM(balance_minor),0)) FROM frontier_economy_accounts WHERE owner_type='character' AND owner_id='ci_opening_cash' AND account_type='cash';")
+          test "$actual" = "1:2000"
+          actual=$(docker exec -i -e MYSQL_PWD=frontier_ci_only "$DB_CONTAINER" mariadb -uroot -N -B frontier_clean_ci -e "SELECT COUNT(*) FROM frontier_economy_operations WHERE actor='system:provision' AND request_key='opening:ci_opening_cash';")
+          test "$actual" = "1"
           if docker exec -i -e MYSQL_PWD=frontier_ci_only "$DB_CONTAINER" mariadb -uroot frontier_clean_ci < deployment/Frontier_Clean_Install.sql; then
             echo "ERROR: nonempty database accepted" >&2
             exit 1
