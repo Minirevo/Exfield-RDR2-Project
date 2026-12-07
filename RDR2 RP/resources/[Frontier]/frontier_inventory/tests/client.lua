@@ -10,7 +10,8 @@ function RegisterNUICallback(name, fn) callbacks[name] = fn end
 function AddEventHandler(name, fn) handlers[name] = fn end
 function TriggerServerEvent(name, ...) sent[#sent+1] = { name, ... } end
 function TriggerEvent() end
-function SetTimeout() end
+local timers={}
+function SetTimeout(ms,fn) timers[#timers+1]={ms=ms,fn=fn} end
 function CreateThread() end
 function IsPauseMenuActive() return false end
 function SetNuiFocus(mouse, keyboard) focus[#focus+1] = { mouse, keyboard } end
@@ -33,8 +34,14 @@ callbacks.action({ sequence = 1, action = 'refresh', data = {} }, acknowledge)
 assert(sent[#sent][1] == E .. 'request' and sent[#sent][2] == 'ticket')
 events[E .. 'result'](99, 1, { ok = true })
 assert(messages[#messages].type == 'open')
-events[E .. 'result'](1, 1, { ok = true })
-assert(messages[#messages].sequence == 1)
+for _,t in ipairs(timers)do if t.ms==InventoryConfig.RequestTimeoutMs then t.fn() end end
+assert(messages[#messages].type=='slow','soft timeout must not abandon the operation')
+for _,t in ipairs(timers)do if t.ms==90000 then t.fn() end end
+assert(messages[#messages].retry==true,'hard timeout must permit exact retry')
+events[E .. 'result'](1, 1, { ok = true, ticket='wrong' })
+assert(messages[#messages].retry==true,'stale ticket must be ignored')
+events[E .. 'result'](1, 1, { ok = true, ticket='ticket' })
+assert(messages[#messages].sequence == 1 and messages[#messages].ok,'late result must still arrive')
 callbacks.close({}, acknowledge)
 assert(focus[#focus][1] == false and messages[#messages].type == 'close')
 commands.inventartaste(nil, { 'F8' })

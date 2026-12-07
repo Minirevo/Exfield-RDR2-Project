@@ -1,0 +1,15 @@
+const assert=require('node:assert/strict');
+const L=require('../html/layout.js');
+const player={capacity:4,revision:7,slots:[{slot:1,item:'bread',quantity:2},{slot:3,item:'water',quantity:1}]};
+const map=L.make(4);assert(L.swap(map,1,2));
+assert.deepEqual(L.project(player,map).slots.map(x=>x.slot),[2,3]);
+assert.equal(player.slots[0].slot,1);
+assert.deepEqual(L.translate('move',{slot:2,target:1,quantity:1},map),{slot:1,target:2,quantity:1});
+assert.deepEqual(L.translate('store',{slot:2,target:4},map),{slot:1,target:4});
+assert.deepEqual(L.translate('retrieve',{slot:2,target:1},map),{slot:2,target:2});
+assert.deepEqual(L.translate('beltUse',{slot:2},map),{slot:2});
+assert.deepEqual(L.translate('equip',{side:'player',slot:2},map),{side:'player',slot:1});
+assert.deepEqual(L.translate('weaponClean',{side:'equipment',slot:2},map),{side:'equipment',slot:2});
+assert.deepEqual(L.make(4,[1,1,2,3]),[1,2,3,4]);
+assert.deepEqual(L.sort(player,map),[1,3,2,4]);
+console.log('Satchel visual layout tests passed');

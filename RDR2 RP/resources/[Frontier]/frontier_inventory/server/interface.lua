@@ -31,9 +31,9 @@ local function message(code)
     return messages[code] or 'Die Aktion konnte nicht ausgeführt werden.'
 end
 
-local function reply(source, view, request, ok, value, state)
-    TriggerClientEvent(events .. 'result', source, view, request, { ok = ok, snapshot = state,
-        message = ok and (state and 'Inventar aktualisiert.' or 'Aktion erfolgreich. Bitte aktualisiere das Inventar.') or message(value), retry = not ok and value == 'database_error' })
+local function reply(source, view, request, ok, value, state, ticket, playerPatch)
+    TriggerClientEvent(events .. 'result', source, view, request, { ok = ok, snapshot = state, ticket=ticket, playerPatch=playerPatch, code=not ok and value or nil,
+        message = ok and ((state or playerPatch) and 'Inventory updated.' or 'Action confirmed. Refreshing inventory…') or message(value), retry = not ok and value == 'database_error' })
 end
 
 local function unload(source)
@@ -88,7 +88,7 @@ local function snapshot(source, id, storageId, includeHeader)
     if not ok then return false, player end
     local loaded,belt=Inventory.Belt(source,id)
     if not loaded then return false,belt end
-    local state = { player = Inventory.Present(player, true), belt=Inventory.Present(belt,true) }
+    local state = { characterId=id, player = Inventory.Present(player, true), belt=Inventory.Present(belt,true) }
     local got,equipment=Inventory.Equipment(source,id)
     if not got then return false,equipment end
     state.equipment=Inventory.Present(equipment,true)
@@ -192,7 +192,7 @@ RegisterNetEvent(events .. 'request', function(ticket, seq, action, payload)
     local source = tonumber(source)
     local view = views[source]
     if not view or not view.ticket or ticket ~= view.ticket or not Inventory.Int(seq, 2147483647) then return end
-    local observed
+    local observed,playerPatch
     local ok, err = admit(source, last, function()
         if Inventory.Session(source) ~= view.id then return false, 'character' end
         if action == 'refresh' then
@@ -227,14 +227,21 @@ RegisterNetEvent(events .. 'request', function(ticket, seq, action, payload)
         data.beltRevision=payload.beltRevision
         data.revision = payload.revision
         data.storageRevision = view.storage and payload.storageRevision or nil
-        local applied, issue = Inventory.Act({ id = view.id, source = source, storage = view.storage,
+        local first=seq>(view.highestSequence or 0)
+        view.highestSequence=math.max(seq,view.highestSequence or 0)
+        local ctx={ id = view.id, source = source, storage = view.storage,
             guard = function() return views[source] == view end, key = view.ticket .. ':' .. seq,
-            actor = 'player:' .. view.id, fingerprint = fingerprint(action, data, view.storage) }, action, data)
-        local found, dataNow = snapshot(source, view.id, view.storage)
-        if found then observed = dataNow end
+            actor = 'player:' .. view.id, fingerprint = fingerprint(action, data, view.storage),
+            freshLayoutRequest=first and (action=='move' or action=='split') and not view.storage }
+        local applied, issue = Inventory.Act(ctx, action, data)
+        if applied and ctx.playerPatch then playerPatch=ctx.playerPatch
+        else
+            local found,dataNow=snapshot(source,view.id,view.storage)
+            if found then observed=dataNow end
+        end
         return applied, issue
     end)
-    if views[source] == view then reply(source, view.viewId, seq, ok, err, observed) end
+    if views[source] == view then reply(source, view.viewId, seq, ok, err, observed, view.ticket, playerPatch) end
 end)
 
 RegisterNetEvent(events .. 'world', function()

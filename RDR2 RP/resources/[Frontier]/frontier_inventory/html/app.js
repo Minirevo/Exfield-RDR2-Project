@@ -7,6 +7,29 @@ const buttons = [...document.querySelectorAll('[data-action]')];
 const kg = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 3 });
 const weight = (grams) => kg.format(grams / 1000) + ' kg';
 let data, selection, waiting, retry;
+let canonical,layoutMap,layoutKey;
+const Layout=FrontierSatchelLayout;
+function saveLayout(){if(layoutKey)try{localStorage.setItem(layoutKey,JSON.stringify(layoutMap))}catch{}}
+function projectLayout(){if(canonical)data={...canonical,player:Layout.project(canonical.player,layoutMap)}}
+function installSnapshot(snapshot,opening=false){
+    const header=canonical?.chestHeader;
+    if(snapshot.storage&&snapshot.chestHeader===undefined)snapshot.chestHeader=header;
+    canonical=snapshot;
+    const key=snapshot.characterId?'frontier.satchel.v1.'+snapshot.characterId:null;
+    if(opening||key!==layoutKey||layoutMap?.length!==snapshot.player.capacity){
+        let saved=null;try{if(key)saved=JSON.parse(localStorage.getItem(key))}catch{}
+        layoutMap=Layout.make(snapshot.player.capacity,saved);layoutKey=key;
+    }
+    projectLayout();syncConsumption(data.consumptionCooldown);
+}
+function arrange(from,to){
+    if(!Layout.swap(layoutMap,from,to))return;
+    saveLayout();projectLayout();selection=null;hideContext();el('message').textContent='';render();
+}
+function sortLayout(){
+    if(waiting||retry||!canonical)return;
+    layoutMap=Layout.sort(canonical.player,layoutMap);saveLayout();projectLayout();selection=null;hideContext();el('message').textContent='';render();
+}
 let counter = 0;
 let consumeUntil=0,consumeDuration=3000,consumeTimer=null;
 const consumable=item=>item?.usable&&['food','drink'].includes(item.classification);
@@ -111,6 +134,7 @@ function transfer(from,to,target,qty,split=false){
  }
  if(!dest){el('message').textContent='No compatible destination slot available.';return}
  const existing=itemAt(data[to],dest);
+ if(action==='move'&&!existing&&qty===item.quantity){arrange(from.slot,dest);return}
  if(existing){
   if(split||!stackCompatible(item,existing)){el('message').textContent='These items cannot be stacked.';return}
   qty=Math.min(qty,stackLimit(data[to],item)-existing.quantity);
@@ -350,7 +374,7 @@ async function send(order) {
 function submit(action, payload) {
     if (retry || waiting) return;
     send({ sequence: ++counter, action, data: {
-        ...payload,
+        ...Layout.translate(action,payload,layoutMap),
         revision: data.player.revision,
         storageRevision: data.storage?.revision,
         beltRevision: data.belt?.revision,
@@ -405,8 +429,7 @@ window.addEventListener('message', ({ data: event }) => {
         syncConsumption(event.data);if(data&&!document.body.hidden){hideContext();document.querySelectorAll('.consume-overlay').forEach(n=>n.remove());document.querySelectorAll('.slot.consuming').forEach(n=>n.classList.remove('consuming'));for(const node of document.querySelectorAll('.slot[data-side="player"]')){if(consuming(itemAt(data.player,Number(node.dataset.slot))))showConsumeOverlay(node)}renderSelection()}return;
     }
     if (event?.type === 'open') {
-        data = event.data;
-        syncConsumption(data.consumptionCooldown);
+        installSnapshot(event.data,true);
         chestConfirm=null;
         clearDrag();suppressClick=false;selection = waiting = retry = null;hideContext();el('search').value='';el('category').value='';
         el('message').textContent = '';
@@ -417,20 +440,21 @@ window.addEventListener('message', ({ data: event }) => {
     } else if (event?.type === 'close') {
         document.body.hidden = true;
         chestConfirm=null;
-        clearDrag();suppressClick=false;data = selection = waiting = retry = null;hideContext();
+        clearDrag();suppressClick=false;data = canonical = selection = waiting = retry = null;hideContext();
         for (const side of labels) el(side + '-slots').replaceChildren();
-    } else if (event?.type === 'result' && waiting && event.sequence === waiting.sequence) {
-        retry = event.retry ? waiting : null;
-        waiting = null;
-        if (event.snapshot) {
-            const header=data?.chestHeader;
-            data=event.snapshot;
-            syncConsumption(data.consumptionCooldown);
-            if(data.storage&&data.chestHeader===undefined)data.chestHeader=header;
-        }
-        if (event.ok) selection = null;
-        el('message').textContent = event.message || '';
+    } else if(event?.type==='slow'&&waiting?.sequence===event.sequence){
+        el('message').textContent=event.message;
+    } else if (event?.type === 'result' && data && (waiting?.sequence===event.sequence||retry?.sequence===event.sequence)) {
+        const order=waiting||retry;
+        retry=event.retry?order:null;waiting=null;
+        if(event.snapshot)installSnapshot(event.snapshot);
+        else if(event.playerPatch&&canonical){canonical={...canonical,player:event.playerPatch};projectLayout()}
+        if(event.ok)selection=null;
+        el('message').textContent=event.message||'';
         render();
+        // A confirmed transaction without a view is never left showing stale
+        // slots. Read-only refresh follows automatically, not a second move.
+        if(event.ok&&!event.snapshot&&!event.playerPatch&&order.action!=='refresh')submit('refresh',{});
     }
 });
 
@@ -444,7 +468,7 @@ el('search').addEventListener('input',resetPages);el('category').addEventListene
 window.addEventListener('resize',()=>{if(data&&!document.body.hidden&&!drag)render()});
 for(const [id,fn] of [['one',()=>1],['half',n=>Math.max(1,Math.floor(n/2))],['all',n=>n]])el(id).onclick=()=>{const item=selection&&itemAt(data[selection.side],selection.slot);if(item)el('quantity').value=fn(item.quantity)};
 document.addEventListener('pointerdown',ev=>{if(!el('contextMenu').contains(ev.target))hideContext()});
-el('sort').addEventListener('click', () => submit('sort', {}));
+el('sort').addEventListener('click', sortLayout);
 el('refresh').addEventListener('click', () => submit('refresh', {}));
 el('retry').addEventListener('click', () => { if (retry) send(retry); });
 for (const button of buttons) button.addEventListener('click', () => itemAction(button.dataset.action));

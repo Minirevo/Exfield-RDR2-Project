@@ -311,7 +311,8 @@ function Inventory.Act(ctx, action, data)
     local id, position = Inventory.Session(ctx.source)
     if not id or id ~= ctx.id then return false, id and 'character' or position end
     ctx.generation = Inventory.Generation(ctx.source)
-    local checked, replay = Inventory.Replay(ctx.key, ctx.actor, ctx.fingerprint)
+    local checked,replay=true,false
+    if not ctx.freshLayoutRequest then checked,replay=Inventory.Replay(ctx.key,ctx.actor,ctx.fingerprint) end
     if not checked then return false, replay end
     if replay then
         if action=='use' then TriggerEvent('frontier:inventoryUseReplay',ctx.source,ctx.id,ctx.key) end
@@ -403,7 +404,12 @@ function Inventory.Act(ctx, action, data)
     if action == 'move' or action == 'split' then
         local moved, issue = Inventory.Move(player, data.slot, data.target, data.quantity, action == 'split')
         if not moved then return false, issue end
-        return commit(ctx, player)
+        local saved,result,replayed=commit(ctx,player)
+        if saved and not replayed and not ctx.storage then
+            player.revision=player.revision+1
+            ctx.playerPatch=Inventory.Present(player,true)
+        end
+        return saved,result
     end
     if action == 'use' then return use(ctx, player, data.slot) end
 

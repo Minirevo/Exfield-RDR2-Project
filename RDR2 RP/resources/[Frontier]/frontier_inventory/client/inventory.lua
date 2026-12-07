@@ -1,6 +1,6 @@
 local Config = InventoryConfig
 local E = 'frontier_inventory:'
-local active, awaiting, pageReady, held, ticket, opening, request
+local active, awaiting, pageReady, held, ticket, opening, request, late
 local view, activeId = 0, nil
 local drops = {}
 local dropTime = 0
@@ -20,7 +20,7 @@ end
 local function close()
     local hadFocus = active
     if ticket then TriggerServerEvent(E .. 'close', ticket) end
-    active, awaiting, held, ticket, opening, request, activeId = nil, nil, nil, nil, nil, nil, nil
+    active, awaiting, held, ticket, opening, request, activeId, late = nil, nil, nil, nil, nil, nil, nil, nil
     if hadFocus then SetNuiFocus(false, false) end
     SendNUIMessage({ type = 'close' })
 end
@@ -78,7 +78,7 @@ end, false)
 
 RegisterNetEvent(E .. 'open', function(id, token, data)
     if source ~= 65535 or (id ~= 0 and (not awaiting or id ~= opening)) then return end
-    awaiting, opening, ticket, request, activeId = nil, nil, token, nil, id
+    awaiting, opening, ticket, request, activeId, late = nil, nil, token, nil, id, nil
     if pageReady then
         present(data)
     else
@@ -97,8 +97,14 @@ RegisterNetEvent(E .. 'result', function(id, seq, result)
         if id == opening then close(); notice(result.message) end
         return
     end
-    if not active or id ~= activeId or not request or seq ~= request.seq then return end
-    request = nil
+    if not active or id ~= activeId or (result.ticket and result.ticket~=ticket) then return end
+    local pending=(request and seq==request.seq and request) or (late and seq==late.seq and late)
+    if not pending then return end
+    if result.code=='busy' and pending.retried then
+        request=nil;late=pending;result.retry=true
+    else
+        request=nil;late=nil
+    end
     result.type, result.sequence = 'result', seq
     SendNUIMessage(result)
 end)
@@ -129,14 +135,20 @@ RegisterNUICallback('action', function(payload, cb)
         cb({ ok = false }); return
     end
     local seq = payload.sequence
-    local pending = { seq = seq }
-    request = pending
+    if late and seq~=late.seq then cb({ok=false});return end
+    local pending = { seq = seq, retried=late~=nil }
+    request = pending;late=nil
     TriggerServerEvent(E .. 'request', ticket, seq, payload.action, payload.data)
     SetTimeout(Config.RequestTimeoutMs, function()
         if request ~= pending then return end
-        request = nil
+        SendNUIMessage({ type = 'slow', sequence = seq,
+            message = 'Database response delayed. Your request is still pending.' })
+    end)
+    SetTimeout(Config.ActionHardTimeoutMs or 90000, function()
+        if request ~= pending then return end
+        request=nil;late=pending
         SendNUIMessage({ type = 'result', sequence = seq, ok = false, retry = true,
-            message = 'Keine Antwort. Wiederhole denselben Auftrag.' })
+            message = 'Confirmation delayed. Retry the same request; a late confirmation will still update the inventory.' })
     end)
     cb({ ok = true })
 end)
