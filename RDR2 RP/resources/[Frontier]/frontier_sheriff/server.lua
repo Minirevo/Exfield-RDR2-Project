@@ -10,7 +10,11 @@ local fleet,spawnLeases,carried={},{},{}
 local T=C.transport
 local function dutyHint(src,on)if src and src>0 then TriggerClientEvent(E..'dutyHint',src,on==true)end end
 local function check(x,msg)if not x then error(msg or 'Denied',0)end;return x end
-local function uid()return check(V("SELECT REPLACE(LOWER(UUID()),'-','')"),'Database unavailable')end
+local function uid()
+ local id=FrontierState and FrontierState.uuid and FrontierState.uuid()
+ if id then return (id:gsub('-',''):lower()) end
+ return check(V("SELECT REPLACE(LOWER(UUID()),'-','')"),'Database unavailable')
+end
 local function cid(src)return core:GetPlayerCharacterId(src)end
 local function name(src)local p=core:GetPlayer(src);return tostring(p and (p.name or p.characterData and p.characterData.name) or ('Character #'..src)):sub(1,100)end
 local function notify(src,msg)if src and src>0 then TriggerClientEvent(E..'notice',src,tostring(msg))else print('[frontier_sheriff] '..tostring(msg))end end
@@ -215,7 +219,13 @@ local function queueSwap(who,dept,phase)
   U([[INSERT INTO fs_duty_loadouts(character_id,department,phase,operation_id,first_swap,updated)
    VALUES(?,?,'entering',?,1,?) ON DUPLICATE KEY UPDATE operation_id=IF(phase='civilian',VALUES(operation_id),operation_id),department=IF(phase='civilian',VALUES(department),department),updated=IF(phase='civilian',VALUES(updated),updated),phase=IF(phase='civilian','entering',phase)]],{who,dept,id,os.time()})
  else
-  U("UPDATE fs_duty_loadouts SET phase='leaving',operation_id=?,updated=? WHERE character_id=? AND phase='duty'",{id,os.time(),who})
+  local previous=loadouts[who]
+  local t=os.time()
+  local n=U("UPDATE fs_duty_loadouts SET phase='leaving',operation_id=?,updated=? WHERE character_id=? AND phase='duty'",{id,t,who})
+  if n==1 and previous and previous.phase=='duty' then
+   previous.phase='leaving';previous.operation_id=id;previous.updated=t
+   return previous
+  end
  end
  local j=check(S('SELECT * FROM fs_duty_loadouts WHERE character_id=?',{who}),'Loadout journal unavailable')
  loadouts[who]=j.phase~='civilian' and j or nil
@@ -247,7 +257,11 @@ local function recoverLoadout(src,who)
  if j.phase=='entering' then
   local done,why=finishSwap(src,j);if not done then loadoutErrors[who]=tostring(why);return false,why end
  end
- if j.phase=='duty' then j=queueSwap(who,j.department,'leaving') end
+ if j.phase=='duty' then
+  local prepared,why=inv:SheriffInventory('dutyReady',src,j.department,'lawready:'..j.operation_id)
+  if not prepared then return false,why end
+  j=queueSwap(who,j.department,'leaving')
+ end
  if j.phase=='leaving' then
   local done,why=finishSwap(src,j);if not done then loadoutErrors[who]=tostring(why);return false,why end
  end
@@ -684,12 +698,8 @@ MySQL.ready(function()
     local src=online(who)
     if src and not officer(src) then
      local ok,why=pcall(function()
-      if j.phase=='entering' then local done=finishSwap(src,j);if not done then return end end
-      if j.phase=='duty' then j=queueSwap(who,j.department,'leaving') end
-      if j.phase=='leaving' then
-       local done=finishSwap(src,j)
-       if done then notify(src,'Personal inventory restored after duty interruption.') end
-      end
+      local done=recoverLoadout(src,who)
+      if done then notify(src,'Personal inventory restored after duty interruption.') end
      end)
      if not ok then print('[frontier_sheriff] Loadout recovery: '..tostring(why))end
     end

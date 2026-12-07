@@ -48,28 +48,28 @@ function Inventory.Checkout(row,s)
  if loaded~=0 or type(c)~='table' or c.token~=s.token or not R.integer(c.rounds,0,def.capacity) then return nil end
  return c,m
 end
-local function candidate(box,item,limit,first,last,quantity)
+local function candidate(box,item,limit,first,last,quantity,metadata)
  local def=Inventory.items[item]
  local grams=math.floor((box.weight_limit-Inventory.Weight(box))/def.grams)
  if grams<1 then return nil end
  for pass=1,2 do
   for i=first,last do
    local row=box.slots[i]
-   if (pass==1 and row and row.item==item and row.metadata==def.metadata and not row.instance) or (pass==2 and not row) then
+   if (pass==1 and row and row.item==item and row.metadata==metadata and not row.instance) or (pass==2 and not row) then
     local n=math.min(quantity,grams,limit-(row and row.quantity or 0))
     if n>0 then return i,n end
    end
   end
  end
 end
-local function destination(e,b,p,item,quantity,allowPending)
+local function destination(e,b,p,item,quantity,allowPending,metadata)
  local def=Inventory.items[item]
- local slot,n=candidate(e,item,math.min(def.maxStack,InventoryConfig.QuickAmmoCapacity or 30),3,4,quantity)
+ local slot,n=candidate(e,item,math.min(def.maxStack,InventoryConfig.QuickAmmoCapacity or 30),3,4,quantity,metadata)
  if slot then return e,slot,n end
- slot,n=candidate(b,item,def.maxStack,1,b.slot_limit,quantity)
+ slot,n=candidate(b,item,def.maxStack,1,b.slot_limit,quantity,metadata)
  if slot then return b,slot,n end
  if allowPending then
-  slot,n=candidate(p,item,def.maxStack,1,p.slot_limit,quantity)
+  slot,n=candidate(p,item,def.maxStack,1,p.slot_limit,quantity,metadata)
   if slot then return p,slot,n end
  end
 end
@@ -79,8 +79,8 @@ local function commit(id,from,to,kind)
  if not to or to==from then return Inventory.Commit(key,'player:'..id,kind,from) end
  return Inventory.Commit(key,'player:'..id,kind,from,to)
 end
-local function put(to,item,slot,n)
- return Inventory.Place(to,{item=item,metadata=Inventory.items[item].metadata,quantity=n},slot)
+local function put(to,item,slot,n,metadata)
+ return Inventory.Place(to,{item=item,metadata=metadata,quantity=n},slot)
 end
 function Inventory.PendingAmmoCount(box)
  local n=0;for _,row in pairs(box.slots) do n=n+row.quantity end;return n
@@ -100,7 +100,8 @@ function Inventory.RecoverAmmo(id,pendingOnly)
       if loaded==nil then return false,'invalid_metadata' end
       local c=meta.checkout
       if c~=nil and (loaded~=0 or type(c)~='table' or type(c.token)~='string' or not R.integer(c.rounds,0,model.capacity)) then return false,'invalid_metadata' end
-      if loaded>0 or c then from,row,def,m,quantity=box,entry,model,meta,c and c.rounds or loaded;break end
+      -- A normally holstered weapon is already durable. Only recover abandoned checkouts.
+      if c then from,row,def,m,quantity=box,entry,model,meta,c.rounds;break end
      end
     end
     if row then break end
@@ -109,12 +110,13 @@ function Inventory.RecoverAmmo(id,pendingOnly)
   if row then
    local to,slot,n
    if quantity>0 then
-    to,slot,n=destination(e,b,p,def.ammo,quantity,true)
+    local metadata=R.refundMetadata(m,Inventory.items[def.ammo].metadata)
+    to,slot,n=destination(e,b,p,def.ammo,quantity,true,metadata)
     if not to then return false,'slots' end
-    local placed,issue=put(to,def.ammo,slot,n);if not placed then return false,issue end
+    local placed,issue=put(to,def.ammo,slot,n,metadata);if not placed then return false,issue end
     quantity=quantity-n
    end
-   m.checkout=nil;m.loaded=quantity
+   if quantity>0 then m.checkout.rounds=quantity;m.loaded=0 else m.checkout=nil;m.loaded=0 end
    row.metadata=json.encode(m)
    local ok,issue=commit(id,from,to,'sessionAmmoRefund')
    if not ok and issue~='conflict' then return false,issue end
@@ -124,9 +126,9 @@ function Inventory.RecoverAmmo(id,pendingOnly)
     local entry=p.slots[i]
     if entry then
      if not Inventory.items[entry.item] or Inventory.items[entry.item].classification~='ammo' then return false,'invalid_item' end
-     local to,slot,n=destination(e,b,p,entry.item,entry.quantity,false)
+     local to,slot,n=destination(e,b,p,entry.item,entry.quantity,false,entry.metadata)
      if to then
-      local ok,issue=put(to,entry.item,slot,n);if not ok then return false,issue end
+      local ok,issue=put(to,entry.item,slot,n,entry.metadata);if not ok then return false,issue end
       local taken,why=Inventory.Take(p,i,n);if not taken then return false,why end
       local saved,err=commit(id,p,to,'pendingAmmoRefund')
       if not saved and err~='conflict' then return false,err end

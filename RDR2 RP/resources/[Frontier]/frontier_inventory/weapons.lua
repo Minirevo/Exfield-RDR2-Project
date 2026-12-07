@@ -52,19 +52,36 @@ function R.remaining(issued,reported)
  if not R.integer(reported,0,issued) then return nil end
  return reported
 end
-function R.count(box,item,first,last)
+-- Service ammunition must never be converted into civilian ammunition via a firearm.
+function R.ammoMatches(stack,item,weaponMeta)
+ if not stack or stack.item~=item then return false end
+ if not weaponMeta then return true end -- legacy callers without a weapon context
+ if type(stack.metadata)~='string' then return false end
+ local ok,m=pcall(json.decode,stack.metadata)
+ if not ok or type(m)~='table' then return false end
+ return m.sheriff_department==weaponMeta.sheriff_department
+    and m.sheriff_officer==weaponMeta.sheriff_officer
+    and not m.medical_department
+end
+function R.count(box,item,first,last,weaponMeta)
  local n=0
- for i=first,last do local e=box.slots[i];if e and e.item==item then n=n+e.quantity end end
+ for i=first,last do local e=box.slots[i];if R.ammoMatches(e,item,weaponMeta) then n=n+e.quantity end end
  return n
 end
-function R.plan(equipment,bag,item,remaining,capacity)
+function R.plan(equipment,bag,item,remaining,capacity,weaponMeta)
  local need=math.max(0,capacity-remaining)
  if need==0 then return nil,0 end
- local quick=R.count(equipment,item,3,4)
+ local quick=R.count(equipment,item,3,4,weaponMeta)
  if quick>0 then return 'quick',math.min(need,quick) end
- local reserve=R.count(bag,item,1,bag.slot_limit)
+ local reserve=R.count(bag,item,1,bag.slot_limit,weaponMeta)
  if reserve>0 then return 'satchel',math.min(need,reserve) end
  return nil,0
+end
+function R.refundMetadata(weaponMeta,default)
+ if weaponMeta.sheriff_department then
+  return json.encode({sheriff_department=weaponMeta.sheriff_department,sheriff_officer=weaponMeta.sheriff_officer})
+ end
+ return default
 end
 function R.loaded(entry,definition)
  local ok,m=pcall(json.decode,entry.metadata)

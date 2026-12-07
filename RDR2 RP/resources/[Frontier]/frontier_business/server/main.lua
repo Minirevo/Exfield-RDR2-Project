@@ -567,9 +567,20 @@ local function payroll()
  if not next(players) and not next(payrollState) then return end
  local policyJoin=workplaceReady and ' LEFT JOIN fb_workplace_policies w ON w.rank_id=e.rank_id' or ''
  local policyColumn=workplaceReady and ',w.policy AS workplace_policy' or ''
- local rows=Snapshot('SELECT e.*,r.wage,r.rights,b.status AS company_status'..policyColumn..' FROM fb_employees e JOIN fb_ranks r ON r.id=e.rank_id JOIN fb_companies b ON b.id=e.company_id'..policyJoin)
+ local ids,seen={},{}
+ for _,p in pairs(players)do
+  local id=p.frontierCharacterId
+  if id and not seen[id] then seen[id]=true;ids[#ids+1]=id end
+ end
+ table.sort(ids)
  local roster,online={},{}
- for _,e in ipairs(rows)do roster[e.character_id]=e end
+ -- Fetch only online employees. Bound each query and keep deterministic cache keys.
+ for first=1,#ids,64 do
+  local args,marks={},{}
+  for i=first,math.min(first+63,#ids)do args[#args+1]=ids[i];marks[#marks+1]='?' end
+  local rows=Snapshot('SELECT e.*,r.wage,r.rights,b.status AS company_status'..policyColumn..' FROM fb_employees e JOIN fb_ranks r ON r.id=e.rank_id JOIN fb_companies b ON b.id=e.company_id'..policyJoin..' WHERE e.character_id IN ('..table.concat(marks,',')..')',args)
+  for _,e in ipairs(rows)do roster[e.character_id]=e end
+ end
  local t=now()
  for _,p in pairs(players)do
   local who=p.frontierCharacterId;online[who]=true

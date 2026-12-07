@@ -1,5 +1,5 @@
 local core = exports.frontier_core
-local pending = {}
+local pending, provisioning = {}, {}
 local cutoverReady = false
 local function read(method,sql,args)
     if not FrontierState then return Economy.Db(method,sql,args) end
@@ -42,7 +42,12 @@ end
 local function provision(characterId)
     local ready, issue = checkCutover()
     if not ready then return false, issue end
-    return Economy.Db('query', 'CALL frontier_economy_provision_v1(?)', { characterId })
+    if provisioning[characterId] then return false,'busy' end
+    provisioning[characterId]=true
+    local called,ok,result=pcall(Economy.Db,'query','CALL frontier_economy_provision_v1(?)',{characterId})
+    provisioning[characterId]=nil
+    if not called then return false,'database_error' end
+    return ok,result
 end
 
 function Economy.GetCharacterAccounts(playerSource)
@@ -54,11 +59,12 @@ function Economy.GetCharacterAccounts(playerSource)
     local ready, issue = checkCutover()
     if not ready then return false, issue end
 
-    local function readAccounts()
-        return read('query', [[
+    local function readAccounts(fresh)
+        local query = fresh and Economy.Db or read
+        return query('query', [[
             SELECT CAST(id AS CHAR) AS id, account_type, balance_minor, currency
             FROM frontier_economy_accounts
-            WHERE owner_type = 'character' AND owner_id = ? AND account_type IN ('cash', 'bank')
+            WHERE owner_type = 'character' AND owner_id = ? AND currency = 'USD' AND account_type IN ('cash', 'bank')
         ]], { characterId })
     end
 
@@ -66,7 +72,7 @@ function Economy.GetCharacterAccounts(playerSource)
     if ok and #rows < 2 then
         ok, rows = provision(characterId)
         if ok then
-            ok, rows = readAccounts()
+            ok, rows = readAccounts(true)
         end
     end
     if not ok then
@@ -86,6 +92,7 @@ function Economy.GetCharacterAccounts(playerSource)
         end
         accounts[row.account_type] = row
     end
+    if not accounts.cash or not accounts.bank then return false,'account_not_found' end
     return true, accounts
 end
 
@@ -139,7 +146,7 @@ MySQL.ready(function()
         for playerSource, entry in pairs(batch) do
             if pending[playerSource] == entry then
                 local done = not Economy.IsCurrentCharacter(playerSource, entry.characterId)
-                    or provision(entry.characterId)
+                    or Economy.GetCharacterAccounts(playerSource)
                 if done and pending[playerSource] == entry then
                     pending[playerSource] = nil
                 end

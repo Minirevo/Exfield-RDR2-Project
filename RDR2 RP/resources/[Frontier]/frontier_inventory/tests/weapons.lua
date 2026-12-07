@@ -23,3 +23,20 @@ local tool={materialId='steel',uses=0,maxUses=100,condition=0,quality=87}
 assert(M.maintenanceQuote(tool,'tool').gather_steel==1)
 assert(M.service(tool,'tool',1) and tool.uses==100 and tool.quality==87)
 print('Maintenance rules passed')
+
+-- Distinguish civilian, issued, and another officer's rounds in both sources.
+json={decode=function(v)
+ if v=='civilian' then return {} end
+ if v=='issued' then return {sheriff_department='strawberry',sheriff_officer='a'} end
+ if v=='other' then return {sheriff_department='strawberry',sheriff_officer='b'} end
+ error('bad metadata')
+end,encode=function(v) assert(v.sheriff_department=='strawberry' and v.sheriff_officer=='a');return 'issued' end}
+local law={sheriff_department='strawberry',sheriff_officer='a'}
+local quick={slots={[3]={item='ammo_repeater',quantity=8,metadata='civilian'},[4]={item='ammo_repeater',quantity=2,metadata='issued'}},slot_limit=4}
+local bag={slots={[1]={item='ammo_repeater',quantity=20,metadata='other'},[2]={item='ammo_repeater',quantity=5,metadata='issued'}},slot_limit=30}
+local from,amount=R.plan(quick,bag,'ammo_repeater',0,14,law);assert(from=='quick' and amount==2)
+assert(R.count(bag,'ammo_repeater',1,30,law)==5)
+assert(R.count(quick,'ammo_repeater',3,4,{})==8)
+assert(not R.ammoMatches(bag.slots[1],'ammo_repeater',law))
+assert(R.refundMetadata(law,'civilian')=='issued' and R.refundMetadata({},'civilian')=='civilian')
+print('Ammunition ownership rules passed')

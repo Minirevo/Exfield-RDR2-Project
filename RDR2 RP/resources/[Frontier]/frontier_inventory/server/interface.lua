@@ -1279,7 +1279,7 @@ local function activeRow(src,id,e,b,slot)
  local s=Inventory.WeaponSessions[src]
  local active=s and s.id==id and s.instance==row.instance
  return {kind='weapon',name=m.crafted and m.customName or Inventory.items[row.item].name,target=slot,item=row.item,serial=row.instance,
-  loaded=active and s.rounds or rounds,quick=WR.count(e,def.ammo,3,4),bag=WR.count(b,def.ammo,1,b.slot_limit),
+  loaded=active and s.rounds or rounds,quick=WR.count(e,def.ammo,3,4,m),bag=WR.count(b,def.ammo,1,b.slot_limit,m),
   equipped=active==true,condition=m.condition or 100}
 end
 -- Underworld uses the existing checked-out firearm session, never a client-provided weapon hash.
@@ -1392,7 +1392,7 @@ RegisterNetEvent(events..'weaponReload',function(token,request,version,remaining
   s.rounds=n
   if m.condition and m.condition<=0 then resetWeapon(src,'Weapon worn out; ammunition recovered.');return false,'unusable' end
   local def=WR.models[s.item]
-  local from,quantity=WR.plan(e,b,def.ammo,s.rounds,def.capacity)
+  local from,quantity=WR.plan(e,b,def.ammo,s.rounds,def.capacity,m)
   if not from then return false,'no_ammo' end
   pending={request=request,from=from,version=s.version,quantity=quantity}
   s.pending=pending
@@ -1411,7 +1411,7 @@ RegisterNetEvent(events..'weaponReload',function(token,request,version,remaining
    local row=boundWeapon(e,s);if not row then return false,'conflict' end
    local c,m=Inventory.Checkout(row,s);if not c or s.rounds>c.rounds then return false,'conflict' end
    local def=WR.models[s.item]
-   local from,quantity=WR.plan(e,b,def.ammo,s.rounds,def.capacity)
+   local from,quantity=WR.plan(e,b,def.ammo,s.rounds,def.capacity,m)
    -- If contents changed during the wait, require a fresh reload rather than bypass the delay.
    if from~=pending.from or quantity==0 then return false,'conflict' end
    quantity=math.min(quantity,pending.quantity)
@@ -1420,7 +1420,7 @@ RegisterNetEvent(events..'weaponReload',function(token,request,version,remaining
    local left=quantity
    for i=first,last do
     local stack=box.slots[i]
-    if stack and stack.item==def.ammo then
+    if WR.ammoMatches(stack,def.ammo,m) then
      local take=math.min(left,stack.quantity)
      if take>0 then local removed=Inventory.Take(box,i,take);if not removed then return false,'conflict' end;left=left-take end
      if left==0 then break end
@@ -2099,8 +2099,12 @@ trusted('SheriffInventory',function(resource,mode,src,dept,key,extra)
    end
    if not ok then return false,live end
    local stash='lawhold_'..d[1]..j.locker_id
-   local made,why=Inventory.Ensure(stash,'storage',live.slot_limit,live.weight_limit);if not made then return false,why end
-   local loaded,saved=Inventory.Load(stash);if not loaded then return false,saved end
+   local loaded,saved=Inventory.Load(stash)
+   if not loaded and saved=='not_found' then
+    loaded,saved=Inventory.Ensure(stash,'storage',live.slot_limit,live.weight_limit)
+    if loaded then loaded,saved=Inventory.Load(stash) end
+   end
+   if not loaded then return false,saved end
    for _,box in ipairs({live,saved})do for _,row in pairs(box.slots)do
     local meta=json.decode(row.metadata);if meta.checkout then return false,'Ammunition recovery pending' end
    end end

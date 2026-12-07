@@ -26,6 +26,8 @@ jobs:
           PY
           cd 'RDR2 RP/resources/[Frontier]/frontier_lib'
           lua5.4 tests/state.lua
+          cd ../frontier_inventory
+          lua5.4 tests/weapons.lua
           cd ../frontier_market
           lua5.4 tests/session_stock.lua
           cd ../frontier_medical
