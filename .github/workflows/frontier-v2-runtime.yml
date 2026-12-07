@@ -1,0 +1,60 @@
+name: Frontier V2 runtime candidate
+on:
+  push:
+    branches: [frontier-v2-runtime]
+  workflow_dispatch:
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4
+      - name: Syntax and targeted tests
+        run: |
+          python3 - <<'PY'
+          import subprocess,pathlib
+          base='22d2e4af0a60abc80958737abcde84db356b1cd1'
+          for n in subprocess.check_output(['git','diff','--name-only','-z',base,'HEAD']).decode().split('\0'):
+              if pathlib.Path(n).is_file():
+                  if n.endswith('.lua'): subprocess.check_call(['luac5.4','-p',n])
+                  if n.endswith('.js'): subprocess.check_call(['node','--check',n])
+          PY
+          cd 'RDR2 RP/resources/[Frontier]/frontier_lib'
+          lua5.4 tests/db_queue.lua
+          lua5.4 tests/state.lua
+          cd ../frontier_inventory
+          lua5.4 tests/layout_checkpoint.lua
+          lua5.4 tests/client.lua
+          node tests/layout.js
+          lua5.4 tests/commodity_v3.lua
+          lua5.4 tests/ammo_recovery.lua
+          cd ../frontier_market
+          lua5.4 tests/session_stock.lua
+          cd ../frontier_medical
+          lua5.4 tests/model.lua
+          lua5.4 tests/professional.lua
+          cd ../frontier_skills
+          lua5.4 tests/guide.lua
+      - name: Cumulative FTP overlay
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, shutil, hashlib
+          base='22d2e4af0a60abc80958737abcde84db356b1cd1'
+          prefix='RDR2 RP/resources/'
+          out=pathlib.Path('package')
+          out.mkdir()
+          for n in subprocess.check_output(['git','diff','--name-only','-z',base,'HEAD']).decode().split('\0'):
+              if n.startswith(prefix) and '/tests/' not in n and pathlib.Path(n).is_file():
+                  target=out/'resources'/n[len(prefix):]
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  shutil.copy2(n,target)
+          shutil.copy2('deployment/README_V2_RUNTIME.md',out/'README_FIRST.md')
+          (out/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD']).decode())
+          (out/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(out).as_posix()+'\n' for p in sorted(out.rglob('*')) if p.is_file()))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Frontier_V2_Runtime
+          path: package/
