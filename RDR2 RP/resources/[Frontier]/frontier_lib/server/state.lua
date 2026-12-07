@@ -6,7 +6,7 @@ FrontierState={}
 local F=FrontierState
 local versions,cache={},{}
 local count=0
-local metrics={queries=0,ms=0,maxMs=0,readHits=0,idleHits=0,writes=0,errors=0,queueMs=0,maxQueueMs=0}
+local metrics={queries=0,ms=0,maxMs=0,readHits=0,idleHits=0,writes=0,errors=0,queueMs=0,maxQueueMs=0,deferred=0}
 local background=setmetatable({},{__mode='k'})
 local inFlight=0
 local function clone(x)
@@ -100,7 +100,10 @@ for _,method in ipairs({'query','single','scalar','update','insert','transaction
    local start=GetGameTimer();local slot
    if type(GetResourceState)=='function' and GetResourceState('frontier_lib')=='started' then
     slot=exports.frontier_lib:AcquireDbSlot(background[coroutine.running()]==true)
-    if not slot then error('Frontier database admission queue unavailable',0)end
+    if not slot then
+     if background[coroutine.running()]==true then metrics.deferred=metrics.deferred+1;error('frontier_db_background_deferred',0)end
+     error('Frontier database admission queue unavailable',0)
+    end
    end
    local queued=math.max(0,GetGameTimer()-start)
    metrics.queueMs=metrics.queueMs+queued;metrics.maxQueueMs=math.max(metrics.maxQueueMs,queued)
@@ -132,7 +135,10 @@ local function lookup(mode,method,sql,args,ttl)
  if mode=='scan' or mode=='maintenance' then background[thread]=true end
  local ok,value=pcall(MySQL[method].await,sql,args or {})
  background[thread]=prior
- if not ok then error(value,0)end
+ if not ok then
+  if value=='frontier_db_background_deferred' and (mode=='scan' or mode=='maintenance') then return mode=='scan' and {} or 0 end
+  error(value,0)
+ end
  local empty=method=='query' and type(value)=='table' and next(value)==nil
  local zero=method=='update' and tonumber(value)==0
  if before==stamp(deps) and ((mode=='optional') or (mode=='memo' and value~=nil and not empty) or (mode=='snapshot' and type(value)=='table') or (mode=='scan' and empty) or (mode=='maintenance' and zero))then
@@ -155,6 +161,6 @@ function F.uuid()
  return ('%08x-%04x-4%03x-%04x-%012x'):format(math.random(0,0xffffffff),math.random(0,0xffff),math.random(0,0xfff),math.random(0x8000,0xbfff),math.random(0,0xffffffffffff))
 end
 AddEventHandler('frontier:state:report',function(reset)
- print(('[frontierdb] %-24s SQL=%d ms=%d max=%d cache=%d idle-skips=%d writes=%d errors=%d queueMs=%d maxQueue=%d inFlight=%d'):format(resource,metrics.queries,metrics.ms,metrics.maxMs,metrics.readHits,metrics.idleHits,metrics.writes,metrics.errors,metrics.queueMs,metrics.maxQueueMs,inFlight))
+ print(('[frontierdb] %-24s SQL=%d ms=%d max=%d cache=%d idle-skips=%d writes=%d errors=%d queueMs=%d maxQueue=%d inFlight=%d deferred=%d'):format(resource,metrics.queries,metrics.ms,metrics.maxMs,metrics.readHits,metrics.idleHits,metrics.writes,metrics.errors,metrics.queueMs,metrics.maxQueueMs,inFlight,metrics.deferred))
  if reset then for k in pairs(metrics)do metrics[k]=0 end end
 end)

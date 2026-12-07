@@ -253,11 +253,12 @@ function Inventory.FlushLayout(id)
   layouts[id]=nil
   return true
  end
- if why=='conflict' then
-  -- Another durable writer changed the bag. Only the arrangement is lost;
+ if why~='database_error' and why~='busy' then
+  -- Another durable writer changed the bag or the layout was rejected. Only the arrangement is lost;
   -- never overwrite the new assets or attempt to replay a stale layout.
   layouts[id]=nil;committedLayout[id]=nil
-  Inventory.Log('WARN','Satchel layout changed concurrently; reload required')
+  Inventory.Log('WARN','Satchel layout changed concurrently or was rejected; reload required')
+  return false,'conflict'
  end
  return false,why
 end
@@ -275,13 +276,14 @@ function Inventory.LayoutMatches(id,revision,token)
  local e=layouts[id];local c=committedLayout[id]
  if e then return revision==e.current.revision and token==e.current.layoutVersion end
  if c and revision==c.revision then return token==c.token end
- return true
+ return token==nil
 end
 function Inventory.Arrange(id,action,d,guard)
  local e=layouts[id]
  if e and (e.flushing or e.attempted) then return false,'busy' end
  local loaded,box=Inventory.LoadLayout(id)
  if not loaded then return false,box end
+ if layouts[id]~=e then return false,'conflict' end
  if guard and not guard() then return false,'character' end
  if box.kind~='player' or box.revision~=d.revision or not Inventory.LayoutMatches(id,d.revision,d.layoutVersion) then return false,'conflict' end
  local before=copy(box)

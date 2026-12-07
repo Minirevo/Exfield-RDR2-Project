@@ -27,6 +27,10 @@ function FrontierDbQueue.new(limit,backgroundLimit,maxQueued)
   q[#q+1]={owner=owner,background=background,resolve=resolve}
   self:pump()
  end
+ function s:tryBackground(owner)
+  if self.count>=self.limit or self.bgCount>=self.backgroundLimit or #self.foreground>0 then return false end
+  local id;self:submit(owner,true,function(v)id=v end);return id or false
+ end
  function s:release(owner,id)
   local r=self.active[id]
   if not r or r.owner~=owner then return false end

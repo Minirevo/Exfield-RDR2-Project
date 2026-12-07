@@ -64,9 +64,15 @@ local function financeTick(force)
  local scan=force and Q or FrontierState.scan
  local update=force and U or FrontierState.maintenance
  for _,j in ipairs(scan("SELECT id FROM fs_payments WHERE state='pending' ORDER BY created LIMIT 40"))do settle(j.id)end
+ if force or #(FrontierState.scan([[SELECT o.id FROM fs_supply_orders o JOIN fs_payments p ON p.id=CONCAT('supply:',o.id) WHERE o.state='pending' AND p.state IN ('paid','failed') LIMIT 1]],nil,60))>0 then
  update([[UPDATE fs_supply_orders o JOIN fs_payments p ON p.id=CONCAT('supply:',o.id) SET o.state=IF(p.state='paid','paid','declined') WHERE o.state='pending' AND p.state IN ('paid','failed')]])
+ end
+ if force or #(FrontierState.scan([[SELECT f.id FROM fs_fines f JOIN fs_payments p ON p.id=f.payment_id WHERE f.status='paying' AND p.state IN ('paid','failed') LIMIT 1]],nil,60))>0 then
  update([[UPDATE fs_fines f JOIN fs_payments p ON p.id=f.payment_id SET f.status=IF(p.state='paid','paid','pending'),f.paid_at=IF(p.state='paid',UNIX_TIMESTAMP(),NULL) WHERE f.status='paying' AND p.state IN ('paid','failed')]])
+ end
+ if force or #(FrontierState.scan([[SELECT e.id FROM fs_evidence e JOIN frontier_inventory_receipts r ON r.request_key=CONCAT('lawev:',e.id) AND r.actor='resource:frontier_sheriff' AND r.completed=TRUE WHERE e.state='pending' LIMIT 1]],nil,60))>0 then
  update([[UPDATE fs_evidence e JOIN frontier_inventory_receipts r ON r.request_key=CONCAT('lawev:',e.id) AND r.actor='resource:frontier_sheriff' AND r.completed=TRUE SET e.state='held' WHERE e.state='pending']])
+ end
 end
 local function funds(dept)
  local ok,b=eco:GetAccountBalance(accounts[dept]);return ok and tonumber(b.balance_minor) or 0
