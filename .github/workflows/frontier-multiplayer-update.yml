@@ -59,6 +59,11 @@ jobs:
                   if name.endswith('.lua'): subprocess.check_call(['luac5.4','-p',name])
                   if name.endswith('.js'): subprocess.check_call(['node','--check',name])
           PY
+      - name: Inventory layout and late response tests
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]/frontier_inventory'
+          node tests/layout.js
+          lua5.4 tests/client.lua
       - name: Medical and skill regression tests
         run: |
           cd 'RDR2 RP/resources/[Frontier]/frontier_medical'
