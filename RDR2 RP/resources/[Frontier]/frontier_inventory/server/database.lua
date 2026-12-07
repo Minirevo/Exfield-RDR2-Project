@@ -224,40 +224,72 @@ local function commitRaw(key, actor, fingerprint, routine, ...)
     return true, key, replayed
 end
 
--- Same-satchel layout changes are server-authoritative, but do not change
--- ownership, quantities or metadata totals. Persist the final arrangement
--- using the existing revision-checked atomic routine. Never defer a grant,
--- consumption, drop, equipment transfer or any cross-container mutation.
-local layouts,committedLayout={},{}
+-- Character-owned satchel and firearm state. Ordinary gameplay reads the
+-- live snapshots; weapon mutations and layout edits accumulate in one group.
+-- The old SQL procedures remain the checkpoint boundary and durable asset
+-- transfers flush pending edits before loading their canonical revisions.
+local groups,committedLayout,warm,flushRequested={},{},{},{}
 local function copy(t)
  if type(t)~='table'then return t end
  local r={};for k,v in pairs(t)do r[k]=copy(v)end;return r
+end
+local function character(id)
+ return type(id)=='string' and id:match('^[pe]_(.+)$') or nil
 end
 local function decorate(box)
  local c=committedLayout[box.id]
  if c and c.revision==box.revision then box.layoutVersion=c.token end
  return box
 end
+local function readStamp()
+ return FrontierState and FrontierState.version and FrontierState.version('SELECT * FROM frontier_inventory_containers JOIN frontier_inventory_slots') or nil
+end
+local function remember(box)
+ if character(box.id) then
+  warm[box.id]={box=copy(box),original=copy(originals[box]),stamp=readStamp(),at=os.time()}
+ end
+end
+local function readWarm(id)
+ local c=warm[id]
+ if c and c.stamp==readStamp() and os.time()-c.at<300 then
+  local box=copy(c.box);originals[box]=copy(c.original);return true,decorate(box)
+ end
+ local ok,box=loadRaw(id)
+ if ok then remember(box);decorate(box) end
+ return ok,box
+end
+local function discard(who,g)
+ groups[who]=nil;flushRequested[who]=nil
+ for id in pairs(g.entries)do warm[id]=nil;committedLayout[id]=nil end
+end
 function Inventory.FlushLayout(id)
- local e=layouts[id]
- if not e then return true end
- if e.flushing then return false,'busy' end
- e.flushing=true;e.attempted=true
- e.base.slots=copy(e.current.slots)
- local ran,ok,why,replay=pcall(commitRaw,e.key,'player:'..id:sub(3),e.fingerprint,
-  'CALL frontier_inventory_commit_v1(?,?,?,?)',e.base)
- e.flushing=false
- if not ran then Inventory.Log('ERROR','Layout checkpoint raised');return false,'database_error' end
+ local who=character(id);local g=who and groups[who]
+ if not g then return true end
+ if g.flushing then return false,'busy' end
+ g.flushing=true;g.attempted=true
+ local boxes={}
+ for _,e in pairs(g.entries)do
+  e.base.slots=copy(e.current.slots);boxes[#boxes+1]=e.base
+ end
+ local ran,ok,why=pcall(commitRaw,g.key,'player:'..who,g.key,
+  'CALL frontier_inventory_commit_v1(?,?,?,?)',table.unpack(boxes))
+ g.flushing=false
+ if not ran then Inventory.Log('ERROR','Character checkpoint raised');return false,'database_error' end
  if ok then
-  committedLayout[id]={revision=e.current.revision,token=e.current.layoutVersion}
-  layouts[id]=nil
+  for bid,e in pairs(g.entries)do
+   committedLayout[bid]={revision=e.current.revision,token=e.current.layoutVersion}
+   local box=copy(e.current);local slots=copy(box.slots)
+   originals[box]={revision=box.revision,slots=slots}
+   remember(box)
+  end
+  groups[who]=nil;flushRequested[who]=nil
   return true
  end
  if why~='database_error' and why~='busy' then
-  -- Another durable writer changed the bag or the layout was rejected. Only the arrangement is lost;
-  -- never overwrite the new assets or attempt to replay a stale layout.
-  layouts[id]=nil;committedLayout[id]=nil
-  Inventory.Log('WARN','Satchel layout changed concurrently or was rejected; reload required')
+  -- In testing, discard unsaved progress rather than overwriting a durable
+  -- change made by another system. Both ammunition containers roll back together.
+  discard(who,g)
+  Inventory.Log('WARN','Character checkpoint conflicted; unsaved session changes discarded')
   return false,'conflict'
  end
  return false,why
@@ -265,29 +297,58 @@ end
 function Inventory.Load(id)
  local ok,why=Inventory.FlushLayout(id);if not ok then return false,why end
  local loaded,box=loadRaw(id);if not loaded then return false,box end
- return true,decorate(box)
+ remember(box);return true,decorate(box)
 end
 function Inventory.LoadLayout(id)
- local e=layouts[id]
+ local who=character(id);local g=who and groups[who];local e=g and g.entries[id]
  if e then return true,copy(e.current) end
- return Inventory.Load(id)
+ return readWarm(id)
 end
 function Inventory.LayoutMatches(id,revision,token)
- local e=layouts[id];local c=committedLayout[id]
+ local who=character(id);local g=who and groups[who];local e=g and g.entries[id];local c=committedLayout[id]
  if e then return revision==e.current.revision and token==e.current.layoutVersion end
  if c and revision==c.revision then return token==c.token end
  return token==nil
 end
+-- Called exclusively by server-side code after gameplay validation. Inputs
+-- must be private containers for the same character; never accept client boxes.
+function Inventory.StagePersonal(who,...)
+ local g=groups[who];if g and (g.flushing or g.attempted) then return false,'busy' end
+ local boxes={...};if #boxes<1 or #boxes>2 then return false,'invalid_request' end
+ local prepared,seen={},{}
+ for _,box in ipairs(boxes)do
+  if character(box.id)~=who or seen[box.id] then return false,'invalid_request' end
+  seen[box.id]=true
+  if not Inventory.LayoutMatches(box.id,box.revision,box.layoutVersion) then return false,'conflict' end
+  local e=g and g.entries[box.id]
+  if not e then
+   local original=originals[box]
+   if not original or original.revision~=box.revision then return false,'conflict' end
+   local before=copy(box);before.slots=copy(original.slots);before.layoutVersion=nil
+   originals[before]=copy(original)
+   e={base=before,count=0}
+  end
+  prepared[#prepared+1]={entry=e,box=box}
+ end
+ if not g then
+  local op=Inventory.Uuid();if not op then return false,'database_error' end
+  g={key='session:'..op,entries={},created=os.time()};groups[who]=g
+ end
+ for _,p in ipairs(prepared)do
+  local e,box=p.entry,p.box
+  e.count=e.count+1;box.revision=e.base.revision+1;box.layoutVersion=g.key..':'..e.count
+  e.current=copy(box);g.entries[box.id]=e
+ end
+ return true
+end
 function Inventory.Arrange(id,action,d,guard)
- local e=layouts[id]
- if e and (e.flushing or e.attempted) then return false,'busy' end
- local loaded,box=Inventory.LoadLayout(id)
- if not loaded then return false,box end
- if layouts[id]~=e then return false,'conflict' end
+ local who=character(id);local g=who and groups[who]
+ if g and (g.flushing or g.attempted)then return false,'busy' end
+ local loaded,box=Inventory.LoadLayout(id);if not loaded then return false,box end
+ if groups[who]~=g then return false,'conflict' end
  if guard and not guard() then return false,'character' end
  if box.kind~='player' or box.revision~=d.revision or not Inventory.LayoutMatches(id,d.revision,d.layoutVersion) then return false,'conflict' end
- local before=copy(box)
- local ok,why
+ local before=copy(box);local ok,why
  if action=='sort' then
   local ordered=Inventory.Present(box).slots
   table.sort(ordered,function(a,b)return a.item==b.item and a.slot<b.slot or a.item<b.item end)
@@ -297,7 +358,6 @@ function Inventory.Arrange(id,action,d,guard)
   ok,why=Inventory.Move(box,d.slot,d.target,d.quantity,action=='split')
  end
  if not ok then return false,why end
- -- Re-check conservation including unique instances and exact metadata.
  local function total(b)
   local sums={}
   for _,s in pairs(b.slots)do
@@ -309,55 +369,56 @@ function Inventory.Arrange(id,action,d,guard)
  local a,z=total(before),total(box)
  for k,n in pairs(a)do if z[k]~=n then return false,'invalid_request' end end
  for k,n in pairs(z)do if a[k]~=n then return false,'invalid_request' end end
- if not e then
-  local op=Inventory.Uuid();if not op then return false,'database_error' end
-  -- Preserve the exact original SQL snapshot; no DB revision bump per move.
-  before.layoutVersion=nil
-  originals[before]=originals[box]
-  if not originals[before] then return false,'conflict' end
-  e={base=before,key='layout:'..op,fingerprint='layout:'..op,created=os.time(),count=0}
-  layouts[id]=e
- end
- e.count=e.count+1
- box.revision=e.base.revision+1
- box.layoutVersion=e.key..':'..e.count
- e.current=box
+ local saved,issue=Inventory.StagePersonal(who,box)
+ if not saved then return false,issue end
  return true,Inventory.Present(box,true)
 end
 local function commitContainers(key,actor,fingerprint,routine,...)
- for _,c in ipairs({...})do
-  if layouts[c.id] then
+ local boxes={...}
+ for _,c in ipairs(boxes)do
+  local who=character(c.id)
+  if who and groups[who] then
    local ok,why=Inventory.FlushLayout(c.id);if not ok then return false,why end
-   -- The caller loaded the old canonical revision before a layout edit.
-   -- Reject and let the existing retry path load the new slot positions.
    return false,'conflict'
   end
  end
- return commitRaw(key,actor,fingerprint,routine,...)
+ local ok,why,replayed=commitRaw(key,actor,fingerprint,routine,...)
+ for _,c in ipairs(boxes)do
+  if character(c.id) then
+   warm[c.id]=nil;committedLayout[c.id]=nil
+   if ok and not replayed then
+    local nextBox=copy(c);nextBox.revision=c.revision+1;nextBox.layoutVersion=nil
+    originals[nextBox]={revision=nextBox.revision,slots=copy(nextBox.slots)}
+    remember(nextBox)
+   end
+  end
+ end
+ return ok,why,replayed
 end
-local flushRequested={}
 AddEventHandler('frontier:playerUnloaded',function(p)
- if type(p)=='table' and type(p.frontierCharacterId)=='string' then flushRequested['p_'..p.frontierCharacterId]=true end
+ if type(p)=='table' and type(p.frontierCharacterId)=='string' then
+  flushRequested[p.frontierCharacterId]=true
+ end
 end)
 AddEventHandler('frontier:state:flush',function()
- for id in pairs(layouts)do flushRequested[id]=true end
+ for who in pairs(groups)do flushRequested[who]=true end
 end)
 CreateThread(function()
  while true do
   Wait(5000)
-  for id,e in pairs(layouts)do
-   if flushRequested[id] or os.time()-e.created>=(InventoryConfig.LayoutCheckpointSeconds or 300) then
-    local ok,why=Inventory.FlushLayout(id)
-    if ok or why=='conflict' then flushRequested[id]=nil end
+  for who,g in pairs(groups)do
+   if flushRequested[who] or os.time()-g.created>=(InventoryConfig.LayoutCheckpointSeconds or 300) then
+    Inventory.FlushLayout('p_'..who)
    end
   end
-  for id in pairs(flushRequested)do if not layouts[id]then flushRequested[id]=nil end end
+  for who in pairs(flushRequested)do if not groups[who]then flushRequested[who]=nil end end
+  for id,c in pairs(warm)do if os.time()-c.at>=300 then warm[id]=nil end end
  end
 end)
 RegisterCommand('frontierlayoutstatus',function(src)
  if src~=0 then return end
- local n=0;for id,e in pairs(layouts)do n=n+1;print(('[frontier_inventory] pending layout %s edits=%d attempted=%s'):format(id,e.count,tostring(e.attempted)))end
- print(('[frontier_inventory] %d pending satchel checkpoints'):format(n))
+ local n=0;for who,g in pairs(groups)do n=n+1;print(('[frontier_inventory] pending character %s attempted=%s'):format(who,tostring(g.attempted)))end
+ print(('[frontier_inventory] %d pending character checkpoints'):format(n))
 end,false)
 -- Existing callers retain the original two-container routine.
 function Inventory.Commit(key,actor,fingerprint,...)

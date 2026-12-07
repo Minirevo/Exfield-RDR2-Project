@@ -89,7 +89,7 @@ local function snapshot(source, id, storageId, includeHeader)
     local loaded,belt=Inventory.Belt(source,id)
     if not loaded then return false,belt end
     local state = { characterId=id, player = Inventory.Present(player, true), belt=Inventory.Present(belt,true) }
-    local got,equipment=Inventory.Equipment(source,id)
+    local got,equipment=Inventory.Equipment(source,id,not storageId)
     if not got then return false,equipment end
     state.equipment=Inventory.Present(equipment,true)
     state.equipment.ammoCapacity=Config.QuickAmmoCapacity or 30
@@ -1214,7 +1214,7 @@ selectTool=function(src,side,slot,rev,beltRev)
   if selectedBelt[src] and selectedBelt[src].instance==duty.instance then clearEquipped(src);return true end
   selectedBelt[src]={id=id,instance=duty.instance,employment=true};TriggerClientEvent(events..'equipped',src,duty);return true
  end
- local ok,bag=Inventory.Player(src,id);if not ok then return false,bag end
+ local ok,bag=Inventory.Player(src,id,true);if not ok then return false,bag end
  local loaded,belt=Inventory.Belt(src,id);if not loaded then return false,belt end
  if (rev~=nil and bag.revision~=rev) or (beltRev~=nil and belt.revision~=beltRev) then return false,'conflict' end
  local e=(side=='belt' and belt or bag).slots[slot]
@@ -1260,8 +1260,8 @@ local gunLast,gunReleaseLast,gunCommitLast,gunReportLast,gunReportWrites={},{},{
 local function gunNotice(src,code) TriggerClientEvent(events..'notice',src,message(code)) end
 local function weaponState(src)
  local id=Inventory.Session(src);if not id then return nil,'character' end
- local ok,e=Inventory.Equipment(src,id);if not ok then return nil,e end
- local loaded,b=Inventory.Player(src,id);if not loaded then return nil,b end
+ local ok,e=Inventory.Equipment(src,id,true);if not ok then return nil,e end
+ local loaded,b=Inventory.Player(src,id,true);if not loaded then return nil,b end
  if Inventory.Session(src)~=id then return nil,'character' end
  return id,e,b
 end
@@ -1277,7 +1277,7 @@ local function boundWeapon(e,s)
 end
 local function weaponCommit(src,id,generation,key,fp,...)
  if Inventory.Session(src)~=id or Inventory.Generation(src)~=generation then return false,'character' end
- return Inventory.Commit(key,'player:'..id,fp,...)
+ return Inventory.StagePersonal(id,...)
 end
 local function recoveryLease(src,token)
  return Inventory.RecoveryLease(src,core:GetPlayerCharacterId(src),Inventory.generations[src],token)
@@ -1373,12 +1373,12 @@ RegisterNetEvent(events..'weaponReport',function(token,version,remaining)
  gunReportLast[src]=now
  local n=WR.remaining(s.rounds,remaining)
  if n==nil or n==s.rounds then return end
- -- Persist decreasing observations; heartbeat retries a busy/failed write.
+ -- Apply decreasing observations in memory; checkpoint saves the final count.
  admit(src,gunReportWrites,function()
   if lease(src,token)~=s or s.pending or s.releasing or version~=s.version then return false,'conflict' end
   local id,e=weaponState(src);if not id then return false,e end
-  local row=boundWeapon(e,s);if not row then return false,'conflict' end
-  local c,m=Inventory.Checkout(row,s);if not c or n>c.rounds then return false,'conflict' end
+  local row=boundWeapon(e,s);if not row then resetWeapon(src,'Weapon state changed. Reopen wheel.');return false,'conflict' end
+  local c,m=Inventory.Checkout(row,s);if not c or n>c.rounds then resetWeapon(src,'Weapon state changed. Reopen wheel.');return false,'conflict' end
   if n==c.rounds then s.rounds=n;return true end
   recordShots(m,c.rounds-n);c.rounds=n;row.metadata=json.encode(m)
   local key=Inventory.Uuid();if not key then return false,'database_error' end
@@ -1403,7 +1403,7 @@ RegisterNetEvent(events..'weaponReload',function(token,request,version,remaining
   local id,e,b=weaponState(src);if not id then return false,e end
   local row=boundWeapon(e,s);if not row then return false,'conflict' end
   local c,m=Inventory.Checkout(row,s);if not c or n>c.rounds then return false,'conflict' end
-  -- Save the latest count before beginning a cancellable retrieval.
+  -- Apply the latest count in memory before beginning a cancellable retrieval.
   if n<c.rounds then
    recordShots(m,c.rounds-n);c.rounds=n;row.metadata=json.encode(m)
    local key=Inventory.Uuid();if not key then return false,'database_error' end
@@ -1470,7 +1470,7 @@ RegisterNetEvent(events..'weaponCancelReload',function(token,request)
  local src=source;local s=lease(src,token)
  if not s or not s.pending or s.pending.request~=request then return end
  s.pending.cancelled=true
- -- A database commit may be in flight; only clear a waiting (not executing) job.
+ -- Only clear a waiting (not executing) job.
  if not inFlight[src] then s.pending=nil;reloadReply(src,s,request,false,0,'cancelled') end
 end)
 RegisterNetEvent(events..'weaponRelease',function(token,version,remaining)
@@ -1487,9 +1487,7 @@ RegisterNetEvent(events..'weaponRelease',function(token,version,remaining)
   if not row then resetWeapon(src,'Weapon no longer available.');return false,'conflict' end
   local c,m=Inventory.Checkout(row,s)
   if not c then
-   local checked,replay=Inventory.Replay(token..':release','player:'..id,'weaponRelease:'..s.instance..':'..tostring(remaining))
-   if checked and replay then Inventory.WeaponSessions[src]=nil;return true end
-   s.releasing=false;return false,'conflict'
+   resetWeapon(src,'Weapon state changed. Reopen wheel.');return true
   end
   -- Stale version can occur if a reload completed during cancellation. Never credit the unseen new rounds.
   local n=WR.remaining(s.rounds,remaining)
@@ -1521,7 +1519,7 @@ RegisterNetEvent(events..'wheelOpen',function(sequence)
   wheelViews[src]=nil
   local id,why=Inventory.Session(src);if not id then return false,why end
   local loaded,belt=Inventory.Belt(src,id);if not loaded then return false,belt end
-  local got,bag=Inventory.Player(src,id);if not got then return false,bag end
+  local got,bag=Inventory.Player(src,id,true);if not got then return false,bag end
   if Inventory.Session(src)~=id then return false,'character' end
   local token=Inventory.Uuid();if not token then return false,'database_error' end
   local slots={}
@@ -1560,7 +1558,7 @@ RegisterNetEvent(events..'wheelOpen',function(sequence)
     end
    end
   end
-  local has,e=Inventory.Equipment(src,id);if not has then return false,e end
+  local has,e=Inventory.Equipment(src,id,true);if not has then return false,e end
   if Inventory.Session(src)~=id then return false,'character' end
   local weapons={}
   for i=1,2 do local row=e.slots[i];if row and WR.models[row.item] then weapons[i]=row.instance end end

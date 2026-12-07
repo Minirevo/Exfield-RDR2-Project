@@ -89,9 +89,9 @@ function Inventory.Belt(source,id)
     if Inventory.Session(source)~=id then return false,'character' end
     return true,box
 end
-function Inventory.Equipment(source,id)
+function Inventory.Equipment(source,id,live)
     local owner='e_'..id
-    local ok,box=Inventory.Load(owner)
+    local ok,box=(live and Inventory.LoadLayout or Inventory.Load)(owner)
     if not ok and box=='not_found' then
         ok,box=Inventory.Ensure(owner,'storage',4,10000)
         if ok then ok,box=Inventory.Load(owner) end
