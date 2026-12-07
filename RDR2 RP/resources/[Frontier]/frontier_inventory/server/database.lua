@@ -19,8 +19,8 @@ function Inventory.Db(method, statement, args)
     local ok, value = pcall(MySQL[method].await, statement, args)
     local elapsed=math.max(0,GetGameTimer()-started)
     if elapsed>=500 then
-        local operation=statement:match('^%s*[Cc][Aa][Ll][Ll]%s+([%w_]+)') or statement:match('^%s*(%a+)') or method
-        print(('[frontier_inventory] db-await %s %dms (includes driver/network/SQL)'):format(operation,elapsed))
+        local operation=type(statement)=='string' and (statement:match('^%s*[Cc][Aa][Ll][Ll]%s+([%w_]+)') or statement:match('^%s*(%a+)')) or method
+        print(('[frontier_inventory] db-await %s %dms (includes driver/network/SQL)'):format(operation or method,elapsed))
     end
     if not ok then
         Inventory.Log('ERROR', 'Inventory database operation failed', { method = method, issue = tostring(value):sub(1,300) })

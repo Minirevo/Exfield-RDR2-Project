@@ -28,6 +28,7 @@ jobs:
           lua5.4 tests/state.lua
           cd ../frontier_inventory
           lua5.4 tests/weapons.lua
+          lua5.4 tests/login_recovery.lua
           cd ../frontier_market
           lua5.4 tests/session_stock.lua
           cd ../frontier_medical
