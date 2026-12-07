@@ -1238,8 +1238,10 @@ local gunLast,gunReleaseLast,gunCommitLast,gunReportLast,gunReportWrites={},{},{
 local function gunNotice(src,code) TriggerClientEvent(events..'notice',src,message(code)) end
 local function weaponState(src)
  local id=Inventory.Session(src);if not id then return nil,'character' end
- local ok,e=Inventory.Equipment(src,id);if not ok then return nil,e end
- local loaded,b=Inventory.Player(src,id);if not loaded then return nil,b end
+ local ok,all=Inventory.LoadPrivateMany({'e_'..id,'p_'..id});if not ok then return nil,all end
+ local e,b=all['e_'..id],all['p_'..id]
+ if not e then local loaded;loaded,e=Inventory.Equipment(src,id);if not loaded then return nil,e end end
+ if not b then local loaded;loaded,b=Inventory.Player(src,id);if not loaded then return nil,b end end
  if Inventory.Session(src)~=id then return nil,'character' end
  return id,e,b
 end
@@ -2091,20 +2093,25 @@ trusted('SheriffInventory',function(resource,mode,src,dept,key,extra)
   local verified,replay=Inventory.Replay(key,actor,fp);if not verified then return false,replay end;if replay then return true,key end
   local changes={}
   local definitions={{'p_','player',Config.Slots,Config.WeightGrams},{'e_','storage',4,10000},{'b_','storage',Config.BeltSlots,Config.BeltWeightGrams},{'r_','storage',200,100000000}}
+  local ids={}
+  for _,d in ipairs(definitions)do
+   ids[#ids+1]=d[1]..character;ids[#ids+1]='lawhold_'..d[1]..j.locker_id
+  end
+  local found,all=Inventory.LoadPrivateMany(ids);if not found then return false,all end
   for _,d in ipairs(definitions)do
    local id=d[1]..character
-   local ok,live=Inventory.Load(id)
-   if not ok and live=='not_found' then
-    ok,live=Inventory.Ensure(id,d[2],d[3],d[4]);if ok then ok,live=Inventory.Load(id) end
+   local live=all[id]
+   if not live then
+    local ok;ok,live=Inventory.Ensure(id,d[2],d[3],d[4]);if ok then ok,live=Inventory.Load(id) end
+    if not ok then return false,live end
    end
-   if not ok then return false,live end
    local stash='lawhold_'..d[1]..j.locker_id
-   local loaded,saved=Inventory.Load(stash)
-   if not loaded and saved=='not_found' then
-    loaded,saved=Inventory.Ensure(stash,'storage',live.slot_limit,live.weight_limit)
+   local saved=all[stash]
+   if not saved then
+    local loaded;loaded,saved=Inventory.Ensure(stash,'storage',live.slot_limit,live.weight_limit)
     if loaded then loaded,saved=Inventory.Load(stash) end
+    if not loaded then return false,saved end
    end
-   if not loaded then return false,saved end
    for _,box in ipairs({live,saved})do for _,row in pairs(box.slots)do
     local meta=json.decode(row.metadata);if meta.checkout then return false,'Ammunition recovery pending' end
    end end

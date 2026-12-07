@@ -35,9 +35,12 @@ function Inventory.PendingAmmo(id)
 end
 local function boxes(id)
  local c=InventoryConfig
- local ok,e=load(id,'e_','storage',4,10000);if not ok then return nil,e end
- local got,b=load(id,'p_','player',c.Slots,c.WeightGrams);if not got then return nil,b end
- local found,p=Inventory.PendingAmmo(id);if not found then return nil,p end
+ local ok,all=Inventory.LoadPrivateMany({'e_'..id,'p_'..id,'r_'..id})
+ if not ok then return nil,all end
+ local e,b,p=all['e_'..id],all['p_'..id],all['r_'..id]
+ if not e then local found;found,e=load(id,'e_','storage',4,10000);if not found then return nil,e end end
+ if not b then local found;found,b=load(id,'p_','player',c.Slots,c.WeightGrams);if not found then return nil,b end end
+ if not p then local found;found,p=Inventory.PendingAmmo(id);if not found then return nil,p end end
  return e,b,p
 end
 function Inventory.Checkout(row,s)
@@ -112,11 +115,14 @@ function Inventory.RecoverAmmo(id,pendingOnly)
    if quantity>0 then
     local metadata=R.refundMetadata(m,Inventory.items[def.ammo].metadata)
     to,slot,n=destination(e,b,p,def.ammo,quantity,true,metadata)
-    if not to then return false,'slots' end
-    local placed,issue=put(to,def.ammo,slot,n,metadata);if not placed then return false,issue end
-    quantity=quantity-n
+    if to then
+     local placed,issue=put(to,def.ammo,slot,n,metadata);if not placed then return false,issue end
+     quantity=quantity-n
+    end
    end
-   if quantity>0 then m.checkout.rounds=quantity;m.loaded=0 else m.checkout=nil;m.loaded=0 end
+   -- Keep any unrefundable remainder durably loaded in the same weapon.
+   -- Never leave a full inventory locked behind an orphan checkout.
+   m.checkout=nil;m.loaded=quantity
    row.metadata=json.encode(m)
    local ok,issue=commit(id,from,to,'sessionAmmoRefund')
    if not ok and issue~='conflict' then return false,issue end

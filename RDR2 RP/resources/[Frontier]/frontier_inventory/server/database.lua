@@ -15,7 +15,13 @@ function Inventory.Log(level, message, context)
 end
 
 function Inventory.Db(method, statement, args)
+    local started=GetGameTimer()
     local ok, value = pcall(MySQL[method].await, statement, args)
+    local elapsed=math.max(0,GetGameTimer()-started)
+    if elapsed>=500 then
+        local operation=statement:match('^%s*[Cc][Aa][Ll][Ll]%s+([%w_]+)') or statement:match('^%s*(%a+)') or method
+        print(('[frontier_inventory] db-await %s %dms (includes driver/network/SQL)'):format(operation,elapsed))
+    end
     if not ok then
         Inventory.Log('ERROR', 'Inventory database operation failed', { method = method, issue = tostring(value):sub(1,300) })
         return false, 'database_error'
@@ -48,6 +54,32 @@ local function loadRows(id,sql,args)
  end
  return Inventory.Db('query',sql,args)
 end
+local function decodeRegular(id,rows)
+    local container = rows[1]
+    if not container then return false, 'not_found' end
+    container.commercial=id:sub(1,5)=='lg_w_' or id:sub(1,5)=='lg_f_' or id:sub(1,5)=='prod_' or id:sub(1,6)=='trade_'
+    if id:sub(1,11)=='s_business_' then
+        local ok,owner=Inventory.Db('scalar',"SELECT owner_type FROM fb_fixtures WHERE id=?",{id:sub(12)})
+        if not ok then return false,owner end
+        container.commercial=owner=='company'
+    end
+    container.revision = tonumber(container.revision)
+    container.slot_limit = tonumber(container.slot_limit)
+    container.weight_limit = tonumber(container.weight_limit)
+    container.slots = {}
+    for _, row in ipairs(rows) do
+        if row.slot then
+            container.slots[tonumber(row.slot)] = { item = row.item_id, quantity = tonumber(row.quantity),
+                metadata = row.metadata, instance = row.instance_id }
+        end
+    end
+    local before={}
+    for slot,r in pairs(container.slots) do
+        before[slot]={item=r.item,quantity=r.quantity,metadata=r.metadata,instance=r.instance}
+    end
+    originals[container]={revision=container.revision,slots=before}
+    return true, container
+end
 function Inventory.Load(id)
     if id:sub(1,4)=='mkt_' then
         local ok,rows=loadRows(id,[[SELECT c.id,c.kind,c.revision,c.weight_limit,c.label,s.item_id,s.quantity,s.reserved
@@ -77,30 +109,39 @@ function Inventory.Load(id)
         ORDER BY s.slot
     ]], { id })
     if not ok then return false, rows end
-    local container = rows[1]
-    if not container then return false, 'not_found' end
-    container.commercial=id:sub(1,5)=='lg_w_' or id:sub(1,5)=='lg_f_' or id:sub(1,5)=='prod_' or id:sub(1,6)=='trade_'
-    if id:sub(1,11)=='s_business_' then
-        local ok,owner=Inventory.Db('scalar',"SELECT owner_type FROM fb_fixtures WHERE id=?",{id:sub(12)})
-        if not ok then return false,owner end
-        container.commercial=owner=='company'
-    end
-    container.revision = tonumber(container.revision)
-    container.slot_limit = tonumber(container.slot_limit)
-    container.weight_limit = tonumber(container.weight_limit)
-    container.slots = {}
-    for _, row in ipairs(rows) do
-        if row.slot then
-            container.slots[tonumber(row.slot)] = { item = row.item_id, quantity = tonumber(row.quantity),
-                metadata = row.metadata, instance = row.instance_id }
-        end
-    end
-    local before={}
-    for slot,r in pairs(container.slots) do
-        before[slot]={item=r.item,quantity=r.quantity,metadata=r.metadata,instance=r.instance}
-    end
-    originals[container]={revision=container.revision,slots=before}
-    return true, container
+    return decodeRegular(id,rows)
+end
+
+-- Read private containers in a single round trip. The same revision snapshots
+-- are registered as in Load; all mutations still require a SQL receipt.
+function Inventory.LoadPrivateMany(ids)
+ if type(ids)~='table' or #ids<1 or #ids>8 then return false,'invalid_request' end
+ local args,marks,seen={},{},{}
+ for _,id in ipairs(ids)do
+  if not Inventory.Id(id,72) or not (id:match('^[pebr]_') or id:match('^lawhold_[pebr]_')) or seen[id] then return false,'invalid_request' end
+  seen[id]=true;args[#args+1]=id
+ end
+ table.sort(args)
+ for i=1,#args do marks[i]='?' end
+ local sql=[[
+        SELECT c.id, c.kind, c.slot_limit, c.weight_limit, c.revision, c.label, c.access_ace,
+               c.x, c.y, c.z, c.bucket, c.distance_limit, TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),c.expires_at) AS ground_ttl, s.slot, s.item_id, s.quantity, s.metadata, s.instance_id
+        FROM frontier_inventory_containers c LEFT JOIN frontier_inventory_slots s ON s.container_id = c.id
+        WHERE c.id IN (]]..table.concat(marks,',')..[[) AND (c.expires_at IS NULL OR c.expires_at > UTC_TIMESTAMP())
+        ORDER BY c.id,s.slot]]
+ local ok,rows=loadRows(args[1],sql,args)
+ if not ok then return false,rows end
+ local grouped,result={},{}
+ for _,row in ipairs(rows)do
+  if not seen[row.id] then return false,'database_error' end
+  local list=grouped[row.id] or {};grouped[row.id]=list;list[#list+1]=row
+ end
+ for id,list in pairs(grouped)do
+  local found,container=decodeRegular(id,list)
+  if not found then return false,container end
+  result[id]=container
+ end
+ return true,result -- absent containers are provisioned only when necessary
 end
 
 function Inventory.Replay(key, actor, fingerprint)
@@ -249,3 +290,21 @@ function Inventory.CommitSheriff(key,fingerprint,...)
  local count=select('#',...);if count<1 or count>8 then return false,'invalid_request' end
  return commitContainers(key,'resource:frontier_sheriff',fingerprint,'CALL frontier_inventory_logistics_commit_v1(?,?,?,?)',...)
 end
+
+-- Console-only, bounded manual diagnostic. Await time includes driver/pool,
+-- network and SQL execution; it is not MariaDB CPU time.
+RegisterCommand('frontierdbprobe',function(src,args)
+ if src~=0 then return end
+ local n=math.max(1,math.min(10,math.floor(tonumber(args[1]) or 5)))
+ CreateThread(function()
+  local samples={}
+  for i=1,n do
+   local start=GetGameTimer();local ok,value=Inventory.Db('scalar','SELECT 1')
+   if not ok or tonumber(value)~=1 then print('[frontierdbprobe] SELECT 1 failed');return end
+   samples[#samples+1]=math.max(0,GetGameTimer()-start)
+   Wait(250)
+  end
+  local total=0;for _,ms in ipairs(samples)do total=total+ms end
+  print(('[frontierdbprobe] SELECT 1 await samples ms: %s | avg=%.1f'):format(table.concat(samples,', '),total/#samples))
+ end)
+end,true)
