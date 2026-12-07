@@ -289,13 +289,15 @@ function Inventory.FlushLayout(id)
   -- In testing, discard unsaved progress rather than overwriting a durable
   -- change made by another system. Both ammunition containers roll back together.
   discard(who,g)
+  if type(TriggerEvent)=='function' then TriggerEvent('frontier:inventoryCheckpointConflict',who) end
   Inventory.Log('WARN','Character checkpoint conflicted; unsaved session changes discarded')
   return false,'conflict'
  end
  return false,why
 end
 function Inventory.Load(id)
- local ok,why=Inventory.FlushLayout(id);if not ok then return false,why end
+ local who=character(id);local g=who and groups[who]
+ if g and g.entries[id] then local ok,why=Inventory.FlushLayout(id);if not ok then return false,why end end
  local loaded,box=loadRaw(id);if not loaded then return false,box end
  remember(box);return true,decorate(box)
 end
@@ -377,7 +379,7 @@ local function commitContainers(key,actor,fingerprint,routine,...)
  local boxes={...}
  for _,c in ipairs(boxes)do
   local who=character(c.id)
-  if who and groups[who] then
+  if who and groups[who] and groups[who].entries[c.id] then
    local ok,why=Inventory.FlushLayout(c.id);if not ok then return false,why end
    return false,'conflict'
   end
@@ -407,7 +409,9 @@ CreateThread(function()
  while true do
   Wait(5000)
   for who,g in pairs(groups)do
-   if flushRequested[who] or os.time()-g.created>=(InventoryConfig.LayoutCheckpointSeconds or 300) then
+   local active=false
+   for _,s in pairs(Inventory.WeaponSessions or {})do if s.id==who then active=true;break end end
+   if flushRequested[who] or (not active and os.time()-g.created>=(InventoryConfig.LayoutCheckpointSeconds or 300)) then
     Inventory.FlushLayout('p_'..who)
    end
   end

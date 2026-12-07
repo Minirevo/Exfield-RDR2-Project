@@ -85,7 +85,7 @@ end
 function Inventory.PendingAmmoCount(box)
  local n=0;for _,row in pairs(box.slots) do n=n+row.quantity end;return n
 end
-function Inventory.RecoverAmmo(id,pendingOnly)
+function Inventory.RecoverAmmo(id,pendingOnly,preserveLoaded)
  -- Reload on each step. Atomic source reduction + destination addition means
  -- retrying after any uncertain commit cannot create another copy.
  for attempt=1,1000 do
@@ -100,7 +100,7 @@ function Inventory.RecoverAmmo(id,pendingOnly)
       if loaded==nil then return false,'invalid_metadata' end
       local c=meta.checkout
       if c~=nil and (loaded~=0 or type(c)~='table' or type(c.token)~='string' or not R.integer(c.rounds,0,model.capacity)) then return false,'invalid_metadata' end
-      if loaded>0 or c then from,row,def,m,quantity=box,entry,model,meta,c and c.rounds or loaded;break end
+      if c or (not preserveLoaded and loaded>0) then from,row,def,m,quantity=box,entry,model,meta,c and c.rounds or loaded;break end
      end
     end
     if row then break end
