@@ -102,7 +102,10 @@ local function unarm(p)
 end
 local function apply(s,p,target)
  local mode=s.phase
- if mode~='escortHorse' and s.attachedHorse then pcall(DetachEntity,p,true,true);s.attachedHorse=nil end
+ if mode~='escortHorse' then
+  if s.attachedHorse or (type(IsEntityAttached)=='function' and truth(IsEntityAttached(p))) then pcall(DetachEntity,p,true,true)end
+  s.attachedHorse=nil
+ end
  if mode=='dead' then return end
  if mode=='initializing' then pcall(FreezeEntityPosition,p,true);pcall(SetEntityInvincible,p,true);return end
  pcall(ClearPedTasks,p);pcall(FreezeEntityPosition,p,false)
@@ -267,7 +270,7 @@ function F.init(context)
   states[s.id]=states[s.id] or {}
   local old=states[s.id][s.index]
   if old and old.net==s.net and old.revision==s.revision and old.stable==s.stable then return end
-  if old and old.net==s.net then s.given=old.given end
+  if old and old.net==s.net then s.given=old.given;s.attachedHorse=old.attachedHorse end
   states[s.id][s.index]=s
  end)
  RegisterNetEvent(E..'sceneActorClear',function(id,index)
