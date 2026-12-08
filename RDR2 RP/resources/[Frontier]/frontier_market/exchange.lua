@@ -34,8 +34,11 @@ local function eventFactor(id,item,key)
  local merchant=C.merchants[id];local result=1;local now=os.time()
  for _,e in ipairs(rows)do
   if tonumber(e.expires or 0)>now then
-   if id==C.harbour.id then result=result*(tonumber(e[key]) or 1)
-   elseif key=='rate' and merchant and merchant.region==e.region then result=result*(tonumber(e.localRate) or 1)end
+   if id==C.harbour.id and (not e.region or e.region=='') then result=result*(tonumber(e[key]) or 1)
+   elseif merchant and merchant.region==e.region then
+    if key=='rate' then result=result*(tonumber(e.localRate) or 1)
+    elseif id==C.harbour.id and key=='bid' then result=result*(tonumber(e.bid) or 1) end
+   end
   end
  end
  return math.max(.4,math.min(2,result))

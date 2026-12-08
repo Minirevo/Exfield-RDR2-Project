@@ -1,4 +1,4 @@
-local C,F=FrontierEvents,FrontierFugitiveServer
+local C,F,R=FrontierEvents,FrontierFugitiveServer,FrontierRegionalEvents
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
 local core,eco,inv=exports.frontier_core,exports.frontier_economy,exports.frontier_inventory
 local E='frontier_events:'
@@ -105,16 +105,20 @@ end
 local marketSignature
 local function publish()
  local modifiers,ids={},{}
- for id,e in pairs(active)do if e.expires>os.time() and templates[e.template].item then ids[#ids+1]=id end end
+ local now=os.time();local phases={}
+ for id,e in pairs(active)do if e.expires>now and templates[e.template].item then local phase=R.phase(e,templates[e.template],now);phases[id]=phase;ids[#ids+1]=id end end
  table.sort(ids)
- local signature=table.concat(ids,':')
+ local keys={};for _,id in ipairs(ids)do keys[#keys+1]=id..':'..phases[id] end
+ local signature=table.concat(keys,':')
  if signature~=marketSignature then
   for _,id in ipairs(ids)do
    local e=active[id];local t=templates[e.template]
-   for _,item in ipairs(affected(e,t))do
+   local _,strength=R.phase(e,t,now)
+   if strength>0 then for _,item in ipairs(affected(e,t))do
     modifiers[item]=modifiers[item] or {}
-    modifiers[item][#modifiers[item]+1]={ask=t.ask,bid=t.bid,rate=t.rate,region=t.kind=='town' and (e.town=='saintdenis' and 'saint_denis' or e.town) or '',demand=t.demand or 1,localRate=t.localRate or 1,expires=e.expires}
-   end
+    local function f(v)return R.scale(e,v,strength)end
+    modifiers[item][#modifiers[item]+1]={ask=f(t.ask),bid=f(t.bid),rate=f(t.rate),region=t.kind=='town' and (e.town=='saintdenis' and 'saint_denis' or e.town) or '',demand=f(t.demand),localRate=f(t.localRate),expires=e.expires}
+   end end
   end
   marketSignature=signature;GlobalState.frontierEventMarket=modifiers
  end
@@ -134,15 +138,19 @@ local function claim(src,e)
  return true
 end
 local function news(e,t)
- if physical(t) then return end
- local labels={}
- for _,item in ipairs(affected(e,t))do labels[#labels+1]=item:gsub('^farm_',''):gsub('^prod_',''):gsub('^gather_',''):gsub('_',' ')end
- local body=t.body..(' Affected goods: %s. Import ask %+.0f%%; export bid %+.0f%%; incoming supply %+.0f%%.'):format(table.concat(labels,', '),(t.ask-1)*100,(t.bid-1)*100,(t.rate-1)*100)
- if t.kind=='town' then body=body..(' Regional demand %+.0f%%; matching local source output %+.0f%%.'):format(((t.demand or 1)-1)*100,((t.localRate or 1)-1)*100)end
- local ok=exports.frontier_character:PublishNews({key='world:'..e.id,region=t.kind=='market' and 'global' or e.town,category=t.kind=='market' and 'trade' or 'town',headline=t.title,body=body,expires=e.expires})
- if ok then if e.durable then U('UPDATE frontier_world_events SET announced=1 WHERE id=?',{e.id}) end;e.announced=1 end
+ if physical(t) then return true end
+ local phase=R.phase(e,t,os.time())
+ if tonumber(e.step or 0)>=phase then return true end
+ local article=R.article(e,t,phase,affected(e,t),C.towns[e.town].name)
+ local ok=exports.frontier_character:PublishNews(article)
+ if not ok then return false end
+ if e.durable then
+  U("UPDATE frontier_world_events SET step=?,announced=1 WHERE id=? AND state='open'",{phase,e.id})
+ end
+ e.step=phase;e.announced=1
+ return true
 end
-local function spawn(kind,forced,forcedTown)
+local function spawn(kind,forced,forcedTown,immediate)
  local candidates,townIds={},{}
  for id in pairs(C.towns)do townIds[#townIds+1]=id end
  local serviced={}
@@ -170,13 +178,15 @@ local function spawn(kind,forced,forcedTown)
  local town=chosen.town or townIds[math.random(#townIds)]
  local dest=''
  if kind=='criminal' then repeat dest=townIds[math.random(#townIds)] until dest~=town end
- local durable=kind=='criminal'
+ local economic=not physical(t)
+ local durable=kind=='criminal' or economic
  local id=durable and V("SELECT REPLACE(LOWER(UUID()),'-','')") or ('%08x%08x%08x%08x'):format(os.time(),math.random(0,0x7fffffff),math.random(0,0x7fffffff),math.random(0,0x7fffffff))
  if type(id)~='string' or #id~=32 or active[id] then return end
  local now=os.time()
- local e={id=id,template=t.id,town=town,destination=dest,actor='',step=1,expires=now+t.duration,announced=0,format_version=3,durable=durable}
+ local e={id=id,template=t.id,town=town,destination=dest,actor='',step=economic and 0 or 1,expires=now+t.duration,announced=0,format_version=economic and 4 or 3,durable=durable}
+ if economic then local duration=R.duration(e,t);e.expires=now+(immediate and math.floor(duration*.79) or duration) end
  if durable then
-  if U('INSERT INTO frontier_world_events(id,template,town,destination,expires,format_version) VALUES(?,?,?,?,?,3)',{id,t.id,town,dest,e.expires})~=1 then return end
+  if U('INSERT INTO frontier_world_events(id,template,town,destination,expires,format_version,step) VALUES(?,?,?,?,?,?,?)',{id,t.id,town,dest,e.expires,e.format_version,e.step})~=1 then return end
  end
  active[id]=e
  if physical(t) then
@@ -295,7 +305,7 @@ RegisterCommand('eventspawn',function(src,args)
   if n>=(physical(t) and C.maxPhysical or C.maxEconomic) then if src>0 then notify(src,'Event limit reached')end;return end
   local town=args[2] and args[2]:lower() or nil
   if town and (not C.towns[town] or t.town and t.town~=town) then if src>0 then notify(src,'Invalid town for this event.')else print('Invalid town for this event.')end;return end
-  local e=spawn(t.kind,t.id,town);publish()
+  local e=spawn(t.kind,t.id,town,args[3]=='now');publish()
   if src>0 then notify(src,e and 'Event generated: '..t.title or 'Event already active')end
  end)
 end,false)
@@ -328,9 +338,9 @@ MySQL.ready(function()
  Q([[CREATE TABLE IF NOT EXISTS frontier_world_events (id CHAR(32) PRIMARY KEY,template VARCHAR(32) NOT NULL,town VARCHAR(24) NOT NULL,destination VARCHAR(24) NOT NULL DEFAULT '',actor VARCHAR(64) NOT NULL DEFAULT '',step INT NOT NULL DEFAULT 1,expires BIGINT UNSIGNED NOT NULL,announced TINYINT NOT NULL DEFAULT 0,state VARCHAR(16) NOT NULL DEFAULT 'open',account_id BIGINT UNSIGNED NOT NULL DEFAULT 0,reward INT NOT NULL DEFAULT 0,KEY event_state(state,expires)) ENGINE=InnoDB]])
  Q("ALTER TABLE frontier_world_events ADD COLUMN IF NOT EXISTS format_version TINYINT UNSIGNED NOT NULL DEFAULT 1")
  -- Active events reset at resource startup; preserve paying rewards and cargo cleanup.
- U("UPDATE frontier_world_events SET state='expired' WHERE state='open'")
+ U("UPDATE frontier_world_events SET state='expired' WHERE state='open' AND format_version<4")
  if started('frontier_sheriff') then U([[UPDATE fs_dispatch d LEFT JOIN frontier_world_events e ON e.id=d.id SET d.status='closed' WHERE d.reporter='world_event' AND d.status IN ('open','assigned') AND (e.id IS NULL OR e.state<>'open')]])end
- for _,e in ipairs(Q("SELECT * FROM frontier_world_events WHERE state='open' AND expires>?",{os.time()}))do if templates[e.template] and C.towns[e.town] then e.step=tonumber(e.step);e.expires=tonumber(e.expires);active[e.id]=e end end
+ for _,e in ipairs(Q("SELECT * FROM frontier_world_events WHERE state='open' AND format_version>=4"))do if templates[e.template] and not physical(templates[e.template]) and C.towns[e.town] then e.step=tonumber(e.step);e.expires=tonumber(e.expires);e.durable=true;active[e.id]=e end end
  for k,v in pairs(C.intervals)do nextAt[k]=os.time()+math.random(v[1],v[2])end
  local items={world_event_parcel={'Sealed assignment parcel',750},world_event_contraband={'Sealed contraband consignment',1500},world_event_intelligence={'Rival gang documents',150},world_event_cargo={'Recovered cargo crate',3000}}
  for item,v in pairs(items)do
@@ -345,22 +355,26 @@ MySQL.ready(function()
   if started('frontier_sheriff') then
    for _,e in pairs(active)do if templates[e.template].kind=='law' then local p=scene(e);U("UPDATE fs_dispatch SET x=?,y=?,z=? WHERE id=? AND reporter='world_event'",{p.x,p.y,p.z,e.id})end end
   end
-  recover();publish()
+  recover();for _,e in pairs(active)do if not physical(templates[e.template]) then news(e,templates[e.template])end end;publish()
  end)
  CreateThread(function()while true do Wait(1000);locked(function()F.tick()end)end end)
  while true do
   Wait(C.checkSeconds*1000);locked(function()
    local now=os.time()
    -- Only issue expiration writes when an actual event has expired.
-   local expired=false;for _,e in pairs(active)do if e.durable and e.expires<=now then expired=true;break end end
+   local expired=false;for _,e in pairs(active)do if e.durable and physical(templates[e.template]) and e.expires<=now then expired=true;break end end
    if expired then
-    U("UPDATE frontier_world_events SET state='expired' WHERE state='open' AND expires<=?",{now})
+    U("UPDATE frontier_world_events SET state='expired' WHERE state='open' AND format_version<4 AND expires<=?",{now})
     if started('frontier_sheriff') then U([[UPDATE fs_dispatch d JOIN frontier_world_events e ON e.id=d.id SET d.status='closed' WHERE d.reporter='world_event' AND d.status IN ('open','assigned') AND (e.state<>'open' OR e.expires<=?)]],{now})end
    end
    local pn,en=0,0
    for id,e in pairs(active)do
-    if e.expires<=now then dispatchEvent(e,true);active[id]=nil
-    else local t=templates[e.template];if physical(t) then pn=pn+1;dispatchEvent(e,false) else en=en+1;if tonumber(e.announced)==0 then news(e,t)end end end
+    local t=templates[e.template]
+    if physical(t) then
+     if e.expires<=now then dispatchEvent(e,true);active[id]=nil else pn=pn+1;dispatchEvent(e,false)end
+    elseif e.expires<=now then
+     if news(e,t) then U("UPDATE frontier_world_events SET state='expired' WHERE id=? AND state='open'",{id});active[id]=nil end
+    else en=en+1;news(e,t) end
    end
    recover()
    for k,v in pairs(C.intervals)do if now>=nextAt[k] then

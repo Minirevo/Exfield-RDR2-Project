@@ -1,0 +1,31 @@
+name: Frontier Regional Gazette
+on:
+  push:
+  pull_request:
+jobs:
+  regional:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - name: Validate regional events and stock
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]/frontier_events'
+          for f in *.lua tests/*.lua; do luac5.4 -p "$f"; done
+          lua5.4 tests/regional.lua
+          cd ../frontier_market
+          for f in *.lua tests/*.lua; do luac5.4 -p "$f"; done
+          lua5.4 tests/session_stock.lua
+          lua5.4 tests/regional_stock.lua
+          lua5.4 tests/exchange.lua
+      - name: Package FTP overlay
+        run: |
+          mkdir -p 'overlay/resources/[Frontier]/frontier_events' 'overlay/resources/[Frontier]/frontier_market'
+          for f in config.lua fxmanifest.lua regional.lua server.lua; do cp "RDR2 RP/resources/[Frontier]/frontier_events/$f" "overlay/resources/[Frontier]/frontier_events/$f"; done
+          for f in simple.lua exchange.lua; do cp "RDR2 RP/resources/[Frontier]/frontier_market/$f" "overlay/resources/[Frontier]/frontier_market/$f"; done
+          cp deployment/README_REGIONAL_GAZETTE.md overlay/
+          git rev-parse HEAD > overlay/BUILD.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Frontier_Regional_Gazette
+          path: overlay/
