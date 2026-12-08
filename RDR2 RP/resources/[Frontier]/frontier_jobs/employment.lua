@@ -33,10 +33,12 @@ for site,p in pairs(C.farms)do
  profiles[site]={employer=p.merchant,merchant=p.merchant,name=p.name,profession='farming',quota=12,reward=180,goods=goods,farm=true}
 end
 for site,p in pairs(C.freight)do profiles[site]={employer=site,name=p.name,profession='transportation',quota=2,reward=300,goods={},freight=true} end
+-- Applies to newly accepted/promoted contracts; active agreed contracts are untouched.
+for _,p in pairs(profiles)do p.reward=math.floor(p.reward*1.5+.5) end
 local positions={
- {id='assistant',name='Assistant',level=0,rep=0,hourly=120,quality=30,slots=8},
- {id='worker',name='Worker',level=10,rep=10,hourly=160,quality=55,slots=5},
- {id='specialist',name='Specialist',level=25,rep=30,hourly=220,quality=80,slots=3},
+ {id='assistant',name='Assistant',level=0,rep=0,hourly=180,quality=30,slots=8},
+ {id='worker',name='Worker',level=10,rep=10,hourly=240,quality=55,slots=5},
+ {id='specialist',name='Specialist',level=25,rep=30,hourly=330,quality=80,slots=3},
  {id='temporary',name='Temporary assignment',level=0,rep=0,hourly=0,quality=30,slots=12}
 }
 local function now()return os.time()end
@@ -244,7 +246,7 @@ function J.action(src,v,op,d)
   need(bank,'Employer account unavailable.')
   local sid=uuid();local t=now()
   U([[INSERT INTO frontier_employment_shifts(id,contract_id,worker,employer,bank_id,cash_id,budget,hourly,started,last_action)
-   VALUES(?,?,?,?,?,?,?,?,?,?)]],{sid,c.id,id,p.employer,bank,a.cash.id,c.kind=='temporary' and tonumber(c.reward) or 600,tonumber(c.hourly),t,t})
+   VALUES(?,?,?,?,?,?,?,?,?,?)]],{sid,c.id,id,p.employer,bank,a.cash.id,c.kind=='temporary' and tonumber(c.reward) or 900,tonumber(c.hourly),t,t})
   local paid,state=advance(sid);need(paid and state=='active','Employer funding unavailable: '..tostring(state))
   local s=S('SELECT * FROM frontier_employment_shifts WHERE id=?',{sid})
   if who(src)~=id or pending(id) then return 'Duty saved but not equipped. End duty and retry.' end

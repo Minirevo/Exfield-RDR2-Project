@@ -50,6 +50,25 @@ local function physical(t)return t.steps~=nil end
 local function scene(e)
  return C.sceneFor(e)
 end
+local function shopReservations()
+ local out={}
+ for _,e in pairs(active)do if e.template=='robbery_report' and e.expires>os.time() then local p=scene(e);if p and C.shopId(p) then out[C.shopId(p)]=true end end end
+ GlobalState.frontierEventShopReservations=out
+end
+local function availableRobbery(town)
+ local reserved=GlobalState.frontierEventShopReservations or {}
+ local result={}
+ for index,p in ipairs(C.locations[town].shop or {})do
+  local id=C.shopId(p)
+  if id and not reserved[id] and (GetResourceKvpInt('robbery:next:'..id) or 0)<=os.time() then
+   if started('frontier_outlaw') then
+    local ok,available=pcall(function()return exports.frontier_outlaw:CanStartEventRobbery(id)end)
+    if ok and available then result[#result+1]=index end
+   end
+  end
+ end
+ return result
+end
 local dispatchRegistered={}
 local function dispatchEvent(e,close)
  local t=templates[e.template]
@@ -104,6 +123,7 @@ local function affected(e,t)
 end
 local marketSignature
 local function publish()
+ shopReservations()
  local modifiers,ids={},{}
  local now=os.time();local phases={}
  for id,e in pairs(active)do if e.expires>now and templates[e.template].item then local phase=R.phase(e,templates[e.template],now);phases[id]=phase;ids[#ids+1]=id end end
@@ -165,7 +185,9 @@ local function spawn(kind,forced,forcedTown,immediate)
     if (forcedTown and town==forcedTown) or (not forcedTown and (forced or serviced[town])) then
      local duplicate=false
      for _,e in pairs(active)do if e.template==t.id and e.town==town and e.expires>os.time() then duplicate=true;break end end
-     if not duplicate then candidates[#candidates+1]={template=t,town=town} end
+     if t.id=='robbery_report' then
+      for _,index in ipairs(availableRobbery(town))do candidates[#candidates+1]={template=t,town=town,shopIndex=index}end
+     elseif not duplicate then candidates[#candidates+1]={template=t,town=town} end
     end
    end
   else
@@ -179,7 +201,7 @@ local function spawn(kind,forced,forcedTown,immediate)
  local dest=''
  if kind=='criminal' then repeat dest=townIds[math.random(#townIds)] until dest~=town end
  local economic=not physical(t)
- local durable=kind=='criminal' or economic
+ local durable=kind=='criminal' or economic or t.id=='robbery_report'
  local id=durable and V("SELECT REPLACE(LOWER(UUID()),'-','')") or ('%08x%08x%08x%08x'):format(os.time(),math.random(0,0x7fffffff),math.random(0,0x7fffffff),math.random(0,0x7fffffff))
  if type(id)~='string' or #id~=32 or active[id] then return end
  local now=os.time()
@@ -188,7 +210,9 @@ local function spawn(kind,forced,forcedTown,immediate)
  if durable then
   if U('INSERT INTO frontier_world_events(id,template,town,destination,expires,format_version,step) VALUES(?,?,?,?,?,?,?)',{id,t.id,town,dest,e.expires,e.format_version,e.step})~=1 then return end
  end
+ e.shopIndex=chosen.shopIndex
  active[id]=e
+ if t.id=='robbery_report' then local site=C.shopId(scene(e));SetResourceKvpInt('robbery:next:'..site,e.expires+math.random(1800,5400));shopReservations()end
  if physical(t) then
   dispatchEvent(e,false)
   for _,p in pairs(core:GetPlayers())do if eligible(p.source,kind) and localEvent(p.source,e,kind,cid(p.source)) then notify(p.source,t.title..' · '..C.towns[town].name..' — /events to review')end end
@@ -238,7 +262,7 @@ F.init({
   return nil
  end,
  shop=function(e,p)
-  return ({['Valentine General Store']='valentine',['Valentine Gunsmith']='valentinegunstore',['Rhodes General Store']='rhodes',['Rhodes Gunsmith']='rhodesgunstore',['Blackwater General Store']='blackwater',['Blackwater Bait Shop']='blackwaterfishing',['Strawberry General Store']='strawberry',['Annesburg Gunsmith']='annesburggunstore',['Saint Denis General Store']='saintdenis',['Saint Denis Gunsmith']='saintdgunstore'})[p.name]
+  return C.shopId(p)
  end,
  shopLoot=function(e,site)
   if started('frontier_outlaw') then return exports.frontier_outlaw:EventRobberyLoot(e.id,site)end
@@ -333,7 +357,7 @@ RegisterCommand('eventdiscard',function(src)
 end,false)
 AddEventHandler('playerDropped',function()last[source]=nil end)
 AddEventHandler('frontier:playerUnloaded',function(p)if p then last[p.source]=nil end end)
-AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName() then GlobalState.frontierEventMarket={};GlobalState.frontierEventShopRaids={} end end)
+AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName() then GlobalState.frontierEventMarket={};GlobalState.frontierEventShopRaids={};GlobalState.frontierEventShopReservations={} end end)
 MySQL.ready(function()
  Q([[CREATE TABLE IF NOT EXISTS frontier_world_events (id CHAR(32) PRIMARY KEY,template VARCHAR(32) NOT NULL,town VARCHAR(24) NOT NULL,destination VARCHAR(24) NOT NULL DEFAULT '',actor VARCHAR(64) NOT NULL DEFAULT '',step INT NOT NULL DEFAULT 1,expires BIGINT UNSIGNED NOT NULL,announced TINYINT NOT NULL DEFAULT 0,state VARCHAR(16) NOT NULL DEFAULT 'open',account_id BIGINT UNSIGNED NOT NULL DEFAULT 0,reward INT NOT NULL DEFAULT 0,KEY event_state(state,expires)) ENGINE=InnoDB]])
  Q("ALTER TABLE frontier_world_events ADD COLUMN IF NOT EXISTS format_version TINYINT UNSIGNED NOT NULL DEFAULT 1")

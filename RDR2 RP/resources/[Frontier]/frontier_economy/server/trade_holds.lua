@@ -347,5 +347,12 @@ Economy.Export('EmploymentPayment',function(resource,id,phase)
  if phase=='paying' then amount,from,to,key=payout,hold,cash,'pay'
  elseif phase=='refunding' then amount,from,to,key=budget-payout,hold,bank,'refund' end
  if amount==0 then return true,{} end
- return Economy.Apply('trade:escrow','transfer',from,to,amount,{key=id..':employment-'..key,reason='Employment '..key,reference=id})
+ local options={key=id..':employment-'..key,reason='Employment '..key,reference=id}
+ local paid,receipt=Economy.Apply('trade:escrow','transfer',from,to,amount,options)
+ if phase~='funding' or paid or receipt~='insufficient_funds' then return paid,receipt end
+ -- Only a validated funding-stage NPC shift can replenish its employer.
+ -- The fixed shift key makes retries safe; actual worker payouts still use escrow.
+ local funded,why=Economy.Apply('market:funding','credit',0,bank,budget,{key='market:employment:'..id,reason='NPC employment operating reserve',reference=id})
+ if not funded then return false,why end
+ return Economy.Apply('trade:escrow','transfer',from,to,amount,options)
 end)

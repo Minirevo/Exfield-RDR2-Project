@@ -42,10 +42,25 @@ for id,a in pairs(FrontierWeaponRules and FrontierWeaponRules.ammunition or {}) 
 V.kinds={
  general={'bread','water','apple','bandage','splint','tonic','weapon_oil','gather_bait','farm_hay','farm_fertilizer','farm_wheat','farm_corn'},
  trading={'bread','water','apple','bandage','splint','tonic','gather_bait'},
- butcher={'meat','cooked_meat','gather_fish'},
- fishing={'gather_bait'},
+ butcher={'meat','cooked_meat','gather_fish','gather_pelt','gather_hide','farm_meat','farm_hide','farm_egg','farm_milk'},
+ fishing={'gather_bait','gather_fish','prod_preserved_fish'},
  gunsmith={'weapon_oil','maintenance_parts'}
 }
+-- Shared regional trade goods. The same catalogue drives the market and shops.
+V.localBuyers={
+ general={'farm_wheat','farm_corn','farm_potato','farm_carrot','farm_egg','farm_milk','farm_wool','farm_cotton','farm_tobacco','flour','wood','wooden_planks','prod_nails','prod_leather','gather_herbs','gather_berries'},
+ trading={'gather_pelt','gather_hide','gather_herbs','gather_berries','farm_wool','farm_hide','prod_leather'},
+ butcher={'meat','gather_fish','gather_pelt','gather_hide','farm_meat','farm_hide','farm_egg','farm_milk'},
+ fishing={'gather_fish','prod_preserved_fish'},
+ gunsmith={'iron_ingot','gather_steel','prod_handle','prod_leather','prod_leather_strap','prod_nails'}
+}
+V.buySets={}
+for kind,items in pairs(V.localBuyers)do
+ local set={};V.buySets[kind]=set
+ local existing={};for _,id in ipairs(V.kinds[kind])do existing[id]=true end
+ for _,id in ipairs(items)do set[id]=true;if not existing[id]then V.kinds[kind][#V.kinds[kind]+1]=id end end
+end
+local baseNames={meat='Raw meat',gather_pelt='Animal pelt',gather_fish='Fresh fish',farm_wheat='Wheat',farm_milk='Milk',farm_cotton='Cotton',flour='Flour',wood='Wood',wooden_planks='Wooden planks',prod_leather='Tanned leather',iron_ingot='Iron ingot'}
 for id in pairs(V.products) do if id:match('^farm_seed_') then V.kinds.general[#V.kinds.general+1]=id elseif id:match('^ammo_') then V.kinds.gunsmith[#V.kinds.gunsmith+1]=id end end
 V.recipes={
  {'valentine_baker','valentine','bake','bread','Bakery'},
@@ -70,6 +85,10 @@ V.recipes={
  {'strawberry_sawmill','strawberry','saw','wooden_planks','Sawmill'}
 }
 if ShopConfig then
+ for kind,items in pairs(V.localBuyers)do for _,id in ipairs(items)do
+  local catalog=ShopConfig.catalogs[kind];local p=V.products[id]
+  if catalog and not catalog[id] then catalog[id]={id=id,name=p and p[1] or baseNames[id] or id,category='Regional trade goods',sell=1}end
+ end end
  for site,s in pairs(V.sites) do
   ShopConfig.marketPilot[site]=ShopConfig.marketPilot[site] or {}
   for _,item in ipairs(V.kinds[s.kind] or {}) do ShopConfig.marketPilot[site][item]=true end
@@ -106,6 +125,7 @@ if MarketConfig then
   for _,item in ipairs(V.kinds[s.kind] or {}) do
    local p=C.products[item];local h=C.harbour.items[item];local d=C.pilot[site].items[item]
    if not d then local w=math.max(2,h.ask);d={seed=6,wholesale=w,retail=math.max(w+4,math.ceil(w*1.6))};C.pilot[site].items[item]=d end
+   if V.buySets[s.kind] and V.buySets[s.kind][item] then d.localBuyer=true end
    table.insert(C.merchants[m].products,item)
   end
  end

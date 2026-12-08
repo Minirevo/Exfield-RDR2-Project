@@ -53,13 +53,17 @@ C.locations={
   contact={p('Bayou discreet contact',2200,-1190,42),p('Bayou southern contact',2350,-1580,42)}}
 }
 local types={fugitive='camp',disturbance='disturbance',robbery_report='shop',riding_accident='road',work_accident='work',sick_resident='sick',contraband='contact',rival_contact='camp',stolen_cargo='road'}
+function C.shopId(p)
+ return ({['Valentine General Store']='valentine',['Valentine Gunsmith']='valentinegunstore',['Rhodes General Store']='rhodes',['Rhodes Gunsmith']='rhodesgunstore',['Blackwater General Store']='blackwater',['Blackwater Bait Shop']='blackwaterfishing',['Strawberry General Store']='strawberry',['Annesburg Gunsmith']='annesburggunstore',['Saint Denis General Store']='saintdenis',['Saint Denis Gunsmith']='saintdgunstore'})[p.name]
+end
 function C.sceneFor(e)
  local delivery=e.destination and e.destination~='' and tonumber(e.step)==2
  local town=delivery and e.destination or e.town
  local pool=C.locations[town]
  local choices=pool and pool[delivery and 'contact' or types[e.template]]
  if not choices or #choices==0 then return C.scenes[town] or C.towns[town]end
- local seed=tonumber(e.id:sub(delivery and 9 or 1,delivery and 14 or 6),16) or 0
+ if e.template=='robbery_report' and e.shopIndex and choices[e.shopIndex] then return choices[e.shopIndex] end
+ local seed=tonumber(e.id:sub(delivery and 9 or 17,delivery and 14 or 22),16) or 0
  return choices[seed%#choices+1]
 end
 C.profiles={

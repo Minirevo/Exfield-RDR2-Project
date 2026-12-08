@@ -23,7 +23,7 @@ function desk(p){
  if(data.mode==='office'&&data.former)button(p,'Surrender former service gear',()=>send('surrenderGear'),false,'quiet');
  if(data.mode==='office'&&data.member){const a=card(p,'Duty counter','Personal satchel, equipment, toolbelt and ammunition are stored while on duty. Clocking out restores them exactly and saves the separate duty loadout. Holster your weapons first.');
  button(a,data.duty?'End duty & return gear':'Enter duty',()=>send('duty'),!data.duty&&(data.member.department!==data.site||data.loadoutPending),'primary');if(!data.duty&&data.member.department!==data.site)el('p','Assigned department: '+(data.stations?.[data.member.department]?.name||data.member.department)+'. Visit that office or request a department transfer.',a,'muted');if(data.loadoutPending){el('p','Inventory recovery: '+(data.loadoutError||data.loadoutPhase||'pending'),a,'muted');button(a,'Retry inventory recovery',()=>send('recoverLoadout'),false,'quiet')}if(!data.duty&&!data.loadoutPending&&data.member.department===data.site)button(a,'Return issued gear',()=>send('surrenderGear'),false,'quiet')}
- if(data.duty){const a=card(p,'Active operations','All sheriff offices share criminal records.');const g=el('div',undefined,a,'row');button(g,'Case registry',()=>choose('cases'));button(g,'Field custody',()=>choose('field'));button(g,'Dispatch',()=>choose('dispatch'))}
+ if(data.duty){const a=card(p,'Active operations','All sheriff offices share criminal records.');const g=el('div',undefined,a,'row');button(g,'Case registry',()=>choose('cases'));button(g,'Custody register',()=>choose('field'));button(g,'Dispatch',()=>choose('dispatch'))}
  const c=card(p,'Report a crime','An on-duty officer receives your location and report.');const reason=field(c,'Description','','textarea');button(c,'Submit report',()=>{if(reason.value.trim().length<3)return;post('report',{description:reason.value}).catch(()=>{});reason.value=''},false,'primary');
 }
 function armoury(p){heading(p,'Department armoury','Purchases use department funds. Returned equipment retains its existing instances.');
@@ -53,10 +53,11 @@ function cases(p){heading(p,'Criminal case registry','Record reports and evidenc
  el('h3','Evidence',a);const evidence=rows(data.evidence).filter(x=>x.case_id===c.id);if(evidence.length)table(a,['Item','Qty','Reason','Status'],evidence.map(e=>[e.item_id,e.quantity,e.reason,e.state]));else el('p','No evidence registered.',a,'muted');
 }
 function fieldOps(p){
- heading(p,'Field custody','Select a nearby character and a recorded case. Bring detained suspects to an office before sentencing.');
+ heading(p,'Custody register','Use H while looking at a suspect for immediate detention, escort and search. Bring detained suspects to an office before sentencing.');
+ if(data.mode!=='office'){empty(p,'Use the contextual field interaction (H) for suspect actions.');return}
  const a=card(p,'Detention & escort');const who=select(a,'Nearby character',nearOptions(),fieldTarget);who.onchange=()=>fieldTarget=who.value;const c=select(a,'Case',caseOptions(),selectedCase);
  const act=(op,extra={})=>{fieldTarget=who.value;selectedCase=c.value||selectedCase;send(op,{target:Number(who.value),case:c.value,...extra})};
- const r=el('div',undefined,a,'row');button(r,'Handcuff',()=>act('cuff'),!rows(data.nearby).length,'primary');button(r,'Release cuffs',()=>act('uncuff'));button(r,'Toggle escort',()=>act('escort'));button(r,'Search inventory',()=>act('search'),rank()<2);
+ el('p','Immediate custody and search actions are in the contextual field menu (H).',a,'muted');
  const ar=field(a,'Formal arrest reason');button(a,'Place under arrest',()=>act('arrest',{reason:ar.value}));
  if(rank()>=2){const g=el('div',undefined,a,'inline'),mins=field(g,'Sentence (real online minutes)','10','number'),why=field(g,'Sentencing reason');mins.min='1';mins.max='90';button(a,'Commit to prison',()=>act('jail',{minutes:Number(mins.value),reason:why.value}),false,'danger')}
  if(searchData){const x=card(p,'Search results · #'+searchData.target,'Select an item, quantity and reason. Evidence is moved, not deleted. Refresh search after a change.');

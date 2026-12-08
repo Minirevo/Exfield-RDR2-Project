@@ -36,6 +36,16 @@ local function eventRaid(site)
  local active=GlobalState.frontierEventShopRaids or {}
  return GetResourceState('frontier_events')=='started' and active[site]==true
 end
+exports('CanStartEventRobbery',function(site)
+ if GetInvokingResource()~='frontier_events' or not ready then return false end
+ local t=C.targets[site];if not t or not t.robbery or raids[t.town] or eventRaid(site) then return false end
+ local cash=S('SELECT reserve,next_robbery FROM fo_shop_cash WHERE site=?',{site})
+ return cash~=nil and tonumber(cash.next_robbery)<=os.time() and R.shopReward(t.cash,tonumber(cash.reserve),false)~=nil
+end)
+local function eventReserved(site)
+ local active=GlobalState.frontierEventShopReservations or {}
+ return GetResourceState('frontier_events')=='started' and active[site]==true
+end
 exports('EventRobberyLoot',function(id,site)
  if GetInvokingResource()~='frontier_events' or not ready or type(id)~='string' or #id~=32 or type(site)~='string' or not C.targets[site] or not C.targets[site].robbery then return false,'invalid_event' end
  local event=S("SELECT template,state FROM frontier_world_events WHERE id=?",{id})
@@ -299,7 +309,7 @@ local function robbery(src,req)
  check(target.robbery,'Bank robbery is not enabled')
  check(nearbyTarget(src,site),'Move to the selected counter')
  local town=target.town
- check(not raids[town] and not eventRaid(site),'A robbery is already underway in this region')
+ check(not raids[town] and not eventRaid(site) and not eventReserved(site),'A robbery is already underway in this region')
  local t=check(S('SELECT * FROM fo_shop_cash WHERE site=?',{site}),'Shop unavailable')
  local threat=threats[src]
  check(threat and threat.actor==cid(src) and threat.town==site and R.canDemand(threat.fear,threat.threshold,GetGameTimer()-threat.seen,I.expiryMs,armed(src)),'The shopkeeper is not intimidated yet.')

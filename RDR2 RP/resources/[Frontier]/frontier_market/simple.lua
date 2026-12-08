@@ -45,6 +45,7 @@ function M.initialize()
   local demand=MarketRetailRules.demand(r.population,C.products[i].demand)
   local cap=math.max(40,math.min(250,d.target or demand*20))
   add(p.merchant,i,cap,math.max(1,math.ceil(demand/3)))
+  if d.localBuyer then products[key(p.merchant,i)].quantity=math.floor(cap*.65) end
  end end
  for m,p in pairs(C.primary)do for i,d in pairs(p.items)do add(m,i,d.cap,d.rate or 1)end end
  for i,d in pairs(C.harbour.items)do add(C.harbour.id,i,d.cap,d.rate or 1)end

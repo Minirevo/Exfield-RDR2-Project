@@ -217,7 +217,7 @@ exports('GetRetailCatalog',function(site)
  local out={};for item,d in pairs(p.items) do
   local n=counts[item] or 0;local cap=MarketSimple.capacity(p.merchant,item) or n
   local price=MarketSimple.price(p.merchant,item,d.retail,n)
-  out[item]={stock=n,price=price,buyback=n<cap/4 and math.max(1,math.floor(price*.55)) or nil,buybackSpace=math.max(0,cap-n)}
+  out[item]={stock=n,price=price,buyback=n<(d.localBuyer and cap or cap/4) and math.max(1,math.floor(price*.55)) or nil,buybackSpace=math.max(0,cap-n)}
  end
  return true,out
 end)
