@@ -32,7 +32,14 @@ exports('IsLoadoutTransition',function(src)
  local who=cid(src);local j=who and loadouts[who];if not j then return false end
  return j.phase~='duty' or not officer(src)
 end)
-exports('CanUseServiceWeapon',function(src,dept)local d=officer(src);return d and d.department==dept and not restrained(src) or false end)
+local function access(dept,rank,item)
+ local def=C.supplies[item];if not def then return false end
+ if rank==4 then return true end
+ local v=GetResourceKvpInt('rankaccess:'..dept..':'..rank..':'..item)
+ if v==1 then return true elseif v==2 then return false end
+ return rank>=def.rank
+end
+exports('CanUseServiceWeapon',function(src,dept,item)local d=officer(src);return d and d.department==dept and not restrained(src) and (not item or access(dept,d.rank,item)) or false end)
 exports('IsOnDuty',function(src)local d=officer(src);return d~=nil,d and d.department end)
 exports('OnDutyCount',function()local n=0;for src in pairs(duty)do if officer(src) then n=n+1 end end;return n end)
 local function capable(src)return cid(src) and not restrained(src) and exports.frontier_medical:CanAct(src) end
@@ -302,7 +309,7 @@ local function sendView(src,mode,site)
  data.wanted=Q("SELECT id,suspect_name,department,kind,reason,bounty,created FROM fs_warrants WHERE status='active' ORDER BY created DESC LIMIT 60")
  if mode~='bills' and (d or m and mode=='office' and m.department==site) then
   local dept=d and d.department or m.department
-  data.department=dept;data.balance=funds(dept);data.ledger=Q("SELECT kind,character_id,amount,state,receipt,created FROM fs_payments WHERE department=? AND kind<>'salary' ORDER BY created DESC LIMIT 50",{dept});data.supplies=C.supplies;data.kits=C.kits
+  data.department=dept;data.balance=funds(dept);data.ledger=Q("SELECT kind,character_id,amount,state,receipt,created FROM fs_payments WHERE department=? AND kind<>'salary' ORDER BY created DESC LIMIT 50",{dept});data.supplies=C.supplies;data.kits=C.kits;data.access={};for item in pairs(C.supplies)do data.access[item]=access(dept,d and d.rank or tonumber(m.rank_no),item)end;if d and d.rank==4 then data.rankAccess={};for rank=1,3 do data.rankAccess[rank]={};for item in pairs(C.supplies)do data.rankAccess[rank][item]=access(dept,rank,item)end end end
   local ok,counts=inv:SheriffInventory('count',src,dept,'lawcount:'..uid());data.owned=ok and counts or {}
   data.orders=Q('SELECT * FROM fs_supply_orders WHERE officer=? ORDER BY created DESC LIMIT 20',{who})
   data.staff=Q('SELECT character_id,name,rank_no,active FROM fs_members WHERE department=? ORDER BY rank_no DESC,name',{dept})
@@ -335,7 +342,7 @@ local function supply(src,v,d,req)
  if req.op=='retrieveGear' then local ok,why=inv:SheriffInventory('retrieve',src,d.department,'lawtake:'..uid(),m.locker_id);check(ok,why);return end
  check(not pending,'Collect the previous order first')
  local ok,owned=inv:SheriffInventory('count',src,d.department,'lawcount:'..uid());check(ok,'Inventory unavailable')
- local rows,total=R.plan(d.rank,req.kind,req.id,req.count,owned);check(rows and total>0,'Invalid equipment or already supplied')
+ local rows,total=R.plan(d.rank,req.kind,req.id,req.count,owned,function(item)return access(d.department,d.rank,item)end);check(rows and total>0,'Invalid equipment or already supplied')
  local spent=tonumber(V("SELECT COALESCE(SUM(amount),0) FROM fs_supply_orders WHERE officer=? AND state IN ('pending','paid','delivered') AND created>=?",{d.id,os.time()-3600})) or 0
  check(spent+total<=C.ranks[d.rank].limit,'Hourly procurement allowance reached')
  local id=uid()
@@ -449,6 +456,9 @@ RegisterNetEvent(E..'action',function(ticket,req)
   check(v.mode~='bills','Field access required')
   local d=guard(src)
   if op=='supply' or op=='collect' or op=='retrieveGear' then supply(src,v,d,req)
+  elseif op=='rankAccess' then
+   check(d.rank==4 and v.mode=='office' and v.site==d.department and R.int(req.rank,1,3) and type(req.item)=='string' and C.supplies[req.item] and type(req.allow)=='boolean','Sheriff permission required')
+   SetResourceKvpInt('rankaccess:'..d.department..':'..req.rank..':'..req.item,req.allow and 1 or 2);audit(d.id,d.department,'rank_access',req.item,{rank=req.rank,allow=req.allow})
   elseif op=='hire' or op=='dismiss' then
    check(R.can(d.rank,op) and v.mode=='office' and v.site==d.department,'Sheriff office required')
    if op=='hire' then

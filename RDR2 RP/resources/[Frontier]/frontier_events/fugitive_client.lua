@@ -102,6 +102,7 @@ local function unarm(p)
 end
 local function apply(s,p,target)
  local mode=s.phase
+ if mode~='escortHorse' and s.attachedHorse then pcall(DetachEntity,p,true,true);s.attachedHorse=nil end
  if mode=='dead' then return end
  if mode=='initializing' then pcall(FreezeEntityPosition,p,true);pcall(SetEntityInvincible,p,true);return end
  pcall(ClearPedTasks,p);pcall(FreezeEntityPosition,p,false)
@@ -137,7 +138,11 @@ local function apply(s,p,target)
  elseif mode=='surrender' then
   unarm(p);pcall(TaskStandStill,p,-1)
   A.anim(p,'script_proc@robberies@homestead@lonnies_shack@deception','hands_up_loop',-1,25)
- elseif mode=='secured' or mode=='escort' then
+ elseif mode=='escortHorse' then
+  local horse=entity(s.mountNet);if not horse then error('Horse not streamed')end
+  unarm(p);pcall(SetEnableHandcuffs,p,true)
+  AttachEntityToEntity(p,horse,0,0.0,-0.7,0.95,0.0,0.0,90.0,false,false,false,false,2,true,false,false);s.attachedHorse=horse
+ elseif mode=='secured' or mode=='escort' or mode=='escortHold' then
   unarm(p);pcall(SetEnableHandcuffs,p,true)
   if mode=='escort' then
    -- Keep the suspect as a networked pedestrian; avoid attachment/teleport.
@@ -188,7 +193,14 @@ function F.targets(list)
      elseif s.phase=='surrender' and alive(p) and d<=C.fugitive.cuffReach then
       add(list,id,s,q,C.fugitive.cuffReach,'Apply handcuffs',s.primary and 'Primary suspect' or 'Accomplice')
       if s.primary and s.template=='disturbance' and not s.armed and safe(group) then add(list,id,s,q,C.fugitive.cuffReach,'Issue warning and disperse','Peaceful resolution',nil,'resolve')end
-     elseif s.primary and s.phase=='escort' and s.office and dist(me,s.office)<=C.fugitive.officeReach and dist(q,s.office)<=C.fugitive.officeReach and d<=5 then add(list,id,s,q,5,'Hand over prisoner',s.office.name)end
+     elseif s.primary and d<=5 and (s.phase=='escort' or s.phase=='escortHold' or s.phase=='escortHorse') then
+      if s.phase=='escortHorse' then add(list,id,s,q,5,'Unload prisoner','Stop the horse first',nil,'unloadHorse')
+      else
+       add(list,id,s,q,5,s.phase=='escort' and 'Hold position' or 'Follow officer','Restrained prisoner',nil,s.phase=='escort' and 'hold' or 'follow')
+       add(list,id,s,q,5,'Load prisoner on horse','Registered horse nearby',nil,'loadHorse')
+       if s.phase=='escort' and s.office and dist(me,s.office)<=C.fugitive.officeReach and dist(q,s.office)<=C.fugitive.officeReach then add(list,id,s,q,5,'Hand over prisoner',s.office.name)end
+      end
+     end
     elseif s.kind=='criminal' and s.primary then
      if s.phase=='contact' and d<=5 then add(list,id,s,q,5,e.stage==2 and 'Deliver goods' or 'Collect contraband',e.title)
      elseif e.stage==1 and safe(group) and (me.x-e.point.x)^2+(me.y-e.point.y)^2<=36 and math.abs(me.z-e.point.z)<=30 then add(list,id,s,{x=e.point.x,y=e.point.y,z=me.z},6,'Recover goods',e.title)end
@@ -312,7 +324,7 @@ function F.init(context)
          if h and dead~=nil then TriggerServerEvent(E..'sceneHealth',id,s.index,h,dead)end
         end
         if target~=0 and alive(p) then
-         local retry=s.phase=='escort' and now-(s.appliedAt or 0)>5000 and dist(GetEntityCoords(p),GetEntityCoords(target))>4
+         local retry=(s.phase=='escort' and now-(s.appliedAt or 0)>5000 and dist(GetEntityCoords(p),GetEntityCoords(target))>4) or (s.phase=='escortHorse' and now-(s.appliedAt or 0)>1500 and (not s.attachedHorse or not truth(IsEntityAttachedToEntity(p,s.attachedHorse))))
          if not s.applied or retry then
           local ok,err=pcall(apply,s,p,target)
           if ok then s.applied=true;s.appliedAt=now

@@ -222,6 +222,7 @@ local function validView(src,v)
  end
  return cid(v.target)==v.patient and nearby(src,v.target)
 end
+local nutritionAt={}
 local function snapshot(src,v)
  if not validView(src,v) then return end
  v.snapshotSeq=(v.snapshotSeq or 0)+1
@@ -299,6 +300,20 @@ RegisterNetEvent(E..'action',function(ticket,action,region,item)
   v[action]=true;return snapshot(src,v)
  elseif action=='billing' or action=='issueBill' or action=='waiveCharges' then
   return H.chart(src,v,action)
+ elseif action=='emergencyFood' or action=='emergencyWater' then
+  if not medic(src) or board.duty[src]~=cid(src) or v.npc or src==v.target then return notify(src,'On-duty medic and another player required.') end
+  local patient=read(v.patient);if not patient or patient.dead or patient.down then return notify(src,'Patient must be conscious for oral nutrition.') end
+  if nutritionAt[v.patient] and os.time()-nutritionAt[v.patient]<30 then return notify(src,'Wait before giving more emergency nutrition.') end
+  local food=action=='emergencyFood' and 'bread' or 'water'
+  local key=FrontierState and FrontierState.uuid() or db('scalar','SELECT UUID()')
+  if not key or not validView(src,v) or working[src] then return end
+  key='medfood:'..key:gsub('-','');working[src]={view=v,key=key};nutritionAt[v.patient]=os.time()
+  local ok,why=inv:RemoveItem(src,food,1,nil,key)
+  if ok and cid(v.target)==v.patient and GetResourceState('frontier_needs')=='started' then
+   local applied=exports.frontier_needs:EmergencyNutrition(v.target,v.patient,food,key)
+   notify(src,applied and 'Emergency ration administered.' or 'Ration spent; patient nutrition unavailable.')
+  else notify(src,ok and 'Ration spent; patient unavailable.' or tostring(why or 'Missing ration.')) end
+  working[src]=nil;return snapshot(src,v)
  elseif action=='procedure' then return beginOperation(src,v,region,item)
  elseif action~='treat' or type(region)~='string' or not validRegion(region) or not C.items[item] then return end
  local s=read(v.patient)
@@ -535,6 +550,53 @@ local function responderReady(src)
  return board.duty[src]~=nil and board.duty[src]==cid(src) and v and GetGameTimer()-(v.publishedAt or 0)<C.stateTimeoutMs and medic(src) and capable(src)
 end
 exports('IsEventMedic',function(src)return responderReady(src)==true end)
+-- A single unconscious passenger per registered horse. Server validates identity and range.
+local transports={}
+local function distance(a,b)
+ if not a or not b then return math.huge end
+ return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2+(a.z-b.z)^2)
+end
+local function releaseTransport(target)
+ if transports[target] then transports[target]=nil;TriggerClientEvent(E..'transport',target,false) end
+end
+local function transportHorse(src)
+ if GetResourceState('frontier_horses')~='started' then return nil end
+ local ok,p=pcall(function()return exports.frontier_horses:SheriffTransportHorse(src)end)
+ return ok and p and p~=0 and DoesEntityExist(p) and p or nil
+end
+local function inCustody(src)
+ return GetResourceState('frontier_sheriff')=='started' and exports.frontier_sheriff:IsRestrained(src)
+end
+RegisterCommand('medictransport',function(src,args)
+ if src<=0 or not responderReady(src) then return end
+ local target=tonumber(args[2]);local op=args[1]
+ if not target or target%1~=0 or target==src then return notify(src,'Usage: /medictransport load|unload PLAYER_ID') end
+ local horse=transportHorse(src)
+ if not horse or GetEntitySpeed(horse)>1.0 or distance(position(src),GetEntityCoords(horse))>5 then return notify(src,'Stand beside your stopped registered horse.') end
+ if op=='unload' then
+  local t=transports[target];if t and t.medic==src and t.horse==horse then releaseTransport(target);return notify(src,'Patient unloaded.') end
+  return notify(src,'No matching passenger.')
+ end
+ local v=downPatient(target)
+ if op~='load' or not v or inCustody(target) or transports[target] or GetPlayerRoutingBucket(target)~=GetPlayerRoutingBucket(src) or distance(position(target),GetEntityCoords(horse))>5 then return notify(src,'An unconscious, unrestrained patient must be beside the horse.') end
+ for _,t in pairs(transports)do if t.horse==horse then return notify(src,'Horse already occupied.')end end
+ local net=NetworkGetNetworkIdFromEntity(horse);if not net or net==0 then return end
+ transports[target]={medic=src,medicId=cid(src),patient=v.id,life=v.state.life,horse=horse,net=net,bucket=GetPlayerRoutingBucket(src)}
+ TriggerClientEvent(E..'transport',target,net);notify(src,'Patient loaded. Use /medictransport unload '..target)
+end,false)
+CreateThread(function()
+ while true do
+  for target,t in pairs(transports)do
+   local v=downPatient(target)
+   if not v or v.id~=t.patient or v.state.life~=t.life or cid(t.medic)~=t.medicId or not responderReady(t.medic) or inCustody(target) or GetPlayerRoutingBucket(target)~=t.bucket or GetPlayerRoutingBucket(t.medic)~=t.bucket or transportHorse(t.medic)~=t.horse or NetworkGetEntityFromNetworkId(t.net)~=t.horse then releaseTransport(target) end
+  end
+  Wait(next(transports) and 1000 or 3000)
+ end
+end)
+AddEventHandler('playerDropped',function()
+ local src=tonumber(source) or source;for target,t in pairs(transports)do if target==src or t.medic==src then releaseTransport(target)end end
+end)
+AddEventHandler('onResourceStop',function(resource)if resource==GetCurrentResourceName() then for target in pairs(transports)do releaseTransport(target)end end end)
 -- Event patients share the existing chart, persistent physiology, receipt and QTE journals.
 local function eventKey(id,index)
  if type(id)~='string' or #id~=32 or not id:match('^[a-f0-9]+$') or type(index)~='number' or index%1~=0 or index<1 or index>4 then return end

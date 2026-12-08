@@ -3,13 +3,13 @@ local R,C=SheriffRules,SheriffConfig
 function R.int(n,a,b)return type(n)=='number' and n==n and n%1==0 and n>=a and n<=b end
 function R.text(v,n)return type(v)=='string' and #v>=3 and #v<=n and not v:find('[%c<>]') and utf8.len(v)~=nil end
 function R.distance(a,b)if not a or not b then return math.huge end;return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2+(a.z-b.z)^2)end
-function R.plan(rank,kind,id,count,owned)
+function R.plan(rank,kind,id,count,owned,allowed)
  if not C.ranks[rank] then return nil end
  local req={}
  if kind=='kit' then local k=C.kits[id];if not k or rank<k.rank then return nil end;req=k.items
  elseif kind=='item' and R.int(count,1,60) then req={[id]=count} else return nil end
  local rows,total={},0
- for item,n in pairs(req)do local d=C.supplies[item];if not d or rank<d.rank then return nil end
+ for item,n in pairs(req)do local d=C.supplies[item];if not d or (allowed and not allowed(item) or not allowed and rank<d.rank) then return nil end
   local have=owned[item] or 0
   local q=kind=='kit' and math.max(0,math.min(n,d.max)-have) or math.min(n,math.max(0,d.max-have))
   if q>0 then rows[#rows+1]={item=item,count=q};total=total+q*d.price end

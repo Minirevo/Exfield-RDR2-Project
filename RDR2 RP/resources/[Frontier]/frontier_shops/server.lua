@@ -68,7 +68,7 @@ local function available(site)
    if d then
     local v=ok and live[id]
     d.market=true;d.stock=v and v.stock or 0;d.marketUnavailable=not v
-    d.buy=v and v.price or d.buy
+    d.buy=d.buy and (v and v.price or d.buy) or nil
     -- Direct replenishment opportunity instead of NPC procurement contracts.
     d.sell=v and v.buyback or nil;d.buybackSpace=v and v.buybackSpace or 0
    end

@@ -1324,7 +1324,7 @@ RegisterNetEvent(events..'weaponDraw',function(token,slot,request)
   local row=e.slots[slot];local def=row and WR.models[row.item]
   if not def or def.slot~=slot or row.instance~=v.weapons[slot] then return false,'conflict' end
   local rounds,m=WR.loaded(row,def)
-  if m and m.sheriff_department and not Inventory.SheriffCheck('CanUseServiceWeapon',src,m.sheriff_department) then return false,'Off duty' end
+  if m and m.sheriff_department and not Inventory.SheriffCheck('CanUseServiceWeapon',src,m.sheriff_department,row.item) then return false,'Off duty' end
   if rounds==nil or (m.condition and m.condition<=0) then return false,'unusable' end
   if m.checkout then
    -- Repairs an orphan left by an older build, without another reconnect.

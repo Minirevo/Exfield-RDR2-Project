@@ -100,6 +100,18 @@ end)
 AddEventHandler('frontier:inventoryUseReplay',function(src,id,key)
  local o=consumptions[key];if o and o.id==id and not o.applied then TriggerEvent('frontier:inventoryItemUsed',src,id,o.item,key) end
 end)
+-- Emergency nutrition is a game effect after the medic's actual item debit.
+exports('EmergencyNutrition',function(src,id,item,key)
+ if GetInvokingResource()~='frontier_medical' or cid(src)~=id or legacyRunning() or (item~='bread' and item~='water') or type(key)~='string' or not key:match('^medfood:') or #key>80 then return false end
+ if consumptions[key] then return false end
+ local p=currentPed(src);if not p or dead(p,src) then return false end
+ consumptions[key]={id=id,item=item,applied=true,at=GetGameTimer()}
+ local s=read(id);local e=C.effects[item]
+ if not e then return false end
+ s.hunger=math.min(C.maximum,s.hunger+math.min(250,e.hunger or 0))
+ s.thirst=math.min(C.maximum,s.thirst+math.min(250,e.thirst or 0))
+ return true
+end)
 -- Only trusted server resources decide labour type, cost and operation identity.
 local function labourCost(owner,kind,units)
  local costs=C.labour[owner];if not costs or type(kind)~='string' then return nil end

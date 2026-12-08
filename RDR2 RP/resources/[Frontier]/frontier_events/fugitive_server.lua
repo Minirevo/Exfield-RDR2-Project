@@ -55,7 +55,7 @@ local function state(r,a)
  if a.owner and a.owner~=owner and a.owner~=r.src then TriggerClientEvent(E..'sceneActorClear',a.owner,r.id,a.index)end
  a.owner=owner
  local opponent=a.opponent and r.actors[a.opponent]
- local data={id=r.id,index=a.index,net=a.net,phase=a.phase,kind=r.kind,template=r.template,actor=r.src,point=a.point,office=r.office,revision=a.revision,armed=a.profile and C.profiles[a.profile].armed or false,targetNet=opponent and opponent.net or nil,patient=a.patient,stable=a.stable,primary=a.index==1,shop=r.shop}
+ local data={id=r.id,index=a.index,net=a.net,phase=a.phase,kind=r.kind,template=r.template,actor=r.src,point=a.point,office=r.office,revision=a.revision,armed=a.profile and C.profiles[a.profile].armed or false,targetNet=opponent and opponent.net or nil,patient=a.patient,stable=a.stable,primary=a.index==1,shop=r.shop,mountNet=a.mountNet}
  TriggerClientEvent(E..'sceneActor',r.src,data)
  if owner and owner>0 and owner~=r.src then TriggerClientEvent(E..'sceneActor',owner,data)end
 end
@@ -175,6 +175,19 @@ function F.begin(src,e,index,action)
  local a=r.actors[tonumber(index) or 1];if not a then return end
  local p=pedOf(a);local q=position(p);local d=dist(pos(src),q)
  if r.kind=='law' then
+  if a.index==1 and (a.phase=='escort' or a.phase=='escortHold' or a.phase=='escortHorse') and d<=5 then
+   if action=='hold' and a.phase=='escort' then phase(r,a,'escortHold');return end
+   if action=='follow' and a.phase=='escortHold' then phase(r,a,'escort');return end
+   if action=='loadHorse' and a.phase~='escortHorse' then
+    local horse=GetResourceState('frontier_horses')=='started' and exports.frontier_horses:SheriffTransportHorse(src)
+    if not horse or not position(horse) or GetEntitySpeed(horse)>1 or dist(pos(src),position(horse))>5 or dist(q,position(horse))>5 then return A.notice(src,'Bring your stopped registered horse beside the prisoner.')end
+    a.mountNet=NetworkGetNetworkIdFromEntity(horse);a.mountEntity=horse;phase(r,a,'escortHorse');return
+   end
+   if action=='unloadHorse' and a.phase=='escortHorse' then
+    if a.mountEntity and position(a.mountEntity) and GetEntitySpeed(a.mountEntity)>1 then return A.notice(src,'Stop the horse first.')end
+    a.mountNet=nil;a.mountEntity=nil;phase(r,a,'escort');return
+   end
+  end
   if a.index==1 and deadConfirmed(a) and d<=4 then
    if not allSafe(r,a) then A.notice(src,'Secure the remaining threats before confirming the death.');return end
    finish(e,r,.15,'Suspect identified deceased. Reduced bounty');return
@@ -295,7 +308,8 @@ function F.tick()
       local p=pedOf(a);local q=position(p);local d=dist(officer,q)
       if deadConfirmed(a) then
        if a.phase~='dead' then phase(r,a,'dead');if a.index==1 and r.kind=='law'then A.notice(r.src,'Main suspect deceased. Confirm the body for a reduced reward.')end end
-      elseif a.phase=='escort' then
+      elseif a.phase=='escort' or a.phase=='escortHold' or a.phase=='escortHorse' then
+       if a.phase=='escortHorse' and (not position(a.mountEntity) or NetworkGetEntityFromNetworkId(a.mountNet)~=a.mountEntity or GetResourceState('frontier_horses')~='started' or exports.frontier_horses:SheriffTransportHorse(r.src)~=a.mountEntity) then a.mountNet=nil;a.mountEntity=nil;phase(r,a,'escort') end
        if d>100 then
         a.farSince=a.farSince or now
         if now-a.farSince>15000 then if a.index==1 then fail(e,r,'Gefangener entkommen. Keine Belohnung.');break else phase(r,a,'escaped')end end
