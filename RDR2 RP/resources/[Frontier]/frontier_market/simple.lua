@@ -143,7 +143,7 @@ function M.snapshot()
  for id,r in pairs(C.regions)do v.regions[id]={name=r.name,population=r.population,focus=r.focus,items={},availability=0} end
  for _,p in pairs(products)do
   local n=p.quantity;local region=v.regions[C.merchants[p.merchant].region]
-  if region then
+  if region and not p.buyerOnly then
    local a=region.items[p.item] or {shadowStock=0,target=0,demand=0,production=0,unmet=0,offers=0,requests=0}
    local _,demand=M.factors(p.merchant,p.item)
    a.shadowStock=a.shadowStock+n;a.target=a.target+p.cap;a.demand=a.demand+p.rate*demand

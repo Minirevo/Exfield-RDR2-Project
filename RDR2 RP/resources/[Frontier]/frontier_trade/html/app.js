@@ -151,7 +151,7 @@ const pages={
  contracts:['My contracts','Manage accepted delivery contracts and check outstanding quantities.'],
  collections:['Collections','Collect purchased goods and completed deliveries.'],
  prices:['Price history','Compare recorded wholesale purchase and buyer prices. Local market records are below.'],
- receipts:['Counter receipts','Your depot and harbour transactions, including pending settlements.']
+ receipts:['Counter receipts','Your regional, depot and harbour transactions, including pending settlements.']
 };
 function showTradePage(page){
  if(!pages[page])page='buy';tradePage=page;
@@ -166,7 +166,15 @@ function showTradePage(page){
  byId('exchangeResult').hidden=!['buy','sell'].includes(page);
  document.querySelector('.trade-pages').scrollTop=0;
 }
-for(const b of document.querySelectorAll('[data-trade]'))b.addEventListener('click',()=>showTradePage(b.dataset.trade));showTradePage(tradePage);
+for(const b of document.querySelectorAll('[data-trade]'))b.addEventListener('click',()=>{
+ const was=tradePage;showTradePage(b.dataset.trade);
+ if(state&&['buy','sell','prices'].includes(tradePage)){
+  if(was!=='sell'&&tradePage==='sell'&&!exchangeWagon&&state.exchange?.owned&&!state.exchange.owned[exchangeItem]){
+   exchangeItem=Object.keys(state.exchange.owned).find(id=>state.exchange.products?.[id]&&state.exchange.owned[id]>0)||exchangeItem;
+  }
+  renderExchange();
+ }
+});showTradePage(tradePage);
 
 const dollars=n=>'$'+(Number(n)/100).toFixed(2);
 let exchangeItem='',exchangeWagon='';

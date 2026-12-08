@@ -52,16 +52,23 @@ local function price(id,item,d,count,quotes)
  if id==C.harbour.id then ask=math.max(d.bid and exportBid(id,item,d)+1 or 1,math.ceil(ask*eventFactor(id,item,'ask')))end
  return ask
 end
-local function regionalQuote(id,item,d,count,allStock)
+local function regionalQuote(id,item,d,count,wholesale)
  local p=C.exportBuyers[id];local nearest
- for source,entry in pairs(sources())do
+ local at={x=p.point.x,y=p.point.y,z=p.point.z,bucket=0}
+ -- Full-stock price is the cheapest local ask, even if a player just bought
+ -- the last unit. Depleting local supply must not unlock an arbitrage loop.
+ for source,entry in pairs(wholesale or sources())do
   local sale=entry.items[item]
-  if sale and R.near({x=p.point.x,y=p.point.y,z=p.point.z,bucket=0},entry.point,C.harbour.reach*2) then
-   local quantities=allStock and allStock[source] or stock(source)
-   if (quantities[item] or 0)>0 then
-    local ask=price(source,item,sale,quantities[item] or 0)
-    nearest=math.min(nearest or ask,ask)
-   end
+  if sale and R.near(at,entry.point,C.harbour.reach*2) then
+   local ask=price(source,item,sale,MarketSimple.capacity(source,item) or sale.cap)
+   nearest=math.min(nearest or ask,ask)
+  end
+ end
+ for _,shop in pairs(C.pilot)do
+  local point=C.depotPoints[shop.merchant];local sale=shop.items[item]
+  if point and sale and sale.retail and R.near(at,point,C.harbour.reach*2)then
+   local ask=MarketSimple.price(shop.merchant,item,sale.retail,MarketSimple.capacity(shop.merchant,item) or 1000)
+   nearest=math.min(nearest or ask,ask)
   end
  end
  return R.regionalBid(d.bid,count,d.cap,nearest)
@@ -143,9 +150,9 @@ local function recoverOrders()
 end
 local function read()
  local out={offers={},requests={},products=C.products,asOf=os.time()}
- local allStock,quotes={},{}
- for id in pairs(sources())do allStock[id]=stock(id)end
- for id,p in pairs(sources()) do
+ local allStock,quotes={},{};local wholesale=sources()
+ for id in pairs(wholesale)do allStock[id]=stock(id)end
+ for id,p in pairs(wholesale) do
   local counts=allStock[id] or {}
   for item,d in pairs(p.items) do
    local count=counts[item] or 0
@@ -159,7 +166,7 @@ local function read()
   local counts=stock(id)
   for item,d in pairs(p.items)do
    local count=counts[item] or 0;local space=math.max(0,d.cap-count)
-   local bid=regionalQuote(id,item,d,count,allStock)
+   local bid=regionalQuote(id,item,d,count,wholesale)
    if space>0 and bid>0 then out.offers[#out.offers+1]={merchant=id,name=C.merchants[id].name,region=C.merchants[id].region,item=item,point=p.point,kind='export',regional=true,quantity=space,price=bid} end
   end
  end

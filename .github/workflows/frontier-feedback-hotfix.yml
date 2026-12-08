@@ -1,0 +1,60 @@
+name: Frontier Feedback Hotfix
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/frontier-feedback-hotfix.yml'
+      - 'deployment/README_FEEDBACK_HOTFIX.md'
+      - 'RDR2 RP/resources/**'
+  workflow_dispatch:
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4
+      - name: Validate changes and regression tests
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib,subprocess
+          base='39d68d94ed61f68d054d0c85b88269be2aaa9b4f'
+          for name in subprocess.check_output(['git','diff','--name-only','-z',base,'HEAD']).decode().split('\0'):
+              if '/[Frontier]/' not in name or not pathlib.Path(name).is_file(): continue
+              if name.endswith('.lua'): subprocess.check_call(['luac5.4','-p',name])
+              if name.endswith('.js'): subprocess.check_call(['node','--check',name])
+          PY
+          cd 'RDR2 RP/resources/[Frontier]'
+          (cd frontier_medical && for f in tests/*.lua; do lua5.4 "$f"; done)
+          (cd frontier_wheel && lua5.4 tests/layout.lua && lua5.4 tests/rules.lua)
+          (cd frontier_jobs && lua5.4 tests/employment.lua && lua5.4 tests/industry.lua)
+          (cd frontier_production && lua5.4 tests/industry_loop.lua)
+          (cd frontier_market && lua5.4 tests/exchange.lua && lua5.4 tests/session_stock.lua && lua5.4 tests/regional_stock.lua)
+      - name: Package FTP overlay
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib,subprocess,shutil,hashlib
+          base='39d68d94ed61f68d054d0c85b88269be2aaa9b4f'
+          prefix='RDR2 RP/resources/'
+          out=pathlib.Path('package')
+          out.mkdir()
+          for name in subprocess.check_output(['git','diff','--name-only','-z',base,'HEAD']).decode().split('\0'):
+              if not name.startswith(prefix) or '/tests/' in name or '/sql/' in name or name.endswith('.md'): continue
+              source=pathlib.Path(name)
+              if source.is_file():
+                  target=out/'resources'/name[len(prefix):]
+                  target.parent.mkdir(parents=True,exist_ok=True)
+                  shutil.copy2(source,target)
+          shutil.copy2('deployment/README_FEEDBACK_HOTFIX.md',out/'README_FIRST.md')
+          (out/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD']).decode())
+          paths=sorted(p for p in out.rglob('*') if p.is_file())
+          (out/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(out).as_posix()+'\n' for p in paths))
+          print('Packaged',len(paths),'files')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Frontier_Feedback_Hotfix
+          path: package/

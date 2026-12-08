@@ -1,4 +1,5 @@
 dofile('config.lua')
+dofile('employment_rules.lua')
 dofile('../frontier_production/stations.lua')
 dofile('../frontier_market/catalog_v3.lua')
 local recipes={}
@@ -10,6 +11,7 @@ for id,p in pairs(JobsConfig.industry)do
  assert(id=='ind_'..p.merchant and #id<=48 and JobsConfig.employers[id])
  local r=assert(StationConfig.recipes[p.recipe],p.recipe)
  assert(r.skill==p.profession and r.output==p.output and r.quantity==p.quantity)
+ assert(EmploymentRules.industrialRounds(p.recipe)==r.rounds,'Pay complexity differs from actual QTE for '..p.recipe)
  assert(r.npc and not r.quality and not r.manualOnly and r.skill~='jewellery')
  assert(p.quota==p.quantity*10 and p.reward>0)
  local m=assert(recipes[p.merchant],p.merchant)

@@ -29,7 +29,7 @@ function R.industrialHourly(position)
  return ({assistant=1200,worker=1800,specialist=2400})[position] or 0
 end
 function R.industrialReward(recipe,quota,quantity)
- return math.ceil(quota/math.max(1,quantity))*(35+10*R.industrialRounds(recipe))
+ return math.ceil(quota/math.max(1,quantity))*(50+20*R.industrialRounds(recipe))
 end
 function R.industryBonus(demand,quantity,remaining,complexity)
  local base=18+6*math.max(1,math.min(3,complexity or 1))
