@@ -56,8 +56,8 @@ function M.advancedTick(s,now)
  end
  if organ>0 then s.oxygen=math.min(s.oxygen,math.max(300,1000-organ*7)) end
  s.infection=systemic
- if systemic>=75 then s.pain=bounded(s.pain+4,1000);s.oxygen=math.min(s.oxygen,math.max(350,1000-systemic*6));s.trauma=bounded(s.trauma+2,1000) end
- local target=bounded(math.max(0,850-s.blood)*1.25+internal*3+totalOrgan*2+math.max(0,systemic-30)*8,1000)
+ if systemic>=75 then s.pain=bounded(s.pain+8,1000);s.oxygen=math.min(s.oxygen,math.max(200,1000-systemic*8));if systemic>=90 then s.trauma=bounded(s.trauma+12,1000)end end
+ local target=bounded(math.max(0,850-s.blood)*1.25+internal*3+totalOrgan*2+math.max(0,systemic-30)*12,1000)
  if s.shock<target then s.shock=math.min(target,s.shock+35) else s.shock=math.max(target,s.shock-25) end
 end
 function M.professionalFindings(s,r)

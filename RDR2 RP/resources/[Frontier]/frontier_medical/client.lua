@@ -27,22 +27,6 @@ RegisterNetEvent(E..'transport',function(net)
  if source~=65535 then return end
  clearTransport();if type(net)=='number' and net>0 then transportNet=net end
 end)
-CreateThread(function()
- while true do
-  if transportNet then
-   local p=PlayerPedId();local horse=native('NetworkGetEntityFromNetworkId',transportNet)
-   if not playing() or not state or not state.down or state.dead or GetGameTimer()-received>=C.stateTimeoutMs then clearTransport()
-   elseif horse and horse~=0 and truth(native('DoesEntityExist',horse)) then
-    if not truth(native('IsEntityAttachedToEntity',p,horse)) then
-     native('AttachEntityToEntity',p,horse,0,0.0,-0.7,0.95,0.0,0.0,90.0,false,false,false,false,2,true,false,false)
-    end
-    attachedHorse=horse;attachedPed=p
-   end
-  end
-  Wait(transportNet and 250 or 1000)
- end
-end)
-AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then clearTransport()end end)
 local function clearDispatchMarker(number)
  if number and dispatchNumber~=number then return end
  if dispatchBlip and dispatchBlip~=0 then pcall(RemoveBlip,dispatchBlip) end
@@ -365,3 +349,20 @@ exports('LedgerCondition',function()
  if not playing() or not state or GetGameTimer()-received>10000 then return nil end
  return {down=state.down==true,dead=state.dead==true,injured=type(state.symptoms)=='table' and #state.symptoms>0}
 end)
+
+CreateThread(function()
+ while true do
+  if transportNet then
+   local p=PlayerPedId();local horse=native('NetworkGetEntityFromNetworkId',transportNet)
+   if not playing() or not state or not state.down or state.dead or GetGameTimer()-received>=C.stateTimeoutMs then clearTransport()
+   elseif horse and horse~=0 and truth(native('DoesEntityExist',horse)) then
+    if not truth(native('IsEntityAttachedToEntity',p,horse)) then
+     native('AttachEntityToEntity',p,horse,0,0.0,-0.7,0.95,0.0,0.0,90.0,false,false,false,false,2,true,false,false)
+    end
+    attachedHorse=horse;attachedPed=p
+   end
+  end
+  Wait(transportNet and 250 or 1000)
+ end
+end)
+AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then clearTransport()end end)

@@ -171,7 +171,7 @@ function M.visible(s,r)
  for _,k in ipairs({'penetrating','cut','bite','burn','blunt','fall'}) do
   if kinds[k] then names[#names+1]=visibleNames[k] end
  end
- return {wounded=true,bleeding=(w.bleed or 0)>0,description=(w.minorKind or (#names>0 and table.concat(names,', ') or 'Visible injury'))..(w.tourniquet and ' · Tourniquet applied' or '')}
+ return {wounded=true,bleeding=not w.tourniquet and (w.bleed or 0)>0,description=(w.minorKind or (#names>0 and table.concat(names,', ') or 'Visible injury'))..(w.tourniquet and ' · Tourniquet applied' or '')}
 end
 function M.observedTreatment(s,item,r,now,examined,self)
  if not valid[r] or not M.eligible(s,item,r,now) then return false end
