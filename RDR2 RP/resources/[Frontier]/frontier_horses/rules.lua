@@ -36,3 +36,28 @@ function R.rentalRefund(r,now,health)
  local balance=r.deposit+unused*r.rate-overdue*r.rate-damage
  return math.max(0,balance),math.max(0,-balance)
 end
+
+-- Raw entity health is not the persistent 0-100 stable condition. RedM may
+-- return zero before replication; never infer death from a single server read.
+function R.healthSample(m,h,dead,now)
+ if type(h)~='number' or h~=h or h<0 or h>10000 or type(dead)~='boolean' then return false end
+ if m.sampleAt and now-m.sampleAt<800 then return false end
+ if m.sampleAt and now-m.sampleAt>5000 then m.liveSamples=0;m.deadSamples=0 end
+ m.sampleAt=now;m.lastHealth=h;m.lastDead=dead
+ if not dead and h>0 then
+  m.liveSamples=(m.liveSamples or 0)+1
+  if m.liveSamples>=2 then m.live=true;m.baseline=math.max(m.baseline or 0,h) end
+  m.deadSamples=0
+ elseif dead and m.live and now-(m.acceptedAt or now)>=15000 and (h==0 or h<(m.baseline or 0)) then
+  m.deadSamples=(m.deadSamples or 0)+1
+ else m.liveSamples=0;m.deadSamples=0 end
+ return true
+end
+function R.deathConfirmed(m,now,serverHealth)
+ if not m.live or not m.lastDead or (m.deadSamples or 0)<3 or not m.sampleAt or now-m.sampleAt>5000 then return false end
+ if m.serverBaseline and type(serverHealth)=='number' and serverHealth>=m.serverBaseline*.5 then return false end
+ return true
+end
+function R.recentAlive(m,now)
+ return m.live and m.sampleAt and now-m.sampleAt<=5000 and m.lastDead==false and (m.lastHealth or 0)>0
+end
