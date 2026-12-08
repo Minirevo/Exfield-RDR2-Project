@@ -80,7 +80,7 @@ RegisterNetEvent(E..'state',function(v)
  if v.down and opened then close() end
  if v.down and hospitalTicket then closeHospital() end
  if not v.down or v.dead then patientDispatch(false)
- elseif not patientDispatchVisible then patientDispatch(true,'You are unconscious. Use /mediccall to request help.') end
+ elseif not patientDispatchVisible then patientDispatch(true,'You are unconscious. Use /mediccall for help; /giveup after the waiting period.') end
 end)
 RegisterNetEvent(E..'injuryFeedback',function(token,message)
  if source~=65535 or not playing() or not state or state.token~=token or state.down or state.dead or type(message)~='string' then return end
@@ -119,10 +119,12 @@ CreateThread(function()
      native('ResetPedRagdollTimer',p)
     else ragPed=nil end
     Wait(0)
-   elseif state.legs or state.arms then
+   elseif C.effects.enabled and (state.legs or state.arms or state.weak) then
     ragPed=nil
-    if state.legs then DisableControlAction(0,sprint,true) end
-    if state.arms then DisablePlayerFiring(PlayerId(),true);DisableControlAction(0,joaat('INPUT_MELEE_ATTACK'),true) end
+    local onFoot=not truth(native('IsPedOnMount',p)) and not truth(native('IsPedInAnyVehicle',p,false)) and not truth(native('IsEntityAttachedToAnyPed',p))
+    if onFoot and C.effects.sprint and (state.legs or state.weak) then DisableControlAction(0,sprint,true) end
+    -- Frame-local only, no weapon damage/recoil/spread or persistent speed multiplier.
+    if C.effects.blockFireBothArms and (state.armCount or 0)>=2 then DisablePlayerFiring(PlayerId(),true);DisableControlAction(0,joaat('INPUT_MELEE_ATTACK'),true) end
     Wait(0)
    else ragPed=nil;Wait(100) end
   else ragPed=nil;Wait(100) end

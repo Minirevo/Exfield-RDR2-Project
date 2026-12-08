@@ -26,7 +26,7 @@ function M.reconcileProvider(s,providerDead)
 end
 function M.region(r) return valid[r] and r or 'unknown' end
 function M.bleed(s)
- local n=0;for _,w in pairs(s.wounds) do n=n+(w.bleed or 0) end;return math.min(150,n)
+ local n=0;for _,w in pairs(s.wounds) do n=n+(w.tourniquet and 0 or (w.bleed or 0)) end;return math.min(150,n)
 end
 function M.pain(s,now) return math.max(0,s.pain-((s.tonicUntil or 0)>now and C.tonicRelief or 0)) end
 function M.status(s,now)
@@ -52,14 +52,18 @@ function M.injure(s,region,kind,damage,now)
  damage=math.max(1,math.min(C.maxDamageReport,math.floor(damage)))
  if kind~='penetrating' and kind~='fall' and kind~='cut' and kind~='burn' and kind~='bite' then kind='blunt' end
  local w=s.wounds[region] or {severity=0,bleed=0,fracture=false,splinted=false,kind=kind}
+ local minor=(kind=='blunt' or kind=='cut') and damage<=5 and w.severity<120 and not w.deep and not w.fracture
+ if minor and w.minor and w.severity>=35 and math.random(100)<=65 then damage=damage+5;minor=false end
+ w.minor=minor or nil;if not minor and w.tourniquet and not region:find('_arm',1,true) and not region:find('_leg',1,true) then w.tourniquet=nil end
  -- Preserve visible wound categories when another hit lands in the same region.
  w.kinds=w.kinds or {[w.kind or kind]=true}
  w.kinds[kind]=true
  w.kind=kind;w.severity=clamp(w.severity+damage*12)
  local bleed=kind=='penetrating' and math.ceil(damage*.8) or (kind=='cut' or kind=='bite') and math.ceil(damage*.5) or kind=='burn' and 0 or math.ceil(damage*.12)
+ if minor then bleed=0;w.minorKind=kind=='cut' and 'Small cut' or 'Bruise' else w.minorKind=nil end
  w.bleed=math.min(100,w.bleed+bleed)
  if (region:find('_arm',1,true) or region:find('_leg',1,true)) and (kind=='fall' and damage>=20 or damage>=45) then w.fracture=true;w.splinted=false end
- s.wounds[region]=w;if M.advancedInjury then M.advancedInjury(w,region,kind,damage) end;s.pain=clamp(s.pain+damage*9);M.updateDown(s,now);return true
+ s.wounds[region]=w;if M.advancedInjury then M.advancedInjury(w,region,kind,damage) end;s.pain=clamp(s.pain+damage*(minor and 3 or 9));M.updateDown(s,now);return true
 end
 local kinds={penetrating=true,cut=true,fall=true,blunt=true,burn=true,bite=true}
 local function integer(n,min,max) return type(n)=='number' and n%1==0 and n>=min and n<=max end
@@ -148,13 +152,14 @@ function M.treat(s,item,r,now)
 end
 function M.restrictions(s)
  local legs,arms=false,false
+ local armCount,legCount=0,0
  for r,w in pairs(s.wounds) do
-  if w.fracture and not w.splinted then
-   if r:find('_leg',1,true) then legs=true end
-   if r:find('_arm',1,true) then arms=true end
+  if (w.fracture and not w.splinted) or w.tourniquet then
+   if r:find('_leg',1,true) then legs=true;legCount=legCount+1 end
+   if r:find('_arm',1,true) then arms=true;armCount=armCount+1 end
   end
  end
- return {down=s.down or s.dead or s.blood<=0,legs=legs,arms=arms}
+ return {down=s.down or s.dead or s.blood<=0,legs=legs,arms=arms,armCount=armCount,legCount=legCount,weak=s.blood<C.effects.weakBlood or s.pain>=C.effects.severePain or (s.infection or 0)>=45}
 end
 local visibleNames={penetrating='Gunshot / puncture wound',cut='Cut',bite='Bite wound',burn='Burn',blunt='Bruising',fall='Impact injury'}
 local regionNames={unknown='body (location uncertain)',head='head',chest='chest',abdomen='abdomen',left_arm='left arm',right_arm='right arm',left_leg='left leg',right_leg='right leg'}
@@ -166,7 +171,7 @@ function M.visible(s,r)
  for _,k in ipairs({'penetrating','cut','bite','burn','blunt','fall'}) do
   if kinds[k] then names[#names+1]=visibleNames[k] end
  end
- return {wounded=true,bleeding=(w.bleed or 0)>0,description=#names>0 and table.concat(names,', ') or 'Visible injury'}
+ return {wounded=true,bleeding=(w.bleed or 0)>0,description=(w.minorKind or (#names>0 and table.concat(names,', ') or 'Visible injury'))..(w.tourniquet and ' · Tourniquet applied' or '')}
 end
 function M.observedTreatment(s,item,r,now,examined,self)
  if not valid[r] or not M.eligible(s,item,r,now) then return false end
@@ -188,6 +193,7 @@ function M.symptoms(s,now)
  if (s.oxygen or C.max)<650 then out[#out+1]={kind='breathing',level='severe',text='You are struggling to breathe.'} end
  if M.pain(s,now)>=500 then out[#out+1]={kind='pain',level='severe',text='You are in severe pain.'}
  elseif M.pain(s,now)>=100 then out[#out+1]={kind='pain',level='warning',text='Your injuries hurt.'} end
+ if (s.infection or 0)>=45 then out[#out+1]={kind='infection',level=(s.infection>=75 and 'severe' or 'warning'),text='You feel feverish and weak.'} end
  if (s.deprivation or 0)>=500 then out[#out+1]={kind='deprivation',level='warning',text='You feel exhausted from lack of food or water.'} end
  return out
 end

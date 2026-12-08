@@ -11,6 +11,7 @@ local board=D.new()
 local H=FrontierHospital
 local dispatchPublish,dispatchClear,dispatchTick
 local testMedics,operations,patientLocks,testAt={},{},{},{}
+local downSince={}
 local finishOperation,beginOperation,sendStage
 local function ace(src,permission)
  if src<=0 then return false end
@@ -24,7 +25,8 @@ local function testing(src)
  return grant~=nil and id~=nil and grant.id==id and (grant.console==true or admin(src))
 end
 local function medic(src)
- return core:GetPlayerCharacterId(src)~=nil and (ace(src,C.medicAce) or testing(src))
+ local id=core:GetPlayerCharacterId(src)
+ return id~=nil and (ace(src,C.medicAce) or testing(src) or (type(GetResourceKvpInt)=='function' and GetResourceKvpInt('medic:member:'..id)==1))
 end
 local function selfTest(src,v) return src==v.target and testing(src) end
 local function db(method,sql,args)
@@ -81,6 +83,7 @@ local function publish(src,id,s,rev)
  local r=M.restrictions(s)
  r.life=s.life;r.token=q.token;r.seq=s.reportToken==q.token and (s.reportSeq or 0) or 0
  r.dead=s.dead==true;r.fatal=r.dead and not s.nativeSeen
+ if r.down and not r.dead then local d=downSince[src];if not d or d.id~=id or d.life~=s.life then downSince[src]={id=id,life=s.life,at=os.time()} end else downSince[src]=nil end
  r.symptoms=M.symptoms(s,os.time())
  cache[src]={id=id,state=s,revision=rev,publishedAt=GetGameTimer()}
  TriggerClientEvent(E..'state',src,r)
@@ -243,9 +246,9 @@ local function snapshot(src,v)
   local examined=v.examined[r]==true
   if examined then wounds[r]=M.exam(s,r,now) end
   actions[r]={}
-  for item in pairs(C.items) do actions[r][item]=M.observedTreatment(s,item,r,now,examined,src==v.target) end
-  if licensed and v.profExam[r] then
-   findings[r]=M.professionalFindings(s,r);procedures[r]={}
+  for item in pairs(C.items) do actions[r][item]=licensed and M.eligible(s,item,r,now) or M.observedTreatment(s,item,r,now,examined,src==v.target) end
+  if licensed then
+   if v.profExam[r] then findings[r]=M.professionalFindings(s,r) end;procedures[r]={}
    for id in pairs(C.procedures) do procedures[r][id]=(src~=v.target or selfTest(src,v)) and M.procedureEligible(s,r,id,now) end
   end
  end
@@ -299,7 +302,7 @@ RegisterNetEvent(E..'action',function(ticket,action,region,item)
  elseif action=='procedure' then return beginOperation(src,v,region,item)
  elseif action~='treat' or type(region)~='string' or not validRegion(region) or not C.items[item] then return end
  local s=read(v.patient)
- if not s or s.life~=v.life or not M.observedTreatment(s,item,region,os.time(),v.examined[region],src==v.target) then return notify(src,'No eligible observed injury for that treatment') end
+ if not s or s.life~=v.life or not (medic(src) and M.eligible(s,item,region,os.time()) or M.observedTreatment(s,item,region,os.time(),v.examined[region],src==v.target)) then return notify(src,'No eligible observed injury for that treatment') end
  local ok,has=inv:HasItem(src,item,1);if not ok or not has then return notify(src,'Missing '..C.items[item]) end
  local key=(FrontierState and FrontierState.uuid() or db('scalar','SELECT UUID()'));if not key or not validView(src,v) or working[src] then return end
  key='med:'..key:gsub('-','')
@@ -308,7 +311,7 @@ RegisterNetEvent(E..'action',function(ticket,action,region,item)
   if working[src]~=w then return end
   if not validView(src,v) then working[src]=nil;return notify(src,'Treatment interrupted') end
   local current=read(v.patient)
-  if not current or current.life~=v.life or not M.observedTreatment(current,item,region,os.time(),v.examined[region],src==v.target) or not validView(src,v) then working[src]=nil;snapshot(src,v);return end
+  if not current or current.life~=v.life or not (medic(src) and M.eligible(current,item,region,os.time()) or M.observedTreatment(current,item,region,os.time(),v.examined[region],src==v.target)) or not validView(src,v) then working[src]=nil;snapshot(src,v);return end
   -- Matches the inventory RemoveItem resource receipt exactly.
   local fp=json.encode({'change',false,v.actor,false,item,1,false})
   local queued=queue(v.patient,current,item,region,key,'resource:frontier_medical',fp)
@@ -376,7 +379,7 @@ sendStage=function(src,o)
 end
 beginOperation=function(src,v,r,id)
  local def=type(id)=='string' and C.procedures[id]
- if not def or not validRegion(r) or not medic(src) or not v.profExam[r] or (src==v.target and not selfTest(src,v)) then return notify(src,'Professional procedure unavailable.') end
+ if not def or not validRegion(r) or not medic(src) or (src==v.target and not selfTest(src,v)) then return notify(src,'Professional procedure unavailable.') end
  if working[src] or patientLocks[v.patient] then return notify(src,'A procedure is already in progress.') end
  -- Reserve the patient and actor before any yielding calls. Close/disconnect
  -- during setup cannot allow an unpaid challenge or a second operation.
@@ -689,6 +692,31 @@ dispatchTick=function()
   end
  end
 end
+-- Real-time waiting period is server-owned, not a client health declaration.
+RegisterCommand('giveup',function(src)
+ if src<=0 then return end
+ local v=downPatient(src);local d=downSince[src]
+ if not v or not d or d.id~=v.id or d.life~=v.state.life then return notify(src,'You are not unconscious.') end
+ local remaining=C.giveUpSeconds-(os.time()-d.at)
+ if remaining>0 then return notify(src,('You may give up in %d seconds.'):format(remaining)) end
+ if patientLocks[v.id] then return notify(src,'A medic is treating you.') end
+ for actor,work in pairs(working)do if work.view and work.view.patient==v.id then return notify(src,'A medic is treating you.') end end
+ local call=board.calls[src];if call and call.responder then return notify(src,'A medic is responding to your emergency.') end
+ if GetResourceState('frontier_sheriff')=='started' and exports.frontier_sheriff:IsRestrained(src) then return notify(src,'You cannot give up while in custody.') end
+ local s,rev=read(v.id);if not s or s.life~=d.life or not s.down or s.dead then return end
+ s.dead=true;s.down=true;s.nativeSeen=false
+ if write(v.id,s,rev) then publish(src,v.id,s,rev+1) end
+end,false)
+-- Console/medical admin grants persistent character-specific membership, not self-test.
+RegisterCommand('medicappoint',function(src,args)
+ if src~=0 and not admin(src) then return end
+ local target=tonumber(args[1]);local id=target and cid(target);local mode=args[2] or 'on'
+ if not id or (mode~='on' and mode~='off') then print('Usage: medicappoint <server ID> on|off');return end
+ if mode=='off' and board.duty[target] then return notify(target,'End medical duty before membership is revoked.') end
+ SetResourceKvpInt('medic:member:'..id,mode=='on' and 1 or 0)
+ notify(target,mode=='on' and 'Medical service membership granted.' or 'Medical service membership revoked (ACE access unchanged).')
+ print(('[frontier_medical] membership %s %s'):format(id,mode))
+end,false)
 RegisterCommand('mediccall',function(src,args)
  if src<=0 then return end
  local target=args[1] and tonumber(args[1]) or (not args[1] and src)
@@ -811,7 +839,7 @@ local function clear(src)
   -- identity or payment can be reused to finish it after reconnect.
   releaseOperation(src,o)
  end
- testMedics[src]=nil;testAt[src]=nil
+ testMedics[src]=nil;testAt[src]=nil;downSince[src]=nil
  cache[src]=nil;views[src]=nil;working[src]=nil;reports[src]=nil;lastOpen[src]=nil;lastAction[src]=nil
 end
 AddEventHandler('playerDropped',function() clear(tonumber(source) or source) end)

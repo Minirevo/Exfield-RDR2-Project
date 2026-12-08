@@ -32,7 +32,7 @@ function render(){if(!data)return;
   const r=n.dataset.region,v=data.visible?.[r],selected=r===region;
   n.classList.toggle('selected',selected);n.classList.toggle('bleeding',!!v?.bleeding);n.classList.toggle('wounded',!!v?.wounded&&!v?.bleeding);
   const label=labels[r]+(v?' — '+v.description+(v.bleeding?', bleeding':''):'');
-  n.setAttribute('aria-label',label);n.setAttribute('aria-pressed',String(selected));n.querySelector('title').textContent=label;
+  n.setAttribute('aria-label',label);n.setAttribute('aria-pressed',String(selected));const title=n.querySelector('title');if(title)title.textContent=label;
  });
  document.querySelectorAll('[data-action]').forEach(b=>b.disabled=!!data.busy);
  document.querySelectorAll('[data-item]').forEach(b=>{
@@ -55,7 +55,7 @@ function render(){if(!data)return;
   document.querySelector('#findings').textContent=(data.findings?.[region]||['Perform a clinical assessment.']).join('\n');
   document.querySelector('#professional-hint').textContent=data.self&&!data.selfTest?'Professional procedures require another medic.':'Procedures consume supplies. Some require a surgical instrument kit.';
   const assessed=!!data.findings?.[region];
-  document.querySelector('#procedure-help').textContent=!assessed?'Perform a clinical assessment of this region in Assessment first.':Object.values(data.procedures?.[region]||{}).some(Boolean)?'Select an eligible procedure.':'No eligible professional procedure for this region.';
+  document.querySelector('#procedure-help').textContent=Object.values(data.procedures?.[region]||{}).some(Boolean)?'Choose your treatment. Incorrect sequencing can cause complications.':'No applicable professional procedure for this region.';
   document.querySelectorAll('[data-procedure]').forEach(b=>b.disabled=!!data.busy||!!operation||data.procedures?.[region]?.[b.dataset.procedure]!==true);
  }
  renderTabs();

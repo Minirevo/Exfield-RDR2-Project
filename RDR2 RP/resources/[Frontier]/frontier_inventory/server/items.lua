@@ -52,6 +52,7 @@ local defaults = {
     thermometer={name='Clinical thermometer',description='Reusable temperature instrument.',grams=100,maxStack=1,category='Medizin'},
     surgical_kit={name='Surgical instrument kit',description='Reusable professional instruments.',grams=1700,maxStack=1,category='Medizin'},
     surgical_supplies={name='Surgical supplies',description='Consumable sterile dressings and supplies.',grams=180,maxStack=10,category='Medizin'},
+    medical_tourniquet={name='Tourniquet',description='Medical limb bleeding control equipment.',grams=120,maxStack=6,category='Medizin'},
     suture_kit={name='Suture kit',description='Consumable wound closure supplies.',grams=80,maxStack=10,category='Medizin'},
     antiseptic={name='Antiseptic solution',description='Consumable wound-cleaning supplies.',grams=180,maxStack=10,category='Medizin'},
     medical_splint={name='Medical splint',description='Professional fracture treatment supplies.',grams=350,maxStack=5,category='Medizin'},
