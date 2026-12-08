@@ -17,4 +17,12 @@ for i=1,12 do clock=clock+300;M.step()end
 assert(M.stock('m').bread>0)
 assert(sqlCalls==1,'market simulation must not access SQL')
 M.initialize();assert(M.stock('m').bread==100)
-print('session stock tests passed')
+MarketConfig.exportBuyers={m={items={bread={cap=100,rate=10}}}}
+M.initialize();assert(M.stock('m').bread==0)
+assert(M.reserveSale('sale1','m','bread',30));assert(M.stock('m').bread==30)
+assert(M.reserveSale('sale1','m','bread',30));assert(M.stock('m').bread==30)
+assert(not M.reserveSale('sale2','m','bread',80));M.resolve('sale1','failed');assert(M.stock('m').bread==0)
+assert(M.reserveSale('sale3','m','bread',80));M.resolve('sale3','done')
+clock=clock+300;M.step();assert(M.stock('m').bread==70)
+assert(sqlCalls==3,'regional demand must not require SQL simulation')
+print('session stock and regional incoming-demand tests passed')

@@ -48,6 +48,9 @@ function M.initialize()
   if d.localBuyer then products[key(p.merchant,i)].quantity=math.floor(cap*.65) end
  end end
  for m,p in pairs(C.primary)do for i,d in pairs(p.items)do add(m,i,d.cap,d.rate or 1)end end
+ for m,p in pairs(C.exportBuyers or {})do for i,d in pairs(p.items)do
+  add(m,i,d.cap,d.rate or 12);local v=products[key(m,i)];v.quantity=0;v.buyerOnly=true
+ end end
  for i,d in pairs(C.harbour.items)do add(C.harbour.id,i,d.cap,d.rate or 1)end
  for m,p in pairs(C.supply.producers)do
   add(m,p.output,p.target,2)
@@ -96,9 +99,20 @@ function M.reserve(id,m,lines,force)
  orders[id]={merchant=m,entries=entries,state='reserved'}
  return true
 end
+-- Reserve incoming demand once per durable exchange order. Restart recovery
+-- must honor an already-authorized order even if its virtual quota reset.
+function M.reserveSale(id,m,item,n,force)
+ if orders[id] then return orders[id].merchant==m and orders[id].incoming==true end
+ local p=products[key(m,item)]
+ if not p or not p.buyerOnly or type(n)~='number' or n<1 or n%1~=0 then return false end
+ if not force and p.quantity+n>p.cap then return false end
+ local added=math.min(n,p.cap-p.quantity);adjust(p,p.quantity+added,os.time())
+ orders[id]={merchant=m,state='reserved',incoming=true,entries={{item=item,quantity=added}}}
+ return true
+end
 function M.resolve(id,state)
  local r=orders[id];if not r or r.state~='reserved' then return end
- if state=='failed'then for _,l in ipairs(r.entries)do local p=products[key(r.merchant,l.item)];if p then adjust(p,p.quantity+l.quantity,os.time())end end end
+ if state=='failed'then for _,l in ipairs(r.entries)do local p=products[key(r.merchant,l.item)];if p then adjust(p,p.quantity+(r.incoming and -l.quantity or l.quantity),os.time())end end end
  if state=='failed' or state=='done'then r.state=state end
 end
 function M.sale(id,m,lines)
@@ -115,7 +129,7 @@ function M.step()
  local events=eventState()
  for _,p in pairs(products)do
   local _,demand,supply=factors(p.merchant,p.item,events,now)
-  if p.lowSince and now-p.lowSince>=delay/supply then adjust(p,math.max(1,math.floor(p.cap*math.min(1,supply))),now)
+  if not p.buyerOnly and p.lowSince and now-p.lowSince>=delay/supply then adjust(p,math.max(1,math.floor(p.cap*math.min(1,supply))),now)
   elseif p.rate>0 then
    -- Carry fractional consumption so low-volume goods still respond to events.
    local n=p.rate*demand+(p.fraction or 0);p.fraction=n-math.floor(n)

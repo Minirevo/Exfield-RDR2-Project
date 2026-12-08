@@ -43,8 +43,8 @@ exports('MarketExchangePayment',function(id,phase)
  if phase=='settle' then
   local checked,receipt=db('scalar',[[SELECT request_key FROM frontier_inventory_receipts WHERE request_key=? AND actor='resource:frontier_market' AND completed=1]],{'market:exchange:'..id..':goods'})
   if not checked or not receipt then return false,'missing_goods_receipt' end
-  if o.direction=='export' and o.merchant=='saint_denis_harbour' then
-   return Economy.Apply('market:commerce','credit',0,account,amount,{key=key..'export',reason='External commodity export',reference=id})
+  if o.direction=='export' and (o.merchant=='saint_denis_harbour' or ({regional_export_valentine=true,regional_export_blackwater=true,regional_export_strawberry=true,regional_export_rhodes=true,regional_export_annesburg=true,regional_export_vanhorn=true})[o.merchant]) then
+   return Economy.Apply('market:commerce','credit',0,account,amount,{key=key..'export',reason=o.merchant=='saint_denis_harbour' and 'External commodity export' or 'Regional commodity purchase',reference=id})
   end
  end
  if o.direction~='buy' or (phase~='pay' and phase~='settle' and phase~='refund') then return false,'forbidden' end

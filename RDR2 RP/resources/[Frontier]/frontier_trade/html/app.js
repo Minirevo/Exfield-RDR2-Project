@@ -144,7 +144,7 @@ byId('propertyMarket').addEventListener('click',()=>nui('propertyMarket').catch(
 let tradePage='buy';
 const pages={
  buy:['Buy from depots','Select a commodity, compare available stock, then visit the supplier to buy.'],
- sell:['Sell & export','Find buyers for your goods. Export goods at the harbour, or bid on funded buyer requests.'],
+ sell:['Sell & export','Compare regional buyers, harbour exports and funded requests. Deliver to the selected counter.'],
  offers:['Player offers','Buy stock listed for sale by other traders. Collect purchased goods under Collections.'],
  bids:['Buyer requests','Bid on funded purchase orders. Winning a bid creates a delivery contract.'],
  create:['Post an order','Create a purchase request or offer your own goods for sale.'],
@@ -176,9 +176,9 @@ function renderExchange(){
  if(!e){record(summary,'Exchange not available.');return}
  const wagons=rows(e.wagons);if(!wagons.some(w=>w.id===exchangeWagon))exchangeWagon='';
  wagon.append(new Option('Personal satchel · personal bank','',false,!exchangeWagon));for(const w of wagons)wagon.append(new Option(w.name+' · '+w.ownerType+' bank',w.id,false,w.id===exchangeWagon));
- const products=Object.entries(e.products||{}).sort((a,b)=>a[1].name.localeCompare(b[1].name));
- if(!products.some(([id])=>id===exchangeItem))exchangeItem=products.find(([id])=>id==='bread')?.[0]||products[0]?.[0]||'';
- for(const [id,p] of products)select.append(new Option(p.name,id,false,id===exchangeItem));
+ const owned=e.owned||{},personal=!exchangeWagon;const products=Object.entries(e.products||{}).sort((a,b)=>(tradePage==='sell'&&personal?(Number(owned[b[0]]||0)>0)-(Number(owned[a[0]]||0)>0):0)||a[1].name.localeCompare(b[1].name));
+ if(!products.some(([id])=>id===exchangeItem))exchangeItem=(tradePage==='sell'&&personal?products.find(([id])=>Number(owned[id])>0)?.[0]:null)||products.find(([id])=>id==='bread')?.[0]||products[0]?.[0]||'';
+ for(const [id,p] of products)select.append(new Option(p.name+(personal&&e.owned&&tradePage==='sell'?' · '+Number(owned[id]||0)+' owned':''),id,false,id===exchangeItem));
  const offers=rows(e.offers).filter(o=>o.item===exchangeItem);
  const sources=offers.filter(o=>o.kind==='buy'||o.kind==='company_offer').sort((a,b)=>a.price-b.price);
  const buyers=[...offers.filter(o=>o.kind==='export'),...rows(e.requests).filter(o=>o.item===exchangeItem)].sort((a,b)=>b.price-a.price);
@@ -197,24 +197,25 @@ function renderExchange(){
  if(!e.businessReady)record(summary,'Business service unavailable; licences cannot be verified.');
  if(!licensed&&!companies.length&&e.businessReady)detail(summary,'How to obtain a licence','Check Personal → Personal licenses at the registry; refresh after the licence purchase is complete.');
  function line(parent,o){
-  const {controls:n,grid}=tradeEntry(parent,o.name,o.region+' · '+(o.kind==='export'?'Standing export offer':o.quantity+' units'),dollars(o.price)+' / unit');
+  const {controls:n,grid}=tradeEntry(parent,o.name,o.region+' · '+(o.kind==='export'?(o.regional?'Regional buyer · '+o.quantity+' units wanted':'Standing harbour export'):o.quantity+' units'),dollars(o.price)+' / unit');
   if(o.point)n.append(button('Mark depot',()=>nui('exchangeWaypoint',o.point)));
   if(o.kind==='company_offer'){n.append(button('View player offers',()=>{byId('filter').value=exchangeItem;render();showTradePage('offers')}));detail(grid,'Company offer details','Reputation '+o.reputation+'/100. Purchase via player offers or Business.');return}
   if(o.kind==='buy'||o.kind==='export'){
    // Never hide purchase controls based on a cached licence result.
    // Actual permission is checked again on the server at checkout.
-   const qty=document.createElement('input');qty.type='number';qty.min='1';qty.max=String(o.kind==='export'?500:Math.max(1,Math.min(500,Number(o.quantity))));qty.value='1';qty.setAttribute('aria-label','Quantity');
+   const available=o.kind==='export'?Math.min(500,o.regional?Number(o.quantity):500,personal&&e.owned?Number(owned[o.item]||0):500,Math.floor(250000/Number(o.price))):Math.max(0,Math.min(500,Number(o.quantity),Math.floor(250000/Number(o.price))));
+   const qty=document.createElement('input');qty.type='number';qty.min='1';qty.max=String(Math.max(1,available));qty.value='1';qty.setAttribute('aria-label','Quantity');
    const total=document.createElement('span');const update=()=>{total.textContent=' '+dollars(Number(qty.value)*Number(o.price))};qty.oninput=update;update();
-   const purchase=button(o.kind==='buy'?'Buy at depot':'Export at harbour',()=>{
+   const purchase=button(o.kind==='buy'?'Buy at depot':o.regional?'Sell at regional counter':'Export at harbour',()=>{
     if(qty.reportValidity()){
      byId('exchangeResult').textContent='Submitting order — server will verify licence, location and stock.';
      submit('exchangeOrder',[o.kind,o.merchant,o.item,qty.value,String(o.price),...(exchangeWagon?[exchangeWagon]:[])]);
     }
    });
-   const unavailable=o.kind==='buy'&&Number(o.quantity)<1;
+   const unavailable=available<1;
    purchase.disabled=unavailable;qty.disabled=unavailable;
    n.append(qty,total,purchase);
-   if(unavailable)n.append(document.createTextNode(' · Out of stock'));
+   if(unavailable)n.append(document.createTextNode(o.kind==='export'?' · No eligible goods or demand':' · Out of stock'));
    else if(o.kind==='buy'&&!licensed)detail(grid,'Licence required','Commerce licence must be verified at checkout.');
    if(selected&&((o.kind==='buy'&&!selected.canBuy)||(o.kind==='export'&&!selected.canExport)))detail(grid,'Wagon permissions','Check whether the selected wagon is authorised for this transaction.');
   }else n.append(button('View buyer requests',()=>{byId('filter').value=exchangeItem;render();showTradePage('bids')}));

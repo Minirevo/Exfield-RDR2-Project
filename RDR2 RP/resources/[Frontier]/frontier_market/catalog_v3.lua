@@ -129,6 +129,29 @@ if MarketConfig then
    table.insert(C.merchants[m].products,item)
   end
  end
+ -- Regional standing buyers are sell-only, at existing wholesale counters.
+ -- Their demand is separate from the counter's outgoing wholesale stock.
+ C.exportBuyers={}
+ local brokers={
+  valentine={name='Valentine Regional Buyer',point=points.valentine,items={'meat','farm_meat','farm_wheat','farm_corn','farm_carrot','farm_potato','farm_egg','farm_milk','farm_wool','farm_hide','gather_pelt','gather_hide','gather_herbs','bread','flour','prod_leather','prod_meal'}},
+  blackwater={name='Blackwater Regional Buyer',point=points.blackwater,items={'gather_fish','prod_preserved_fish','meat','cooked_meat','farm_meat','farm_milk','farm_egg','wood','wooden_planks','prod_handle','iron_ingot','prod_nails','prod_meal'}},
+  strawberry={name='Strawberry Regional Buyer',point=points.strawberry,items={'wood','wooden_planks','prod_handle','gather_pelt','gather_hide','gather_herbs','gather_berries','prod_leather','prod_leather_strap','meat','farm_wheat','bread','flour'}},
+  rhodes={name='Rhodes Regional Buyer',point=C.primary.rhodes_fields.point,items={'farm_wheat','farm_cotton','farm_tobacco','farm_hay','farm_corn','farm_broccoli','farm_artichoke','farm_carrot','farm_potato','farm_egg','farm_milk','farm_manure','farm_fertilizer','farm_wool','farm_hide','flour','prod_brick','gather_clay','gather_sand','prod_raw_pottery'}},
+  annesburg={name='Annesburg Regional Buyer',point=points.annesburg,items={'coal','iron_ore','gather_stone','gather_copper_ore','gather_gold_ore','gather_gold_dust','gather_gold_flakes','gather_gold_nugget','iron_ingot','gather_steel','prod_copper','prod_gold','wood','wooden_planks','bread','prod_nails','prod_handle'}},
+  vanhorn={name='Van Horn Regional Buyer',point=points.vanhorn,items={'gather_fish','prod_preserved_fish','meat','gather_pelt','gather_hide','wood','wooden_planks','prod_glass','prod_bottle','prod_leather','prod_leather_strap','prod_herbal_extract','tonic','farm_cotton','farm_tobacco','bread','flour'}}
+ }
+ for region,v in pairs(brokers)do
+  local id='regional_export_'..region;local items={}
+  C.exportBuyers[id]={point=v.point,items=items};C.depotPoints[id]=v.point
+  C.merchants[id]={region=region,name=v.name,kind='wholesale',products={}}
+  for _,item in ipairs(v.items)do
+   local p=C.products[item];local h=C.harbour.items[item]
+   if p and h then
+    items[item]={bid=math.max(h.bid+1,math.floor(p.base*1.05)),cap=200,rate=12}
+    table.insert(C.merchants[id].products,item)
+   end
+  end
+ end
  -- Freight service companies have wallets, not artificial commodity offers.
  C.merchants.freight_valentine={region='valentine',name='Valentine Freight Company',kind='wholesale',products={}}
  C.merchants.freight_blackwater={region='blackwater',name='Blackwater Freight Company',kind='wholesale',products={}}

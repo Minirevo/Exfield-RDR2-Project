@@ -52,6 +52,20 @@ local function price(id,item,d,count,quotes)
  if id==C.harbour.id then ask=math.max(d.bid and exportBid(id,item,d)+1 or 1,math.ceil(ask*eventFactor(id,item,'ask')))end
  return ask
 end
+local function regionalQuote(id,item,d,count,allStock)
+ local p=C.exportBuyers[id];local nearest
+ for source,entry in pairs(sources())do
+  local sale=entry.items[item]
+  if sale and R.near({x=p.point.x,y=p.point.y,z=p.point.z,bucket=0},entry.point,C.harbour.reach*2) then
+   local quantities=allStock and allStock[source] or stock(source)
+   if (quantities[item] or 0)>0 then
+    local ask=price(source,item,sale,quantities[item] or 0)
+    nearest=math.min(nearest or ask,ask)
+   end
+  end
+ end
+ return R.regionalBid(d.bid,count,d.cap,nearest)
+end
 local skip={stock_cap=true,slots=true,weight=true,invalid_item=true}
 local sourceCursor=''
 local function recoverSources()
@@ -100,10 +114,11 @@ local function advance(id)
  for _=1,4 do
   local o=S('SELECT * FROM frontier_market_exchange_orders WHERE id=?',{id})
   if not o or o.state=='done' or o.state=='failed' then
-   if o and o.direction=='buy' then MarketSimple.resolve('exchange:'..id,o.state) end
+   if o then MarketSimple.resolve('exchange:'..id,o.state) end
    return o
   end
-  if o.direction=='buy' then need(MarketSimple.reserve('exchange:'..id,o.merchant,{{id=o.item_id,quantity=tonumber(o.quantity)}},true),'Invalid saved exchange') end
+  if o.direction=='buy' then need(MarketSimple.reserve('exchange:'..id,o.merchant,{{id=o.item_id,quantity=tonumber(o.quantity)}},true),'Invalid saved exchange')
+  elseif C.exportBuyers and C.exportBuyers[o.merchant] then need(MarketSimple.reserveSale('exchange:'..id,o.merchant,o.item_id,tonumber(o.quantity),true),'Invalid saved regional sale') end
   local ok,e;local nextState
   if o.state=='goods' then
    ok,e=I:MarketExchangeGoods(id)
@@ -118,7 +133,7 @@ local function advance(id)
   U([[UPDATE frontier_market_exchange_orders SET state=?,issue=?,receipt=COALESCE(NULLIF(?,''),receipt) WHERE id=? AND state=?]],{nextState,ok and (o.issue or '') or tostring(e),receipt,id,o.state})
  end
  local o=S('SELECT * FROM frontier_market_exchange_orders WHERE id=?',{id})
- if o and o.direction=='buy' then MarketSimple.resolve('exchange:'..id,o.state) end
+ if o then MarketSimple.resolve('exchange:'..id,o.state) end
  return o
 end
 local function recoverOrders()
@@ -138,6 +153,14 @@ local function read()
    local base={merchant=id,name=C.merchants[id].name,region=C.merchants[id].region,item=item,point=p.point}
    out.offers[#out.offers+1]={merchant=base.merchant,name=base.name,region=base.region,item=item,point=base.point,kind='buy',price=price(id,item,d,count,quotes),quantity=n}
    if id==C.harbour.id and d.bid then out.offers[#out.offers+1]={merchant=id,name=base.name,region=base.region,item=item,point=p.point,kind='export',price=exportBid(id,item,d)} end
+  end
+ end
+ for id,p in pairs(C.exportBuyers or {})do
+  local counts=stock(id)
+  for item,d in pairs(p.items)do
+   local count=counts[item] or 0;local space=math.max(0,d.cap-count)
+   local bid=regionalQuote(id,item,d,count,allStock)
+   if space>0 and bid>0 then out.offers[#out.offers+1]={merchant=id,name=C.merchants[id].name,region=C.merchants[id].region,item=item,point=p.point,kind='export',regional=true,quantity=space,price=bid} end
   end
  end
  local depots=C.depotPoints
@@ -205,6 +228,7 @@ exports('ExchangeSnapshot',function(src)
  result.licensed=result.businessReady and B:VerifyLicense('character',who,'commerce')==true
  result.commerceCompanies=result.businessReady and B:ExchangeCompanies(who) or {}
  result.wagons=GetResourceState('frontier_logistics')=='started' and exports.frontier_logistics:MarketExchangeWagons(src) or {}
+ local loaded,owned=I:MarketExchangeOwned(src);if loaded then result.owned=owned end
  return true,result
 end)
 exports('ExchangeOrder',function(src,kind,merchant,item,qty,quote,wagonId,personalBank)
@@ -212,7 +236,8 @@ exports('ExchangeOrder',function(src,kind,merchant,item,qty,quote,wagonId,person
  if kind~='buy' and kind~='export' then return false,'Invalid order' end
  busy=true
  local ok,result=pcall(function()
-  local p=sources()[merchant];local d=p and p.items[item];need(d,'Unknown commodity or supplier')
+  local regional=kind=='export' and C.exportBuyers and C.exportBuyers[merchant]
+  local p=regional or sources()[merchant];local d=p and p.items[item];need(d,'Unknown commodity or supplier')
   local valid,pos=I:MarketExchangePosition(src);need(valid and R.near(pos,p.point,C.harbour.reach),'Approach the selected depot first')
   local who=pos.character
   local typ,owner,account,wagon='character',who,personalBank,''
@@ -223,12 +248,14 @@ exports('ExchangeOrder',function(src,kind,merchant,item,qty,quote,wagonId,person
    typ,owner,account,wagon=w.ownerType,w.ownerId,w.account,w.id
   end
   if kind=='buy' then need(GetResourceState('frontier_business')=='started' and B:VerifyLicense(typ,owner,'commerce'),typ=='company' and 'Selected wagon company needs an active Commerce licence' or 'Personal Commerce licence required. Company licence requires that company\'s wagon.')
-  else need(merchant==C.harbour.id and d.bid,'Only harbour exports are supported') end
+  else need((merchant==C.harbour.id or regional) and d.bid,'This counter does not purchase that commodity') end
   if kind=='export' and item:match('^farm_') then need(GetResourceState('frontier_business')=='started' and (B:VerifyLicense(typ,owner,'agriculture') or B:VerifyLicense(typ,owner,'commerce')),'Agriculture or Commerce licence required for the selected owner') end
   local pending=V("SELECT COUNT(*) FROM frontier_market_exchange_orders WHERE character_id=? AND state IN ('pay','goods','settle','refund')",{who});need(tonumber(pending)==0,'Previous exchange order still pending')
   local n=stock(merchant)[item] or 0
-  local priceNow=kind=='buy' and price(merchant,item,d,n) or exportBid(merchant,item,d)
+  local priceNow=kind=='buy' and price(merchant,item,d,n) or regional and regionalQuote(merchant,item,d,n) or exportBid(merchant,item,d)
+  if regional then need(qty<=math.max(0,d.cap-n) and priceNow>0,'Regional buyer demand changed — refresh the exchange') end
   need(quote==priceNow,'Price changed — refresh the exchange')
+  need(qty*priceNow<=250000,'Order exceeds settlement limit; reduce quantity')
   local reserve=d.reserve or 0
   if kind=='buy' then need(qty<=n,'Insufficient available wholesale stock') end
   local bank=S([[SELECT id FROM frontier_economy_accounts WHERE id=? AND owner_id=? AND owner_type=? AND account_type='bank' AND currency='USD']],{account,owner,typ=='company' and 'business' or 'character'})
