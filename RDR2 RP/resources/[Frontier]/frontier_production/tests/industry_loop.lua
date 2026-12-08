@@ -75,7 +75,7 @@ events[E..'finish'](d.id);assert(settled==1)
 local second=latest;local t2=clock+500
 -- A valid strike outside the target still counts as manual participation.
 strike(second,t2,0);finish(second,t2)
-assert(settled==2 and labour==2 and latest.completed==2 and latest.lastBonus==2 and latest.earnedBonus==creditedBonus)
+assert(settled==2 and labour==2 and latest.completed==2 and latest.lastBonus==3 and latest.earnedBonus==creditedBonus)
 local third=latest
 events[E..'cancel'](second.id) -- late cancellation during batch transition
 assert(not latest and endMessage:find('2 batches completed',1,true))

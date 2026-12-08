@@ -279,7 +279,7 @@ local function finishIndustrial(src,w)
  local score=R.batchScore(w.scores,1,w.rounds)
  if not w.attempted then clearWork(src,'Production stopped: no QTE input. Start again when ready.');return end
  if w.cancelled or work[src]~=w then clearWork(src,'Company work stopped');return end
- local bonus=a.bonus>0 and math.max(1,math.floor(a.bonus*(.5+.5*score))) or 0
+ local bonus=a.bonus>0 and math.max(1,math.floor(a.bonus*(.8+.2*score))) or 0
  local paid,why=labour(src,r.skill,1,w.id);if not paid then clearWork(src,tostring(why));return end
  if cid(src)~=w.actor or work[src]~=w or w.cancelled then clearWork(src,'Company work stopped');return end
  local rows=Q('CALL frontier_employment_industry_finish(?,?,?,?,?,?,?,?,?)',{w.id,a.shift,a.worker,a.merchant,r.skill,json.encode(r.inputs),r.output,r.quantity,bonus})

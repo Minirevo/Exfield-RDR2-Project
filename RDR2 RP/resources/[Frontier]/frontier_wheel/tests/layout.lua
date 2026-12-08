@@ -7,7 +7,7 @@ for _,n in ipairs({8,9}) do
 end
 local main=l.main()
 assert(#main==9 and main[1].kind=='disabled' and main[9].kind=='menu' and main[9].target=='frontier_character' and main[9].resource=='frontier_character')
-assert(main[6].kind=='menu' and main[6].target=='medicdesk')
+assert(main[6].kind=='menu' and main[6].target=='medical')
 local guns={{kind='weapon',target=1},{kind='weapon',target=2}}
 main=l.main(guns);assert(main[1].target==2 and main[2].target==1)
 local t=l.tools({{kind='pickaxe',name='Pickaxe',quality=80}})

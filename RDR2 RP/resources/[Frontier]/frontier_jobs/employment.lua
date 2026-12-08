@@ -34,7 +34,9 @@ for site,p in pairs(C.farms)do
 end
 for site,p in pairs(C.freight)do profiles[site]={employer=site,name=p.name,profession='transportation',quota=2,reward=300,goods={},freight=true} end
 -- Applies to newly accepted/promoted contracts; active agreed contracts are untouched.
-for _,p in pairs(profiles)do p.reward=math.floor(p.reward*1.5+.5) end
+for _,p in pairs(profiles)do
+ p.reward=p.industrial and EmploymentRules.industrialReward(p.recipe,p.quota,p.quantity) or math.floor(p.reward*1.5+.5)
+end
 local positions={
  {id='assistant',name='Assistant',level=0,rep=0,hourly=180,quality=30,slots=8},
  {id='worker',name='Worker',level=10,rep=10,hourly=240,quality=55,slots=5},
@@ -177,7 +179,12 @@ function J.view(src,v)
   local p,site=byEmployer(c.employer)
   if p then
    c.site=site;c.name=p.name;c.industrial=p.industrial;c.farm=p.farm;c.freight=p.freight;c.title=position(c.position_id).name;c.reputation=rep(v.who,p)
-   c.demand=(p.farm or p.freight) and {} or refreshBonuses(p);if p.industrial then c.batchBonus=EmploymentRules.industryBonus(c.demand[p.output].bonus,p.quantity,40) end;c.fee=c.kind=='permanent' and EmploymentRules.fee(tonumber(c.hourly),tonumber(c.work_seconds)) or 0
+   c.demand=(p.farm or p.freight) and {} or refreshBonuses(p);if p.industrial then
+    c.batchBonus=EmploymentRules.industryBonus(c.demand[p.output].bonus,p.quantity,40,EmploymentRules.industrialRounds(p.recipe))
+    if not shift or shift.contract_id~=c.id then
+     if c.kind=='permanent' then c.hourly=math.max(tonumber(c.hourly),EmploymentRules.industrialHourly(c.position_id)) else c.reward=math.max(tonumber(c.reward),p.reward) end
+    end
+   end;c.fee=c.kind=='permanent' and EmploymentRules.fee(tonumber(c.hourly),tonumber(c.work_seconds)) or 0
    out.contracts[#out.contracts+1]=c
   end
  end
@@ -190,7 +197,7 @@ function J.view(src,v)
    for _,pos in ipairs(positions)do
     local occupied=tonumber(V("SELECT COUNT(*) FROM frontier_employment_contracts WHERE employer=? AND position_id=? AND state IN ('hired','resigning')",{p.employer,pos.id})) or pos.slots
     out.vacancies[#out.vacancies+1]={site=site,employer=p.name,profession=p.profession,farm=p.farm,freight=p.freight,id=pos.id,title=pos.name,level=pos.level,reputation=pos.rep,
-     hourly=pos.hourly,quality=pos.quality,available=math.max(0,pos.slots-occupied),eligible=level>=pos.level and rating>=pos.rep,
+     hourly=p.industrial and EmploymentRules.industrialHourly(pos.id) or pos.hourly,industrial=p.industrial,quality=pos.quality,available=math.max(0,pos.slots-occupied),eligible=level>=pos.level and rating>=pos.rep,
      quota=pos.id=='temporary' and p.quota or 0,reward=pos.id=='temporary' and p.reward or 0}
    end
   end end
@@ -214,15 +221,16 @@ function J.action(src,v,op,d)
   local count=tonumber(V("SELECT COUNT(*) FROM frontier_employment_contracts WHERE employer=? AND position_id=? AND state IN ('hired','resigning')",{p.employer,pos.id}))
   need(count and count<pos.slots,'Vacancy filled.')
   local kind=pos.id=='temporary' and 'temporary' or 'permanent'
+  local hourly=p.industrial and EmploymentRules.industrialHourly(pos.id) or pos.hourly
   local existing=S("SELECT id,state,hourly FROM frontier_employment_contracts WHERE worker=? AND employer=? AND kind=? AND state IN ('hired','resigning')",{id,p.employer,kind})
   if existing then
-   need(kind=='permanent' and existing.state=='hired' and pos.hourly>tonumber(existing.hourly),'Already employed in this category.')
+   need(kind=='permanent' and existing.state=='hired' and hourly>tonumber(existing.hourly),'Already employed in this category.')
    need(not openShift(id),'End duty before changing position.')
-   U("UPDATE frontier_employment_contracts SET position_id=?,hourly=?,quality=? WHERE id=? AND state='hired'",{pos.id,pos.hourly,pos.quality,existing.id})
+   U("UPDATE frontier_employment_contracts SET position_id=?,hourly=?,quality=? WHERE id=? AND state='hired'",{pos.id,hourly,pos.quality,existing.id})
    return 'Promoted. No termination fee applies.'
   end
   U([[INSERT INTO frontier_employment_contracts(id,worker,employer,profession,position_id,kind,hourly,quality,quota,reward,created)
-   VALUES(?,?,?,?,?,?,?,?,?,?,?)]],{uuid(),id,p.employer,p.profession,pos.id,kind,pos.hourly,pos.quality,kind=='temporary' and p.quota or 0,kind=='temporary' and p.reward or 0,now()})
+   VALUES(?,?,?,?,?,?,?,?,?,?,?)]],{uuid(),id,p.employer,p.profession,pos.id,kind,hourly,pos.quality,kind=='temporary' and p.quota or 0,kind=='temporary' and p.reward or 0,now()})
   return 'Contract accepted. Enter duty from My Jobs anywhere.'
  end
  if op=='v2End' then
@@ -244,9 +252,15 @@ function J.action(src,v,op,d)
   local got,a=eco:GetCharacterAccounts(src);need(got and a.characterId==id,'Cash account unavailable.')
   local bank=tonumber(V("SELECT id FROM frontier_economy_accounts WHERE owner_type='market_merchant' AND owner_id=? AND account_type='bank' AND currency='USD'",{p.merchant or p.employer}))
   need(bank,'Employer account unavailable.')
+  -- Upgrade existing NPC industrial contracts only before a new shift; never rewrite a funded escrow.
+  if p.industrial then
+   local hourly=math.max(tonumber(c.hourly),EmploymentRules.industrialHourly(c.position_id));local reward=c.kind=='temporary' and math.max(tonumber(c.reward),p.reward) or tonumber(c.reward)
+   need(U("UPDATE frontier_employment_contracts SET hourly=?,reward=? WHERE id=? AND state='hired'",{hourly,reward,c.id})~=nil,'Contract rate update failed.')
+   c.hourly=hourly;c.reward=reward
+  end
   local sid=uuid();local t=now()
   U([[INSERT INTO frontier_employment_shifts(id,contract_id,worker,employer,bank_id,cash_id,budget,hourly,started,last_action)
-   VALUES(?,?,?,?,?,?,?,?,?,?)]],{sid,c.id,id,p.employer,bank,a.cash.id,c.kind=='temporary' and tonumber(c.reward) or 900,tonumber(c.hourly),t,t})
+   VALUES(?,?,?,?,?,?,?,?,?,?)]],{sid,c.id,id,p.employer,bank,a.cash.id,c.kind=='temporary' and tonumber(c.reward) or (p.industrial and EmploymentRules.industrialBudget or 900),tonumber(c.hourly),t,t})
   local paid,state=advance(sid);need(paid and state=='active','Employer funding unavailable: '..tostring(state))
   local s=S('SELECT * FROM frontier_employment_shifts WHERE id=?',{sid})
   if who(src)~=id or pending(id) then return 'Duty saved but not equipped. End duty and retry.' end
@@ -366,7 +380,7 @@ exports('IndustrialAssignment',function(src)
   local base=EmploymentRules.payout(tonumber(s.hourly),tonumber(s.work_seconds)+EmploymentRules.elapsed(tonumber(s.last_action),now()),tonumber(s.bonus))
   local remaining=tonumber(s.budget)-base
   if remaining<1 then return false,'Shift budget reached; end duty and start a new shift' end
-  bonus=EmploymentRules.industryBonus(stock.bonus,p.quantity,remaining)
+  bonus=EmploymentRules.industryBonus(stock.bonus,p.quantity,remaining,EmploymentRules.industrialRounds(p.recipe))
  end
  return true,{shift=s.id,worker=a.who,merchant=p.merchant,recipe=p.recipe,output=p.output,quantity=p.quantity,profession=p.profession,quality=tonumber(s.quality),bonus=bonus}
 end)

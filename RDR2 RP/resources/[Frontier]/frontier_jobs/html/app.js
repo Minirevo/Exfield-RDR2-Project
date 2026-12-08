@@ -117,7 +117,7 @@ function employment(p){
    if(!temporary)el('p','Resignation fee: '+cash(c.fee)+(Number(c.fee)>0?' · decreases with verified work time; zero after 2 hours':' · no early termination charge')+(a?' · end duty first':''),x).className='meta';
    if(temporary&&a)el('p','End duty before cancelling this assignment.',x).className='meta';
   }else if(c.state==='resigning')el('p','Resignation payment pending. Refresh to check settlement.',x).className='meta';
-  if(c.industrial&&!temporary)el('p','Current batch bonus: up to '+cash(c.batchBonus)+' (completion and demand; timing affects payout).',x).className='meta';
+  if(c.industrial&&!temporary)el('p','Guaranteed completion pay plus timing/demand: up to '+cash(c.batchBonus)+' (at least 80% for a completed batch; subject to remaining shift budget).',x).className='meta';
   const more=el('details',undefined,x);more.open=openDemand.has(c.id);more.ontoggle=()=>{if(more.open)openDemand.add(c.id);else openDemand.delete(c.id)};
   el('summary',(c.farm||c.freight)?'Contract details':'Contract details & current demand',more);
   el('p','Reputation '+c.reputation+'/100'+(c.farm?' · Work grade ':' · Tool quality ')+c.quality+' · Lifetime cash '+cash(c.earned),more).className='meta';

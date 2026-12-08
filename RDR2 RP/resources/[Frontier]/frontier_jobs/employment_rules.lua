@@ -20,7 +20,18 @@ function R.emptyPan(prof,d)
  return prof=='prospecting' and d.kind=='pan' and d.item==nil and d.count==0 and d.extra==nil
 end
 
--- Minimum completion component for permanent industrial batches, before timing adjustment.
-function R.industryBonus(demand,quantity,remaining)
- return math.max(0,math.min(40,4+math.max(0,demand)*quantity,remaining))
+-- Existing SQL accepts at most 40 cents per completed batch. Use the full
+-- range for labour, not a token demand premium. More complex batches pay more.
+R.industrialBudget=6000
+local rounds={saw=1,handle=1,smelt=2,nails=1,bake=2,mill=1,tan_farm_hide=2,leather_strap=1,glass=2,brick=2,shape=1,extract=1,tonic=3}
+function R.industrialRounds(recipe)return rounds[recipe] or 1 end
+function R.industrialHourly(position)
+ return ({assistant=1200,worker=1800,specialist=2400})[position] or 0
+end
+function R.industrialReward(recipe,quota,quantity)
+ return math.ceil(quota/math.max(1,quantity))*(35+10*R.industrialRounds(recipe))
+end
+function R.industryBonus(demand,quantity,remaining,complexity)
+ local base=18+6*math.max(1,math.min(3,complexity or 1))
+ return math.max(0,math.min(40,base+math.min(8,math.max(0,demand)*quantity),remaining))
 end

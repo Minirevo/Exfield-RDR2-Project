@@ -7,7 +7,7 @@ function FrontierWheelLayout.main(guns)
   guns and guns[2] or entry('Primary','disabled'),
   guns and guns[1] or entry('Sidearm','disabled'),
   entry('Tools','page','tools'),entry('Food','page','food'),
-  entry('Drinks','page','drink'),entry('Medical','menu','medicdesk','frontier_medical'),
+  entry('Drinks','page','drink'),entry('Medical chart','menu','medical','frontier_medical'),
   entry('Surrender','surrender','surrender'),entry('Unarmed','holster'),
   entry('Character','menu','frontier_character','frontier_character')
  }
