@@ -417,6 +417,7 @@ clearDutyLasso=function()
  if lawPed or lawPending then TriggerServerEvent('frontier_sheriff:lassoRelease') end
  lawPed=nil;lawPending=false;lawUntil=0;lawRenew=0
 end
+AddEventHandler('frontier_wheel:releaseDutyLasso',function()clearDutyLasso()end)
 local function requestLawLasso()
  lawSeq=lawSeq%2147483646+1;lawPending=true
  TriggerServerEvent('frontier_sheriff:lassoRequest',lawSeq)

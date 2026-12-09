@@ -249,6 +249,16 @@ local function view(src,v,search,before)
  local payload={ticket=v.ticket,mode=v.mode,station=v.station,name=v.mode=='station' and C.stations[v.station].name or v.mode=='field' and 'Medical field desk' or v.mode=='police' and 'Medical debt reports' or 'My medical invoices',invoices=rows,more=more}
  if v.mode=='station' then
   payload.duty=A.duty(src)==true;payload.supplies=C.supplies;payload.kits=C.kits;payload.owned={}
+  if A.manageMedics and A.manageMedics(src) then
+   payload.recruitment={}
+   for _,p in pairs(core:GetPlayers())do
+    local target=tonumber(p.source)
+    if target and target~=src and A.cid(target) and A.nearby(src,target) then
+     payload.recruitment[#payload.recruitment+1]={id=target,name=name(target),member=A.medic(target)==true,duty=A.duty(target)==true}
+    end
+   end
+   table.sort(payload.recruitment,function(a,b)return a.id<b.id end)
+  end
   payload.unbilled=query('query',[[SELECT MIN(request_key) AS charge_key,MIN(patient_name) AS patient_name,life,COUNT(*) AS count,SUM(price_minor) AS amount_minor,MIN(created_at) AS created_at
    FROM frontier_medical_charges WHERE doctor=? AND eligible=TRUE AND invoice_id IS NULL GROUP BY patient,life ORDER BY created_at DESC LIMIT 40]],{v.actor}) or {}
   local counted,owned=inv:GetItemCounts(src,supplyIds);if counted then payload.owned=owned end
@@ -317,7 +327,9 @@ function H.init(context)
   run(src,function()
    if sessions[src]~=v or not allowed(src,v) then return end
    if v.mode=='field' and not R.fieldAction(action) then return end
-   if action=='detail' then return invoiceDetail(src,v,id)
+   if (action=='recruitMedic' or action=='dismissMedic') and v.mode=='station' and A.manageMedics and A.manageMedics(src) then
+    local ok,msg=A.setMembership(src,tonumber(id),action=='recruitMedic' and 'on' or 'off',true);A.notify(src,msg)
+   elseif action=='detail' then return invoiceDetail(src,v,id)
    elseif R.dutyAction(action) and v.mode=='station' then A.setDuty(src,R.dutyAction(action),v.station)
    elseif action=='acceptCall' and (v.mode=='station' or v.mode=='field') and A.duty(src) then A.acceptCall(src,id)
    elseif action=='releaseCall' and (v.mode=='station' or v.mode=='field') and A.duty(src) then A.releaseCall(src)

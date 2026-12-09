@@ -27,6 +27,14 @@ function dutyDesk(){
  if(data.duty)n.append(actions(button('View emergencies',()=>choose('dispatch'),false,'md-primary'),button('Clock out',()=>{if(assignment())confirmAction('Clocking out releases your assigned emergency. Continue?',()=>send('dutyOff'));else send('dutyOff')},false,'md-secondary')));
  else n.append(button('Clock in · Start shift',()=>send('dutyOn'),false,'md-primary'));
  content.append(n,grid('md-stats',stat('Shift duration',data.duty?duration():'—'),stat('Available medics',data.availableMedics||0),stat('Open calls',data.duty?availability():'Clock in'),stat('Department funds',data.balance===undefined?'Unavailable':cash(data.balance))));
+ if(Array.isArray(data.recruitment)){
+  const staff=card('Medical personnel','Chief physician / administrator · nearby characters. Membership is saved per character.');
+  if(!data.recruitment.length)staff.append(empty('Ask the candidate to stand beside you at the hospital, then refresh.'));
+  for(const candidate of data.recruitment){
+   staff.append(line(candidate.name,candidate.member?(candidate.duty?'On duty':'Medical member'):'Not a member'),button(candidate.member?'Remove membership':'Appoint medic',()=>confirmAction((candidate.member?'Remove ':'Appoint ')+candidate.name+'?',()=>send(candidate.member?'dismissMedic':'recruitMedic',{id:candidate.id})),candidate.duty,candidate.member?'md-secondary':'md-primary'));
+  }
+  content.append(staff);
+ }
  heading('Shift preparation','Collect missing supplies and review your current assignment.');
  const gear=card('Equipment counter',Number(data.pending)>0?'An earlier order is waiting for collection.':'Restock a standard medical kit, surgical kit or individual supplies.');
  gear.append(button('Open equipment counter',()=>choose('supplies'),false,'md-secondary'));

@@ -298,6 +298,7 @@ local function spawnClerk(id,st)
   if ped and ped~=0 and DoesEntityExist(ped) then
    SetEntityAsMissionEntity(ped,true,true)
    pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
+   pcall(FreezeEntityPosition,ped,true);pcall(SetEntityInvincible,ped,true)
    local deadline=GetGameTimer()+4000;local loaded=false
    repeat
     local ok,v=pcall(Citizen.InvokeNative,0xBEB1600952B9CF5C,ped,Citizen.ResultAsInteger())

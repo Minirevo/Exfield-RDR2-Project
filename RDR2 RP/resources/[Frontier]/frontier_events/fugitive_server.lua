@@ -392,13 +392,15 @@ function F.init(context)
  -- Native rope evidence is sampled by the registered NPC's network owner.
  -- It does not create custody or a reward: proximity, cuffs and handover
  -- still use the existing server-authoritative incident workflow.
- RegisterNetEvent(E..'sceneLasso',function(id,index,lassoerNet)
+ RegisterNetEvent(E..'sceneLasso',function(id,index,lassoerNet,hogtied)
   local src=source;local r=type(id)=='string' and live[id];local a=r and type(index)=='number' and r.actors[index];local p=pedOf(a)
   if not r or not a or not r.started or r.kind~='law' or not p or not a.live or a.confirmedDead or NetworkGetEntityOwner(p)~=src then return end
   if not ({robbery=true,patrol=true,brawl=true,fight=true,flee=true,threaten=true,lassoed=true})[a.phase] then return end
   local officer=GetPlayerPed(r.src)
   if type(lassoerNet)~='number' or officer==0 or NetworkGetEntityFromNetworkId(lassoerNet)~=officer or dist(position(officer),position(p))>16 or dist(pos(src),position(p))>100 then return end
-  if GetResourceState('frontier_sheriff')~='started' or not exports.frontier_sheriff:HasLassoLease(r.src) then return end
+  if hogtied==true then
+   if a.phase~='lassoed' or not a.beforeRope then return end
+  elseif GetResourceState('frontier_sheriff')~='started' or not exports.frontier_sheriff:HasLassoLease(r.src) then return end
   local now=GetGameTimer()
   if not R.ropeSample(a,now) or a.phase=='lassoed' then return end
   A.lock(function()

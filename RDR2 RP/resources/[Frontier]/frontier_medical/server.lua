@@ -769,15 +769,38 @@ RegisterCommand('giveup',function(src)
  s.dead=true;s.down=true;s.nativeSeen=false
  if write(v.id,s,rev) then publish(src,v.id,s,rev+1) end
 end,false)
--- Console/medical admin grants persistent character-specific membership, not self-test.
+-- Persistent character-specific public-service management. Chief physician
+-- is a single shared department role, appointed only by server admin.
+local function chief(id)return id and GetResourceKvpString('medic:chief')==id end
+local function manageMedics(src)return src==0 or admin(src) or chief(cid(src)) end
+local function setMembership(src,target,mode,localOnly)
+ if not manageMedics(src) or type(target)~='number' or target%1~=0 or target<=0 or (mode~='on' and mode~='off') then return false,'Medical management permission required.' end
+ local id=cid(target)
+ if not id then return false,'Character unavailable.' end
+ if localOnly and (src==target or not nearby(src,target)) then return false,'Stand beside the candidate at the hospital.' end
+ if mode=='off' then
+  if board.duty[target] then return false,'Candidate must end medical duty first.' end
+  if chief(id) then return false,'Administrator must remove chief physician appointment first.' end
+  if ace(target,C.medicAce) then return false,'Character has separate ACE medic access; change server permissions.' end
+ end
+ SetResourceKvpInt('medic:member:'..id,mode=='on' and 1 or 0)
+ notify(target,mode=='on' and 'Medical service membership granted.' or 'Medical service membership revoked.')
+ print(('[frontier_medical] membership %s %s by %s'):format(id,mode,src==0 and 'console' or tostring(cid(src))))
+ return true,mode=='on' and 'Character appointed as medic.' or 'Medical membership revoked.'
+end
 RegisterCommand('medicappoint',function(src,args)
  if src~=0 and not admin(src) then return end
- local target=tonumber(args[1]);local id=target and cid(target);local mode=args[2] or 'on'
- if not id or (mode~='on' and mode~='off') then print('Usage: medicappoint <server ID> on|off');return end
- if mode=='off' and board.duty[target] then return notify(target,'End medical duty before membership is revoked.') end
- SetResourceKvpInt('medic:member:'..id,mode=='on' and 1 or 0)
- notify(target,mode=='on' and 'Medical service membership granted.' or 'Medical service membership revoked (ACE access unchanged).')
- print(('[frontier_medical] membership %s %s'):format(id,mode))
+ local ok,msg=setMembership(src,tonumber(args[1]),args[2] or 'on',false)
+ if src==0 then print(msg)else notify(src,msg)end
+end,false)
+RegisterCommand('medicchief',function(src,args)
+ if src~=0 and not admin(src) then return end
+ local target=tonumber(args[1]);local id=target and target%1==0 and target>0 and cid(target)
+ if args[1]=='clear' then DeleteResourceKvp('medic:chief');print('[frontier_medical] Chief physician appointment cleared.');return end
+ if not id then print('Usage: medicchief <online player ID>|clear');return end
+ SetResourceKvpInt('medic:member:'..id,1);SetResourceKvp('medic:chief',id)
+ notify(target,'Appointed Chief Physician. Manage nearby medical personnel at the hospital.')
+ print('[frontier_medical] Chief physician: '..id)
 end,false)
 RegisterCommand('mediccall',function(src,args)
  if src<=0 then return end
@@ -908,7 +931,7 @@ AddEventHandler('playerDropped',function() clear(tonumber(source) or source) end
 AddEventHandler('frontier:playerUnloaded',function(p) clear(p.source) end)
 H.init({db=db,cid=cid,medic=medic,testing=testing,ace=ace,capable=capable,nearby=nearby,validView=validView,notify=notify,
  duty=function(src) return board.duty[src]~=nil and board.duty[src]==cid(src) and medic(src) end,setDuty=setDuty,
- snapshot=snapshot,legacy=legacy,position=position,views=views,working=working,board=board,responderReady=responderReady,acceptCall=acceptCall,releaseCall=releaseAssignedCall})
+ snapshot=snapshot,legacy=legacy,position=position,views=views,working=working,board=board,responderReady=responderReady,acceptCall=acceptCall,releaseCall=releaseAssignedCall,manageMedics=manageMedics,setMembership=setMembership})
 MySQL.ready(function()
  while not ready do
   ready=H.schema()

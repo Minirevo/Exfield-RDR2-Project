@@ -266,6 +266,19 @@ local function removeEmployer(id)
  if ped and DoesEntityExist(ped) then DeleteEntity(ped) end
  peds[id]=nil
 end
+local originalIndustry={};for id in pairs(C.industry)do local e=C.employers[id];originalIndustry[id]={x=e.x,y=e.y,z=e.z,heading=e.heading}end
+local function syncIndustry(overrides)
+ if type(overrides)~='table' then overrides={}end
+ for id,old in pairs(originalIndustry)do
+  local v=overrides[id] or old;local e=C.employers[id]
+  if type(v)=='table' and type(v.x)=='number' and type(v.y)=='number' and type(v.z)=='number' and type(v.heading)=='number' and (v.x~=e.x or v.y~=e.y or v.z~=e.z or v.heading~=e.heading) then
+   e.x=v.x;e.y=v.y;e.z=v.z;e.heading=v.heading;C.industry[id].point={x=v.x,y=v.y,z=v.z}
+   removeEmployer(id);attempts[id]=nil;local key='employer:'..id;if blips[key] then pcall(RemoveBlip,blips[key]);blips[key]=nil end
+  end
+ end
+end
+AddStateBagChangeHandler('frontierIndustrySites','global',function(_,_,v)syncIndustry(v)end)
+syncIndustry(GlobalState.frontierIndustrySites)
 local function noteSpawn(id,msg)
  spawnStatus[id]=msg;print('[frontier_jobs] Employer '..id..': '..msg)
 end

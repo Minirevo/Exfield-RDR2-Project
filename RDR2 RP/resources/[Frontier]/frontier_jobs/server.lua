@@ -22,6 +22,54 @@ local function bank(src,who)
  local ok,a=eco:GetCharacterAccounts(src);if ok and a.characterId==who then return a.bank.id end
 end
 local function send(src,msg) TriggerClientEvent(E..'notice',src,tostring(msg)) end
+-- Production placement is authorable on the live map instead of guessing
+-- terrain/interior coordinates. Server and client consume the same positions.
+local originalIndustry,industryOverrides={},{}
+local function placement(id,p)
+ local old=originalIndustry[id];local site=C.industry[id]
+ if not old or not site then return false end
+ local d=p or old
+ if type(d)~='table' then return false end
+ for _,axis in ipairs({'x','y','z','heading'})do local n=d[axis];if type(n)~='number' or n~=n or math.abs(n)>20000 then return false end end
+ local employer=C.employers[id];employer.x=d.x;employer.y=d.y;employer.z=d.z;employer.heading=d.heading
+ site.point={x=d.x,y=d.y,z=d.z};return true
+end
+for id,p in pairs(C.industry)do
+ local e=C.employers[id];originalIndustry[id]={x=e.x,y=e.y,z=e.z,heading=e.heading}
+ local saved=GetResourceKvpString('industry:placement:'..id)
+ if saved then local ok,v=pcall(json.decode,saved);if ok and placement(id,v)then industryOverrides[id]=v end end
+end
+local function publishIndustry()
+ GlobalState.frontierIndustrySites=industryOverrides
+end
+publishIndustry()
+local function placementAdmin(src)
+ if src==0 then return true end
+ local v=IsPlayerAceAllowed(src,'frontier.jobs.admin');local a=IsPlayerAceAllowed(src,'frontier.admin')
+ return v==true or v==1 or a==true or a==1
+end
+RegisterCommand('industrysites',function(src)
+ if not placementAdmin(src) then return end
+ local ids={};for id in pairs(C.industry)do ids[#ids+1]=id end;table.sort(ids)
+ for _,id in ipairs(ids)do local e=C.employers[id];local msg=('%s · %s: %.2f %.2f %.2f h %.1f%s'):format(id,e.name,e.x,e.y,e.z,e.heading,industryOverrides[id] and ' [custom]' or '');print('[frontier_jobs] '..msg);if src>0 then send(src,msg)end end
+end,false)
+RegisterCommand('industryplace',function(src,args)
+ if not placementAdmin(src) then return end
+ local reset=args[1]=='reset';local id=reset and args[2] or args[1]
+ local function answer(msg)print('[frontier_jobs] '..msg);if src>0 then send(src,msg)end end
+ if not id or not originalIndustry[id] then return answer('Usage: /industryplace <site ID> or /industryplace reset <site ID>. /industrysites lists IDs.') end
+ if reset then
+  placement(id,nil);industryOverrides[id]=nil;DeleteResourceKvp('industry:placement:'..id)
+ else
+  if src==0 then return answer('Stand at the new location in game and run /industryplace '..id) end
+  local p=position(src);local ped=GetPlayerPed(src)
+  if not p or ped==0 or GetPlayerRoutingBucket(src)~=0 then return answer('Loaded character in the normal world required.') end
+  local d={x=p.x,y=p.y,z=p.z,heading=GetEntityHeading(ped)}
+  if not placement(id,d)then return answer('Invalid placement.')end
+  industryOverrides[id]=d;SetResourceKvp('industry:placement:'..id,json.encode(d))
+ end
+ publishIndustry();answer('Workplace updated: '..id..'. Existing contracts use the new location.')
+end,false)
 local function owner(who,id) return tonumber(V('SELECT COUNT(*) FROM fb_shares WHERE company_id=? AND character_id=?',{id,who}))>0 end
 local function transition(id,old,new)
  return U('UPDATE frontier_jobs_contracts SET state=? WHERE id=? AND state=?',{new,id,old})==1

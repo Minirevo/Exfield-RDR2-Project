@@ -148,6 +148,7 @@ local function apply(s,p,target)
   unarm(p);pcall(SetEnableHandcuffs,p,true)
   AttachEntityToEntity(p,horse,0,0.0,-0.7,0.95,0.0,0.0,90.0,false,false,false,false,2,true,false,false);s.attachedHorse=horse
  elseif mode=='secured' or mode=='escort' or mode=='escortHold' then
+  local ok,tied=pcall(Citizen.InvokeNative,0x3AA24CCC0D451379,p,Citizen.ResultAsInteger());if ok and truth(tied)then pcall(Citizen.InvokeNative,0x79559BAD83CCD038,p,0,0,'','',0.0)end
   unarm(p);pcall(SetEnableHandcuffs,p,true)
   if mode=='escort' then
    -- Keep the suspect as a networked pedestrian; avoid attachment/teleport.
@@ -299,6 +300,7 @@ function F.init(context)
  RegisterNetEvent(E..'sceneCuff',function(id,index)
   if source~=65535 then return end
   local group=states[id];local s=group and group[index];local p=s and entity(s.net);if not p then return end
+  if s.phase=='lassoed' then TriggerEvent('frontier_wheel:releaseDutyLasso')end
   CreateThread(function()
    pcall(TaskTurnPedToFaceEntity,PlayerPedId(),p,500);Wait(350)
    A.anim(PlayerPedId(),'script_re@mech_patdown','loot_success_attacker',1800,48)
@@ -351,7 +353,10 @@ function F.init(context)
           local ok,lassoed=pcall(Citizen.InvokeNative,0x9682F850056C9ADE,p,Citizen.ResultAsInteger())
           if ok and truth(lassoed)then
            local got,lassoer=pcall(Citizen.InvokeNative,0x0C31C51168E80365,p,Citizen.ResultAsInteger())
-           if got and lassoer==target then local net=NetworkGetNetworkIdFromEntity(target);if net and net>0 then TriggerServerEvent(E..'sceneLasso',id,s.index,net)end end
+           if got and lassoer==target then local net=NetworkGetNetworkIdFromEntity(target);if net and net>0 then TriggerServerEvent(E..'sceneLasso',id,s.index,net,false)end end
+          elseif s.phase=='lassoed' then
+           local got,tied=pcall(Citizen.InvokeNative,0x3AA24CCC0D451379,p,Citizen.ResultAsInteger())
+           if got and truth(tied) then local net=NetworkGetNetworkIdFromEntity(target);if net and net>0 then TriggerServerEvent(E..'sceneLasso',id,s.index,net,true)end end
           end
          end
          local retry=(s.phase=='escort' and now-(s.appliedAt or 0)>5000 and dist(GetEntityCoords(p),GetEntityCoords(target))>4) or (s.phase=='robbery' and now-(s.appliedAt or 0)>3500) or (s.phase=='escortHorse' and now-(s.appliedAt or 0)>1500 and (not s.attachedHorse or not truth(IsEntityAttachedToEntity(p,s.attachedHorse))))
