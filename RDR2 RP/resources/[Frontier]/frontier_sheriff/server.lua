@@ -8,7 +8,8 @@ local loadouts,loadoutErrors={},{}
 local quick,identRequests,quickAt={}, {}, {}
 local fleet,spawnLeases,carried={},{},{}
 local T=C.transport
-local function dutyHint(src,on)if src and src>0 then TriggerClientEvent(E..'dutyHint',src,on==true)end end
+local ropeLeases,ropeRate={},{}
+local function dutyHint(src,on)if src and src>0 then if on~=true then ropeLeases[src]=nil;ropeRate[src]=nil end;TriggerClientEvent(E..'dutyHint',src,on==true)end end
 local function check(x,msg)if not x then error(msg or 'Denied',0)end;return x end
 local function uid()
  local id=FrontierState and FrontierState.uuid and FrontierState.uuid()
@@ -43,6 +44,34 @@ exports('CanUseServiceWeapon',function(src,dept,item)local d=officer(src);return
 exports('IsOnDuty',function(src)local d=officer(src);return d~=nil,d and d.department end)
 exports('OnDutyCount',function()local n=0;for src in pairs(duty)do if officer(src) then n=n+1 end end;return n end)
 local function capable(src)return cid(src) and not restrained(src) and exports.frontier_medical:CanAct(src) end
+local function serviceAllowed(src,kind)
+ local d=officer(src)
+ return d and capable(src) and d.rank>=(kind=='horse' and C.service.horseRank or C.service.lassoRank) and d or nil
+end
+exports('CanUseDepartmentHorse',function(src,dept)
+ if GetInvokingResource()~='frontier_horses' then return false end
+ local d=serviceAllowed(src,'horse');return d~=nil and d.department==dept
+end)
+exports('HasDepartmentHorsePassenger',function(src)
+ if GetInvokingResource()~='frontier_horses' then return true end
+ for _,v in pairs(carried)do if v.officer==src and v.kind=='horse' then return true end end
+ return false
+end)
+exports('HasLassoLease',function(src)
+ if GetInvokingResource()~='frontier_events' then return false end
+ local d=serviceAllowed(src,'lasso');local l=ropeLeases[src]
+ return d~=nil and l~=nil and l.id==d.id and l.untilAt>=GetGameTimer()
+end)
+RegisterNetEvent(E..'lassoRequest',function(seq)
+ local src=source
+ if type(seq)~='number' or seq%1~=0 or seq<1 or seq>2147483646 then return end
+ local now=GetGameTimer();if ropeRate[src] and now-ropeRate[src]<600 then return end;ropeRate[src]=now
+ local ok,d=pcall(serviceAllowed,src,'lasso')
+ if not ready or not ok or not d then ropeLeases[src]=nil;TriggerClientEvent(E..'lassoGrant',src,seq,false);return end
+ ropeLeases[src]={id=d.id,untilAt=now+C.service.lassoLeaseMs}
+ TriggerClientEvent(E..'lassoGrant',src,seq,true)
+end)
+RegisterNetEvent(E..'lassoRelease',function()ropeLeases[source]=nil end)
 local function guard(src,action)
  local d=check(officer(src),'Enter duty at your department first')
  check(capable(src) and (not action or R.can(d.rank,action)),'Not authorized')
@@ -160,6 +189,16 @@ RegisterCommand('unloadprisoner',function(src,args)
   check(chosen,'Approach your stopped prisoner transport')
   transportAction(src,d,chosen.t,chosen.who,custody[chosen.who],'unload')
   notify(src,'Prisoner unloaded; cuffs remain in place.')
+ end)
+end,false)
+RegisterCommand('lawhorse',function(src,args)
+ if src<=0 then return end
+ run(src,function()
+  local d=guard(src);check(serviceAllowed(src,'horse'),'Your rank cannot use department horses')
+  check(GetResourceState('frontier_horses')=='started','Horse registry unavailable')
+  local op=args[1]=='return' and 'return' or not args[1] and 'retrieve'
+  check(op,'Usage: /lawhorse [return]')
+  local ok,msg=exports.frontier_horses:DepartmentHorse(src,op,d.department,C.stations[d.department]);check(ok,msg);notify(src,msg)
  end)
 end,false)
 RegisterNetEvent(E..'fleetRequest',function(op)

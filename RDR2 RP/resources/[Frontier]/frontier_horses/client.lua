@@ -110,10 +110,10 @@ RegisterNetEvent(E..'close',function()if source==65535 then close()end end)
 RegisterNUICallback('close',function(_,cb)close();cb({ok=true})end)
 RegisterNUICallback('wagons',function(_,cb)if not opened then cb({ok=false});return end;close();cb({ok=true});SetTimeout(150,function()ExecuteCommand('freight')end)end)
 RegisterNUICallback('action',function(d,cb)if opened and ticket then TriggerServerEvent(E..'action',ticket,d.op,d.data or {});cb({ok=true})else cb({ok=false})end end)
-local horseSpawnToken,mountToken,mountNet
+local horseSpawnToken,mountToken,mountNet,serviceMount
 RegisterNetEvent(E..'spawn',function(d)
  if source~=65535 or type(d)~='table' or horseSpawnToken==d.token then return end
- horseSpawnToken=d.token
+ horseSpawnToken=d.token;serviceMount=d.service==true
  close()
  CreateThread(function()
   local h=joaat(d.model);RequestModel(h,false);local deadline=GetGameTimer()+7000
@@ -143,7 +143,7 @@ end)
 RegisterNetEvent(E..'accepted',function(net,token)
  if source~=65535 or token~=horseSpawnToken then return end
  mountNet=net;mountToken=token;mount=NetToPed(net);if mount==0 then mount=provisional end;provisional=0
- notice('Horse ready. /horsecall or /horsebags. Bring it to a stable to board.')
+ notice(serviceMount and 'Department horse ready. /horsecall or /lawhorse return at your office.' or 'Horse ready. /horsecall or /horsebags. Bring it to a stable to board.')
 end)
 CreateThread(function()
  while true do

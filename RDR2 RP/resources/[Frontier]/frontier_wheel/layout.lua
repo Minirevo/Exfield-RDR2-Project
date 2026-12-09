@@ -25,7 +25,7 @@ function FrontierWheelLayout.character()
   entry('Back','page','main')
  }
 end
-function FrontierWheelLayout.tools(belt)
+function FrontierWheelLayout.tools(belt,onDuty)
  local slots={}
  for i=1,6 do
   local row=belt and belt[i]
@@ -35,6 +35,7 @@ function FrontierWheelLayout.tools(belt)
  end
  slots[7]=entry('Put away','toolHolster')
  slots[8]=entry('Back','page','main')
+ if onDuty then slots[9]=entry('Duty lasso','menu','lawlasso','frontier_sheriff') end
  return slots
 end
 

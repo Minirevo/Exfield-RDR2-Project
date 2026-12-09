@@ -2,6 +2,8 @@ local E='frontier_inventory:'
 local arms=FrontierWeapons
 local inventoryGuns=nil
 local page='main'
+local lawDuty=false
+RegisterNetEvent('frontier_sheriff:dutyHint',function(on)if source==65535 then lawDuty=on==true end end)
 local toolSlots=nil
 local consumables=nil
 local layout=FrontierWheelLayout
@@ -104,7 +106,7 @@ local function renderPage()
   entries=layout.character()
   for _,item in ipairs(entries) do if item.resource and GetResourceState(item.resource)~='started' then item.kind='disabled' end end
  elseif page=='food' or page=='drink' or page=='medicine' then entries=layout.consumables(consumables and consumables[page])
- else entries=layout.tools(toolSlots) end
+ else entries=layout.tools(toolSlots,lawDuty and GetResourceState('frontier_sheriff')=='started') end
  SendNUIMessage({type='page',page=page,slots=entries,loading=page=='tools' and not toolSlots,selected=selected})
 end
 local function switchPage(target)

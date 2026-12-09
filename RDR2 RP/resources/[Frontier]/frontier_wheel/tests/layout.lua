@@ -12,6 +12,7 @@ local guns={{kind='weapon',target=1},{kind='weapon',target=2}}
 main=l.main(guns);assert(main[1].target==2 and main[2].target==1)
 local t=l.tools({{kind='pickaxe',name='Pickaxe',quality=80}})
 assert(#t==8 and t[1].target==1 and t[2].kind=='disabled' and t[8].target=='main')
+assert(#l.tools({},true)==9 and l.tools({},true)[9].target=='lawlasso')
 local c=l.character();assert(#c==9 and c[1].target=='inventar' and c[9].target=='main')
 print('Unified wheel layout tests passed')
 

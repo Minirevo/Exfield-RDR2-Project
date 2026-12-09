@@ -203,24 +203,25 @@ local function store(src,site,dead,reason)
  local h=horse(m.id)
  if h then
   local d=rec(h)
-  if dead==true then d.health=0 end
+  if dead==true then d.health=0;if m.department then d.serviceInjuryUntil=os.time()+C.service.healSeconds end end
+  if m.department then site=h.stable end
   U('UPDATE frontier_horses SET status=?,stable=?,record=?,updated=? WHERE id=?',{'stored',site or h.stable,json.encode(d),os.time(),h.id})
  end
  print(('[frontier_horses] Horse %s boarded: %s (injured=%s, clientHP=%s, serverHP=%s)'):format(m.id,reason or 'requested/cleanup',tostring(dead==true),tostring(m.lastHealth),tostring(m.lastServerHealth)))
  delete(m.ped);active[src]=nil;leases[src]=nil
  TriggerClientEvent(E..'stored',src)
 end
-local function spawn(src,h)
+local function spawn(src,h,serviceDepartment)
  check(not active[src] and not leases[src],'Board your current horse first')
- check(h and h.status=='stored' and allowed(src,h) and not assigned(h.id) and not pending(h.id),'Horse unavailable')
+ check(h and h.status=='stored' and (serviceDepartment and h.owner_type=='department' and h.owner_id==serviceDepartment or not serviceDepartment and allowed(src,h)) and not assigned(h.id) and not pending(h.id),'Horse unavailable')
  local d=rec(h);check(not d.rental or d.rental.expires>os.time(),'Rental expired. Return the horse at a public stable.');check(R.ride(d),'An adult, healthy horse with a saddle is required')
  local p=check(pos(src),'Cannot retrieve here')
  local _,sites=localStable(src);local home=sites[h.stable];if home and home.private then p=home.spawn end
  check(U("UPDATE frontier_horses SET status='out',record=?,updated=? WHERE id=? AND status='stored'",{json.encode(d),os.time(),h.id})==1,'Horse already in use')
  local token=uuid();local old={};for _,ped in ipairs(GetAllPeds()) do old[ped]=true end
  leases[src]={id=h.id,token=token,point={x=p.x+2,y=p.y,z=p.z+.2},model=h.model,untilTime=os.time()+C.spawnSeconds,old=old}
- active[src]={id=h.id,ped=0,actor=cid(src),last=os.time()}
- TriggerClientEvent(E..'spawn',src,{token=token,model=h.model,point=leases[src].point,horse=d})
+ active[src]={id=h.id,ped=0,actor=cid(src),last=os.time(),department=serviceDepartment}
+ TriggerClientEvent(E..'spawn',src,{token=token,model=h.model,point=leases[src].point,horse=d,service=serviceDepartment~=nil})
 end
 RegisterNetEvent(E..'spawnAck',function(token,net)
  local src=source;run(src,function()
@@ -305,7 +306,7 @@ RegisterNetEvent(E..'action',function(ticket,op,d)
    local done,why=order(src,ticket,'gear',g.price,{basket=basket});tell(src,done and 'Equipment in satchel.' or why)
   elseif op=='board' then
    local m=check(active[src],'No active horse');check(m.ped~=0 and DoesEntityExist(m.ped) and R.distance(GetEntityCoords(m.ped),location)<=C.storeReach,'Bring your horse to the stable.')
-   local h=check(horse(m.id),'Horse unavailable');local rr=rec(h);check(not rr.rental or (rr.rental.home and rr.rental.home==v.site) or (not rr.rental.home and not location.private),'Return the rental at its authorized stable');check(location.work or not location.private or rr.rental and rr.rental.home==v.site,'Stable access required');check(space(v.site,location,m.id),'Stable horse capacity reached');store(src,v.site);tell(src,'Horse boarded.')
+   local h=check(horse(m.id),'Horse unavailable');check(not m.department,'Return the department mount using /lawhorse return');local rr=rec(h);check(not rr.rental or (rr.rental.home and rr.rental.home==v.site) or (not rr.rental.home and not location.private),'Return the rental at its authorized stable');check(location.work or not location.private or rr.rental and rr.rental.home==v.site,'Stable access required');check(space(v.site,location,m.id),'Stable horse capacity reached');store(src,v.site);tell(src,'Horse boarded.')
   else
    local h=check(horse(d.id),'Unknown horse');check(allowed(src,h) and not pending(h.id),'Horse unavailable')
    local r=rec(h)
@@ -530,6 +531,7 @@ MySQL.ready(function()
     local l=leases[src]
     if l and l.untilTime<os.time() then store(src,nil,false,'spawn lease timeout')
     elseif cid(src)~=m.actor then store(src,nil,false,'character unloaded')
+    elseif m.department and (GetResourceState('frontier_sheriff')~='started' or not exports.frontier_sheriff:CanUseDepartmentHorse(src,m.department)) then store(src,nil,false,'department duty ended')
     elseif m.ped~=0 and not DoesEntityExist(m.ped) then
      m.missingAt=m.missingAt or GetGameTimer()
      if GetGameTimer()-m.missingAt>=10000 then store(src,nil,false,'network entity lost') end
@@ -700,6 +702,48 @@ exports('TransportPublicSite',function(src)
  if s then return {id=id,name=s.name,x=s.x,y=s.y,z=s.z,horseOnly=true} end
 end)
 
+-- Shared, persistent department horses use the same validated spawn lease and
+-- health lifecycle as civilian mounts, without granting private ownership.
+exports('DepartmentHorse',function(src,op,dept,station)
+ if GetInvokingResource()~='frontier_sheriff' or not ready or busy then return false,'Horse registry busy' end
+ if type(dept)~='string' or not dept:match('^[a-z_]+$') or #dept>24 or type(station)~='table' then return false,'Invalid department' end
+ if not exports.frontier_sheriff:CanUseDepartmentHorse(src,dept) then return false,'Department duty required' end
+ busy=true
+ local ok,msg=pcall(function()
+  local p=check(pos(src),'Position unavailable')
+  check(R.distance(p,station)<=25,'Approach your department on clear ground')
+  if op=='return' then
+   local m=check(active[src],'No active horse')
+   check(m.department==dept,'Not your department horse')
+   check(m.ped~=0 and DoesEntityExist(m.ped) and GetEntitySpeed(m.ped)<=1 and R.distance(p,GetEntityCoords(m.ped))<=5,'Bring your stopped mount beside you')
+   check(not exports.frontier_sheriff:HasDepartmentHorsePassenger(src),'Unload the prisoner first')
+   if GetResourceState('frontier_events')=='started' then check(not exports.frontier_events:HasMountedPrisoner(src),'Unload the event prisoner first') end
+   store(src,nil,false,'department returned');return 'Department horse boarded.'
+  end
+  check(op=='retrieve','Usage: /lawhorse [return]')
+  check(not active[src] and not leases[src],'Board your current horse first')
+  local rows=Q("SELECT * FROM frontier_horses WHERE owner_type='department' AND owner_id=? ORDER BY name,id",{dept})
+  check(rows,'Department horse registry unavailable')
+  local chosen
+  for _,row in ipairs(rows)do
+   if row.status=='stored' then
+    local d=rec(row)
+    if d.health<30 and tonumber(d.serviceInjuryUntil or math.huge)<=os.time() then d.health=100;d.care=100;d.serviceInjuryUntil=nil;save(row,d);row=horse(row.id);d=rec(row) end
+    if R.ride(d) then chosen=row;break end
+   end
+  end
+  if not chosen and #rows<C.service.perDepartment then
+   local breed=C.breeds[C.service.breed];local id=(uuid():gsub('-',''))
+   local name='Department Patrol '..(#rows+1)
+   local d={id=id,name=name,breed=C.service.breed,model=breed.model,sex='male',age=C.adultAge,years=5,genes=breed.genes,tags={'Patrol','Service'},health=100,care=100,training=10,gear={saddle='horse_saddle',stirrups='horse_stirrups'}}
+   check(U("INSERT INTO frontier_horses(id,owner_type,owner_id,stable,status,model,name,record,updated) VALUES(?,'department',?,?,'stored',?,?,?,?)",{id,dept,'law_'..dept,breed.model,name,json.encode(d),os.time()})==1,'Could not register department mount')
+   chosen=horse(id)
+  end
+  check(chosen,'All department horses are deployed or recovering (20 minutes after injury)')
+  spawn(src,chosen,dept);return 'Department patrol horse requested.'
+ end)
+ busy=false;return ok,tostring(msg)
+end)
 -- Sheriff may transport a restrained passenger only on the officer's own currently registered mount.
 exports('SheriffTransportHorse',function(src)
  local caller=GetInvokingResource();if caller~='frontier_sheriff' and caller~='frontier_events' and caller~='frontier_medical' then return nil end

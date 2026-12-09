@@ -196,7 +196,9 @@ end
 local function sendRelease(q)
  TriggerServerEvent(E..'weaponRelease',q.state.lease,q.version,q.remaining)
 end
+local clearDutyLasso
 function W.holster(callback)
+ if clearDutyLasso then clearDutyLasso() end
  if release or draw then if callback then callback(false) end;return end
  if not active then if callback then callback(true) end;return end
  W.cancelReload()
@@ -402,3 +404,55 @@ AddEventHandler('vorp_core:Client:OnPlayerDeath',function()
  elseif draw then local q=draw;draw=nil;TriggerServerEvent(E..'weaponAbortDraw',q.request) end
 end)
 AddEventHandler('vorp:SelectedCharacter',function() if W.active() then abandon('Character changed.') end;residual={} end)
+-- The lasso is a temporary duty tool, never a firearm/ammunition checkout.
+-- Use the same holster barrier before projecting it, and remove only our own grant.
+local lawPed,lawSeq,lawPending,lawUntil,lawRenew=nil,0,false,0,0
+local lawHash=joaat('WEAPON_LASSO')
+local function truthLaw(v)return v==true or v==1 end
+clearDutyLasso=function()
+ if lawPed and DoesEntityExist(lawPed) then
+  pcall(RemoveWeaponFromPed,lawPed,lawHash,false,false)
+  if GetPedCurrentHeldWeapon(lawPed)==lawHash then pcall(SetCurrentPedWeapon,lawPed,joaat('WEAPON_UNARMED'),false,0,false,false) end
+ end
+ if lawPed or lawPending then TriggerServerEvent('frontier_sheriff:lassoRelease') end
+ lawPed=nil;lawPending=false;lawUntil=0;lawRenew=0
+end
+local function requestLawLasso()
+ lawSeq=lawSeq%2147483646+1;lawPending=true
+ TriggerServerEvent('frontier_sheriff:lassoRequest',lawSeq)
+end
+RegisterCommand('lawlasso',function()
+ if lawPed or lawPending then clearDutyLasso();return end
+ if GetResourceState('frontier_sheriff')~='started' or not LocalPlayer.state.IsInSession or IsNuiFocused() then return end
+ W.holster(function(ok)if ok then TriggerServerEvent(E..'holsterTool');requestLawLasso();lawUntil=GetGameTimer()+5000 end end)
+end,false)
+RegisterNetEvent('frontier_sheriff:lassoGrant',function(seq,ok)
+ if source~=65535 or seq~=lawSeq or not lawPending then return end
+ lawPending=false
+ if not ok or not LocalPlayer.state.IsInSession or W.active() then clearDutyLasso();notice('Duty lasso not available.');return end
+ local p=PlayerPedId()
+ if lawPed and lawPed~=p then clearDutyLasso();return end
+ if not lawPed then
+  local known,has=pcall(HasPedGotWeapon,p,lawHash,0,false)
+  if not known or truthLaw(has) then notice('Native lasso already present; holster legacy equipment first.');clearDutyLasso();return end
+  lawPed=p
+  local granted=pcall(Citizen.InvokeNative,0x5E3BDDBCB83F3D84,p,lawHash,0,true,false,0,false,0.0,1.0,0,false,0.0,false)
+  local checked,owns=pcall(HasPedGotWeapon,p,lawHash,0,false)
+  if not granted or not checked or not truthLaw(owns) then clearDutyLasso();notice('Native lasso grant failed.');return end
+  pcall(SetCurrentPedWeapon,p,lawHash,true,0,false,false)
+  notice('Duty lasso ready. Use /lawlasso or Unarmed to put it away.')
+ end
+ lawUntil=GetGameTimer()+14000;lawRenew=GetGameTimer()+8000
+end)
+RegisterNetEvent('frontier_sheriff:dutyHint',function(on)if source==65535 and on~=true then clearDutyLasso()end end)
+CreateThread(function()
+ while true do
+  if lawPed or lawPending then
+   local now=GetGameTimer()
+   if not LocalPlayer.state.IsInSession or GetResourceState('frontier_sheriff')~='started' or now>=lawUntil or lawPed and (PlayerPedId()~=lawPed or deadPed(lawPed)) then clearDutyLasso()
+   elseif lawPed and not lawPending and now>=lawRenew then requestLawLasso()end
+  end
+  Wait((lawPed or lawPending) and 500 or 1500)
+ end
+end)
+AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName() or r=='frontier_sheriff' or r=='frontier_inventory' then clearDutyLasso()end end)
