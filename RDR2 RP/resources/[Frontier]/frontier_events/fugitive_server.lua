@@ -399,18 +399,35 @@ function F.init(context)
   R.healthSample(a,h,dead,now)
  end)
  -- Native rope evidence is sampled by the registered NPC's network owner.
- -- It does not create custody or a reward: proximity, cuffs and handover
- -- still use the existing server-authoritative incident workflow.
+ -- A completed hogtie can enter the normal custody workflow, but never
+ -- completes an incident or awards a bounty on its own.
  RegisterNetEvent(E..'sceneLasso',function(id,index,lassoerNet,hogtied)
   local src=source;local r=type(id)=='string' and live[id];local a=r and type(index)=='number' and r.actors[index];local p=pedOf(a)
   if not r or not a or not r.started or r.kind~='law' or not p or not a.live or a.confirmedDead or NetworkGetEntityOwner(p)~=src then return end
   if not ({robbery=true,patrol=true,brawl=true,fight=true,flee=true,threaten=true,lassoed=true})[a.phase] then return end
   local officer=GetPlayerPed(r.src)
   if type(lassoerNet)~='number' or officer==0 or NetworkGetEntityFromNetworkId(lassoerNet)~=officer or dist(position(officer),position(p))>16 or dist(pos(src),position(p))>100 then return end
-  if hogtied==true then
-   if a.phase~='lassoed' or not a.beforeRope then return end
-  elseif GetResourceState('frontier_sheriff')~='started' or not exports.frontier_sheriff:HasLassoLease(r.src) then return end
+  local leased=GetResourceState('frontier_sheriff')=='started' and exports.frontier_sheriff:HasLassoLease(r.src)
   local now=GetGameTimer()
+  if hogtied==true then
+   if not leased and not (a.phase=='lassoed' and a.beforeRope) then return end
+   if dist(position(officer),position(p))>C.fugitive.cuffReach+2 then return end
+   a.ropeAt=now
+   if not R.hogtieSample(a,now) then return end
+   A.lock(function()
+    local e=A.active(id)
+    if live[id]~=r or not valid(r.src,e,r) or not ({robbery=true,patrol=true,brawl=true,fight=true,flee=true,threaten=true,lassoed=true})[a.phase] or deadConfirmed(a) then return end
+    if dist(pos(r.src),position(p))>C.fugitive.cuffReach+2 then return end
+    if a.index==1 then
+     local office=A.office(e)
+     if not office or not A.advance(e,3) then return end
+     r.step=3;r.office=office;phase(r,a,'escort');A.notice(r.src,'Suspect bound and secured. Escort him to '..office.name..'.');A.publish()
+    else phase(r,a,'secured');A.notice(r.src,'Accomplice bound and secured.')end
+   end)
+   return
+  end
+  if not leased then return end
+  a.hogtie=nil
   if not R.ropeSample(a,now) or a.phase=='lassoed' then return end
   A.lock(function()
    if live[id]~=r or not valid(r.src,A.active(id),r) or not ({robbery=true,patrol=true,brawl=true,fight=true,flee=true,threaten=true})[a.phase] then return end

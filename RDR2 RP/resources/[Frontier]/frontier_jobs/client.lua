@@ -192,7 +192,8 @@ local function createMarkers()
      local b=BlipAddForCoords(1664425300,p.x+0.0,p.y+0.0,p.z+0.0)
      if not b or b==0 or not DoesBlipExist(b) then error('blip creation failed') end
      blips[key]=b
-     local sprite=kind=='board' and C.boardSprite or (C.industry[id] and C.productionSprite or C.employerSprite)
+     local industry=C.industry[id]
+     local sprite=kind=='board' and C.boardSprite or industry and (C.productionSprites[industry.profession] or C.productionSprite) or C.farms[id] and 'blip_ambient_herd' or C.freight[id] and 'blip_ambient_wagon' or C.employerSprites[id] or C.employerSprite
      pcall(SetBlipSprite,b,type(sprite)=='number' and sprite or joaat(sprite),false)
      pcall(BlipAddModifier,b,joaat(C.industry[id] and 'BLIP_MODIFIER_MP_COLOR_8' or 'BLIP_MODIFIER_MP_COLOR_32'))
      pcall(SetBlipName,b,p.name)

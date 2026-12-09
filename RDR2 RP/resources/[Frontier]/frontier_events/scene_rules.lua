@@ -48,3 +48,8 @@ function R.ropeSample(a,now)
  return a.ropeSamples>=2
 end
 function R.ropeExpired(a,now)return not a.ropeAt or now-a.ropeAt>5000 end
+
+-- Confirm completed hogties independently of ordinary lasso telemetry.
+function R.hogtieSample(a,now)
+ a.hogtie=a.hogtie or {};return R.ropeSample(a.hogtie,now)
+end

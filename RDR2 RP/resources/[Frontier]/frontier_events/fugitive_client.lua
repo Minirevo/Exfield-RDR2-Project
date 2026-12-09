@@ -363,14 +363,18 @@ function F.init(context)
         if target~=0 and alive(p) then
          if s.kind=='law' and now-(s.ropeAt or -10000)>=600 then
           s.ropeAt=now
-          local ok,lassoed=pcall(Citizen.InvokeNative,0x9682F850056C9ADE,p,Citizen.ResultAsInteger())
-          if ok and truth(lassoed)then
-           local got,lassoer=pcall(Citizen.InvokeNative,0x0C31C51168E80365,p,Citizen.ResultAsInteger())
-           if got and lassoer==target then local net=NetworkGetNetworkIdFromEntity(target);if net and net>0 then TriggerServerEvent(E..'sceneLasso',id,s.index,net,false)end end
-          elseif s.phase=='lassoed' then
-           local got,tied=pcall(Citizen.InvokeNative,0x3AA24CCC0D451379,p,Citizen.ResultAsInteger())
-           if got and truth(tied) then local net=NetworkGetNetworkIdFromEntity(target);if net and net>0 then TriggerServerEvent(E..'sceneLasso',id,s.index,net,true)end end
-          end
+           if ({robbery=true,patrol=true,brawl=true,fight=true,flee=true,threaten=true,lassoed=true})[s.phase] then
+            local got,tied=pcall(Citizen.InvokeNative,0x3AA24CCC0D451379,p,Citizen.ResultAsInteger())
+            if got and truth(tied) then
+             local net=NetworkGetNetworkIdFromEntity(target);if net and net>0 then TriggerServerEvent(E..'sceneLasso',id,s.index,net,true)end
+            else
+             local ok,lassoed=pcall(Citizen.InvokeNative,0x9682F850056C9ADE,p,Citizen.ResultAsInteger())
+             if ok and truth(lassoed)then
+              local who,lassoer=pcall(Citizen.InvokeNative,0x0C31C51168E80365,p,Citizen.ResultAsInteger())
+              if who and lassoer==target then local net=NetworkGetNetworkIdFromEntity(target);if net and net>0 then TriggerServerEvent(E..'sceneLasso',id,s.index,net,false)end end
+             end
+            end
+           end
          end
          local retry=(s.phase=='escort' and now-(s.appliedAt or 0)>5000 and dist(GetEntityCoords(p),GetEntityCoords(target))>4) or (s.phase=='robbery' and now-(s.appliedAt or 0)>3500) or (s.phase=='escortHorse' and now-(s.appliedAt or 0)>1500 and (not s.attachedHorse or not truth(IsEntityAttachedToEntity(p,s.attachedHorse))))
          if not s.applied or retry then

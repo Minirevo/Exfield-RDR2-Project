@@ -8,3 +8,5 @@ for town,loc in pairs(C.locations)do
 end
 local a={};assert(not R.ropeSample(a,1000));assert(not R.ropeSample(a,1100));assert(R.ropeSample(a,1600));assert(not R.ropeExpired(a,6000));assert(R.ropeExpired(a,7000));assert(not R.ropeSample(a,8000))
 print('shop-facing spawn anchors and lasso evidence freshness passed')
+
+local tied={};assert(not R.ropeSample(tied,1000));assert(R.ropeSample(tied,1600));assert(not R.hogtieSample(tied,1700));assert(not R.hogtieSample(tied,1800));assert(R.hogtieSample(tied,2300));assert(not R.hogtieSample(tied,5000))

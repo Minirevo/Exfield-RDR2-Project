@@ -495,7 +495,12 @@ RegisterNetEvent(E..'action',function(ticket,req)
   end
   check(v.mode~='bills','Field access required')
   local d=guard(src)
-  if op=='supply' or op=='collect' or op=='retrieveGear' then supply(src,v,d,req)
+  if op=='retrieveHorse' or op=='returnHorse' then
+   check(v.mode=='office' and v.site==d.department and officeArea(src,d.department),'Visit your assigned department')
+   check(serviceAllowed(src,'horse'),'Your rank cannot use department horses')
+   check(GetResourceState('frontier_horses')=='started','Horse registry unavailable')
+   local ok,msg=exports.frontier_horses:DepartmentHorse(src,op=='returnHorse' and 'return' or 'retrieve',d.department,C.stations[d.department]);check(ok,msg);notify(src,msg)
+  elseif op=='supply' or op=='collect' or op=='retrieveGear' then supply(src,v,d,req)
   elseif op=='rankAccess' then
    check(d.rank==4 and v.mode=='office' and v.site==d.department and R.int(req.rank,1,3) and type(req.item)=='string' and C.supplies[req.item] and type(req.allow)=='boolean','Sheriff permission required')
    SetResourceKvpInt('rankaccess:'..d.department..':'..req.rank..':'..req.item,req.allow and 1 or 2);audit(d.id,d.department,'rank_access',req.item,{rank=req.rank,allow=req.allow})

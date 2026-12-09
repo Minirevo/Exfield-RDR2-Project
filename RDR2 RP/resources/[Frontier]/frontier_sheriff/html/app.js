@@ -16,6 +16,11 @@ function rankName(n){return data.ranks?.[n]?.name||'Civilian'}
 function caseOptions(){return [['','Select case'],...rows(data.cases).filter(c=>c.status==='open').map(c=>[c.id,c.title+' · '+(c.suspect_name||'Unidentified')])]}
 function nearOptions(){return [['','Select nearby character'],...rows(data.nearby).map(p=>[p.source,p.name+' (#'+p.source+')'])]}
 function empty(p,t){el('div',t,p,'empty')}
+function patrolMount(p){
+ if(data.mode!=='office'||!data.duty||data.site!==data.duty.department)return;
+ const a=card(p,'Department patrol mounts','Shared service horses. Stand near the office on clear ground; bring your stopped horse beside you to return it.');
+ const g=el('div',undefined,a,'row');button(g,'Retrieve patrol horse',()=>send('retrieveHorse'),false,'primary');button(g,'Return patrol horse',()=>send('returnHorse'));
+}
 function desk(p){
  heading(p,data.mode==='field'?'Field operations':'Department desk','Duty, pay, public services and operational status.');
  const m=el('div',undefined,p,'metrics');metric(m,'Rank',rankName(data.duty?.rank||data.member?.rank_no));metric(m,'Duty status',data.duty?'On duty':'Off duty');
@@ -24,12 +29,13 @@ function desk(p){
  if(data.mode==='office'&&data.member){const a=card(p,'Duty counter','Personal satchel, equipment, toolbelt and ammunition are stored while on duty. Clocking out restores them exactly and saves the separate duty loadout. Holster your weapons first.');
  button(a,data.duty?'End duty & return gear':'Enter duty',()=>send('duty'),!data.duty&&(data.member.department!==data.site||data.loadoutPending),'primary');if(!data.duty&&data.member.department!==data.site)el('p','Assigned department: '+(data.stations?.[data.member.department]?.name||data.member.department)+'. Visit that office or request a department transfer.',a,'muted');if(data.loadoutPending){el('p','Inventory recovery: '+(data.loadoutError||data.loadoutPhase||'pending'),a,'muted');button(a,'Retry inventory recovery',()=>send('recoverLoadout'),false,'quiet')}if(!data.duty&&!data.loadoutPending&&data.member.department===data.site)button(a,'Return issued gear',()=>send('surrenderGear'),false,'quiet')}
  if(data.duty){const a=card(p,'Active operations','All sheriff offices share criminal records.');const g=el('div',undefined,a,'row');button(g,'Case registry',()=>choose('cases'));button(g,'Custody register',()=>choose('field'));button(g,'Dispatch',()=>choose('dispatch'))}
+ patrolMount(p);
  const c=card(p,'Report a crime','An on-duty officer receives your location and report.');const reason=field(c,'Description','','textarea');button(c,'Submit report',()=>{if(reason.value.trim().length<3)return;post('report',{description:reason.value}).catch(()=>{});reason.value=''},false,'primary');
 }
 function armoury(p){heading(p,'Department armoury','Purchases use department funds. Returned equipment retains its existing instances.');
  const m=el('div',undefined,p,'metrics');metric(m,'Treasury',money(data.balance));metric(m,'Hourly spending limit',money(data.ranks?.[rank()]?.limit));
  const r=el('div',undefined,p,'row');button(r,'Retrieve stored service gear',()=>send('retrieveGear'),!data.duty,'primary');button(r,'Collect paid order',()=>send('collect'),!data.duty);
- const fleet=card(p,'Department prisoner transport','Use /prisonwagon on clear ground outside the office (within 25 m). Return it empty before going off duty.');el('p',data.fleet?'Wagon deployed · /prisonwagon return':'No wagon assigned · /prisonwagon',fleet,'muted');el('p','Patrol mounts: /lawhorse on clear ground outside your assigned office; /lawhorse return to board. Department horses are shared and cannot be sold.',fleet,'muted');el('p','Lasso: TAB → Tools → Duty lasso, or /lawlasso. Holster to return the rope.',fleet,'muted');
+ const fleet=card(p,'Department prisoner transport','Use /prisonwagon on clear ground outside the office (within 25 m). Return it empty before going off duty.');el('p',data.fleet?'Wagon deployed · /prisonwagon return':'No wagon assigned · /prisonwagon',fleet,'muted');patrolMount(p);el('p','Lasso: TAB → Tools → Duty lasso, or /lawlasso. Holster to return the rope.',fleet,'muted');
  el('h3','Prepared loadouts',p);const kits=el('div',undefined,p,'grid');
  for(const [id,k] of Object.entries(data.kits||{})){const a=card(kits,k.label);let cost=0;for(const [item,count] of Object.entries(k.items)){const def=data.supplies[item];if(!def)continue;const q=Math.max(0,Math.min(count,def.max)-(data.owned?.[item]||0));cost+=q*def.price;el('p',def.label+' × '+count,a,'muted')}el('div',money(cost)+' · missing equipment',a,'price');button(a,'Purchase loadout',()=>send('supply',{kind:'kit',id}),rank()<k.rank||Object.keys(k.items).some(i=>data.access?.[i]===false)||cost<=0,'primary')}
  el('h3','Individual supplies',p);const grid=el('div',undefined,p,'grid');for(const [id,s] of Object.entries(data.supplies||{})){const a=card(grid,s.label,money(s.price)+' each · '+(data.owned?.[id]||0)+' issued / '+s.max);const n=field(a,'Quantity',Math.min(1,Math.max(0,s.max-(data.owned?.[id]||0))),'number');n.min='1';n.max=String(s.max);button(a,'Purchase',()=>send('supply',{kind:'item',id,count:Number(n.value)}),data.access?.[id]===false||(data.owned?.[id]||0)>=s.max)}

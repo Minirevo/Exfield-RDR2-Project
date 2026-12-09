@@ -13,7 +13,7 @@ RegisterNetEvent('frontier_market:depotList',function(rows)
  for _,d in ipairs(depots) do
   if not blips[d.id] or not DoesBlipExist(blips[d.id]) then
    local ok,b=pcall(BlipAddForCoords,1664425300,d.x+0.0,d.y+0.0,d.z+0.0)
-   if ok and b and b~=0 then blips[d.id]=b;pcall(SetBlipSprite,b,1475879922,false);pcall(SetBlipName,b,d.name..' · Wholesale') end
+   if ok and b and b~=0 then blips[d.id]=b;pcall(SetBlipSprite,b,joaat('blip_shop_market_stall'),false);pcall(SetBlipName,b,d.name..' · Wholesale') end
   end
  end
 end)
