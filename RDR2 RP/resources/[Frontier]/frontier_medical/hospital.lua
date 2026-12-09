@@ -250,10 +250,11 @@ local function view(src,v,search,before)
  if v.mode=='station' then
   payload.duty=A.duty(src)==true;payload.supplies=C.supplies;payload.kits=C.kits;payload.owned={}
   if A.manageMedics and A.manageMedics(src) then
-   payload.recruitment={}
+   payload.recruitment={};v.recruitment={}
    for _,p in pairs(core:GetPlayers())do
     local target=tonumber(p.source)
     if target and target~=src and A.cid(target) and A.nearby(src,target) then
+     v.recruitment[target]=A.cid(target)
      payload.recruitment[#payload.recruitment+1]={id=target,name=name(target),member=A.medic(target)==true,duty=A.duty(target)==true}
     end
    end
@@ -328,7 +329,9 @@ function H.init(context)
    if sessions[src]~=v or not allowed(src,v) then return end
    if v.mode=='field' and not R.fieldAction(action) then return end
    if (action=='recruitMedic' or action=='dismissMedic') and v.mode=='station' and A.manageMedics and A.manageMedics(src) then
-    local ok,msg=A.setMembership(src,tonumber(id),action=='recruitMedic' and 'on' or 'off',true);A.notify(src,msg)
+    local target=tonumber(id)
+    if not target or not v.recruitment or not v.recruitment[target] or v.recruitment[target]~=A.cid(target) then return A.notify(src,'Candidate changed. Refresh the personnel list.')end
+    local ok,msg=A.setMembership(src,target,action=='recruitMedic' and 'on' or 'off',true);A.notify(src,msg)
    elseif action=='detail' then return invoiceDetail(src,v,id)
    elseif R.dutyAction(action) and v.mode=='station' then A.setDuty(src,R.dutyAction(action),v.station)
    elseif action=='acceptCall' and (v.mode=='station' or v.mode=='field') and A.duty(src) then A.acceptCall(src,id)

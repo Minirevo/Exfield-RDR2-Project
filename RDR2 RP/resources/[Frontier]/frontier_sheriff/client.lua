@@ -148,6 +148,10 @@ RegisterNetEvent(E..'custody',function(data,relocate)
  if relocate and type(relocate)=='table' then
   detach();local p=PlayerPedId();RequestCollisionAtCoord(relocate.x,relocate.y,relocate.z);SetEntityCoords(p,relocate.x,relocate.y,relocate.z,false,false,false,false);SetEntityHeading(p,relocate.heading or 0)
  end
+ if custody and not prior then
+  local p=PlayerPedId();local ok,tied=pcall(Citizen.InvokeNative,0x3AA24CCC0D451379,p,Citizen.ResultAsInteger())
+  if ok and (tied==true or tied==1)then pcall(Citizen.InvokeNative,0x79559BAD83CCD038,p,0,0,'','',0.0)end
+ end
  if custody and not prior then if surrenderUntil>0 or surrenderLoading then stopSurrender()end;closeQuick();if opened then close()end;notice(custody.status=='jailed' and 'You are imprisoned' or 'You have been detained')end
  if (not prior and custody) or (prior and not custody) then if type(SetEnableHandcuffs)=='function' then pcall(SetEnableHandcuffs,PlayerPedId(),custody~=nil)end end
  if prior and custody and prior.status~=custody.status and custody.status=='arrested' then notice('You are under arrest')end

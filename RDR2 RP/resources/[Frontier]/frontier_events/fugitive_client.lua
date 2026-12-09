@@ -4,6 +4,10 @@ local F,C=FrontierFugitiveClient,FrontierEvents
 local E='frontier_events:'
 local A,events,states,pending,requested,scenery={},{},{},{},{},{}
 local tracked
+local suspectBlips={}
+local function clearSuspectBlip(id)
+ local b=suspectBlips[id];if b then pcall(RemoveBlip,b.blip);suspectBlips[id]=nil end
+end
 local function truth(v)return v==true or v==1 end
 local function dist(a,b)
  if not a or not b then return math.huge end
@@ -107,6 +111,7 @@ local function apply(s,p,target)
   s.attachedHorse=nil
  end
  if mode=='dead' then return end
+ if s.kind=='law' and mode~='secured' and mode~='escort' and mode~='escortHorse' and mode~='escortHold' then pcall(Citizen.InvokeNative,0xFD6943B6DF77E449,p,true)end
  -- Do not clear the engine's active rope tasks while the suspect is lassoed.
  if mode=='lassoed' then pcall(FreezeEntityPosition,p,false);return end
  if mode=='initializing' then pcall(FreezeEntityPosition,p,true);pcall(SetEntityInvincible,p,true);return end
@@ -291,11 +296,11 @@ function F.init(context)
   states[s.id][s.index]=s
  end)
  RegisterNetEvent(E..'sceneActorClear',function(id,index)
-  if source==65535 and states[id]then states[id][index]=nil;if not next(states[id])then states[id]=nil end end
+  if source==65535 and states[id]then states[id][index]=nil;if index==1 then clearSuspectBlip(id)end;if not next(states[id])then states[id]=nil end end
  end)
  RegisterNetEvent(E..'sceneClear',function(id)
   if source~=65535 then return end
-  states[id]=nil;requested[id]=nil;clearScenery(id);cleanPending(id)
+  states[id]=nil;requested[id]=nil;clearSuspectBlip(id);clearScenery(id);cleanPending(id)
  end)
  RegisterNetEvent(E..'sceneCuff',function(id,index)
   if source~=65535 then return end
@@ -340,6 +345,14 @@ function F.init(context)
      for _,s in pairs(group)do
       local p=entity(s.net)
       if p then
+       if s.template=='robbery_report' and s.primary and s.actor==GetPlayerServerId(PlayerId()) then
+        local b=suspectBlips[id]
+        if b and b.ped~=p then clearSuspectBlip(id);b=nil end
+        if not b and now-(s.blipAt or -10000)>3000 then
+         s.blipAt=now;local ok,blip=pcall(Citizen.InvokeNative,0x23F74C2FDA6E7C61,joaat('BLIP_STYLE_CHALLENGE_OBJECTIVE'),p,Citizen.ResultAsInteger())
+         if ok and type(blip)=='number' and blip~=0 then suspectBlips[id]={blip=blip,ped=p};pcall(Citizen.InvokeNative,0x9CB1A1623062F402,blip,'Robbery suspect')end
+        end
+       end
        local responder=GetPlayerFromServerId(s.actor);local target=responder~=-1 and GetPlayerPed(responder) or 0
        local controlled=truth(NetworkHasControlOfEntity(p))
        if controlled then
@@ -382,8 +395,9 @@ function F.init(context)
      end
     end
    end
+   for id,b in pairs(suspectBlips)do if not LocalPlayer.state.IsInSession or not states[id] or not DoesEntityExist(b.ped)then clearSuspectBlip(id)end end
    Wait(150)
   end
  end)
- AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then for id in pairs(pending)do cleanPending(id)end;for id in pairs(scenery)do clearScenery(id)end end end)
+ AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then for id in pairs(pending)do cleanPending(id)end;for id in pairs(scenery)do clearScenery(id)end;for id in pairs(suspectBlips)do clearSuspectBlip(id)end end end)
 end

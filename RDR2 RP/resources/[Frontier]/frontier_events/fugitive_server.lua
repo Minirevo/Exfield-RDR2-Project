@@ -239,6 +239,15 @@ function F.begin(src,e,index,action)
   end
  end
 end
+function F.debug(id)
+ local r=live and live[id];if not r then return 'no scene registered/requested' end
+ local out={('started=%s registered=%s actors=%d'):format(tostring(r.started),tostring(r.registered),#r.actors)}
+ for _,a in ipairs(r.actors)do
+  local p=pedOf(a);local q=position(p)
+  out[#out+1]=('actor=%s phase=%s net=%s owner=%s pos=%s'):format(tostring(a.index),tostring(a.phase),tostring(a.net),tostring(p and NetworkGetEntityOwner(p)),q and ('%.2f %.2f %.2f'):format(q.x,q.y,q.z) or 'missing')
+ end
+ return table.concat(out,' | ')
+end
 function F.point(e)
  local r=live and live[e.id]
  return e.step==3 and r and r.office or A.scene(e)

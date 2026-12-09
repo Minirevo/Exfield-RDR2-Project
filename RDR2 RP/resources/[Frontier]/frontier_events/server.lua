@@ -324,6 +324,13 @@ RegisterNetEvent(E..'begin',function(id,index,action)
   F.begin(src,e,index,action)
  end)
 end)
+RegisterCommand('eventdebug',function(src)
+ if src~=0 then local allowed=IsPlayerAceAllowed(src,'frontier.events.admin');if allowed~=true and allowed~=1 then return end end
+ local n=0
+ for id,e in pairs(active)do if physical(templates[e.template]) then n=n+1;local p=scene(e);print(('[frontier_events] %s %s at %s actor=%s step=%s | %s'):format(id,e.template,p.name,tostring(e.actor),tostring(e.step),F.debug(id)))end end
+ if n==0 then print('[frontier_events] No active physical events')end
+ if src>0 then notify(src,'Event diagnostics written to server console.')end
+end,false)
 RegisterCommand('eventspawn',function(src,args)
  if src~=0 then local allowed=IsPlayerAceAllowed(src,'frontier.events.admin');if allowed~=true and allowed~=1 then return end end
  local t=templates[args[1] or ''];if not t then if src>0 then notify(src,'Usage: /eventspawn template_id')else print('Usage: eventspawn template_id')end;return end

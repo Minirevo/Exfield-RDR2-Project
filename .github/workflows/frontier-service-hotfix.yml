@@ -1,0 +1,47 @@
+name: Frontier Service Hotfix
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4
+      - name: Validate changed scripts and service tests
+        run: |
+          python3 - <<'PY'
+          import subprocess,pathlib
+          for name in subprocess.check_output(['git','diff','--name-only','-z','df10810cd1aa73e71a6a02d7657a5cf9a4d8e1ed','HEAD']).decode().split('\0'):
+              if not name or not pathlib.Path(name).is_file(): continue
+              if name.endswith('.lua'): subprocess.check_call(['luac5.4','-p',name])
+              if name.endswith('.js'): subprocess.check_call(['node','--check',name])
+          PY
+          cd 'RDR2 RP/resources/[Frontier]'
+          (cd frontier_events && lua5.4 tests/service_scenes.lua && lua5.4 tests/regional.lua)
+          (cd frontier_horses && for t in tests/*.lua; do lua5.4 "$t"; done)
+          (cd frontier_sheriff && for t in tests/*.lua; do lua5.4 "$t"; done)
+          (cd frontier_wheel && for t in tests/*.lua; do lua5.4 "$t"; done)
+          (cd frontier_medical && for t in tests/*.lua; do lua5.4 "$t"; done)
+          (cd frontier_jobs && for t in tests/*.lua; do lua5.4 "$t"; done)
+      - name: Package incremental overlay
+        run: |
+          python3 - <<'PY'
+          import subprocess,pathlib,shutil,hashlib
+          root=pathlib.Path('service-overlay');root.mkdir()
+          prefix='RDR2 RP/'
+          for name in subprocess.check_output(['git','diff','--name-only','-z','df10810cd1aa73e71a6a02d7657a5cf9a4d8e1ed','HEAD']).decode().split('\0'):
+              if not name.startswith(prefix+'resources/') or '/tests/' in name or '/sql/' in name or name.endswith('.md') or not pathlib.Path(name).is_file(): continue
+              target=root/name[len(prefix):];target.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(name,target)
+          shutil.copy2('deployment/README_SERVICE_HOTFIX.md',root/'README_FIRST.md')
+          (root/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD']).decode())
+          files=sorted(p for p in root.rglob('*') if p.is_file())
+          (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(root).as_posix()+'\n' for p in files))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Frontier_Service_Hotfix
+          path: service-overlay/
