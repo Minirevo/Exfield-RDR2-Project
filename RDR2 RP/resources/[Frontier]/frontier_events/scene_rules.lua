@@ -35,3 +35,16 @@ function R.healthSample(a,health,dead,now)
  if a.deadSamples>=2 then a.confirmedDead=true end
 end
 function R.deadReward(reward)return math.max(1,math.floor(reward*.15+.5))end
+
+-- Shopkeeper heading defines the public-facing side of the counter.
+function R.shopPoint(anchor,heading)
+ local angle=math.rad(heading);local distance=2.1
+ return {name=anchor.name,x=anchor.x-math.sin(angle)*distance,y=anchor.y+math.cos(angle)*distance,z=anchor.z,heading=(heading+180)%360}
+end
+function R.ropeSample(a,now)
+ if a.ropeAt and now-a.ropeAt<350 then return false end
+ if not a.ropeAt or now-a.ropeAt>1800 then a.ropeSamples=0 end
+ a.ropeAt=now;a.ropeSamples=(a.ropeSamples or 0)+1
+ return a.ropeSamples>=2
+end
+function R.ropeExpired(a,now)return not a.ropeAt or now-a.ropeAt>5000 end

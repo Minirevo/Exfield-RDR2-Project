@@ -283,7 +283,8 @@ local function deleteClerk(id)
  local ped=peds[id];if ped and DoesEntityExist(ped) then DeleteEntity(ped) end;peds[id]=nil
 end
 local function spawnClerk(id,st)
- if peds[id] or (attempts[id] and GetGameTimer()-attempts[id]<15000) then return end
+ if peds[id] and DoesEntityExist(peds[id]) then return end
+ peds[id]=nil;if attempts[id] and GetGameTimer()-attempts[id]<15000 then return end
  attempts[id]=GetGameTimer()
  local hash=joaat(st.model)
  RequestModel(hash)
@@ -291,11 +292,26 @@ local function spawnClerk(id,st)
  while not HasModelLoaded(hash) and GetGameTimer()<deadline do Wait(25) end
  if not HasModelLoaded(hash) then SetModelAsNoLongerNeeded(hash);return end
  if playing() then
-  local ped=CreatePed(hash,st.x,st.y,st.z,st.heading,false,false,false,false)
+  local z=st.clerkZ or st.z
+  pcall(RequestCollisionAtCoord,st.x+0.0,st.y+0.0,z+0.0)
+  local ped=CreatePed(hash,st.x+0.0,st.y+0.0,z+0.0,st.heading+0.0,false,false,false,false)
   if ped and ped~=0 and DoesEntityExist(ped) then
-   peds[id]=ped;SetEntityAsMissionEntity(ped,true,true)
+   SetEntityAsMissionEntity(ped,true,true)
    pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
-   FreezeEntityPosition(ped,true);SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true)
+   local deadline=GetGameTimer()+4000;local loaded=false
+   repeat
+    local ok,v=pcall(Citizen.InvokeNative,0xBEB1600952B9CF5C,ped,Citizen.ResultAsInteger())
+    loaded=ok and truth(v);if not loaded then Wait(100)end
+   until loaded or GetGameTimer()>=deadline
+   if not loaded or not playing() or not DoesEntityExist(ped) then
+    if DoesEntityExist(ped) then DeleteEntity(ped)end
+   else
+    pcall(PlaceEntityOnGroundProperly,ped,true)
+    local q=GetEntityCoords(ped)
+    if math.abs(q.z-z)>1.5 then pcall(SetEntityCoordsNoOffset,ped,st.x+0.0,st.y+0.0,z+0.0,false,false,false)end
+    pcall(TaskStandStill,ped,-1);FreezeEntityPosition(ped,true);SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true)
+    peds[id]=ped
+   end
   end
  end
  SetModelAsNoLongerNeeded(hash)
@@ -328,7 +344,7 @@ CreateThread(function()
    for id,st in pairs(HC.stations)do
     local distance=(pos.x-st.x)^2+(pos.y-st.y)^2+(pos.z-st.z)^2
     if distance<=HC.spawnDistance^2 then
-     if not peds[id] then
+     if not peds[id] or not DoesEntityExist(peds[id]) then
       local ok,err=pcall(spawnClerk,id,st)
       if not ok then print('[frontier_medical] Clerk spawn: '..tostring(err)) end
      end

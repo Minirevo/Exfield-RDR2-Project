@@ -74,17 +74,17 @@ local function plan(e,src,kind)
  local anchor=A.scene(e);local seed=R.seed(e.id,0)
  local r={id=e.id,src=src,step=e.step,kind=kind,template=e.template,anchor=anchor,actors={},untilAt=GetGameTimer()+90000,lease=e.id..':'..GetGameTimer()}
  local count=1
- if kind=='law' then count=R.groupSize(seed);if e.template=='disturbance' then count=math.max(2,count)end
+ if kind=='law' then count=e.template=='robbery_report' and 1 or R.groupSize(seed);if e.template=='disturbance' then count=math.max(2,count)end
  elseif kind=='medical' and e.template=='work_accident' then count=1+seed%2
  elseif kind=='criminal' and e.step==1 and e.template~='contraband' then count=math.max(2,R.groupSize(seed)) end
  for i=1,count do
   local theta=(seed%360)*math.pi/180+(i-1)*2.399
   local radius=e.template=='robbery_report' and (i==1 and 2.2 or 3.5+i*.6) or i==1 and 0 or 3+i*1.6
-  local point={x=anchor.x+math.cos(theta)*radius,y=anchor.y+math.sin(theta)*radius,z=anchor.z,name=anchor.name}
+  local point=e.template=='robbery_report' and R.shopPoint(anchor,C.shopHeadings[C.shopId(anchor)] or 0) or {x=anchor.x+math.cos(theta)*radius,y=anchor.y+math.sin(theta)*radius,z=anchor.z,name=anchor.name}
   local model=C.fugitive.model
   local profile=R.profile(R.seed(e.id,i))
   if e.template=='disturbance' then profile=i==1 and (seed%2==0 and 'coward' or 'aggressive') or 'coward' end
-  if e.template=='robbery_report' and i==1 and profile=='coward' then profile='nervous'end
+  if e.template=='robbery_report' and i==1 then profile='aggressive'end
   if kind=='criminal' and e.step==1 and e.template~='contraband' then profile=i==1 and 'hostile' or profile end
   if e.template=='work_accident' then model='S_M_M_UNIBUTCHERS_01' end
   local a={index=i,point=point,model=model,profile=profile,revision=0,phase='initializing',fear=0,patient=kind=='medical'}
@@ -110,7 +110,13 @@ local function request(src,id)
 end
 local function register(src,id,lease,nets)
  local e,r=A.active(id),live[id]
- if not r or r.registered or lease~=r.lease or GetGameTimer()>r.untilAt or not valid(src,e,r) or type(nets)~='table' or #nets~=#r.actors then return end
+ if not r or not valid(src,e,r) or type(nets)~='table' or #nets~=#r.actors then return end
+ if r.registered then
+  if lease~=r.acceptedLease then return end
+  for i,a in ipairs(r.actors)do if nets[i]~=a.net or not pedOf(a)then return end end
+  TriggerClientEvent(E..'sceneAccepted',src,id,nets);for _,a in ipairs(r.actors)do state(r,a)end;return
+ end
+ if lease~=r.lease or GetGameTimer()>r.untilAt then return end
  local seen,found={},{}
  for i,a in ipairs(r.actors)do
   local n=nets[i]
@@ -133,7 +139,8 @@ local function register(src,id,lease,nets)
    a.medical=info;a.stable=info and info.stable
   end
  end
- r.registered=true;r.lease=nil;r.initDeadline=GetGameTimer()+20000
+ r.registered=true;r.acceptedLease=r.lease;r.lease=nil;r.initDeadline=GetGameTimer()+25000
+ print(('[frontier_events] Scene registered %s %s at %s (%d actor(s))'):format(id,r.template,r.anchor.name,#r.actors))
  TriggerClientEvent(E..'sceneAccepted',src,id,nets)
  for _,a in ipairs(r.actors)do state(r,a)end
 end
@@ -145,7 +152,8 @@ local function allSafe(r,except)
 end
 local function neutral(a)return a.confirmedDead or a.phase=='surrender' or a.phase=='secured' or a.phase=='escaped' end
 local function startScene(e,r)
- r.started=true;r.nextMedical=GetGameTimer()+5000;r.shopUntil=GetGameTimer()+35000;publishShops()
+ r.started=true;r.nextMedical=GetGameTimer()+5000;r.shopUntil=GetGameTimer()+60000;publishShops()
+ if r.shop then print(('[frontier_events] Robbery active: %s (%s)'):format(r.shop,r.id))end
  for _,a in ipairs(r.actors)do
   local initial='patrol'
   if r.kind=='medical' then initial=a.medical and a.medical.dead and 'patientDead' or a.medical and a.medical.down and 'patientDown' or r.template=='sick_resident' and 'patientRest' or 'patientInjured'
@@ -195,7 +203,7 @@ function F.begin(src,e,index,action)
   if action=='resolve' and r.template=='disturbance' and a.index==1 and a.phase=='surrender' and not C.profiles[a.profile].armed and d<=C.fugitive.cuffReach and allSafe(r,a) then
    finish(e,r,.65,'Disturbance peacefully resolved');return
   end
-  if a.phase=='surrender' and d<=C.fugitive.cuffReach then
+  if (a.phase=='surrender' or a.phase=='lassoed') and d<=C.fugitive.cuffReach then
    if not A.cuffs(src)then A.notice(src,'Department handcuffs required.');return end
    if a.cuffAt then return end
    a.cuffAt=GetGameTimer()+C.fugitive.cuffSeconds*1000
@@ -253,7 +261,7 @@ function F.tick()
    if e and r.kind=='law' and e.step==3 then A.advance(e,2);A.publish()end
    clear(id)
   elseif not r.registered then
-   if now>r.untilAt then clear(id);A.notice(r.src,'Scene creation timed out. Approaching again will retry.')end
+   if now>r.untilAt then print('[frontier_events] Scene registration timed out '..id..' '..r.template);clear(id);A.notice(r.src,'Scene creation timed out. Approaching again will retry.')end
   else
    local officer=pos(r.src);local lost=false;local waiting=false;local allLive=true
    for _,a in ipairs(r.actors)do
@@ -284,9 +292,9 @@ function F.tick()
    else
     local main=r.actors[1]
     if r.shop and not r.shopEnded and now>=r.shopUntil then
-     if main.phase=='robbery' and not main.confirmedDead then
+     if (main.phase=='robbery' or main.phase=='threaten') and not main.confirmedDead then
       local ok,amount=A.shopLoot(e,r.shop)
-      for _,a in ipairs(r.actors)do if a.phase=='robbery' then phase(r,a,'flee')end end
+      for _,a in ipairs(r.actors)do if a.phase=='robbery' or a.phase=='threaten' then phase(r,a,'flee')end end
       A.notice(r.src,ok and ('Robber escaped the counter with $'..string.format('%.2f',(tonumber(amount) or 0)/100)..'. Pursue the suspect!') or 'The robbers are leaving the shop. Pursue the suspect!')
      end
      r.shopEnded=true;publishShops()
@@ -314,8 +322,10 @@ function F.tick()
         a.farSince=a.farSince or now
         if now-a.farSince>15000 then if a.index==1 then fail(e,r,'Gefangener entkommen. Keine Belohnung.');break else phase(r,a,'escaped')end end
        else a.farSince=nil end
-      elseif a.phase=='secured' or a.phase=='surrender' then
-       if a.cuffAt then
+      elseif a.phase=='secured' or a.phase=='surrender' or a.phase=='lassoed' then
+       if a.phase=='lassoed' and R.ropeExpired(a,now) then
+        local prior=a.beforeRope or 'flee';a.beforeRope=nil;a.ropeSamples=0;phase(r,a,prior);A.notice(r.src,'Suspect broke free of the rope.')
+       elseif a.cuffAt then
         if d>C.fugitive.cuffReach then a.cuffAt=nil;A.notice(r.src,'Cuffing interrupted.')
         elseif now>=a.cuffAt then
          a.cuffAt=nil
@@ -331,9 +341,9 @@ function F.tick()
        if dist(q,r.anchor)>C.fugitive.escapeRadius or (a.phase=='flee' and d>C.fugitive.escapeRadius)then
         if a.index==1 and r.kind=='law' then fail(e,r,'Main suspect escaped. No bounty.');break else phase(r,a,'escaped')end
        elseif a.phase=='patrol' or a.phase=='robbery' or a.phase=='brawl' or a.phase=='guard' then
-        if d<=C.fugitive.detectRadius then
+        if d<=(a.phase=='robbery' and 7 or C.fugitive.detectRadius) then
          local profile=C.profiles[a.profile]
-         local reaction=r.template=='disturbance' and (a.index==1 and 'threaten' or 'flee') or profile.reaction
+         local reaction=r.template=='disturbance' and (a.index==1 and 'threaten' or 'flee') or a.phase=='robbery' and 'threaten' or profile.reaction
          phase(r,a,reaction)
          if r.kind=='law' and a.index==1 then A.notice(r.src,reaction=='fight' and 'Armed suspect attacking!' or reaction=='flee' and 'The suspect is running!' or 'The suspect is threatening you. Intimidate him carefully.')end
         end
@@ -378,6 +388,28 @@ function F.init(context)
   local now=GetGameTimer();if a.sampleAt and now-a.sampleAt<700 then return end;a.sampleAt=now
   if a.patient and r.started then return end
   R.healthSample(a,h,dead,now)
+ end)
+ -- Native rope evidence is sampled by the registered NPC's network owner.
+ -- It does not create custody or a reward: proximity, cuffs and handover
+ -- still use the existing server-authoritative incident workflow.
+ RegisterNetEvent(E..'sceneLasso',function(id,index,lassoerNet)
+  local src=source;local r=type(id)=='string' and live[id];local a=r and type(index)=='number' and r.actors[index];local p=pedOf(a)
+  if not r or not a or not r.started or r.kind~='law' or not p or not a.live or a.confirmedDead or NetworkGetEntityOwner(p)~=src then return end
+  if not ({robbery=true,patrol=true,brawl=true,fight=true,flee=true,threaten=true,lassoed=true})[a.phase] then return end
+  local officer=GetPlayerPed(r.src)
+  if type(lassoerNet)~='number' or officer==0 or NetworkGetEntityFromNetworkId(lassoerNet)~=officer or dist(position(officer),position(p))>16 or dist(pos(src),position(p))>100 then return end
+  if GetResourceState('frontier_sheriff')~='started' or not exports.frontier_sheriff:HasLassoLease(r.src) then return end
+  local now=GetGameTimer()
+  if not R.ropeSample(a,now) or a.phase=='lassoed' then return end
+  A.lock(function()
+   if live[id]~=r or not valid(r.src,A.active(id),r) or not ({robbery=true,patrol=true,brawl=true,fight=true,flee=true,threaten=true})[a.phase] then return end
+   a.beforeRope=a.phase;phase(r,a,'lassoed');A.notice(r.src,'Suspect caught alive. Approach and apply handcuffs.')
+  end)
+ end)
+ exports('HasMountedPrisoner',function(src)
+  if GetInvokingResource()~='frontier_horses' and GetInvokingResource()~='frontier_sheriff' then return true end
+  for _,r in pairs(live)do if r.src==src then for _,a in ipairs(r.actors)do if a.phase=='escortHorse' then return true end end end end
+  return false
  end)
  RegisterNetEvent(E..'scenePressure',function(id,index,aim,shot)
   local src=source;local r=type(id)=='string' and live[id];local a=r and type(index)=='number' and r.actors[index]

@@ -56,6 +56,9 @@ local types={fugitive='camp',disturbance='disturbance',robbery_report='shop',rid
 function C.shopId(p)
  return ({['Valentine General Store']='valentine',['Valentine Gunsmith']='valentinegunstore',['Rhodes General Store']='rhodes',['Rhodes Gunsmith']='rhodesgunstore',['Blackwater General Store']='blackwater',['Blackwater Bait Shop']='blackwaterfishing',['Strawberry General Store']='strawberry',['Annesburg Gunsmith']='annesburggunstore',['Saint Denis General Store']='saintdenis',['Saint Denis Gunsmith']='saintdgunstore'})[p.name]
 end
+-- Clerk headings copied from the actual Frontier shop catalogue. Fixed offsets
+-- are on the customer side, rather than a random radius through the wall.
+C.shopHeadings={valentine=-81.17,rhodes=68.88,blackwater=179.63,strawberry=56.96,saintdenis=-39.61,valentinegunstore=2.82,rhodesgunstore=350.17,saintdgunstore=44.58,annesburggunstore=91.34,blackwaterfishing=-90.8}
 function C.sceneFor(e)
  local delivery=e.destination and e.destination~='' and tonumber(e.step)==2
  local town=delivery and e.destination or e.town

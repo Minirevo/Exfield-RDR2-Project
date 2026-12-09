@@ -170,7 +170,7 @@ local function news(e,t)
  e.step=phase;e.announced=1
  return true
 end
-local function spawn(kind,forced,forcedTown,immediate)
+local function spawn(kind,forced,forcedTown,immediate,shopChoice)
  local candidates,townIds={},{}
  for id in pairs(C.towns)do townIds[#townIds+1]=id end
  local serviced={}
@@ -186,7 +186,10 @@ local function spawn(kind,forced,forcedTown,immediate)
      local duplicate=false
      for _,e in pairs(active)do if e.template==t.id and e.town==town and e.expires>os.time() then duplicate=true;break end end
      if t.id=='robbery_report' then
-      for _,index in ipairs(availableRobbery(town))do candidates[#candidates+1]={template=t,town=town,shopIndex=index}end
+      for _,index in ipairs(availableRobbery(town))do
+       local p=C.locations[town].shop[index];local site=C.shopId(p)
+       if not shopChoice or shopChoice==site or shopChoice=='general' and p.name:find('General Store',1,true) then candidates[#candidates+1]={template=t,town=town,shopIndex=index}end
+      end
      elseif not duplicate then candidates[#candidates+1]={template=t,town=town} end
     end
    end
@@ -329,7 +332,8 @@ RegisterCommand('eventspawn',function(src,args)
   if n>=(physical(t) and C.maxPhysical or C.maxEconomic) then if src>0 then notify(src,'Event limit reached')end;return end
   local town=args[2] and args[2]:lower() or nil
   if town and (not C.towns[town] or t.town and t.town~=town) then if src>0 then notify(src,'Invalid town for this event.')else print('Invalid town for this event.')end;return end
-  local e=spawn(t.kind,t.id,town,args[3]=='now');publish()
+  local e=spawn(t.kind,t.id,town,args[3]=='now',t.id=='robbery_report' and args[3] or nil);publish()
+  if src==0 then print(e and ('Event generated: '..t.title..' · '..scene(e).name) or 'No eligible event/site (active reservation, cooldown, or unavailable reserve).') end
   if src>0 then notify(src,e and 'Event generated: '..t.title or 'Event already active')end
  end)
 end,false)
@@ -339,7 +343,10 @@ RegisterCommand('eventreset',function(src,args)
  local template=args[1];if not templates[template] then if src>0 then notify(src,'Usage: /eventreset template_id')else print('Usage: eventreset template_id')end;return end
  locked(function()
   for id,e in pairs(active)do
-   if e.template==template and (not e.durable or U("UPDATE frontier_world_events SET state='expired' WHERE id=? AND state='open'",{id})==1) then dispatchEvent(e,true);active[id]=nil end
+   if e.template==template and (not e.durable or U("UPDATE frontier_world_events SET state='expired' WHERE id=? AND state='open'",{id})==1) then
+    if e.template=='robbery_report' then local site=C.shopId(scene(e));if site then DeleteResourceKvp('robbery:next:'..site) end end
+    dispatchEvent(e,true);active[id]=nil
+   end
   end
   F.tick();publish();if src>0 then notify(src,'Open events reset: '..template)else print('Open events reset: '..template)end
  end)

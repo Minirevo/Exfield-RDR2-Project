@@ -50,7 +50,7 @@ local function serviceAllowed(src,kind)
 end
 exports('CanUseDepartmentHorse',function(src,dept)
  if GetInvokingResource()~='frontier_horses' then return false end
- local d=serviceAllowed(src,'horse');return d~=nil and d.department==dept
+ local d=officer(src);return d~=nil and d.department==dept and d.rank>=C.service.horseRank
 end)
 exports('HasDepartmentHorsePassenger',function(src)
  if GetInvokingResource()~='frontier_horses' then return true end
@@ -317,6 +317,7 @@ end
 local function stopDuty(src)
  local d=officer(src);if not d then duty[src]=nil;return end
  for _,v in pairs(carried)do check(v.officer~=src,'Unload all prisoners before clocking out')end
+ if GetResourceState('frontier_events')=='started' then check(not exports.frontier_events:HasMountedPrisoner(src),'Unload the event prisoner before clocking out') end
  prepareSwap(src,d.department)
  local j=loadouts[d.id]
  if not j then

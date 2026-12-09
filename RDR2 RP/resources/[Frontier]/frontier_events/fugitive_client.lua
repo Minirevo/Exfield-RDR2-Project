@@ -107,6 +107,8 @@ local function apply(s,p,target)
   s.attachedHorse=nil
  end
  if mode=='dead' then return end
+ -- Do not clear the engine's active rope tasks while the suspect is lassoed.
+ if mode=='lassoed' then pcall(FreezeEntityPosition,p,false);return end
  if mode=='initializing' then pcall(FreezeEntityPosition,p,true);pcall(SetEntityInvincible,p,true);return end
  pcall(ClearPedTasks,p);pcall(FreezeEntityPosition,p,false)
  pcall(SetEntityInvincible,p,s.patient==true);pcall(SetEntityCanBeDamaged,p,s.patient~=true)
@@ -123,7 +125,7 @@ local function apply(s,p,target)
    local ok,v=pcall(function()return exports.frontier_shops:GetIntimidationTarget(s.shop)end);if ok then clerk=v end
   end
   if clerk and DoesEntityExist(clerk) then Citizen.InvokeNative(0x9B53BB6E8943AF53,p,clerk,-1,false,0)
-  else error('Waiting for shop clerk to stream')end
+  else pcall(TaskStandStill,p,-1);if target~=0 and dist(GetEntityCoords(p),GetEntityCoords(target))<=12 then pcall(Citizen.InvokeNative,0x9B53BB6E8943AF53,p,target,-1,false,0)end end
  elseif mode=='brawl' then
   local other=entity(s.targetNet)
   if not other then error('Brawl opponent not streamed')end
@@ -193,7 +195,7 @@ function F.targets(list)
      if medicalResolved(group) then add(list,id,s,q,3.5,'Complete medical incident','Confirm patient outcomes')end
     elseif s.kind=='law' then
      if s.primary and s.phase=='dead' and d<=4 then add(list,id,s,q,4,'Identify deceased suspect','Reduced bounty')
-     elseif s.phase=='surrender' and alive(p) and d<=C.fugitive.cuffReach then
+     elseif (s.phase=='surrender' or s.phase=='lassoed') and alive(p) and d<=C.fugitive.cuffReach then
       add(list,id,s,q,C.fugitive.cuffReach,'Apply handcuffs',s.primary and 'Primary suspect' or 'Accomplice')
       if s.primary and s.template=='disturbance' and not s.armed and safe(group) then add(list,id,s,q,C.fugitive.cuffReach,'Issue warning and disperse','Peaceful resolution',nil,'resolve')end
      elseif s.primary and d<=5 and (s.phase=='escort' or s.phase=='escortHold' or s.phase=='escortHorse') then
@@ -225,16 +227,30 @@ function F.init(context)
     for i,desc in ipairs(d.actors)do
      assert(pending[d.id]==a,'Scene cancelled')
      local p=desc.point;local z=d.template=='robbery_report' and p.z or A.ground(p)
+     if d.template=='robbery_report' then pcall(RequestCollisionAtCoord,p.x+0.0,p.y+0.0,p.z+0.0)end
      assert(z,('Scene terrain not loaded at %.1f %.1f %.1f (actor %d)'):format(p.x,p.y,p.z,i))
      local hash=model(desc.model);assert(hash,'NPC model unavailable')
-     local ped=CreatePed(hash,p.x+0.0,p.y+0.0,z+0.0,0.0,true,true,false,false)
-     if not ped or ped==0 or not DoesEntityExist(ped) then ped=CreatePed(hash,p.x+0.0,p.y+0.0,z+0.0,0.0,false,false,false,false) end
+     local ped=CreatePed(hash,p.x+0.0,p.y+0.0,z+0.0,(p.heading or 0)+0.0,true,true,false,false)
+     if not ped or ped==0 or not DoesEntityExist(ped) then ped=CreatePed(hash,p.x+0.0,p.y+0.0,z+0.0,(p.heading or 0)+0.0,false,false,false,false) end
      SetModelAsNoLongerNeeded(hash)
      assert(ped and ped~=0 and DoesEntityExist(ped),'NPC creation failed')
      a.peds[i]=ped
      SetEntityAsMissionEntity(ped,true,true);pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
      pcall(SetEntityVisible,ped,true);pcall(SetEntityInvincible,ped,true);pcall(SetBlockingOfNonTemporaryEvents,ped,true)
-     if d.template~='robbery_report' then pcall(PlaceEntityOnGroundProperly,ped,true)end;Wait(350)
+     if d.template=='robbery_report' then
+      local deadline=GetGameTimer()+4000
+      while GetGameTimer()<deadline do
+       local ok,loaded=pcall(Citizen.InvokeNative,0xBEB1600952B9CF5C,ped,Citizen.ResultAsInteger())
+       if ok and truth(loaded)then break end
+       Wait(100)
+      end
+     end
+     pcall(PlaceEntityOnGroundProperly,ped,true)
+     if d.template=='robbery_report' then
+      local q=GetEntityCoords(ped)
+      if math.abs(q.z-p.z)>1.8 then pcall(SetEntityCoordsNoOffset,ped,p.x+0.0,p.y+0.0,p.z+0.0,false,false,false)end
+     end
+     Wait(350)
      local untilHealth=GetGameTimer()+2000
      while (not alive(ped) or (health(ped) or 0)<=0) and GetGameTimer()<untilHealth do Wait(100)end
      local h=health(ped)
@@ -310,8 +326,11 @@ function F.init(context)
    if LocalPlayer.state.IsInSession then
     local shooting=type(IsPedShooting)=='function' and truth(IsPedShooting(PlayerPedId()))
     if shooting and not wasShooting then lastShot=now end;wasShooting=shooting
+    local assigned=false;for _,event in pairs(events)do if event.claimed then assigned=true;break end end
+    local nearRobbery,best=nil,18
+    if not assigned and not tracked then for id,event in pairs(events)do if event.template=='robbery_report' and not event.claimed then local d=dist(me,event.point);if d<best then best=d;nearRobbery=id end end end end
     for id,e in pairs(events)do
-     if (e.claimed or tracked==id) and e.stage~=3 and not states[id] and not pending[id] and dist(me,e.point)<=C.fugitive.activationRadius and (not requested[id] or now-requested[id]>=5000) then
+     if (e.claimed or tracked==id or nearRobbery==id) and e.stage~=3 and not states[id] and not pending[id] and dist(me,e.point)<=C.fugitive.activationRadius and (not requested[id] or now-requested[id]>=5000) then
       requested[id]=now;TriggerServerEvent(E..'sceneRequest',id)
      end
     end
@@ -327,7 +346,15 @@ function F.init(context)
          if h and dead~=nil then TriggerServerEvent(E..'sceneHealth',id,s.index,h,dead)end
         end
         if target~=0 and alive(p) then
-         local retry=(s.phase=='escort' and now-(s.appliedAt or 0)>5000 and dist(GetEntityCoords(p),GetEntityCoords(target))>4) or (s.phase=='escortHorse' and now-(s.appliedAt or 0)>1500 and (not s.attachedHorse or not truth(IsEntityAttachedToEntity(p,s.attachedHorse))))
+         if s.kind=='law' and now-(s.ropeAt or -10000)>=600 then
+          s.ropeAt=now
+          local ok,lassoed=pcall(Citizen.InvokeNative,0x9682F850056C9ADE,p,Citizen.ResultAsInteger())
+          if ok and truth(lassoed)then
+           local got,lassoer=pcall(Citizen.InvokeNative,0x0C31C51168E80365,p,Citizen.ResultAsInteger())
+           if got and lassoer==target then local net=NetworkGetNetworkIdFromEntity(target);if net and net>0 then TriggerServerEvent(E..'sceneLasso',id,s.index,net)end end
+          end
+         end
+         local retry=(s.phase=='escort' and now-(s.appliedAt or 0)>5000 and dist(GetEntityCoords(p),GetEntityCoords(target))>4) or (s.phase=='robbery' and now-(s.appliedAt or 0)>3500) or (s.phase=='escortHorse' and now-(s.appliedAt or 0)>1500 and (not s.attachedHorse or not truth(IsEntityAttachedToEntity(p,s.attachedHorse))))
          if not s.applied or retry then
           local ok,err=pcall(apply,s,p,target)
           if ok then s.applied=true;s.appliedAt=now

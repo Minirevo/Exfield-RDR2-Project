@@ -3,7 +3,7 @@ FrontierHospitalConfig={
  hourlyFunding=5000,initialFunding=10000,fundingInterval=3600,invoiceDueSeconds=86400,
  reach=3.0,spawnDistance=65.0,policeAce='frontier.medical.police',maxIssuePerHour=60,salarySeconds=600,salaryMinor=50,
  stations={
-  valentine={name='Valentine Krankenhaus',x=-288.82,y=808.44,z=119.43,heading=90,model='U_M_M_VALDOCTOR_01'},
+  valentine={name='Valentine Krankenhaus',x=-288.82,y=808.44,z=119.43,clerkZ=118.98,heading=90,model='U_M_M_VALDOCTOR_01'},
   strawberry={name='Strawberry Krankenhaus',x=-1807.87,y=-430.77,z=158.83,heading=90,model='U_M_M_VALDOCTOR_01'},
   saint_denis={name='Saint Denis Krankenhaus',x=2721.29,y=-1233.11,z=50.37,heading=90,model='U_M_M_NBXDOCTOR_01'}
  },
