@@ -4,11 +4,14 @@ SheriffCrimeConfig={
  pickpocket={label='Pickpocketing',points=10},theft={label='Repeated theft',points=15},assault={label='Assault',points=20},horse_theft={label='Horse theft',points=25},wagon_theft={label='Wagon theft',points=30},
  store_robbery={label='Store robbery',points=40},major_robbery={label='Major robbery',points=60},escape={label='Escape from custody',points=40},bank_robbery={label='Bank robbery',points=75},murder={label='Murder',points=80},officer_attack={label='Killing a law officer',points=100}},
  -- Local ambient fallback: limited loot and persistent cooldown, not authoritative NPC evidence.
+ -- General crime detection: bounded observation and asset-use sampling, no NPC police spawning.
+ violenceRange=80,violenceWitnessRange=28,violenceTownRange=300,violenceBatch=8,violenceRetention=900,assetDistance=7,
  localFallback=true,localCooldown=180,localTownRange=350,localTravel=7,localNoticeChance=15,
  minorExpiry=1800,pickCooldown=90,reach=2.2,witnessRange=12,witnessCloseRange=6,victimNoticeChance=15,cleanVictimNoticeChance=5,cleanWitnessClose=10,cleanWitnessFar=3,witnessClose=25,witnessFar=10,cleanTimingFraction=.55,roundMs=2200,rounds=2,baseWidth=280,leadMs=1400,latencyMs=180,
  loot={{item='outlaw_tobacco',weight=55},{item='outlaw_letters',weight=26},{item='outlaw_jewels',weight=16},{item='outlaw_bonds',weight=3}},
  -- Ambient civilian model names (RedMenu ped catalogue; exclude law, prisoners and corpses).
  -- https://github.com/TomGrobbe/RedMenu/blob/master/RedMenu/RedMenuClient/data/PedModels.cs
+ lawModels={'s_m_m_ambientblwpolice_01','s_m_m_ambientlawrural_01','s_m_m_ambientsdpolice_01','s_m_m_dispatchlawrural_01','s_m_m_dispatchleaderpolice_01','s_m_m_dispatchleaderrural_01','s_m_m_dispatchpolice_01','s_m_m_marshallsrural_01','s_m_m_tumdeputies_01','s_m_m_valdeputy_01'},
  humanModels={
   's_m_m_valcowpoke_01','s_m_m_asbcowpoke_01','s_m_m_blwcowpoke_01','s_m_m_rhdcowpoke_01','s_m_m_sdcowpoke_01','s_m_m_strcowpoke_01','s_m_m_strlumberjack_01','s_m_m_racrailworker_01','s_m_m_stgsailor_01','s_m_m_trainstationworker_01','s_m_m_bwmworker_01','s_m_m_cghworker_01','s_m_m_cktworker_01','s_m_m_mapworker_01','s_m_o_cktworker_01','s_f_m_bwmworker_01','s_f_m_cghworker_01','s_f_m_mapworker_01',
   'a_f_m_armtownfolk_01','a_f_m_armtownfolk_02','a_f_m_asbtownfolk_01','a_f_m_bivfancytravellers_01','a_f_m_blwtownfolk_01',

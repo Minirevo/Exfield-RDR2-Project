@@ -86,3 +86,17 @@ end
 function R.hitCount(hits)
  local n=0;for i=1,C.rounds do if hits[i]then n=n+1 end end;return n
 end
+
+function R.violenceOffence(dead,law)
+ if dead then return law and 'officer_attack' or 'murder' end
+ return 'assault'
+end
+function R.violenceProgress(previous,dead)
+ if previous=='dead' or (previous=='hurt' and not dead) then return nil end
+ return dead and 'dead' or 'hurt'
+end
+function R.assetMoved(start,current)
+ if not start or not current then return false end
+ local dx,dy,dz=current.x-start.x,current.y-start.y,current.z-start.z
+ return dx*dx+dy*dy+dz*dz>=C.assetDistance*C.assetDistance
+end

@@ -100,7 +100,7 @@ function L.contractAction(src,w,id,a)
  local c=contract(id);L.check(c,'Contract unavailable')
  if a=='stealFreight' then
   L.check(w and c.wagon_id==w.id and c.state=='in_transit' and not L.right(src,w,'trade') and tonumber(w.locked)==0 and L.access(src,w,'retrieve') and not L.wagonBusy(w.id),'Unlocked loaded wagon required')
-  update(c,'steal','Freight stolen from wagon');return
+  update(c,'steal','Freight stolen from wagon');if GetResourceState('frontier_sheriff')=='started' then pcall(function()exports.frontier_sheriff:RecordVerifiedOffence(src,'theft','Stolen freight from a registered transport contract.')end)end;return
  end
  if a=='cancelContract' then
   L.check(authority(src,c.customer_type,c.customer_id,'trade') and c.state=='open','Only unaccepted contracts may be cancelled')

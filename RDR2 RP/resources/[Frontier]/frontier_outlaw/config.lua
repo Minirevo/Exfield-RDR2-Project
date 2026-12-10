@@ -70,10 +70,10 @@ target('saintdgunstore','saintdenis','Saint Denis Gunsmith','gunsmith',2716.73,-
 target('rhodesgunstore','rhodes','Rhodes Gunsmith','gunsmith',1323.04,-1321.56,77.889,5,70,true)
 target('annesburggunstore','vanhorn','Annesburg Gunsmith','gunsmith',2948.16,1318.79,44.82,5,72,true)
 target('tumbleweedgunstore','tumbleweed','Tumbleweed Gunsmith','gunsmith',-5506.42,-2964.27,-0.64,5,72,true)
-target('bank_valentine','valentine','Valentine Bank','bank',-308.02,773.82,116.7,4,70,false)
-target('bank_blackwater','blackwater','Blackwater Bank','bank',-813.18,-1277.60,43.68,4,80,false)
-target('bank_saintdenis','saintdenis','Saint Denis Bank','bank',2644.08,-1292.21,52.29,4,75,false)
-target('bank_rhodes','rhodes','Rhodes Bank','bank',1294.14,-1303.06,77.04,4,65,false)
+target('bank_valentine','valentine','Valentine Bank','bank',-308.02,773.82,116.7,4,70,true)
+target('bank_blackwater','blackwater','Blackwater Bank','bank',-813.18,-1277.60,43.68,4,80,true)
+target('bank_saintdenis','saintdenis','Saint Denis Bank','bank',2644.08,-1292.21,52.29,4,75,true)
+target('bank_rhodes','rhodes','Rhodes Bank','bank',1294.14,-1303.06,77.04,4,65,true)
 
 -- Every current Frontier retail counter, including non-general shops.
 target('blackwaterfishing','blackwater','Blackwater Bait Shop','fishing',-756.069,-1360.76,43.724,5,55,true)
@@ -82,6 +82,7 @@ target('valentinebutcher','valentine','Valentine Butcher','butcher',-335.7698,76
 target('blackwaterbutcher','blackwater','Blackwater Butcher','butcher',-752.7546,-1288.8815,43.3985,5,60,true)
 target('saintdenisbutcher','saintdenis','Saint Denis Butcher','butcher',2821.2917,-1327.5411,46.5656,5,60,true)
 C.shopCash={
+ bank={minorMin=4000,minorMax=6000,majorMin=10000,majorMax=18000,capacity=25000},
  general={minorMin=800,minorMax=1800,majorMin=2500,majorMax=4500,capacity=6000},
  gunsmith={minorMin=1500,minorMax=3000,majorMin=4000,majorMax=7000,capacity=9000},
  butcher={minorMin=600,minorMax=1200,majorMin=1800,majorMax=3200,capacity=4500},

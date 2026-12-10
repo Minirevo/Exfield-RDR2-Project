@@ -212,3 +212,14 @@ MySQL.ready(function()
  local ok=pcall(L.V,"SELECT id FROM frontier_market_exchange_orders LIMIT 1")
  L.exchangeReady=ok
 end)
+
+exports('CrimeUnauthorizedUse',function(src,entity)
+ if GetInvokingResource()~='frontier_sheriff' or not L.ready or not L.cid(src) then return nil end
+ for id,e in pairs(L.entities)do
+  if e.vehicle==entity and DoesEntityExist(entity) then
+   local w=L.wagon(id);if not w then return nil end
+   return not L.right(src,w,'trade'),w.name
+  end
+ end
+ return false
+end)

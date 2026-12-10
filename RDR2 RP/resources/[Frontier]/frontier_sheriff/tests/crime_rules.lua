@@ -53,3 +53,8 @@ assert(R.precise(800,1,800,280) and not R.precise(1200,1,800,280) and R.hit(1200
 assert(not R.precise(1400,1,800,280))
 assert(R.hitCount({true,false})==1 and R.hitCount({true,true})==2 and R.hitCount({})==0)
 print('Pickpocket witness distance and score passed')
+
+assert(R.violenceOffence(false,false)=='assault' and R.violenceOffence(true,false)=='murder' and R.violenceOffence(true,true)=='officer_attack')
+assert(R.violenceProgress(nil,false)=='hurt' and R.violenceProgress('hurt',false)==nil and R.violenceProgress('hurt',true)=='dead' and R.violenceProgress('dead',true)==nil)
+assert(not R.assetMoved({x=0,y=0,z=0},{x=1,y=1,z=0}) and R.assetMoved({x=0,y=0,z=0},{x=8,y=0,z=0}))
+print('Automatic offence classification, duplicate suppression and asset movement checks passed')

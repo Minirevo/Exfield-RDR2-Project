@@ -110,7 +110,13 @@ function L.loadTick()
     local ok,err=L.I:LogisticsPlan('lg:'..j.id,d.plan,false)
     if ok then
      L.jobState(L.job(j.id),'complete')
-     if w then L.broadcastWagon(w) end
+     if w then
+      L.broadcastWagon(w)
+      if not L.right(src,w,'trade') then
+       local stolen=false;for _,line in ipairs(d.plan.lines)do if line.from==L.route(w.id) then stolen=true;break end end
+       if stolen and GetResourceState('frontier_sheriff')=='started' then pcall(function()exports.frontier_sheriff:RecordVerifiedOffence(src,'theft','Unauthorized removal of registered wagon cargo.')end)end
+      end
+     end
      if crate then
       local found,b=L.I:LogisticsRead(L.crateRoute(crate.id));if found and #b.slots==0 then L.U("UPDATE fl_crates SET state='empty' WHERE id=?",{crate.id}) end
      end
@@ -169,6 +175,7 @@ function L.lockStrike(src,id)
  local success=t.actor==L.cid(src) and w and w.state=='world' and tonumber(w.locked)==1 and not L.right(src,w,'trade') and not L.wagonBusy(w.id) and L.entities[w.id] and L.entities[w.id].vehicle==t.entity and L.near(src,L.point(w),C.InteractionDistance) and L.stationary(w) and ms>=0 and ms<=C.LockpickMs and math.abs((ms%2000)/2000-t.target)<=.10
  if success then
   L.U('UPDATE fl_wagons SET locked=0 WHERE id=?',{w.id});L.broadcastWagon(L.wagon(w.id))
+  if GetResourceState('frontier_sheriff')=='started' then pcall(function()exports.frontier_sheriff:RecordVerifiedOffence(src,'theft','Forced open the lock of a registered wagon.')end)end
  end
  TriggerClientEvent(L.E..'loadingEnd',src,success and 'Cargo lock opened' or 'Lockpick failed')
 end

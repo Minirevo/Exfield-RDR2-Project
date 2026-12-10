@@ -6,6 +6,8 @@ local core,inv,eco,skills=exports.frontier_core,exports.frontier_inventory,expor
 local A,attempts,spent,reserved,rate,verified,observations=nil,{},{},{},{},{},{}
 local nextInbox,nextExpiry=0,0
 local localSpent={}
+local crimeQueue,violenceSeen,damageProof,violenceRate,assetWatch={}, {}, {}, {}, {}
+local lawModels={};for _,name in ipairs(C.lawModels)do lawModels[R.hash(joaat(name))]=true end
 local E='frontier_sheriff:crime:'
 local humanModels={};for _,name in ipairs(C.humanModels)do humanModels[R.hash(joaat(name))]=true end
 local function tx(rows)if not MySQL.transaction.await(rows)then error('Crime journal transaction failed',0)end end
@@ -217,6 +219,23 @@ local function react(ped,src)
  local net=NetworkGetNetworkIdFromEntity(ped);local owner=NetworkGetEntityOwner(ped)
  if owner and owner>0 and net and net>0 then TriggerClientEvent(E..'react',owner,net,src)end
 end
+-- Server-side integrations enqueue validated offences, never client-selected amounts.
+local function enqueue(src,offence,description,p,known)
+ local who=A.cid(src);if not who or not C.offences[offence] or not p or #crimeQueue>=256 then return false end
+ local dept=region(p);if not dept then return false end
+ crimeQueue[#crimeQueue+1]={id=A.uid(),who=who,offence=offence,department=dept,model=GetEntityModel(GetPlayerPed(src)),description=tostring(description):sub(1,180),p={x=p.x,y=p.y,z=p.z},known=known and A.name(src) or nil}
+ return true
+end
+function M.confirmed(src,offence,description,known)
+ local p=point(src)
+ return p and enqueue(src,offence,description,p,known) or false
+end
+local trusted={frontier_horses={horse_theft=true},frontier_logistics={wagon_theft=true,theft=true},frontier_outlaw={bank_robbery=true,store_robbery=true,major_robbery=true}}
+exports('RecordVerifiedOffence',function(src,offence,description)
+ local caller=GetInvokingResource()
+ if not A or not A.ready() or not trusted[caller] or not trusted[caller][offence] or type(src)~='number' then return false end
+ return M.confirmed(src,offence,description,false)
+end)
 local function reportPick(a,p,model,kind)
  return record(a.id,a.who,'pickpocket',region(p),model,('Civilian report; appearance model %s; identity unconfirmed.'):format(tostring(model)),p,kind,nil)
 end
@@ -291,13 +310,130 @@ local function finish(src,id,evidence)
  result.message='Recovered: '..(labels[item] or item);TriggerClientEvent(E..'result',src,result)
  send(src,'Pickpocket successful. '..(reported and 'A civilian reported you.' or 'Stolen item added to your satchel.'))
 end
+-- Damage events provide attacker attribution when OneSync emits them. Ambient
+-- ped damage does not reliably emit these, so the actor's own bounded observation
+-- is also supported. No client can create a wanted record for another player.
+local function markDamage(src,net)
+ if type(net)~='number' or net%1~=0 or net<1 or net>65535 then return end
+ local who=A.cid(src);if not who then return end
+ local p=NetworkGetEntityFromNetworkId(net)
+ if not exists(p) or native(GetEntityType,p)~=1 then return end
+ local q,here=ep(p),point(src)
+ if not q or not here or dist(here,q)>C.violenceRange then return end
+ damageProof[who..':'..net]={untilAt=GetGameTimer()+15000,ped=p}
+end
+local function actorOfPed(p)
+ for _,v in pairs(core:GetPlayers())do if GetPlayerPed(v.source)==p then return v.source end end
+end
+local function candidateWitness(src,p,victim,w)
+ if type(w)~='table' or w.visible~=true or not R.ambientPopulation(w.population) or not humanModels[R.hash(w.model)] then return false end
+ local q=R.xyz(w.p)
+ if not q or dist(q,victim)>C.violenceWitnessRange or dist(q,p)>C.violenceRange+C.violenceWitnessRange or dist(q,victim)<.4 then return false end
+ local net=w.net
+ if type(net)~='number' or net%1~=0 or net<0 or net>65535 then return false end
+ local ped=net>0 and NetworkGetEntityFromNetworkId(net) or 0
+ if exists(ped)then
+  local ok=ambient(ped,playerPeds(),{src=src,model=w.model,population=w.population,alive=true})
+  if not ok or dist(ep(ped),q)>4 or dist(ep(ped),victim)>C.violenceWitnessRange then return false end
+  return true,ped
+ end
+ return C.localFallback
+end
+local function violence(src,rows)
+ local who=A.cid(src);local here=point(src)
+ if not who or not here or A.officer(src) or type(rows)~='table' then return end
+ local now=GetGameTimer()
+ if violenceRate[src] and now-violenceRate[src]<350 then return end
+ violenceRate[src]=now
+ for i=1,math.min(C.violenceBatch,#rows)do
+  local v=rows[i]
+  if type(v)=='table' and type(v.dead)=='boolean' and type(v.net)=='number' and v.net%1==0 and v.net>=0 and v.net<=65535 then
+   local q=R.xyz(v.p);local model=R.hash(v.model);local net=v.net
+   if q and dist(here,q)<=C.violenceRange and model~=0 then
+    local ped=net>0 and NetworkGetEntityFromNetworkId(net) or 0
+    local target=exists(ped) and actorOfPed(ped) or nil
+    local isLaw=lawModels[model]==true or target and A.officer(target)~=nil
+    local proof=damageProof[who..':'..net]
+    local verified=proof and proof.untilAt>=now and proof.ped==ped
+    local eligible=false
+    if exists(ped) then
+     local serverModel=R.hash(native(GetEntityModel,ped))
+     local hp=native(GetEntityHealth,ped);local maxhp=native(GetEntityMaxHealth,ped)
+     local knownDead=type(hp)=='number' and hp<=0 and type(maxhp)=='number' and maxhp>0
+     local deathSource=native(GetPedSourceOfDeath,ped)
+     local damageSource=native(GetPedSourceOfDamage,ped)
+     local attributed=deathSource==GetPlayerPed(src) or damageSource==GetPlayerPed(src)
+     local owner=native(NetworkGetEntityOwner,ped)==src
+     local healthOK=not v.dead or knownDead or deathSource==GetPlayerPed(src) or (not target and owner and (not maxhp or maxhp<=0))
+     eligible=ped~=GetPlayerPed(src) and native(GetEntityType,ped)==1 and GetEntityRoutingBucket(ped)==0 and dist(ep(ped),q)<=5 and (serverModel==model or serverModel==0 and not target and native(NetworkGetEntityOwner,ped)==src) and healthOK
+     -- PvP is accepted only with server damage attribution; local NPC observations
+     -- must refer to an ambient civilian or known ambient law model.
+     if target then eligible=eligible and (verified or attributed)
+     else eligible=eligible and (humanModels[model] or lawModels[model]) and (verified or attributed or owner and R.ambientPopulation(v.population)) end
+    elseif not v.player and C.localFallback and (humanModels[model] or lawModels[model]) and R.ambientPopulation(v.population) then
+     local _,d=region(q);eligible=d<=C.violenceTownRange
+    end
+    if eligible then
+     local key=who..':'..(exists(ped) and ('net:'..net..':'..ped) or ('local:'..R.localKey(model,q)))
+     local old=violenceSeen[key]
+     local progress=R.violenceProgress(old and old.state,v.dead)
+     if progress then
+      local seen,reporter=candidateWitness(src,here,q,v.witness)
+      -- A surviving victim can report an assault; deaths require a witness,
+      -- except an officer death which is recorded through the law registry.
+      local report=not v.dead or seen or isLaw
+      if report and enqueue(src,R.violenceOffence(v.dead,isLaw),v.dead and (isLaw and 'Law officer killed; incident reported.' or 'Fatal assault witnessed by civilian.') or 'Victim reported an assault.',q,false) then
+       violenceSeen[key]={state=progress,untilAt=now+C.violenceRetention*1000}
+       if reporter then react(reporter,src)end
+       if type(v.token)=='number' then TriggerClientEvent(E..'violentReaction',src,v.token,v.dead and seen==true)end
+      end
+     end
+    end
+   end
+  end
+ end
+end
+local function assetTick(now)
+ -- Existing active player list; query asset ownership only after a sustained,
+ -- server-confirmed mount/driver session. No new world simulation or per-frame SQL.
+ local live={}
+ for _,p in pairs(core:GetPlayers())do
+  local src=p.source;local who=A.cid(src);local here=point(src);local ped=GetPlayerPed(src)
+  if who and here and ped~=0 then
+   live[src]=true
+   local mount=native(GetMount,ped)
+   local vehicle=native(function(x)return GetVehiclePedIsIn(x,false)end,ped)
+   local kind,entity
+   if mount and mount~=0 and exists(mount) then kind,entity='horse',mount
+   elseif vehicle and vehicle~=0 and exists(vehicle) and native(function(x)return GetPedInVehicleSeat(x,-1)end,vehicle)==ped then kind,entity='wagon',vehicle end
+   local old=assetWatch[src]
+   if not entity then assetWatch[src]=nil
+   elseif not old or old.entity~=entity or old.who~=who then assetWatch[src]={entity=entity,who=who,kind=kind,start=here}
+   elseif not old.checked and R.assetMoved(old.start,here) then
+    local resource=kind=='horse' and 'frontier_horses' or 'frontier_logistics'
+    if GetResourceState(resource)=='started' then
+     local ok,denied,label=pcall(function()return exports[resource]:CrimeUnauthorizedUse(src,entity)end)
+     if ok and type(denied)=='boolean' then
+      old.checked=true
+      if denied==true then enqueue(src,kind=='horse' and 'horse_theft' or 'wagon_theft','Unauthorized use of registered '..kind..': '..tostring(label or ''),here,false)end
+     end
+    end
+   end
+  end
+ end
+ for src in pairs(assetWatch)do if not live[src] then assetWatch[src]=nil end end
+end
 function M.tick(now)
+ for i=1,math.min(12,#crimeQueue)do local j=crimeQueue[1];record(j.id,j.who,j.offence,j.department,j.model,j.description,j.p,'incident',j.known);table.remove(crimeQueue,1)end
+ assetTick(now)
  if now>=nextInbox then nextInbox=now+10
   for _,j in ipairs(Q('SELECT * FROM fs_crime_inbox ORDER BY created LIMIT 20'))do
    if record(j.id,j.suspect_id,j.offence,j.department,tonumber(j.model),j.description,{x=j.x,y=j.y,z=j.z},'shopkeeper',nil)then U('DELETE FROM fs_crime_inbox WHERE id=?',{j.id})end
   end
  end
  if now>=nextExpiry then nextExpiry=now+60
+  local ms=GetGameTimer();for key,v in pairs(violenceSeen)do if v.untilAt<=ms then violenceSeen[key]=nil end end
+  for key,v in pairs(damageProof)do if v.untilAt<=ms then damageProof[key]=nil end end
   for _,p in ipairs(Q("SELECT * FROM fs_crime_profiles WHERE state='active' AND expires>0 AND expires<=? LIMIT 40",{now}))do expire(p)end
   for key,expiry in pairs(localSpent)do if expiry<=now then localSpent[key]=nil end end
   for net,v in pairs(spent)do if not DoesEntityExist(v.ped) or NetworkGetEntityFromNetworkId(net)~=v.ped or GetEntityModel(v.ped)~=v.model then spent[net]=nil end end
@@ -307,6 +443,13 @@ function M.tick(now)
 end
 function M.install(adapter)
  A=adapter
+ AddEventHandler('weaponDamageEvent',function(sender,data)
+  if not A.ready() or type(data)~='table' then return end
+  local src=tonumber(sender);if not src then return end
+  markDamage(src,data.hitGlobalId)
+  if type(data.hitGlobalIds)=='table' then for i=1,math.min(8,#data.hitGlobalIds)do markDamage(src,data.hitGlobalIds[i])end end
+ end)
+ RegisterNetEvent(E..'violence',function(rows)local src=source;if A.ready()then violence(src,rows)end end)
  RegisterNetEvent(E..'begin',function(net,model,population,position,clientAlive)local src=source;if rateOK(src)then A.run(src,function()start(src,net,model,population,position,clientAlive)end)end end)
  RegisterNetEvent(E..'hit',function(id,i)
   local a=attempts[source];if not a or a.id~=id or type(i)~='number' or i%1~=0 or i<1 or i>C.rounds or a.used[i]then return end
@@ -327,7 +470,7 @@ function M.install(adapter)
   end)
  end)
  RegisterNetEvent(E..'statusRequest',function()local src=source;if rateOK(src)then A.run(src,function()local who=A.cid(src);sync(src,current(who));cooldown(src,remaining(who),false)end)end end)
- AddEventHandler('playerDropped',function()clear(source);verified[source]=nil;rate[source]=nil end)
+ AddEventHandler('playerDropped',function()clear(source);verified[source]=nil;rate[source]=nil;violenceRate[source]=nil;assetWatch[source]=nil end)
  AddEventHandler('frontier:playerUnloaded',function(p)clear(p.source);verified[p.source]=nil end)
  AddEventHandler('frontier:playerLoaded',function(p)if A.ready()then A.run(p.source,function()sync(p.source,current(p.frontierCharacterId))end)end end)
 end

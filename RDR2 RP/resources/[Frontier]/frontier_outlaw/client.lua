@@ -7,7 +7,7 @@ local fearSignature=''
 local function setFear(value)
  fear=value
  local sig=value and value.stage or ''
- if value and C.targets[value.town] and C.targets[value.town].kind=='bank' and sig=='complying' then sig='frightened' end
+ -- Bank clerks may now comply with the validated major raid interaction.
  local target=value and C.targets[value.town];local signature=(value and value.town or '')..':'..sig
  if signature~=fearSignature then fearSignature=signature;SendNUIMessage({type='fearStage',stage=sig,kind=target and target.kind or 'general'})end
 end
@@ -78,8 +78,8 @@ CreateThread(function()
    for id,t in pairs(C.targets)do
     local live=GlobalState.frontierOutlawRaids or {}
     if t.robbery and not live[id] and fear and fear.town==id and fear.stage=='complying' and (p.x-t.x)^2+(p.y-t.y)^2+(p.z-t.z)^2<=t.reach^2 then
-     list[#list+1]={id='raid_1_minor_'..id,priority=1,x=t.x,y=t.y,z=t.z,range=t.reach,label='Demand money',detail='Shopkeeper is complying',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=false}}
-     list[#list+1]={id='raid_2_major_'..id,priority=-1,x=t.x,y=t.y,z=t.z,range=t.reach,label='Demand larger payout',detail='Established gang · sheriff required',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=true}}
+     if t.kind~='bank' then list[#list+1]={id='raid_1_minor_'..id,priority=1,x=t.x,y=t.y,z=t.z,range=t.reach,label='Demand money',detail='Shopkeeper is complying',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=false}}end
+     list[#list+1]={id='raid_2_major_'..id,priority=-1,x=t.x,y=t.y,z=t.z,range=t.reach,label=t.kind=='bank' and 'Rob bank' or 'Demand larger payout',detail='Established gang · sheriff required',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=true}}
     end
    end
    for id,t in pairs(C.towns)do

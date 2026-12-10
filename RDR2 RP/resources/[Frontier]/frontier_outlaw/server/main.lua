@@ -38,7 +38,7 @@ local function eventRaid(site)
 end
 exports('CanStartEventRobbery',function(site)
  if GetInvokingResource()~='frontier_events' or not ready then return false end
- local t=C.targets[site];if not t or not t.robbery or raids[t.town] or eventRaid(site) then return false end
+ local t=C.targets[site];if not t or not t.robbery or t.kind=='bank' or raids[t.town] or eventRaid(site) then return false end
  local cash=S('SELECT reserve,next_robbery FROM fo_shop_cash WHERE site=?',{site})
  return cash~=nil and tonumber(cash.next_robbery)<=os.time() and R.shopReward(t.cash,tonumber(cash.reserve),false)~=nil
 end)
@@ -47,7 +47,7 @@ local function eventReserved(site)
  return GetResourceState('frontier_events')=='started' and active[site]==true
 end
 exports('EventRobberyLoot',function(id,site)
- if GetInvokingResource()~='frontier_events' or not ready or type(id)~='string' or #id~=32 or type(site)~='string' or not C.targets[site] or not C.targets[site].robbery then return false,'invalid_event' end
+ if GetInvokingResource()~='frontier_events' or not ready or type(id)~='string' or #id~=32 or type(site)~='string' or not C.targets[site] or not C.targets[site].robbery or C.targets[site].kind=='bank' then return false,'invalid_event' end
  local event=S("SELECT template,state FROM frontier_world_events WHERE id=?",{id})
  if not event or event.template~='robbery_report' or event.state~='open' then return false,'invalid_event' end
  local old=S('SELECT amount,applied FROM fo_event_robberies WHERE event_id=?',{id})
@@ -306,7 +306,7 @@ local function createGang(src,req,town)
 end
 local function robbery(src,req)
  local site=req.town;local target=check(C.targets[site],'Invalid shop')
- check(target.robbery,'Bank robbery is not enabled')
+ check(target.robbery,'Robbery unavailable')
  check(nearbyTarget(src,site),'Move to the selected counter')
  local town=target.town
  check(not raids[town] and not eventRaid(site) and not eventReserved(site),'A robbery is already underway in this region')
@@ -316,7 +316,7 @@ local function robbery(src,req)
  local now=os.time();local status,seconds=R.raidStatus(tonumber(t.reserve),tonumber(t.next_robbery),now)
  check(status~='cooldown',('Store recovering after player raid. Try again in %d min %02d sec.'):format(math.floor(seconds/60),seconds%60))
  check(status~='depleted','Shop cash depleted. Restocks every 15 minutes.')
- local major=req.major==true
+ local major=target.kind=='bank' or req.major==true
  check(R.policeAllowed(major,police(),C.majorPolice),'A real sheriff must be on duty for major raids')
  local m=membership(cid(src));check(not major or m and tonumber(m.fame)>=100,'Major raids require an established gang')
  local amount=check(R.shopReward(target.cash,tonumber(t.reserve),major),'Not enough cash for this raid. Restocks every 15 minutes.')
@@ -325,7 +325,7 @@ local function robbery(src,req)
  local crimeId=W.uid()
  -- The shopkeeper directly witnesses a validated robbery. Persist the report in the raid transaction.
  local p=position(src)
- rows[#rows+1]=W.sql("INSERT INTO fs_crime_inbox(id,suspect_id,offence,department,model,description,x,y,z,created) VALUES(?,?,?,?,?,?,?,?,?,?)",{crimeId,cid(src),major and 'major_robbery' or 'store_robbery',town=='vanhorn' and 'annesburg' or town,GetEntityModel(GetPlayerPed(src)),('Shopkeeper report at '..target.name..'; identity unconfirmed.'):sub(1,255),p.x,p.y,p.z,now})
+ rows[#rows+1]=W.sql("INSERT INTO fs_crime_inbox(id,suspect_id,offence,department,model,description,x,y,z,created) VALUES(?,?,?,?,?,?,?,?,?,?)",{crimeId,cid(src),target.kind=='bank' and 'bank_robbery' or major and 'major_robbery' or 'store_robbery',town=='vanhorn' and 'annesburg' or town,GetEntityModel(GetPlayerPed(src)),('Shopkeeper report at '..target.name..'; identity unconfirmed.'):sub(1,255),p.x,p.y,p.z,now})
  local id=order(src,town,'robbery',{},amount,{id=crimeId,wait=duration,target=major and 'major' or 'minor',fame=major and 14 or 5,skill='thievery',xp=major and 20 or 8},rows)
  raids[town]={id=id,src=src,actor=cid(src),site=site,major=major,ends=os.time()+duration}
  publishRaids()

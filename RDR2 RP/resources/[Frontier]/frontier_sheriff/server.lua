@@ -4,6 +4,7 @@ local core,eco,inv=exports.frontier_core,exports.frontier_economy,exports.fronti
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
 local ready,busy=false,false
 local duty,views,custody,escort,accounts,reportAt={},{},{},{},{},{}
+local escapeWatch={}
 local loadouts,loadoutErrors={},{}
 local quick,identRequests,quickAt={}, {}, {}
 local fleet,spawnLeases,carried={},{},{}
@@ -125,7 +126,7 @@ local function saveCustody(who,c)
  if c then
   U([[INSERT INTO fs_custody(suspect,case_id,officer,department,status,remaining,expires,updated) VALUES(?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE case_id=VALUES(case_id),officer=VALUES(officer),department=VALUES(department),status=VALUES(status),remaining=VALUES(remaining),expires=VALUES(expires),updated=VALUES(updated)]],{who,c.case_id,c.officer,c.department,c.status,c.remaining or 0,c.expires or 0,os.time()})
   c.suspect=who;custody[who]=c
- else U('DELETE FROM fs_custody WHERE suspect=?',{who});custody[who]=nil;escort[who]=nil;carried[who]=nil end
+ else U('DELETE FROM fs_custody WHERE suspect=?',{who});escapeWatch[who]=nil;custody[who]=nil;escort[who]=nil;carried[who]=nil end
 end
 
 local function entityPos(entity)
@@ -775,6 +776,12 @@ MySQL.ready(function()
      if tonumber(c.expires)<=now then saveCustody(who,nil);sendCustody(src,nil)
      elseif src then local e=escort[who];if e and (not officer(e) or R.distance(pos(src),pos(e))>12)then escort[who]=nil end;sendCustody(src,c)end
     elseif c.status=='jailed' and src then
+     local here=pos(src);local distance=R.distance(here,C.jail)
+     local e=escapeWatch[who] or {inside=false,reported=false};escapeWatch[who]=e
+     if here and distance<=C.jail.radius then e.inside=true end
+     if here and e.inside and not e.reported and distance>C.jail.radius+12 then
+      e.reported=SheriffCrime.confirmed(src,'escape','Prisoner escaped the designated custody area.',true)==true
+     end
      local left=R.tick(tonumber(c.remaining),elapsed)
      if left<=0 then saveCustody(who,nil);sendCustody(src,nil,C.release);notify(src,'Sentence completed')
      else c.remaining=left;U('UPDATE fs_custody SET remaining=?,updated=? WHERE suspect=?',{left,now,who});sendCustody(src,c,R.distance(pos(src),C.jail)>C.jail.radius and C.jail or nil)end

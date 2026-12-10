@@ -757,3 +757,18 @@ exports('SheriffRegisteredHorse',function(entity)
  for _,m in pairs(active)do if m.ped==entity then return true end end
  return false
 end)
+
+-- Crime ownership check: server-confirmed mount, registered entity and actual
+-- character/company/rental authority. Network ownership is not legal ownership.
+exports('CrimeUnauthorizedUse',function(src,entity)
+ if GetInvokingResource()~='frontier_sheriff' or not ready or not cid(src) then return nil end
+ for holder,m in pairs(active)do
+  if m.ped==entity and DoesEntityExist(entity) then
+   if holder==src and m.actor==cid(src) then return false end
+   local h=horse(m.id);if not h then return nil end
+   if m.department and exports.frontier_sheriff:CanUseDepartmentHorse(src,m.department) then return false end
+   return not allowed(src,h),h.name
+  end
+ end
+ return false
+end)
