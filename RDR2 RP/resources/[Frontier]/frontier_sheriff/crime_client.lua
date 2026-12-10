@@ -5,8 +5,13 @@ local function truth(v)return v==true or v==1 end
 local function notice(msg)
  if GetResourceState('frontier_hud')=='started'then TriggerEvent('frontier_hud:notify','Wanted',msg,'warning')else TriggerEvent('chat:addMessage',{args={'Wanted',msg}})end
 end
+local humanModels={};for _,name in ipairs(SheriffCrimeConfig.humanModels)do humanModels[joaat(name)]=true end
+local function human(p)
+ if type(IsPedHuman)=='function' then local ok,v=pcall(IsPedHuman,p);if ok then return truth(v)end end
+ return humanModels[GetEntityModel(p)]==true
+end
 local function valid(p)
- if not p or p==0 or not DoesEntityExist(p) or IsPedAPlayer(p) or not IsPedHuman(p) or IsPedDeadOrDying(p,true)then return false end
+ if not p or p==0 or not DoesEntityExist(p) or IsPedAPlayer(p) or not human(p) or IsPedDeadOrDying(p,true)then return false end
  if type(GetEntityPopulationType)=='function'then local n=GetEntityPopulationType(p);if n<1 or n>5 then return false end end
  return not NetworkGetEntityIsNetworked(p) or not Entity(p).state.frontierPocketSpent
 end
