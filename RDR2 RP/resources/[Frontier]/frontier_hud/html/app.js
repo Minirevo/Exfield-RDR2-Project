@@ -36,6 +36,7 @@ function weapon(w){
  txt('weapon-name',w.name);txt('loaded',number(w.loaded));txt('capacity','/ '+number(w.capacity));txt('quick',number(w.quick));txt('bag',number(w.bag));txt('reload',w.reloading?'RELOADING':'');
  $('native-reserve').hidden=!(valid(w.nativeReserve)&&w.nativeReserve>0);txt('native-reserve',number(w.nativeReserve)+' rounds ready to chamber');
 }
+function wanted(w){const panel=$('wanted');if(!panel)return;const n=Math.max(0,Math.min(5,Math.floor(Number(w?.stars)||0)));panel.hidden=n===0;if(!n)return;txt('wanted-stars','★'.repeat(n)+'☆'.repeat(5-n));txt('wanted-detail',n>=2?'BOUNTY '+money(w.bounty):'UNDER INVESTIGATION');panel.dataset.level=String(n)}
 function transport(t){
  const panel=$('transport');if(!panel)return;panel.hidden=!t;if(!t)return;
  txt('transport-kind',t.kind==='wagon'?'WAGON':'MOUNT');txt('transport-name',t.name);
@@ -43,10 +44,10 @@ function transport(t){
 }
 window.addEventListener('message',({data:d})=>{
  if(d?.type==='hide'){hud.hidden=true;return}
- if(d?.type==='reset'){hud.hidden=true;for(const k of notifications.keys())removeNotice(k);pending.clear();task(null);weapon(null);transport(null);return}
+ if(d?.type==='reset'){hud.hidden=true;for(const k of notifications.keys())removeNotice(k);pending.clear();task(null);weapon(null);transport(null);wanted(null);return}
  if(d?.type==='notice'){notify(d);return}
  if(d?.type!=='status')return;
- hud.hidden=false;flush();txt('cash',money(d.cash));txt('bank','Bank '+money(d.bank));task(d.task);weapon(d.weapon);transport(d.transport);
+ hud.hidden=false;flush();txt('cash',money(d.cash));txt('bank','Bank '+money(d.bank));task(d.task);weapon(d.weapon);transport(d.transport);wanted(d.wanted);
  for(const [key] of fields){const n=nodes[key],v=valid(d[key])?Math.max(0,Math.min(100,d[key])):null;n.stat.hidden=key==='health'&&d.medical;n.stat.classList.toggle('unknown',v===null);n.stat.classList.toggle('low',v!==null&&v<=20);n.value.textContent=v===null?'—':Math.round(v);n.fill.style.width=(v??0)+'%'}
 });
 async function ready(){try{const r=await fetch('https://'+GetParentResourceName()+'/ready',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error('ready');await r.json()}catch{setTimeout(ready,500)}}ready();

@@ -1,0 +1,224 @@
+-- Installed into the existing serialized sheriff registry; no client-supplied crime points or money.
+SheriffCrime={}
+local M,C,R=SheriffCrime,SheriffCrimeConfig,SheriffCrimeRules
+local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
+local core,inv,eco,skills=exports.frontier_core,exports.frontier_inventory,exports.frontier_economy,exports.frontier_skills
+local A,attempts,spent,reserved,rate,verified,observations=nil,{},{},{},{},{},{}
+local nextInbox,nextExpiry=0,0
+local E='frontier_sheriff:crime:'
+local humanModels={};for _,name in ipairs(C.humanModels)do humanModels[joaat(name)]=true end
+local function tx(rows)if not MySQL.transaction.await(rows)then error('Crime journal transaction failed',0)end end
+local function sql(query,values)return {query=query,values=values}end
+local function check(x,msg)return A.check(x,msg)end
+local function send(src,msg)A.notify(src,msg)end
+local function profile(who)return who and S("SELECT * FROM fs_crime_profiles WHERE active_actor=? AND state='active'",{who})end
+local function byCase(id)return type(id)=='string' and S('SELECT * FROM fs_crime_profiles WHERE case_id=?',{id})end
+local function alive(p)return p and p~=0 and DoesEntityExist(p) and GetEntityType(p)==1 and GetEntityHealth(p)>0 end
+local function ep(p)if alive(p)then return GetEntityCoords(p)end end
+local function dist(p,q)return SheriffRules.distance(p,q)end
+local function point(src)return A.pos(src)end
+local function region(p)
+ local best,d=nil,math.huge
+ for id,s in pairs(SheriffConfig.stations)do local n=dist(p,s);if n<d then best,d=id,n end end
+ return best
+end
+local function playerPeds()local out={};for _,p in pairs(core:GetPlayers())do out[GetPlayerPed(p.source)]=true end;return out end
+local function ambient(p,players)
+ if not alive(p)or players[p] or GetEntityRoutingBucket(p)~=0 then return false end
+ if type(GetEntityPopulationType)~='function' then return false end
+ local ok,n=pcall(GetEntityPopulationType,p)
+ if not ok or type(n)~='number' or n<1 or n>5 then return false end
+ if type(IsPedHuman)=='function' then local got,v=pcall(IsPedHuman,p);if got then return v==true or v==1 end end
+ return humanModels[GetEntityModel(p)]==true
+end
+local function resolve(net)
+ if type(net)~='number' or net%1~=0 or net<1 or net>65535 then return end
+ local p=NetworkGetEntityFromNetworkId(net)
+ if ambient(p,playerPeds())then return p end
+end
+local function citizen(src)
+ if not A.cid(src) or not point(src) or not A.capable(src) or A.officer(src) or A.transition(src)then return false end
+ for _,r in ipairs({'frontier_medical','frontier_bank'})do
+  if GetResourceState(r)=='started' then local ok,on=pcall(function()return exports[r]:IsOnDuty(src)end);if ok and on then return false end end
+ end
+ return true
+end
+local function sync(src,p)
+ if src then TriggerClientEvent(E..'status',src,p and {stars=tonumber(p.stars),bounty=tonumber(p.bounty),department=p.department,identified=p.identified==true or tonumber(p.identified)==1} or false)end
+end
+local function closeRows(id,state)
+ return {sql("UPDATE fs_crime_profiles SET active_actor=NULL,state=? WHERE case_id=? AND state='active'",{state,id}),
+ sql("UPDATE fs_cases SET status='closed' WHERE id=?",{id}),
+ sql("UPDATE fs_warrants SET status=? WHERE case_id=? AND status='active'",{state=='served' and 'served' or 'cancelled',id}),
+ sql("UPDATE fs_dispatch d JOIN fs_crime_reports r ON r.dispatch_id=d.id SET d.status='closed' WHERE r.case_id=?",{id})}
+end
+local function expire(p)tx(closeRows(p.case_id,'expired'));sync(A.online(p.suspect_id),nil)end
+local function current(who)
+ local p=profile(who);if p and tonumber(p.expires)>0 and tonumber(p.expires)<=os.time()then expire(p);return nil end;return p
+end
+local function warrant(rows,id,who,name,dept,bounty,reason,now)
+ rows[#rows+1]=sql([[INSERT INTO fs_warrants(id,case_id,suspect,suspect_name,officer,department,kind,reason,bounty,status,created)
+ VALUES(?,?,?,?,?,?,'arrest',?,?,'active',?) ON DUPLICATE KEY UPDATE suspect=VALUES(suspect),suspect_name=VALUES(suspect_name),department=VALUES(department),reason=VALUES(reason),bounty=VALUES(bounty),status='active']],{id,id,who,name,'npc_report',dept,reason,bounty,now})
+end
+local function record(id,who,offence,dept,model,description,p,witness,knownName)
+ if V('SELECT id FROM fs_crime_reports WHERE id=?',{id})then return true end
+ local def=check(C.offences[offence],'Invalid offence');check(SheriffConfig.stations[dept] and type(who)=='string' and #who<=64 and p,'Invalid crime record')
+ local old=current(who);local now=os.time();local n=R.points(old and old.points,offence);local stars,bounty=R.level(n)
+ local case=old and old.case_id or A.uid();local dispatch=A.uid()
+ local identified=knownName~=nil or old and (old.identified==true or tonumber(old.identified)==1)
+ local name=knownName or (identified and old.suspect_name) or ''
+ local desc=(def.label..' · '..description):sub(1,255);local expiry=stars==1 and now+C.minorExpiry or 0
+ local rows={}
+ if old then
+  rows[#rows+1]=sql([[UPDATE fs_crime_profiles SET department=?,points=?,stars=?,bounty=?,identified=?,suspect_name=?,model=?,description=?,updated=?,expires=? WHERE case_id=? AND state='active']],{dept,n,stars,bounty,identified and 1 or 0,name,model or 0,desc,now,expiry,case})
+  rows[#rows+1]=sql('UPDATE fs_cases SET department=?,suspect=?,suspect_name=?,description=? WHERE id=?',{dept,identified and who or '',name,desc,case})
+ else
+  rows[#rows+1]=sql([[INSERT INTO fs_crime_profiles(case_id,suspect_id,active_actor,department,points,stars,bounty,identified,suspect_name,model,description,updated,expires) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)]],{case,who,who,dept,n,stars,bounty,identified and 1 or 0,name,model or 0,desc,now,expiry})
+  rows[#rows+1]=sql([[INSERT INTO fs_cases(id,department,officer,suspect,suspect_name,title,description,created) VALUES(?,?,?,?,?,'Wanted investigation',?,?)]],{case,dept,'npc_report',identified and who or '',name,desc,now})
+ end
+ rows[#rows+1]=sql('INSERT INTO fs_crime_reports(id,case_id,dispatch_id,offence,department,witness,description,x,y,z,points,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',{id,case,dispatch,offence,dept,witness,desc,p.x,p.y,p.z,def.points,now})
+ rows[#rows+1]=sql('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{case,witness,desc,now})
+ rows[#rows+1]=sql("INSERT INTO fs_dispatch(id,reporter,category,description,x,y,z,created) VALUES(?,'crime_report','crime',?,?,?,?,?)",{dispatch,desc,p.x,p.y,p.z,now})
+ if identified and stars>=2 then warrant(rows,case,who,name,dept,bounty,def.label,now)end
+ tx(rows)
+ local src=A.online(who);if src then sync(src,profile(who));send(src,('Reported crime · %d star(s)'):format(stars))end
+ for _,pl in pairs(core:GetPlayers())do local d=A.officer(pl.source)
+  if d and R.visible(stars,dept,d.department)then send(pl.source,('Dispatch · %d star(s): %s'):format(stars,desc));TriggerClientEvent('frontier_sheriff:dispatch',pl.source,{id=dispatch,description=desc,x=p.x,y=p.y,z=p.z})end
+ end
+ return true
+end
+function M.init()Q('SELECT case_id FROM fs_crime_profiles LIMIT 0');Q('SELECT id FROM fs_crime_inbox LIMIT 0');Q('SELECT actor FROM fs_pickpocket_cooldowns LIMIT 0')end
+function M.public(src,dept)
+ dept=dept or region(point(src))
+ return Q([[SELECT case_id,department,stars,bounty,identified,suspect_name,description,updated FROM fs_crime_profiles
+ WHERE state='active' AND (expires=0 OR expires>?) AND (department=? OR stars>=4) ORDER BY stars DESC,updated DESC LIMIT 60]],{os.time(),dept or ''})
+end
+function M.isAutomatic(id)return byCase(id)~=nil end
+function M.allowed(id,dept)local p=byCase(id);return not p or (p.state=='active' and (tonumber(p.expires)==0 or tonumber(p.expires)>os.time()) and R.visible(p.stars,p.department,dept))end
+function M.dispatchVisible(id,dept)
+ local p=S('SELECT p.department,p.stars,p.state FROM fs_crime_reports r JOIN fs_crime_profiles p ON p.case_id=r.case_id WHERE r.dispatch_id=?',{id})
+ return p and p.state=='active' and R.visible(p.stars,p.department,dept)
+end
+function M.noteVerified(officer,who)verified[officer]={who=who,untilAt=os.time()+120}end
+function M.identify(src,d,id,t,who)
+ local p=check(byCase(id),'No wanted report');local v=verified[src]
+ check(v and v.who==who and v.untilAt>=os.time(),'Verify the person’s ID using the H menu first')
+ check(M.allowed(id,d.department),'Report outside jurisdiction or no longer active')
+ check(p.suspect_id==who,'This person does not match the recorded report')
+ local name=A.name(t);local now=os.time()
+ local rows={sql('UPDATE fs_crime_profiles SET identified=1,suspect_name=? WHERE case_id=?',{name,id}),sql('UPDATE fs_cases SET suspect=?,suspect_name=? WHERE id=?',{who,name,id}),sql('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{id,d.id,'Identity verified in person and matched to report.',now})}
+ if tonumber(p.stars)>=2 then warrant(rows,id,who,name,p.department,tonumber(p.bounty),'Confirmed wanted investigation',now)end
+ tx(rows);sync(t,profile(who));return true
+end
+function M.manual(src,d,file,offence)
+ check(d.rank==4 and file.status=='open' and file.suspect~='' and file.suspect~=d.id and file.department==d.department and not byCase(file.id),'Sheriff and an identified independent local case required')
+ check(C.offences[offence],'Choose a recorded offence')
+ local p=check(point(src),'Position unavailable')
+ return record('manual:'..file.id,file.suspect,offence,d.department,0,('Officer-confirmed case: '..file.title):sub(1,180),p,'officer',file.suspect_name)
+end
+function M.close(src,d,id)
+ local p=check(byCase(id),'Report unavailable')
+ check(d.rank==4 and p.state=='active' and tonumber(p.stars)==1 and R.visible(p.stars,p.department,d.department),'Only a minor investigation can be closed; serious warrants require booking')
+ check(not V('SELECT suspect FROM fs_custody WHERE case_id=? LIMIT 1',{id}),'Release any detained suspect first')
+ local rows=closeRows(id,'resolved');rows[#rows+1]=sql('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{id,d.id,'Minor investigation resolved by sheriff.',os.time()});tx(rows);sync(A.online(p.suspect_id),nil)
+end
+function M.book(src,d,who,c)
+ local p=byCase(c.case_id);if not p then return false end
+ check(M.allowed(c.case_id,d.department) and p.suspect_id==who and (p.identified==true or tonumber(p.identified)==1),'Identify the wanted suspect and resolve the correct case')
+ local bounty=tonumber(p.bounty);local now=os.time();local rows=closeRows(c.case_id,'served')
+ rows[#rows+1]=sql("UPDATE fs_custody SET status='jailed',remaining=?,expires=0,officer=?,department=?,updated=? WHERE suspect=? AND case_id=?",{c.remaining,d.id,d.department,now,who,c.case_id})
+ if bounty>0 then
+  local ok,ac=eco:GetCharacterAccounts(src);check(ok and ac.characterId==d.id,'Officer bank account unavailable')
+  local debit=check(A.account(p.department),'Department treasury unavailable')
+  rows[#rows+1]=sql("INSERT IGNORE INTO fs_payments(id,kind,department,character_id,debit_id,credit_id,amount,created) VALUES(?,'bounty',?,?,?,?,?,?)",{'crime:'..c.case_id,p.department,d.id,debit,ac.bank.id,bounty,now})
+ end
+ tx(rows);sync(A.online(who),nil);if bounty>0 then send(src,('Bounty $%.2f recorded for treasury settlement.'):format(bounty/100))end;return true
+end
+local function witness(src,victim)
+ local p=point(src);local players=playerPeds();local best,range=nil,C.witnessRange
+ for _,ped in ipairs(GetAllPeds())do
+  if ped~=victim and ambient(ped,players)then local q=ep(ped);local d=dist(q,p);if d<range and R.facing(GetEntityHeading(ped),q,p)then best,range=ped,d end end
+ end
+ return best
+end
+local function clear(src)local a=attempts[src];if a then reserved[a.net]=nil;attempts[src]=nil end end
+local function rateOK(src)local n=GetGameTimer();if rate[src] and n-rate[src]<500 then return false end;rate[src]=n;return true end
+local function validAttempt(src,a)return a and a.who==A.cid(src) and citizen(src) and resolve(a.net)==a.ped and dist(point(src),ep(a.ped))<=C.reach+.4 end
+local function start(src,net)
+ check(citizen(src) and GetResourceState('frontier_outlaw')=='started' and GetResourceState('frontier_skills')=='started','Pickpocketing unavailable')
+ check(not attempts[src],'Finish the current attempt');local ped=resolve(net);if not ped then Wait(150);ped=resolve(net)end;check(ped,'Choose a nearby networked civilian')
+ check(dist(point(src),ep(ped))<=C.reach,'Approach the civilian');check(not reserved[net] and not(spent[net] and spent[net].ped==ped),'This civilian has already been approached')
+ local who=A.cid(src);local now=os.time();check((tonumber(V('SELECT next_at FROM fs_pickpocket_cooldowns WHERE actor=?',{who})) or 0)<=now,'Wait before another pickpocket attempt')
+ local ok,skill=skills:GetSkill(src,'thievery');check(ok,'Thievery skill unavailable')
+ U('INSERT INTO fs_pickpocket_cooldowns(actor,next_at) VALUES(?,?) ON DUPLICATE KEY UPDATE next_at=VALUES(next_at)',{who,now+C.pickCooldown})
+ local a={id=A.uid(),who=who,ped=ped,net=net,start=GetGameTimer()+C.leadMs,targets={},hits={},used={},width=math.min(480,C.baseWidth+math.floor((tonumber(skill.level) or 0)*2.5))}
+ for i=1,C.rounds do a.targets[i]=math.random(500,1250)end
+ attempts[src]=a;reserved[net]=src;spent[net]={ped=ped,model=GetEntityModel(ped)}
+ pcall(function()Entity(ped).state:set('frontierPocketSpent',true,true)end)
+ TriggerClientEvent(E..'start',src,{id=a.id,net=net,lead=C.leadMs,roundMs=C.roundMs,targets=a.targets,width=a.width})
+end
+local function react(ped,src)
+ local net=NetworkGetNetworkIdFromEntity(ped);local owner=NetworkGetEntityOwner(ped)
+ if owner and owner>0 and net and net>0 then TriggerClientEvent(E..'react',owner,net,src)end
+end
+local function reportPick(a,p,model,kind)
+ return record(a.id,a.who,'pickpocket',region(p),model,('Civilian report; appearance model %s; identity unconfirmed.'):format(tostring(model)),p,kind,nil)
+end
+local function finish(src,id)
+ local a=attempts[src];if not a or a.id~=id then return end
+ if GetGameTimer()<a.start+C.rounds*C.roundMs-100 then return end
+ local valid=validAttempt(src,a);clear(src);if not valid then return send(src,'Pickpocket interrupted.')end
+ local success=true;for i=1,C.rounds do if not a.hits[i]then success=false end end
+ local p=point(src);local model=GetEntityModel(GetPlayerPed(src))
+ if not success or math.random(100)<=12 then reportPick(a,p,model,'victim');react(a.ped,src)
+ else
+  local seen=witness(src,a.ped)
+  if seen then local owner=NetworkGetEntityOwner(seen);local net=NetworkGetNetworkIdFromEntity(seen)
+   if owner and owner>0 and net and net>0 then
+    observations[a.id]={a=a,p=p,model=model,owner=owner,ped=seen,net=net,src=src,untilAt=GetGameTimer()+3000}
+    TriggerClientEvent(E..'observe',owner,a.id,net,src)
+   end
+  end
+ end
+ if not success then return send(src,'Pickpocket failed. The civilian noticed you.')end
+ local item=R.loot(math.random(100));local ok,why=inv:AddItem(src,item,1,nil,'pocket:'..a.id)
+ if not ok then return send(src,'Could not take the item: '..tostring(why))end
+ skills:GrantXP(a.who,'thievery',6,a.id);send(src,'Pickpocket successful. Stolen item added to your satchel.')
+end
+function M.tick(now)
+ if now>=nextInbox then nextInbox=now+10
+  for _,j in ipairs(Q('SELECT * FROM fs_crime_inbox ORDER BY created LIMIT 20'))do
+   if record(j.id,j.suspect_id,j.offence,j.department,tonumber(j.model),j.description,{x=j.x,y=j.y,z=j.z},'shopkeeper',nil)then U('DELETE FROM fs_crime_inbox WHERE id=?',{j.id})end
+  end
+ end
+ if now>=nextExpiry then nextExpiry=now+60
+  for _,p in ipairs(Q("SELECT * FROM fs_crime_profiles WHERE state='active' AND expires>0 AND expires<=? LIMIT 40",{now}))do expire(p)end
+  for net,v in pairs(spent)do if not DoesEntityExist(v.ped) or NetworkGetEntityFromNetworkId(net)~=v.ped or GetEntityModel(v.ped)~=v.model then spent[net]=nil end end
+ end
+ for src,a in pairs(attempts)do if GetGameTimer()>a.start+C.rounds*C.roundMs+2500 or not validAttempt(src,a)then clear(src);TriggerClientEvent(E..'cancel',src)end end
+ for id,o in pairs(observations)do if GetGameTimer()>o.untilAt then observations[id]=nil end end
+end
+function M.install(adapter)
+ A=adapter
+ RegisterNetEvent(E..'begin',function(net)local src=source;if rateOK(src)then A.run(src,function()start(src,net)end)end end)
+ RegisterNetEvent(E..'hit',function(id,i)
+  local a=attempts[source];if not a or a.id~=id or type(i)~='number' or i%1~=0 or i<1 or i>C.rounds or a.used[i]then return end
+  a.used[i]=true;a.hits[i]=R.hit(GetGameTimer()-a.start,i,a.targets[i],a.width)
+ end)
+ RegisterNetEvent(E..'finish',function(id)local src=source;if rateOK(src)then A.run(src,function()finish(src,id)end)end end)
+ RegisterNetEvent(E..'cancel',function(id)local a=attempts[source];if a and a.id==id then clear(source)end end)
+ RegisterNetEvent(E..'observed',function(id,visible)
+  local src=source;local o=type(id)=='string' and observations[id]
+  if not o or o.owner~=src or GetGameTimer()>o.untilAt or type(visible)~='boolean' then return end
+  if not visible then observations[id]=nil;return end
+  A.run(src,function()
+   if observations[id]~=o then return end
+   observations[id]=nil
+   if NetworkGetEntityOwner(o.ped)==src and NetworkGetEntityFromNetworkId(o.net)==o.ped and ambient(o.ped,playerPeds()) and dist(ep(o.ped),o.p)<=C.witnessRange then reportPick(o.a,o.p,o.model,'bystander');react(o.ped,o.src)end
+  end)
+ end)
+ RegisterNetEvent(E..'statusRequest',function()local src=source;if rateOK(src)then A.run(src,function()sync(src,current(A.cid(src)))end)end end)
+ AddEventHandler('playerDropped',function()clear(source);verified[source]=nil;rate[source]=nil end)
+ AddEventHandler('frontier:playerUnloaded',function(p)clear(p.source);verified[p.source]=nil end)
+ AddEventHandler('frontier:playerLoaded',function(p)if A.ready()then A.run(p.source,function()sync(p.source,current(p.frontierCharacterId))end)end end)
+end

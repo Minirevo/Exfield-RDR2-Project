@@ -4,9 +4,9 @@ rdr3_warning 'I acknowledge that this is a prerelease build of RedM, and I am aw
 lua54 'yes'
 version '1.0.0'
 dependencies {'/onesync','oxmysql','frontier_core','frontier_economy','frontier_inventory','frontier_medical','frontier_interaction','frontier_ui'}
-shared_scripts {'config.lua','rules.lua'}
-server_scripts {'@oxmysql/lib/MySQL.lua', '@frontier_lib/server/state.lua','server.lua'}
-client_scripts {'client.lua','@frontier_ui/bridge.lua'}
+shared_scripts {'config.lua','rules.lua','crime_config.lua','crime_rules.lua'}
+server_scripts {'@oxmysql/lib/MySQL.lua', '@frontier_lib/server/state.lua','crime_server.lua','server.lua'}
+client_scripts {'crime_client.lua','client.lua','@frontier_ui/bridge.lua'}
 ui_page 'html/index.html'
 files {'html/index.html','html/app.js','html/field.js','html/style.css'}
 

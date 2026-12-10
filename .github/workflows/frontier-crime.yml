@@ -1,0 +1,40 @@
+name: Frontier Crime and Wanted
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4
+      - name: Validate crime integration
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]'
+          for f in frontier_sheriff/crime_*.lua frontier_sheriff/server.lua frontier_sheriff/client.lua frontier_sheriff/rules.lua frontier_sheriff/fxmanifest.lua frontier_outlaw/server/main.lua frontier_skills/server.lua frontier_hud/client.lua; do luac5.4 -p "$f"; done
+          node --check frontier_sheriff/html/app.js
+          node --check frontier_sheriff/html/field.js
+          node --check frontier_hud/html/app.js
+          (cd frontier_sheriff && for t in tests/*.lua; do lua5.4 "$t"; done)
+          (cd frontier_hud && for t in tests/*.lua; do lua5.4 "$t"; done)
+          (cd frontier_outlaw && for t in tests/*.lua; do lua5.4 "$t"; done)
+      - name: Package overlay
+        run: |
+          python3 - <<'PY'
+          import pathlib,shutil,hashlib,subprocess
+          src=pathlib.Path('RDR2 RP/resources/[Frontier]')
+          root=pathlib.Path('crime-overlay')
+          for name in ["frontier_sheriff/server.lua","frontier_sheriff/fxmanifest.lua","frontier_sheriff/client.lua","frontier_sheriff/rules.lua","frontier_sheriff/html/app.js","frontier_sheriff/html/field.js","frontier_outlaw/server/main.lua","frontier_skills/server.lua","frontier_sheriff/crime_config.lua","frontier_sheriff/crime_rules.lua","frontier_sheriff/crime_server.lua","frontier_sheriff/crime_client.lua","frontier_sheriff/sql/003_crime.sql","frontier_sheriff/CRIME.md","frontier_hud/client.lua","frontier_hud/html/app.js","frontier_hud/html/index.html","frontier_hud/html/style.css"]:
+              target=root/'resources'/'[Frontier]'/name
+              target.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copy2(src/name,target)
+          shutil.copy2(src/'frontier_sheriff/CRIME.md',root/'README_FIRST.md')
+          (root/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD']).decode())
+          files=sorted(p for p in root.rglob('*') if p.is_file())
+          (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(root).as_posix()+'\n' for p in files))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Frontier_Crime_Wanted_V1
+          path: crime-overlay/

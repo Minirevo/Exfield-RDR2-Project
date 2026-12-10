@@ -24,3 +24,5 @@ body{margin:0;background:transparent;overflow:hidden;color:var(--ink);font:14px 
 @keyframes arrive{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:translateY(0)}}@keyframes expire{from{width:100%}to{width:0}}
 @media(max-height:650px){#wallet{top:16vh}#notices{top:3vh}.side{padding:8px 10px}#status{padding:6px 5px}}
 #transport{left:2.5vw;bottom:22vh;border-left:3px solid var(--gold)}#transport .meter{margin-top:8px}#transport-extra{margin-top:4px}
+
+#wanted{margin-top:9px;padding-top:7px;border-top:1px solid #80694488}#wanted-stars{font:22px Georgia;color:#d1b278;letter-spacing:3px;white-space:nowrap}#wanted-detail{font:9px Arial,sans-serif;letter-spacing:1.2px;color:#c5a77b}#wanted[data-level='4'] #wanted-stars,#wanted[data-level='5'] #wanted-stars{color:#d98b6f}

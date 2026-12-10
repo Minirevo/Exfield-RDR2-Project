@@ -1,5 +1,5 @@
 local ready,enabled=false,true
-local balances,task=nil,nil
+local balances,task,wanted=nil,nil,nil
 local seq,requested=0,0
 local showVorp=true
 local menuHidden=false
@@ -107,7 +107,7 @@ CreateThread(function()
   Wait(250)
  end
 end)
-RegisterNUICallback('ready',function(_,cb) ready=true;cb({ok=true}) end)
+RegisterNUICallback('ready',function(_,cb) ready=true;cb({ok=true});if playing() and GetResourceState('frontier_sheriff')=='started' then TriggerServerEvent('frontier_sheriff:crime:statusRequest')end end)
 -- Explicit opt-in local notifications; never intercept player chat.
 local function notify(title,message,kind)
  if not ready or not enabled or not playing() or type(message)~='string' or message=='' then return end
@@ -117,13 +117,14 @@ AddEventHandler('frontier_hud:notify',notify)
 RegisterNetEvent('frontier_hud:serverNotice',function(title,message,kind)
  if source==65535 then notify(title,message,kind) end
 end)
+AddEventHandler('frontier_hud:wanted',function(v) wanted=type(v)=='table' and v or nil end)
 RegisterNetEvent('frontier_hud:task',function(value)
  if source==65535 and playing() then task=type(value)=='table' and value or nil end
 end)
 RegisterNetEvent('frontier_hud:balance',function(sequence,value)
  if source==65535 and sequence==requested and playing() and type(value)=='table' then balances=value end
 end)
-RegisterNetEvent('vorp:SelectedCharacter',function() balances=nil;task=nil;requested=0;SendNUIMessage({type='reset'}) end)
+RegisterNetEvent('vorp:SelectedCharacter',function() balances=nil;task=nil;wanted=nil;requested=0;SendNUIMessage({type='reset'}) end)
 RegisterCommand('frontierhud',function()
  enabled=not enabled
  if not enabled then SendNUIMessage({type='hide'}) end
@@ -133,7 +134,8 @@ CreateThread(function()
  local nextBalance=0
  while true do
   Wait(250)
-  if not playing() then balances=nil;task=nil;requested=0;nextBalance=0 end
+  if not playing() then balances=nil;task=nil;wanted=nil;requested=0;nextBalance=0 end
+  if GetResourceState('frontier_sheriff')~='started' then wanted=nil end
   if GetResourceState('frontier_jobs')~='started' then task=nil end
   if active() and not menuHidden and not menuOpen() then
    local now=GetGameTimer()
@@ -143,7 +145,7 @@ CreateThread(function()
     local n=needs()
     SendNUIMessage({type='status',cash=balances and balances.cash,bank=balances and balances.bank,
      medical=GetResourceState('frontier_medical')=='started',health=GetResourceState('frontier_medical')~='started' and pct(native('GetEntityHealth',p),native('GetEntityMaxHealth',p)) or nil,
-     weapon=weapon(),task=task,transport=transport(),endurance=pct(n.stamina,1000),hunger=pct(n.hunger,1000),thirst=pct(n.thirst,1000),energy=pct(n.energy,1000),
+     weapon=weapon(),task=task,wanted=wanted,transport=transport(),endurance=pct(n.stamina,1000),hunger=pct(n.hunger,1000),thirst=pct(n.thirst,1000),energy=pct(n.energy,1000),
      dead=truth(IsEntityDead(p))})
    else SendNUIMessage({type='hide'}) end
   else SendNUIMessage({type='hide'}) end

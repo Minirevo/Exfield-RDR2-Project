@@ -29,7 +29,7 @@ function R.lookScore(dot,range,limit)
  return dot-range*.025
 end
 function R.quickAction(op)
- return ({refresh=true,identify=true,warrants=true,cuff=true,uncuff=true,escort=true,search=true,seize=true,arrest=true,jail=true,fine=true,warning=true,loadWagon=true,loadHorse=true,unload=true})[op]==true
+ return ({refresh=true,identify=true,warrants=true,matchReport=true,verifyDetained=true,cuff=true,uncuff=true,escort=true,search=true,seize=true,arrest=true,jail=true,fine=true,warning=true,loadWagon=true,loadHorse=true,unload=true})[op]==true
 end
 
 function R.freeSeat(used,capacity)

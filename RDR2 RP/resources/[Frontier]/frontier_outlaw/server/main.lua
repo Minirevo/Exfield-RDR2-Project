@@ -322,12 +322,16 @@ local function robbery(src,req)
  local amount=check(R.shopReward(target.cash,tonumber(t.reserve),major),'Not enough cash for this raid. Restocks every 15 minutes.')
  local rows={W.sql('UPDATE fo_shop_cash SET reserve=reserve-?,next_robbery=? WHERE site=?',{amount,now+C.robberyCooldown,site}),W.sql('UPDATE fo_towns SET last_robber=?,heat=LEAST(100,heat+?) WHERE id=?',{m and m.gang_id or '',major and 18 or 7,town})}
  local duration=major and C.majorRobberySeconds or C.robberySeconds
- local id=order(src,town,'robbery',{},amount,{wait=duration,target=major and 'major' or 'minor',fame=major and 14 or 5,skill='thievery',xp=major and 20 or 8},rows)
+ local crimeId=W.uid()
+ -- The shopkeeper directly witnesses a validated robbery. Persist the report in the raid transaction.
+ local p=position(src)
+ rows[#rows+1]=W.sql("INSERT INTO fs_crime_inbox(id,suspect_id,offence,department,model,description,x,y,z,created) VALUES(?,?,?,?,?,?,?,?,?,?)",{crimeId,cid(src),major and 'major_robbery' or 'store_robbery',town=='vanhorn' and 'annesburg' or town,GetEntityModel(GetPlayerPed(src)),('Shopkeeper report at '..target.name..'; identity unconfirmed.'):sub(1,255),p.x,p.y,p.z,now})
+ local id=order(src,town,'robbery',{},amount,{id=crimeId,wait=duration,target=major and 'major' or 'minor',fame=major and 14 or 5,skill='thievery',xp=major and 20 or 8},rows)
  raids[town]={id=id,src=src,actor=cid(src),site=site,major=major,ends=os.time()+duration}
  publishRaids()
  clearThreat(src)
  TriggerClientEvent(E..'raidStart',src,{id=id,town=town,name=target.name,duration=duration,major=major})
- W.dispatch(town,'Witness reports a robbery at '..target.name..'.',target)
+ -- Sheriff drains the durable witness inbox; do not generate a second dispatch.
  tell(src,'The shopkeeper is handing over the money. Stay nearby.')
 end
 local function resolveChallenge(src,m,rival,town,id)
