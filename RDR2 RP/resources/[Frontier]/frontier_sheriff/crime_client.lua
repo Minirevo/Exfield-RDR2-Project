@@ -14,9 +14,9 @@ end
 local function population(p)
  if type(GetEntityPopulationType)=='function' then local ok,v=pcall(GetEntityPopulationType,p);if ok then return v end end
 end
-local function valid(p,ignoreSpent)
+local function valid(p,ignoreSpent,claim)
  if not p or p==0 or not DoesEntityExist(p) or IsPedAPlayer(p) or not human(p) or IsPedDeadOrDying(p,true)then return false end
- local n=population(p);if n~=nil and n~=0 and not SheriffCrimeRules.ambientPopulation(n) then return false end
+ local n=population(p);if not SheriffCrimeRules.clientPopulation(n,GetEntityModel(p),claim,humanModels) then return false end
  if ignoreSpent then return true end
  if localSpent[p] and localSpent[p]==GetEntityModel(p) then return false end
  if not NetworkGetEntityIsNetworked(p) then return true end
@@ -37,12 +37,12 @@ local function begin(p)
  if active or IsNuiFocused() or not valid(p) or #(GetEntityCoords(p)-GetEntityCoords(PlayerPedId()))>SheriffCrimeConfig.reach then return end
  local model=SheriffCrimeRules.hash(GetEntityModel(p));local pop=population(p)
  if pending and GetGameTimer()<pending.untilAt then return end
- pending={ped=p,untilAt=GetGameTimer()+6000}
+ pending={ped=p,model=model,population=pop,untilAt=GetGameTimer()+6000}
  if not NetworkGetEntityIsNetworked(p) and truth(NetworkHasControlOfEntity(p)) and type(NetworkRegisterEntityAsNetworked)=='function' then
   pcall(NetworkRegisterEntityAsNetworked,p);local untilAt=GetGameTimer()+750
   while DoesEntityExist(p) and not NetworkGetEntityIsNetworked(p) and GetGameTimer()<untilAt do Wait(50)end
  end
- if not valid(p) or #(GetEntityCoords(p)-GetEntityCoords(PlayerPedId()))>SheriffCrimeConfig.reach+.4 then pending=nil;return notice('Civilian moved away.')end
+ if not valid(p,false,pending) or #(GetEntityCoords(p)-GetEntityCoords(PlayerPedId()))>SheriffCrimeConfig.reach+.4 then pending=nil;return notice('Civilian moved away.')end
  local net=NetworkGetEntityIsNetworked(p) and NetworkGetNetworkIdFromEntity(p) or 0
  if type(net)~='number' or net<0 then net=0 end
  local q=GetEntityCoords(p);pending.net=net
@@ -57,20 +57,21 @@ end
 RegisterNetEvent(E..'cancel',function()if source==65535 then stop(false)end end)
 RegisterNetEvent(E..'start',function(d)
  if source~=65535 or active or type(d)~='table'then return end
- local chosen=pending and pending.net==d.net and pending.ped;pending=nil
- if d.localOnly and not valid(chosen,true) then TriggerServerEvent(E..'cancel',d.id);return end
- d.ped=d.localOnly and chosen or NetworkGetEntityFromNetworkId(d.net)
+ local claim=pending and pending.net==d.net and pending;pending=nil
+ if not claim or not valid(claim.ped,true,claim) then TriggerServerEvent(E..'cancel',d.id);return end
+ d.claim=claim;d.ped=d.localOnly and claim.ped or NetworkGetEntityFromNetworkId(d.net)
+ if not d.localOnly and d.ped~=claim.ped then TriggerServerEvent(E..'cancel',d.id);return end
  if d.ped and d.ped~=0 and DoesEntityExist(d.ped)then localSpent[d.ped]=GetEntityModel(d.ped)end
  d.start=GetGameTimer()+d.lead;active=d
  CreateThread(function()
   local used={}
   while active==d do
    local ped=d.localOnly and d.ped or NetworkGetEntityFromNetworkId(d.net);local me=PlayerPedId()
-   if not LocalPlayer.state.IsInSession or IsNuiFocused() or IsPedDeadOrDying(me,true) or IsPedOnMount(me) or IsPedInAnyVehicle(me,false) or not valid(ped,true) or #(GetEntityCoords(me)-GetEntityCoords(ped))>SheriffCrimeConfig.reach+.4 or IsControlJustPressed(0,0x156F7119) then stop(true);return end
+   if not LocalPlayer.state.IsInSession or IsNuiFocused() or IsPedDeadOrDying(me,true) or IsPedOnMount(me) or IsPedInAnyVehicle(me,false) or ped~=d.ped or not valid(ped,true,d.claim) or #(GetEntityCoords(me)-GetEntityCoords(ped))>SheriffCrimeConfig.reach+.4 or IsControlJustPressed(0,0x156F7119) then stop(true);return end
    exports.frontier_interaction:Block(true)
    local elapsed=GetGameTimer()-d.start;local round=math.floor(math.max(0,elapsed)/d.roundMs)+1
    local marker=(math.max(0,elapsed)%d.roundMs)/d.roundMs
-   if round>#d.targets then local q=GetEntityCoords(ped);lastFinished={id=d.id,ped=ped,untilAt=GetGameTimer()+10000};TriggerServerEvent(E..'finish',d.id,{p={x=q.x,y=q.y,z=q.z},model=SheriffCrimeRules.hash(GetEntityModel(ped)),alive=true});stop(false);return end
+   if round>#d.targets then local q=GetEntityCoords(ped);lastFinished={id=d.id,ped=ped,claim=d.claim,untilAt=GetGameTimer()+10000};TriggerServerEvent(E..'finish',d.id,{p={x=q.x,y=q.y,z=q.z},model=SheriffCrimeRules.hash(GetEntityModel(ped)),alive=true});stop(false);return end
    exports.frontier_interaction:Work({label='Pickpocket · '..round..'/'..#d.targets,progress=round-1,total=#d.targets,marker=marker,target=d.targets[round]/d.roundMs,width=d.width/d.roundMs,result=elapsed<0 and 'Ready...' or nil})
    DisableControlAction(0,0xD9D0E1C0,true)
    if elapsed>=0 and not used[round] and IsDisabledControlJustPressed(0,0xD9D0E1C0)then used[round]=true;TriggerServerEvent(E..'hit',d.id,round)end
@@ -92,8 +93,8 @@ RegisterNetEvent(E..'react',function(net,src)
 end)
 RegisterNetEvent(E..'localReact',function(id)
  if source~=65535 or not lastFinished or lastFinished.id~=id or GetGameTimer()>lastFinished.untilAt then return end
- local p=lastFinished.ped;lastFinished=nil
- if valid(p,true) then pcall(Citizen.InvokeNative,0x22B0D0E37CCB840D,p,PlayerPedId(),40.0,10000,0,2.0,0)end
+ local p,claim=lastFinished.ped,lastFinished.claim;lastFinished=nil
+ if valid(p,true,claim) then pcall(Citizen.InvokeNative,0x22B0D0E37CCB840D,p,PlayerPedId(),40.0,10000,0,2.0,0)end
 end)
 RegisterNetEvent(E..'status',function(d)
  if source~=65535 then return end

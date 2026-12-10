@@ -28,11 +28,17 @@ function R.ambientPopulation(n)
  return type(n)=='number' and n%1==0 and n>=1 and n<=5
 end
 -- Unknown server population/model may occur on valid synced peds.
--- Positive mission/permanent/replay types remain excluded.
+-- RedM may report an ambient ped as mission (6) after networking.
+-- Accept that transition only with matching allowlisted model and owner evidence.
+-- Other mission/permanent/replay entities remain excluded.
 function R.civilian(serverModel,serverPopulation,nativeHuman,clientModel,clientPopulation,ownerConfirmed,models)
  local m,c=R.hash(serverModel),R.hash(clientModel)
- if serverPopulation~=nil and serverPopulation~=0 and not R.ambientPopulation(serverPopulation) then return false,'non-ambient population' end
  if nativeHuman==false then return false,'not human' end
+ if serverPopulation==6 then
+  if ownerConfirmed and m~=0 and m==c and models[m] and R.ambientPopulation(clientPopulation) then return true,m end
+  return false,'mission population without matching ambient owner evidence'
+ end
+ if serverPopulation~=nil and serverPopulation~=0 and not R.ambientPopulation(serverPopulation) then return false,'non-ambient population' end
  if m~=0 then
   if not models[m] and not (nativeHuman==true and R.ambientPopulation(serverPopulation)) then return false,'model not in civilian catalogue' end
   if c~=0 and c~=m then return false,'model mismatch' end
@@ -54,4 +60,9 @@ function R.localEligible(reason,model,pop,models)
 end
 function R.localKey(model,p)
  return ('local:%s:%d:%d:%d'):format(R.hash(model),math.floor(p.x/3),math.floor(p.y/3),math.floor(p.z/3))
+end
+
+function R.clientPopulation(n,model,claim,models)
+ if n==nil or n==0 or R.ambientPopulation(n) then return true end
+ return n==6 and type(claim)=='table' and R.ambientPopulation(claim.population) and R.hash(model)~=0 and R.hash(model)==R.hash(claim.model) and models[R.hash(model)]==true
 end

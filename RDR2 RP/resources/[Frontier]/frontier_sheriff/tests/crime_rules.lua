@@ -28,3 +28,20 @@ assert(R.localEligible('missing',0x838f50ce,4,models))
 assert(not R.localEligible('dead',0x838f50ce,4,models));assert(not R.localEligible('not_ped type=2',0x838f50ce,4,models));assert(not R.localEligible('missing',0x838f50ce,7,models))
 assert(R.localKey(0x838f50ce,{x=1,y=1,z=1})==R.localKey(0x838f50ce,{x=2,y=2,z=2}))
 print('Local ambient fallback bounds passed')
+
+-- Exact RedM reports from live Valentine test: client ambient 4 / server mission 6.
+local liveModels={[1124384604]=true,[2505110609]=true,[3697604759]=true}
+for _,v in ipairs({{1124384604,1124384604},{-1789856687,2505110609},{-597362537,3697604759}})do
+ assert(R.civilian(v[1],6,nil,v[2],4,true,liveModels))
+ assert(not R.civilian(v[1],6,nil,v[2],4,false,liveModels))
+ assert(not R.civilian(v[1],6,nil,v[2],6,true,liveModels))
+ assert(not R.civilian(v[1],6,false,v[2],4,true,liveModels))
+ assert(not R.civilian(v[1],7,nil,v[2],4,true,liveModels))
+ assert(R.clientPopulation(6,v[1],{model=v[2],population=4},liveModels))
+ assert(not R.clientPopulation(6,v[1],nil,liveModels))
+end
+assert(not R.civilian(0,6,nil,1124384604,4,true,liveModels))
+assert(not R.civilian(1124384604,6,nil,2505110609,4,true,liveModels))
+assert(not R.civilian(12345,6,nil,12345,4,true,liveModels))
+assert(not R.clientPopulation(6,1124384604,{model=2505110609,population=4},liveModels))
+print('Live population 4 to 6 transition regression passed')
