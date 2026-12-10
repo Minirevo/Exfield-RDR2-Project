@@ -95,3 +95,17 @@ function render(){if(!data)return;$('title').textContent=data.name;$('duty').tex
 function close(){$('law').hidden=true;data=null;busy=false;searchData=null;clearTimeout(timer);post('close').catch(()=>{})}
 $('close').onclick=close;$('refresh').onclick=()=>send('refresh');document.addEventListener('keydown',e=>{if(e.key==='Escape'&&data)close()});
 window.addEventListener('message',e=>{const m=e.data;if(m.type==='view'){if(!data){tab=m.data.mode==='bills'?'fines':m.data.mode==='field'?'field':'desk';selectedCase=null;searchData=null}data=m.data;busy=false;clearTimeout(timer);$('law').hidden=false;render()}else if(m.type==='notice'){$('status').textContent=m.message;busy=false;clearTimeout(timer);render()}else if(m.type==='registry'){registryResult=m.row||false;tab='registry';busy=false;clearTimeout(timer);render()}else if(m.type==='search'){searchData=m;tab='field';busy=false;clearTimeout(timer);render()}else if(m.type==='close'){$('law').hidden=true;data=null;busy=false;clearTimeout(timer)}});
+
+// Standalone, unfocused pickpocket overlay; does not open the sheriff desk.
+(()=>{const $=id=>document.getElementById(id);const root=$('pocketGame');if(!root)return;
+const show=(id,v)=>{$(id).hidden=!v};const txt=(id,v)=>{$(id).textContent=v};const clamp=n=>Math.max(0,Math.min(1,Number(n)||0));
+function steps(rows){const host=$('pocketSteps');if(host.children.length!==rows.length){host.replaceChildren(...rows.map(()=>document.createElement('span')))}rows.forEach((v,i)=>{const el=host.children[i];el.dataset.state=v;el.textContent=(i+1)+' · '+({hit:'HIT ✓',miss:'MISS ×',checking:'CHECKING',pending:'READY'}[v]||'READY')})}
+window.addEventListener('message',({data:d})=>{
+ if(d?.type==='pocketHide'){root.hidden=true;return}
+ if(d?.type==='pocketStart'){root.hidden=false;root.dataset.state='playing';txt('pocketTitle','Light fingers');txt('pocketRound','GET READY');txt('pocketInstruction','Press SPACE when the needle enters the green zone.');txt('pocketFeedback','Prepare to steal…');show('pocketTrack',true);show('pocketKeys',true);steps(Array(d.total||2).fill('pending'));return}
+ if(d?.type==='pocketFrame'){root.hidden=false;root.dataset.state='playing';txt('pocketRound','ROUND '+d.round+' / '+d.total);steps(d.results||[]);const left=clamp(d.target-d.width),right=clamp(d.target+d.width);$('pocketZone').style.left=left*100+'%';$('pocketZone').style.width=(right-left)*100+'%';$('pocketNeedle').style.left=clamp(d.marker)*100+'%';const state=d.results?.[d.round-1];txt('pocketFeedback',!d.ready?'Get ready…':state==='hit'?'Clean move!':state==='miss'?'Missed the timing':d.pressed?'Checking timing…':'Press SPACE in the green zone');return}
+ if(d?.type==='pocketWaiting'){txt('pocketRound','ATTEMPT COMPLETE');txt('pocketFeedback','Checking loot and witnesses…');show('pocketTrack',false);show('pocketKeys',false);return}
+ if(d?.type==='pocketResult'){const r=d.data||{};root.hidden=false;root.dataset.state=r.reported?'reported':r.success?'success':'failed';txt('pocketTitle',r.success?'Pickpocket successful':'Pickpocket failed');txt('pocketRound',r.hits+' / '+r.total+' HITS');txt('pocketInstruction',r.message||'');txt('pocketFeedback',r.reported?'WITNESSED · Report sent to law':r.pending?'Checking for witnesses…':'No immediate report');show('pocketTrack',false);show('pocketKeys',false);return}
+ if(d?.type==='pocketReported'&&!root.hidden){root.dataset.state='reported';txt('pocketFeedback','WITNESSED · Report sent to law')}
+});
+})();

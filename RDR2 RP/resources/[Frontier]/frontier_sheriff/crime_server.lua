@@ -156,10 +156,12 @@ end
 local function witness(src,victim)
  local p=point(src);local players=playerPeds();local best,range=nil,C.witnessRange
  for _,ped in ipairs(GetAllPeds())do
-  if ped~=victim and ambient(ped,players)then local q=ep(ped);local d=dist(q,p);if d<range and R.facing(GetEntityHeading(ped),q,p)then best,range=ped,d end end
+  if ped~=victim and ambient(ped,players)then local q=ep(ped);local d=dist(q,p);local h=native(GetEntityHeading,ped);if d<range and type(h)=='number' and R.facing(h,q,p)then best,range=ped,d end end
  end
  return best
 end
+local function cooldown(src,seconds,rejected)TriggerClientEvent(E..'cooldown',src,math.max(0,seconds),rejected==true)end
+local function remaining(who)return who and math.max(0,(tonumber(V('SELECT next_at FROM fs_pickpocket_cooldowns WHERE actor=?',{who})) or 0)-os.time()) or 0 end
 local function clear(src)local a=attempts[src];if a then reserved[a.key]=nil;attempts[src]=nil end end
 local function rateOK(src)local n=GetGameTimer();if rate[src] and n-rate[src]<500 then return false end;rate[src]=n;return true end
 local function validAttempt(src,a,evidence)
@@ -174,6 +176,8 @@ end
 local function start(src,net,model,population,position,clientAlive)
  check(citizen(src) and GetResourceState('frontier_outlaw')=='started' and GetResourceState('frontier_skills')=='started','Pickpocketing unavailable')
  check(not attempts[src],'Finish the current attempt')
+ local who=A.cid(src);local left=remaining(who)
+ if left>0 then cooldown(src,left,true);return send(src,('Pickpocket cooldown: %d seconds remaining.'):format(left))end
  local claim={src=src,model=R.hash(model),population=R.ambientPopulation(population) and population or nil,alive=clientAlive==true}
  local origin=R.xyz(position)
  local ped,why=resolve(net,claim)
@@ -193,11 +197,11 @@ local function start(src,net,model,population,position,clientAlive)
   check(dist(point(src),ep(ped))<=C.reach+.4,'Approach the civilian')
   check(not reserved[key] and not(spent[net] and spent[net].ped==ped),'This civilian has already been approached')
  end
- local who=A.cid(src);local now=os.time();check((tonumber(V('SELECT next_at FROM fs_pickpocket_cooldowns WHERE actor=?',{who})) or 0)<=now,'Wait before another pickpocket attempt')
+ local now=os.time();check(A.cid(src)==who,'Character changed')
  local ok,skill=skills:GetSkill(src,'thievery');check(ok,'Thievery skill unavailable')
  U('INSERT INTO fs_pickpocket_cooldowns(actor,next_at) VALUES(?,?) ON DUPLICATE KEY UPDATE next_at=VALUES(next_at)',{who,now+(localOnly and C.localCooldown or C.pickCooldown)})
  local a={id=A.uid(),who=who,ped=ped,net=net,key=key,localOnly=localOnly,origin=origin,claim=claim,start=GetGameTimer()+C.leadMs,targets={},hits={},used={},width=math.min(480,C.baseWidth+math.floor((tonumber(skill.level) or 0)*2.5))}
- for i=1,C.rounds do a.targets[i]=math.random(500,1250)end
+ for i=1,C.rounds do a.targets[i]=math.random(650,C.roundMs-650)end
  attempts[src]=a;reserved[key]=src
  if localOnly then
   localSpent[key]=now+C.localCooldown
@@ -206,6 +210,7 @@ local function start(src,net,model,population,position,clientAlive)
   spent[net]={ped=ped,model=GetEntityModel(ped)}
   pcall(function()Entity(ped).state:set('frontierPocketSpent',true,true)end)
  end
+ cooldown(src,localOnly and C.localCooldown or C.pickCooldown,false)
  TriggerClientEvent(E..'start',src,{id=a.id,net=net,localOnly=localOnly,lead=C.leadMs,roundMs=C.roundMs,targets=a.targets,width=a.width})
 end
 local function react(ped,src)
@@ -215,28 +220,68 @@ end
 local function reportPick(a,p,model,kind)
  return record(a.id,a.who,'pickpocket',region(p),model,('Civilian report; appearance model %s; identity unconfirmed.'):format(tostring(model)),p,kind,nil)
 end
+-- The suspect's client can see ordinary local civilians that OneSync never exposes.
+-- Only this attempt's own suspect can be reported; no client-supplied identity or reward.
+-- A real server entity must still pass model, owner, population and distance checks.
+local function visibleWitness(src,a,evidence,p)
+ if type(evidence)~='table' or type(evidence.witnesses)~='table' then return end
+ local best,range=nil,C.witnessRange+.01
+ local players=playerPeds()
+ for i=1,math.min(4,#evidence.witnesses)do
+  local w=evidence.witnesses[i]
+  if type(w)=='table' and w.visible==true and w.alive==true and humanModels[R.hash(w.model)] and R.ambientPopulation(w.population) then
+   local q=R.xyz(w.p);local net=w.net
+   if q and type(net)=='number' and net%1==0 and net>=0 and net<=65535 and (net==0 or net~=a.net) and dist(q,p)<=C.witnessRange and (not a.origin or dist(q,a.origin)>.4) then
+    local ped=net>0 and NetworkGetEntityFromNetworkId(net) or 0
+    local ok=false
+    if exists(ped)then
+     ok=ped~=a.ped and ambient(ped,players,{src=src,model=w.model,population=w.population,alive=true}) and dist(ep(ped),q)<=3 and dist(ep(ped),p)<=C.witnessRange
+    else
+     -- Local witness evidence cannot prove NPC existence; bounded to own crime only.
+     ok=C.localFallback
+    end
+    local d=dist(q,p)
+    if ok and d<range then best={ped=exists(ped) and ped or nil,index=i};range=d end
+   end
+  end
+ end
+ if best and math.random(100)<=R.witnessChance(range) then return best end
+end
 local function finish(src,id,evidence)
  local a=attempts[src];if not a or a.id~=id then return end
  if GetGameTimer()<a.start+C.rounds*C.roundMs-100 then return end
  local valid=validAttempt(src,a,a.localOnly and (type(evidence)=='table' and evidence or {}) or nil);clear(src);if not valid then return send(src,'Pickpocket interrupted.')end
- local success=true;for i=1,C.rounds do if not a.hits[i]then success=false end end
+ local hits=R.hitCount(a.hits);local success=hits==C.rounds
  local p=point(src);local model=GetEntityModel(GetPlayerPed(src))
- if not success or math.random(100)<=(a.localOnly and C.localNoticeChance or 12) then
-  reportPick(a,p,model,'victim')
-  if a.localOnly then TriggerClientEvent(E..'localReact',src,a.id)else react(a.ped,src)end
+ local reported=false;local pendingReport=false
+ local seen=visibleWitness(src,a,evidence,p)
+ if not success or math.random(100)<=(a.localOnly and C.localNoticeChance or C.victimNoticeChance) then
+  reportPick(a,p,model,'victim');reported=true
+  -- Always notify the actor's client as well, so the local victim can react.
+  TriggerClientEvent(E..'localReact',src,a.id,0)
+  if not a.localOnly then react(a.ped,src)end
+ elseif seen then
+  reportPick(a,p,model,'bystander');reported=true
+  TriggerClientEvent(E..'localReact',src,a.id,seen.index)
+  if seen.ped then react(seen.ped,src)end
  elseif not a.localOnly then
-  local seen=witness(src,a.ped)
-  if seen then local owner=NetworkGetEntityOwner(seen);local net=NetworkGetNetworkIdFromEntity(seen)
+  local other=witness(src,a.ped)
+  if other then local owner=NetworkGetEntityOwner(other);local net=NetworkGetNetworkIdFromEntity(other)
    if owner and owner>0 and net and net>0 then
-    observations[a.id]={a=a,p=p,model=model,owner=owner,ped=seen,net=net,src=src,untilAt=GetGameTimer()+3000}
-    TriggerClientEvent(E..'observe',owner,a.id,net,src)
+    observations[a.id]={a=a,p=p,model=model,owner=owner,ped=other,net=net,src=src,untilAt=GetGameTimer()+3000}
+    TriggerClientEvent(E..'observe',owner,a.id,net,src);pendingReport=true
    end
   end
  end
- if not success then return send(src,'Pickpocket failed. The civilian noticed you.')end
- local item=a.localOnly and (math.random(100)<=80 and 'outlaw_tobacco' or 'outlaw_letters') or R.loot(math.random(100));local ok,why=inv:AddItem(src,item,1,nil,'pocket:'..a.id)
- if not ok then return send(src,'Could not take the item: '..tostring(why))end
- skills:GrantXP(a.who,'thievery',6,a.id);send(src,'Pickpocket successful. Stolen item added to your satchel.')
+ local result={id=a.id,hits=hits,total=C.rounds,success=success,reported=reported,pending=pendingReport}
+ if not success then result.message='The civilian caught you. No loot recovered.';TriggerClientEvent(E..'result',src,result);return send(src,'Pickpocket failed. The civilian noticed you.')end
+ local item=a.localOnly and (math.random(100)<=80 and 'outlaw_tobacco' or 'outlaw_letters') or R.loot(math.random(100))
+ local ok,why=inv:AddItem(src,item,1,nil,'pocket:'..a.id)
+ if not ok then result.success=false;result.message='Satchel unavailable: '..tostring(why);TriggerClientEvent(E..'result',src,result);return send(src,'Could not take the item: '..tostring(why))end
+ skills:GrantXP(a.who,'thievery',6,a.id)
+ local labels={outlaw_tobacco='Contraband tobacco',outlaw_letters='Intercepted correspondence',outlaw_jewels='Stolen jewellery',outlaw_bonds='Stolen bonds'}
+ result.message='Recovered: '..(labels[item] or item);TriggerClientEvent(E..'result',src,result)
+ send(src,'Pickpocket successful. '..(reported and 'A civilian reported you.' or 'Stolen item added to your satchel.'))
 end
 function M.tick(now)
  if now>=nextInbox then nextInbox=now+10
@@ -258,6 +303,7 @@ function M.install(adapter)
  RegisterNetEvent(E..'hit',function(id,i)
   local a=attempts[source];if not a or a.id~=id or type(i)~='number' or i%1~=0 or i<1 or i>C.rounds or a.used[i]then return end
   a.used[i]=true;a.hits[i]=R.hit(GetGameTimer()-a.start,i,a.targets[i],a.width)
+  TriggerClientEvent(E..'roundResult',source,a.id,i,a.hits[i])
  end)
  RegisterNetEvent(E..'finish',function(id,evidence)local src=source;if rateOK(src)then A.run(src,function()finish(src,id,evidence)end)end end)
  RegisterNetEvent(E..'cancel',function(id)local a=attempts[source];if a and a.id==id then clear(source)end end)
@@ -268,10 +314,10 @@ function M.install(adapter)
   A.run(src,function()
    if observations[id]~=o then return end
    observations[id]=nil
-   if NetworkGetEntityOwner(o.ped)==src and NetworkGetEntityFromNetworkId(o.net)==o.ped and ambient(o.ped,playerPeds()) and dist(ep(o.ped),o.p)<=C.witnessRange then reportPick(o.a,o.p,o.model,'bystander');react(o.ped,o.src)end
+   if NetworkGetEntityOwner(o.ped)==src and NetworkGetEntityFromNetworkId(o.net)==o.ped and ambient(o.ped,playerPeds()) and dist(ep(o.ped),o.p)<=C.witnessRange then reportPick(o.a,o.p,o.model,'bystander');react(o.ped,o.src);TriggerClientEvent(E..'witnessNotice',o.src,o.a.id)end
   end)
  end)
- RegisterNetEvent(E..'statusRequest',function()local src=source;if rateOK(src)then A.run(src,function()sync(src,current(A.cid(src)))end)end end)
+ RegisterNetEvent(E..'statusRequest',function()local src=source;if rateOK(src)then A.run(src,function()local who=A.cid(src);sync(src,current(who));cooldown(src,remaining(who),false)end)end end)
  AddEventHandler('playerDropped',function()clear(source);verified[source]=nil;rate[source]=nil end)
  AddEventHandler('frontier:playerUnloaded',function(p)clear(p.source);verified[p.source]=nil end)
  AddEventHandler('frontier:playerLoaded',function(p)if A.ready()then A.run(p.source,function()sync(p.source,current(p.frontierCharacterId))end)end end)

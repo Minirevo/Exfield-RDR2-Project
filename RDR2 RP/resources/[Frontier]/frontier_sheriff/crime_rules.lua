@@ -66,3 +66,13 @@ function R.clientPopulation(n,model,claim,models)
  if n==nil or n==0 or R.ambientPopulation(n) then return true end
  return n==6 and type(claim)=='table' and R.ambientPopulation(claim.population) and R.hash(model)~=0 and R.hash(model)==R.hash(claim.model) and models[R.hash(model)]==true
 end
+
+-- A close civilian who can see the theft is certain to report it. Farther witnesses may miss it.
+function R.witnessChance(distance)
+ if type(distance)~='number' or distance~=distance or distance<0 or distance>C.witnessRange then return 0 end
+ if distance<=C.witnessCertainRange then return 100 end
+ return 70
+end
+function R.hitCount(hits)
+ local n=0;for i=1,C.rounds do if hits[i]then n=n+1 end end;return n
+end

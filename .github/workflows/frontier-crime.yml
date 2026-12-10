@@ -25,7 +25,7 @@ jobs:
           import pathlib,shutil,hashlib,subprocess
           src=pathlib.Path('RDR2 RP/resources/[Frontier]')
           root=pathlib.Path('crime-overlay')
-          for name in ["frontier_sheriff/server.lua","frontier_sheriff/fxmanifest.lua","frontier_sheriff/client.lua","frontier_sheriff/rules.lua","frontier_sheriff/html/app.js","frontier_sheriff/html/field.js","frontier_outlaw/server/main.lua","frontier_skills/server.lua","frontier_sheriff/crime_config.lua","frontier_sheriff/crime_rules.lua","frontier_sheriff/crime_server.lua","frontier_sheriff/crime_client.lua","frontier_sheriff/sql/003_crime.sql","frontier_sheriff/CRIME.md","frontier_hud/client.lua","frontier_hud/html/app.js","frontier_hud/html/index.html","frontier_hud/html/style.css"]:
+          for name in ["frontier_sheriff/server.lua","frontier_sheriff/fxmanifest.lua","frontier_sheriff/client.lua","frontier_sheriff/rules.lua","frontier_sheriff/html/app.js","frontier_sheriff/html/index.html","frontier_sheriff/html/style.css","frontier_sheriff/html/field.js","frontier_outlaw/server/main.lua","frontier_skills/server.lua","frontier_sheriff/crime_config.lua","frontier_sheriff/crime_rules.lua","frontier_sheriff/crime_server.lua","frontier_sheriff/crime_client.lua","frontier_sheriff/sql/003_crime.sql","frontier_sheriff/CRIME.md","frontier_hud/client.lua","frontier_hud/html/app.js","frontier_hud/html/index.html","frontier_hud/html/style.css"]:
               target=root/'resources'/'[Frontier]'/name
               target.parent.mkdir(parents=True,exist_ok=True)
               shutil.copy2(src/name,target)
