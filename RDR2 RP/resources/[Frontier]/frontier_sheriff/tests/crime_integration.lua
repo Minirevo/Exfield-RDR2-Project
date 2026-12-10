@@ -34,7 +34,7 @@ MySQL={query={await=function()return {}end},single={await=function(sql,v)if sql:
  for _,x in ipairs(statements)do
   if x.query:find('INSERT INTO fs_crime_reports',1,true)then rows[#rows+1]=x.values[4] end
   if x.query:find('INSERT INTO fs_crime_profiles',1,true)then local a=x.values;profiles[a[2]]={case_id=a[1],suspect_id=a[2],department=a[4],points=a[5],stars=a[6],bounty=a[7],identified=a[8],suspect_name=a[9],expires=a[13]}end
-  if x.query:find('UPDATE fs_crime_profiles SET department',1,true)then local a=x.values;for _,p in pairs(profiles)do if p.case_id==a[10]then p.department=a[1];p.points=a[2];p.stars=a[3];p.bounty=a[4];p.expires=a[9]end end end
+  if x.query:find('UPDATE fs_crime_profiles SET department',1,true)then local a=x.values;for _,p in pairs(profiles)do if p.case_id==a[11]then p.department=a[1];p.points=a[2];p.stars=a[3];p.bounty=a[4];p.expires=a[10]end end end
  end
  return true
 end}}
