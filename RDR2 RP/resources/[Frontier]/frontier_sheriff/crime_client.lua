@@ -5,14 +5,17 @@ local function truth(v)return v==true or v==1 end
 local function notice(msg)
  if GetResourceState('frontier_hud')=='started'then TriggerEvent('frontier_hud:notify','Wanted',msg,'warning')else TriggerEvent('chat:addMessage',{args={'Wanted',msg}})end
 end
-local humanModels={};for _,name in ipairs(SheriffCrimeConfig.humanModels)do humanModels[joaat(name)]=true end
+local humanModels={};for _,name in ipairs(SheriffCrimeConfig.humanModels)do humanModels[SheriffCrimeRules.hash(joaat(name))]=true end
 local function human(p)
  if type(IsPedHuman)=='function' then local ok,v=pcall(IsPedHuman,p);if ok then return truth(v)end end
- return humanModels[GetEntityModel(p)]==true
+ return humanModels[SheriffCrimeRules.hash(GetEntityModel(p))]==true
+end
+local function population(p)
+ if type(GetEntityPopulationType)=='function' then local ok,v=pcall(GetEntityPopulationType,p);if ok then return v end end
 end
 local function valid(p)
  if not p or p==0 or not DoesEntityExist(p) or IsPedAPlayer(p) or not human(p) or IsPedDeadOrDying(p,true)then return false end
- if type(GetEntityPopulationType)=='function'then local n=GetEntityPopulationType(p);if n<1 or n>5 then return false end end
+ local n=population(p);if n~=nil and n~=0 and not SheriffCrimeRules.ambientPopulation(n) then return false end
  return not NetworkGetEntityIsNetworked(p) or not Entity(p).state.frontierPocketSpent
 end
 function M.append(list)
@@ -27,13 +30,14 @@ function M.append(list)
 end
 local function begin(p)
  if active or IsNuiFocused() or not valid(p) or #(GetEntityCoords(p)-GetEntityCoords(PlayerPedId()))>SheriffCrimeConfig.reach then return end
+ local model=SheriffCrimeRules.hash(GetEntityModel(p));local pop=population(p)
  if not NetworkGetEntityIsNetworked(p) then
   if not truth(NetworkHasControlOfEntity(p)) or type(NetworkRegisterEntityAsNetworked)~='function' then return notice('Civilian is not networked.')end
   pcall(NetworkRegisterEntityAsNetworked,p);local untilAt=GetGameTimer()+1000
   while DoesEntityExist(p) and not NetworkGetEntityIsNetworked(p) and GetGameTimer()<untilAt do Wait(50)end
  end
  if not DoesEntityExist(p) or not NetworkGetEntityIsNetworked(p)then return notice('Civilian could not be networked.')end
- local net=NetworkGetNetworkIdFromEntity(p);if net and net>0 then TriggerServerEvent(E..'begin',net)end
+ local net=NetworkGetNetworkIdFromEntity(p);if net and net>0 then TriggerServerEvent(E..'begin',net,model,pop)else notice('Civilian network ID is not ready.')end
 end
 AddEventHandler(E..'interact',begin)
 RegisterCommand('pickpocket',function()if active or IsNuiFocused() or not LocalPlayer.state.IsInSession then return end;local list={};nextScan=0;M.append(list);if list[1]then begin(list[1].data)else notice('No eligible civilian nearby.')end end,false)
@@ -54,7 +58,7 @@ RegisterNetEvent(E..'start',function(d)
    local elapsed=GetGameTimer()-d.start;local round=math.floor(math.max(0,elapsed)/d.roundMs)+1
    local marker=(math.max(0,elapsed)%d.roundMs)/d.roundMs
    if round>#d.targets then TriggerServerEvent(E..'finish',d.id);stop(false);return end
-   exports.frontier_interaction:Work({label='Pickpocket · '..round..'/'..#d.targets,progress=round-1,total=#d.targets,marker=marker,target=d.targets[round]/d.roundMs,width=d.width*2/d.roundMs,result=elapsed<0 and 'Ready...' or nil})
+   exports.frontier_interaction:Work({label='Pickpocket · '..round..'/'..#d.targets,progress=round-1,total=#d.targets,marker=marker,target=d.targets[round]/d.roundMs,width=d.width/d.roundMs,result=elapsed<0 and 'Ready...' or nil})
    DisableControlAction(0,0xD9D0E1C0,true)
    if elapsed>=0 and not used[round] and IsDisabledControlJustPressed(0,0xD9D0E1C0)then used[round]=true;TriggerServerEvent(E..'hit',d.id,round)end
    Wait(0)

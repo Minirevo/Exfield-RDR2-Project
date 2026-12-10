@@ -18,3 +18,28 @@ function R.facing(heading,from,to)
  local h=math.rad(heading);return (-math.sin(h)*dx+math.cos(h)*dy)/d>=.35
 end
 function R.loot(roll)for _,v in ipairs(C.loot)do roll=roll-v.weight;if roll<=0 then return v.item end end end
+
+-- Normalize signed and unsigned 32-bit hashes across RedM client/server.
+function R.hash(v)
+ if type(v)~='number' or v~=v or v%1~=0 or v < -2147483648 or v>4294967295 then return 0 end
+ return v & 0xffffffff
+end
+function R.ambientPopulation(n)
+ return type(n)=='number' and n%1==0 and n>=1 and n<=5
+end
+-- Unknown server population/model may occur on valid synced peds.
+-- Positive mission/permanent/replay types remain excluded.
+function R.civilian(serverModel,serverPopulation,nativeHuman,clientModel,clientPopulation,ownerConfirmed,models)
+ local m,c=R.hash(serverModel),R.hash(clientModel)
+ if serverPopulation~=nil and serverPopulation~=0 and not R.ambientPopulation(serverPopulation) then return false,'non-ambient population' end
+ if nativeHuman==false then return false,'not human' end
+ if m~=0 then
+  if not models[m] and not (nativeHuman==true and R.ambientPopulation(serverPopulation)) then return false,'model not in civilian catalogue' end
+  if c~=0 and c~=m then return false,'model mismatch' end
+  if R.ambientPopulation(serverPopulation) or models[m] then return true,m end
+ end
+ if m==0 and ownerConfirmed and models[c] and (R.ambientPopulation(serverPopulation) or R.ambientPopulation(clientPopulation)) then
+  return true,c
+ end
+ return false,'model or population not synchronized'
+end

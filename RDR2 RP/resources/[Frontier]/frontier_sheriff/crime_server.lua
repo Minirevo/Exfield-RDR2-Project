@@ -6,7 +6,7 @@ local core,inv,eco,skills=exports.frontier_core,exports.frontier_inventory,expor
 local A,attempts,spent,reserved,rate,verified,observations=nil,{},{},{},{},{},{}
 local nextInbox,nextExpiry=0,0
 local E='frontier_sheriff:crime:'
-local humanModels={};for _,name in ipairs(C.humanModels)do humanModels[joaat(name)]=true end
+local humanModels={};for _,name in ipairs(C.humanModels)do humanModels[R.hash(joaat(name))]=true end
 local function tx(rows)if not MySQL.transaction.await(rows)then error('Crime journal transaction failed',0)end end
 local function sql(query,values)return {query=query,values=values}end
 local function check(x,msg)return A.check(x,msg)end
@@ -23,18 +23,28 @@ local function region(p)
  return best
 end
 local function playerPeds()local out={};for _,p in pairs(core:GetPlayers())do out[GetPlayerPed(p.source)]=true end;return out end
-local function ambient(p,players)
- if not alive(p)or players[p] or GetEntityRoutingBucket(p)~=0 then return false end
- if type(GetEntityPopulationType)~='function' then return false end
- local ok,n=pcall(GetEntityPopulationType,p)
- if not ok or type(n)~='number' or n<1 or n>5 then return false end
- if type(IsPedHuman)=='function' then local got,v=pcall(IsPedHuman,p);if got then return v==true or v==1 end end
- return humanModels[GetEntityModel(p)]==true
+local function native(fn,p)
+ if type(fn)~='function' then return nil end
+ local ok,v=pcall(fn,p);if ok then return v end
 end
-local function resolve(net)
- if type(net)~='number' or net%1~=0 or net<1 or net>65535 then return end
+local function ambient(p,players,claim)
+ if not alive(p)then return false,'entity missing, not a ped, or dead' end
+ if players[p] or GetEntityRoutingBucket(p)~=0 then return false,'player or wrong routing bucket' end
+ local pop=native(GetEntityPopulationType,p)
+ local model=native(GetEntityModel,p)
+ local human=native(IsPedHuman,p)
+ if human~=nil then human=human==true or human==1 end
+ local owner=claim and native(NetworkGetEntityOwner,p)==claim.src
+ local ok,result=R.civilian(model,pop,human,claim and claim.model,claim and claim.population,owner,humanModels)
+ if not ok then return false,('%s (server model=%s, population=%s, owner=%s)'):format(result,tostring(model),tostring(pop),tostring(native(NetworkGetEntityOwner,p)))end
+ return true,result
+end
+local function resolve(net,claim)
+ if type(net)~='number' or net%1~=0 or net<1 or net>65535 then return nil,'invalid network ID' end
  local p=NetworkGetEntityFromNetworkId(net)
- if ambient(p,playerPeds())then return p end
+ local ok,why=ambient(p,playerPeds(),claim)
+ if ok then return p,why end
+ return nil,why
 end
 local function citizen(src)
  if not A.cid(src) or not point(src) or not A.capable(src) or A.officer(src) or A.transition(src)then return false end
@@ -143,15 +153,23 @@ local function witness(src,victim)
 end
 local function clear(src)local a=attempts[src];if a then reserved[a.net]=nil;attempts[src]=nil end end
 local function rateOK(src)local n=GetGameTimer();if rate[src] and n-rate[src]<500 then return false end;rate[src]=n;return true end
-local function validAttempt(src,a)return a and a.who==A.cid(src) and citizen(src) and resolve(a.net)==a.ped and dist(point(src),ep(a.ped))<=C.reach+.4 end
-local function start(src,net)
+local function validAttempt(src,a)return a and a.who==A.cid(src) and citizen(src) and resolve(a.net,a.claim)==a.ped and dist(point(src),ep(a.ped))<=C.reach+.4 end
+local function start(src,net,model,population)
  check(citizen(src) and GetResourceState('frontier_outlaw')=='started' and GetResourceState('frontier_skills')=='started','Pickpocketing unavailable')
- check(not attempts[src],'Finish the current attempt');local ped=resolve(net);if not ped then Wait(150);ped=resolve(net)end;check(ped,'Choose a nearby networked civilian')
+ check(not attempts[src],'Finish the current attempt')
+ local claim={src=src,model=R.hash(model),population=R.ambientPopulation(population) and population or nil}
+ local ped,why=resolve(net,claim)
+ -- Network registration and the model/health sync nodes can arrive separately.
+ for i=1,4 do if ped then break end;Wait(150);ped,why=resolve(net,claim)end
+ if not ped then
+  print(('[frontier_sheriff] Pickpocket NPC rejected: net=%s clientModel=%s clientPopulation=%s reason=%s'):format(tostring(net),tostring(claim.model),tostring(claim.population),tostring(why)))
+  check(false,'Civilian unavailable: '..tostring(why))
+ end
  check(dist(point(src),ep(ped))<=C.reach,'Approach the civilian');check(not reserved[net] and not(spent[net] and spent[net].ped==ped),'This civilian has already been approached')
  local who=A.cid(src);local now=os.time();check((tonumber(V('SELECT next_at FROM fs_pickpocket_cooldowns WHERE actor=?',{who})) or 0)<=now,'Wait before another pickpocket attempt')
  local ok,skill=skills:GetSkill(src,'thievery');check(ok,'Thievery skill unavailable')
  U('INSERT INTO fs_pickpocket_cooldowns(actor,next_at) VALUES(?,?) ON DUPLICATE KEY UPDATE next_at=VALUES(next_at)',{who,now+C.pickCooldown})
- local a={id=A.uid(),who=who,ped=ped,net=net,start=GetGameTimer()+C.leadMs,targets={},hits={},used={},width=math.min(480,C.baseWidth+math.floor((tonumber(skill.level) or 0)*2.5))}
+ local a={id=A.uid(),who=who,ped=ped,net=net,claim=claim,start=GetGameTimer()+C.leadMs,targets={},hits={},used={},width=math.min(480,C.baseWidth+math.floor((tonumber(skill.level) or 0)*2.5))}
  for i=1,C.rounds do a.targets[i]=math.random(500,1250)end
  attempts[src]=a;reserved[net]=src;spent[net]={ped=ped,model=GetEntityModel(ped)}
  pcall(function()Entity(ped).state:set('frontierPocketSpent',true,true)end)
@@ -200,7 +218,7 @@ function M.tick(now)
 end
 function M.install(adapter)
  A=adapter
- RegisterNetEvent(E..'begin',function(net)local src=source;if rateOK(src)then A.run(src,function()start(src,net)end)end end)
+ RegisterNetEvent(E..'begin',function(net,model,population)local src=source;if rateOK(src)then A.run(src,function()start(src,net,model,population)end)end end)
  RegisterNetEvent(E..'hit',function(id,i)
   local a=attempts[source];if not a or a.id~=id or type(i)~='number' or i%1~=0 or i<1 or i>C.rounds or a.used[i]then return end
   a.used[i]=true;a.hits[i]=R.hit(GetGameTimer()-a.start,i,a.targets[i],a.width)
