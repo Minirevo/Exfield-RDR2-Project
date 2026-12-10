@@ -67,11 +67,21 @@ function R.clientPopulation(n,model,claim,models)
  return n==6 and type(claim)=='table' and R.ambientPopulation(claim.population) and R.hash(model)~=0 and R.hash(model)==R.hash(claim.model) and models[R.hash(model)]==true
 end
 
--- A close civilian who can see the theft is certain to report it. Farther witnesses may miss it.
-function R.witnessChance(distance)
+-- Looking at a player is ordinary ambient AI behavior, not proof of a crime.
+-- One candidate gets one notice roll per successful attempt; proximity is not certainty.
+function R.witnessChance(distance,clean)
  if type(distance)~='number' or distance~=distance or distance<0 or distance>C.witnessRange then return 0 end
- if distance<=C.witnessCertainRange then return 100 end
- return 70
+ if distance<=C.witnessCloseRange then return clean and C.cleanWitnessClose or C.witnessClose end
+ return clean and C.cleanWitnessFar or C.witnessFar
+end
+function R.precise(elapsed,round,target,width)
+ if not R.hit(elapsed,round,target,width)then return false end
+ return math.abs(elapsed-(round-1)*C.roundMs-target)<=width*C.cleanTimingFraction+C.latencyMs
+end
+function R.victimChance(success,clean,localOnly)
+ if not success then return 100 end
+ if clean then return C.cleanVictimNoticeChance end
+ return localOnly and C.localNoticeChance or C.victimNoticeChance
 end
 function R.hitCount(hits)
  local n=0;for i=1,C.rounds do if hits[i]then n=n+1 end end;return n

@@ -4,8 +4,8 @@ SheriffCrimeConfig={
  pickpocket={label='Pickpocketing',points=10},theft={label='Repeated theft',points=15},assault={label='Assault',points=20},horse_theft={label='Horse theft',points=25},wagon_theft={label='Wagon theft',points=30},
  store_robbery={label='Store robbery',points=40},major_robbery={label='Major robbery',points=60},escape={label='Escape from custody',points=40},bank_robbery={label='Bank robbery',points=75},murder={label='Murder',points=80},officer_attack={label='Killing a law officer',points=100}},
  -- Local ambient fallback: limited loot and persistent cooldown, not authoritative NPC evidence.
- localFallback=true,localCooldown=180,localTownRange=350,localTravel=7,localNoticeChance=35,
- minorExpiry=1800,pickCooldown=90,reach=2.2,witnessRange=12,witnessCertainRange=6,victimNoticeChance=35,roundMs=2200,rounds=2,baseWidth=280,leadMs=1400,latencyMs=180,
+ localFallback=true,localCooldown=180,localTownRange=350,localTravel=7,localNoticeChance=15,
+ minorExpiry=1800,pickCooldown=90,reach=2.2,witnessRange=12,witnessCloseRange=6,victimNoticeChance=15,cleanVictimNoticeChance=5,cleanWitnessClose=10,cleanWitnessFar=3,witnessClose=25,witnessFar=10,cleanTimingFraction=.55,roundMs=2200,rounds=2,baseWidth=280,leadMs=1400,latencyMs=180,
  loot={{item='outlaw_tobacco',weight=55},{item='outlaw_letters',weight=26},{item='outlaw_jewels',weight=16},{item='outlaw_bonds',weight=3}},
  -- Ambient civilian model names (RedMenu ped catalogue; exclude law, prisoners and corpses).
  -- https://github.com/TomGrobbe/RedMenu/blob/master/RedMenu/RedMenuClient/data/PedModels.cs
