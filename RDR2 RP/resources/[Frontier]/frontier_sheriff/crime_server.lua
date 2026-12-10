@@ -5,6 +5,7 @@ local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scal
 local core,inv,eco,skills=exports.frontier_core,exports.frontier_inventory,exports.frontier_economy,exports.frontier_skills
 local A,attempts,spent,reserved,rate,verified,observations=nil,{},{},{},{},{},{}
 local nextInbox,nextExpiry=0,0
+local localSpent={}
 local E='frontier_sheriff:crime:'
 local humanModels={};for _,name in ipairs(C.humanModels)do humanModels[R.hash(joaat(name))]=true end
 local function tx(rows)if not MySQL.transaction.await(rows)then error('Crime journal transaction failed',0)end end
@@ -13,14 +14,14 @@ local function check(x,msg)return A.check(x,msg)end
 local function send(src,msg)A.notify(src,msg)end
 local function profile(who)return who and S("SELECT * FROM fs_crime_profiles WHERE active_actor=? AND state='active'",{who})end
 local function byCase(id)return type(id)=='string' and S('SELECT * FROM fs_crime_profiles WHERE case_id=?',{id})end
-local function alive(p)return p and p~=0 and DoesEntityExist(p) and GetEntityType(p)==1 and GetEntityHealth(p)>0 end
-local function ep(p)if alive(p)then return GetEntityCoords(p)end end
+local function exists(p)return p and p~=0 and DoesEntityExist(p)end
+local function ep(p)if exists(p)then return GetEntityCoords(p)end end
 local function dist(p,q)return SheriffRules.distance(p,q)end
 local function point(src)return A.pos(src)end
 local function region(p)
  local best,d=nil,math.huge
  for id,s in pairs(SheriffConfig.stations)do local n=dist(p,s);if n<d then best,d=id,n end end
- return best
+ return best,d
 end
 local function playerPeds()local out={};for _,p in pairs(core:GetPlayers())do out[GetPlayerPed(p.source)]=true end;return out end
 local function native(fn,p)
@@ -28,7 +29,9 @@ local function native(fn,p)
  local ok,v=pcall(fn,p);if ok then return v end
 end
 local function ambient(p,players,claim)
- if not alive(p)then return false,'entity missing, not a ped, or dead' end
+ if not exists(p)then return false,'missing' end
+ local typ=native(GetEntityType,p)
+ if typ~=1 then return false,'not_ped type='..tostring(typ) end
  if players[p] or GetEntityRoutingBucket(p)~=0 then return false,'player or wrong routing bucket' end
  local pop=native(GetEntityPopulationType,p)
  local model=native(GetEntityModel,p)
@@ -37,9 +40,15 @@ local function ambient(p,players,claim)
  local owner=claim and native(NetworkGetEntityOwner,p)==claim.src
  local ok,result=R.civilian(model,pop,human,claim and claim.model,claim and claim.population,owner,humanModels)
  if not ok then return false,('%s (server model=%s, population=%s, owner=%s)'):format(result,tostring(model),tostring(pop),tostring(native(NetworkGetEntityOwner,p)))end
+ local hp,maxhp=native(GetEntityHealth,p),native(GetEntityMaxHealth,p)
+ if type(hp)~='number' or hp<=0 then
+  if type(maxhp)=='number' and maxhp>0 and hp==0 then return false,'dead' end
+  if not (owner and claim.alive==true) then return false,'health_unknown' end
+ end
  return true,result
 end
 local function resolve(net,claim)
+ if net==0 then return nil,'missing' end
  if type(net)~='number' or net%1~=0 or net<1 or net>65535 then return nil,'invalid network ID' end
  local p=NetworkGetEntityFromNetworkId(net)
  local ok,why=ambient(p,playerPeds(),claim)
@@ -151,29 +160,53 @@ local function witness(src,victim)
  end
  return best
 end
-local function clear(src)local a=attempts[src];if a then reserved[a.net]=nil;attempts[src]=nil end end
+local function clear(src)local a=attempts[src];if a then reserved[a.key]=nil;attempts[src]=nil end end
 local function rateOK(src)local n=GetGameTimer();if rate[src] and n-rate[src]<500 then return false end;rate[src]=n;return true end
-local function validAttempt(src,a)return a and a.who==A.cid(src) and citizen(src) and resolve(a.net,a.claim)==a.ped and dist(point(src),ep(a.ped))<=C.reach+.4 end
-local function start(src,net,model,population)
+local function validAttempt(src,a,evidence)
+ if not a or a.who~=A.cid(src) or not citizen(src) then return false end
+ if not a.localOnly then return resolve(a.net,a.claim)==a.ped and dist(point(src),ep(a.ped))<=C.reach+.4 end
+ local here=point(src)
+ if dist(here,a.origin)>C.localTravel then return false end
+ if not evidence then return true end
+ local p=R.xyz(evidence.p)
+ return evidence.alive==true and R.hash(evidence.model)==a.claim.model and p and dist(p,a.origin)<=C.localTravel and dist(here,p)<=C.reach+.4
+end
+local function start(src,net,model,population,position,clientAlive)
  check(citizen(src) and GetResourceState('frontier_outlaw')=='started' and GetResourceState('frontier_skills')=='started','Pickpocketing unavailable')
  check(not attempts[src],'Finish the current attempt')
- local claim={src=src,model=R.hash(model),population=R.ambientPopulation(population) and population or nil}
+ local claim={src=src,model=R.hash(model),population=R.ambientPopulation(population) and population or nil,alive=clientAlive==true}
+ local origin=R.xyz(position)
  local ped,why=resolve(net,claim)
- -- Network registration and the model/health sync nodes can arrive separately.
- for i=1,4 do if ped then break end;Wait(150);ped,why=resolve(net,claim)end
- if not ped then
-  print(('[frontier_sheriff] Pickpocket NPC rejected: net=%s clientModel=%s clientPopulation=%s reason=%s'):format(tostring(net),tostring(claim.model),tostring(claim.population),tostring(why)))
-  check(false,'Civilian unavailable: '..tostring(why))
+ if net~=0 then for i=1,6 do if ped then break end;Wait(150);ped,why=resolve(net,claim)end end
+ check(citizen(src),'Character no longer available')
+ local localOnly=not ped
+ local key=net
+ if localOnly then
+  local _,townDistance=region(point(src))
+  if not (R.localEligible(why,claim.model,claim.population,humanModels) and claim.alive and origin and townDistance<=C.localTownRange and dist(point(src),origin)<=C.reach+.4) then
+   print(('[frontier_sheriff] Pickpocket NPC rejected: net=%s clientModel=%s clientPopulation=%s reason=%s'):format(tostring(net),tostring(claim.model),tostring(claim.population),tostring(why)))
+   check(false,'Civilian unavailable: '..tostring(why))
+  end
+  key=R.localKey(claim.model,origin)
+  check(not reserved[key] and (not localSpent[key] or localSpent[key]<=os.time()),'This civilian has already been approached')
+ else
+  check(dist(point(src),ep(ped))<=C.reach+.4,'Approach the civilian')
+  check(not reserved[key] and not(spent[net] and spent[net].ped==ped),'This civilian has already been approached')
  end
- check(dist(point(src),ep(ped))<=C.reach,'Approach the civilian');check(not reserved[net] and not(spent[net] and spent[net].ped==ped),'This civilian has already been approached')
  local who=A.cid(src);local now=os.time();check((tonumber(V('SELECT next_at FROM fs_pickpocket_cooldowns WHERE actor=?',{who})) or 0)<=now,'Wait before another pickpocket attempt')
  local ok,skill=skills:GetSkill(src,'thievery');check(ok,'Thievery skill unavailable')
- U('INSERT INTO fs_pickpocket_cooldowns(actor,next_at) VALUES(?,?) ON DUPLICATE KEY UPDATE next_at=VALUES(next_at)',{who,now+C.pickCooldown})
- local a={id=A.uid(),who=who,ped=ped,net=net,claim=claim,start=GetGameTimer()+C.leadMs,targets={},hits={},used={},width=math.min(480,C.baseWidth+math.floor((tonumber(skill.level) or 0)*2.5))}
+ U('INSERT INTO fs_pickpocket_cooldowns(actor,next_at) VALUES(?,?) ON DUPLICATE KEY UPDATE next_at=VALUES(next_at)',{who,now+(localOnly and C.localCooldown or C.pickCooldown)})
+ local a={id=A.uid(),who=who,ped=ped,net=net,key=key,localOnly=localOnly,origin=origin,claim=claim,start=GetGameTimer()+C.leadMs,targets={},hits={},used={},width=math.min(480,C.baseWidth+math.floor((tonumber(skill.level) or 0)*2.5))}
  for i=1,C.rounds do a.targets[i]=math.random(500,1250)end
- attempts[src]=a;reserved[net]=src;spent[net]={ped=ped,model=GetEntityModel(ped)}
- pcall(function()Entity(ped).state:set('frontierPocketSpent',true,true)end)
- TriggerClientEvent(E..'start',src,{id=a.id,net=net,lead=C.leadMs,roundMs=C.roundMs,targets=a.targets,width=a.width})
+ attempts[src]=a;reserved[key]=src
+ if localOnly then
+  localSpent[key]=now+C.localCooldown
+  print(('[frontier_sheriff] Pickpocket local ambient fallback: model=%s reason=%s'):format(claim.model,tostring(why)))
+ else
+  spent[net]={ped=ped,model=GetEntityModel(ped)}
+  pcall(function()Entity(ped).state:set('frontierPocketSpent',true,true)end)
+ end
+ TriggerClientEvent(E..'start',src,{id=a.id,net=net,localOnly=localOnly,lead=C.leadMs,roundMs=C.roundMs,targets=a.targets,width=a.width})
 end
 local function react(ped,src)
  local net=NetworkGetNetworkIdFromEntity(ped);local owner=NetworkGetEntityOwner(ped)
@@ -182,14 +215,16 @@ end
 local function reportPick(a,p,model,kind)
  return record(a.id,a.who,'pickpocket',region(p),model,('Civilian report; appearance model %s; identity unconfirmed.'):format(tostring(model)),p,kind,nil)
 end
-local function finish(src,id)
+local function finish(src,id,evidence)
  local a=attempts[src];if not a or a.id~=id then return end
  if GetGameTimer()<a.start+C.rounds*C.roundMs-100 then return end
- local valid=validAttempt(src,a);clear(src);if not valid then return send(src,'Pickpocket interrupted.')end
+ local valid=validAttempt(src,a,a.localOnly and (type(evidence)=='table' and evidence or {}) or nil);clear(src);if not valid then return send(src,'Pickpocket interrupted.')end
  local success=true;for i=1,C.rounds do if not a.hits[i]then success=false end end
  local p=point(src);local model=GetEntityModel(GetPlayerPed(src))
- if not success or math.random(100)<=12 then reportPick(a,p,model,'victim');react(a.ped,src)
- else
+ if not success or math.random(100)<=(a.localOnly and C.localNoticeChance or 12) then
+  reportPick(a,p,model,'victim')
+  if a.localOnly then TriggerClientEvent(E..'localReact',src,a.id)else react(a.ped,src)end
+ elseif not a.localOnly then
   local seen=witness(src,a.ped)
   if seen then local owner=NetworkGetEntityOwner(seen);local net=NetworkGetNetworkIdFromEntity(seen)
    if owner and owner>0 and net and net>0 then
@@ -199,7 +234,7 @@ local function finish(src,id)
   end
  end
  if not success then return send(src,'Pickpocket failed. The civilian noticed you.')end
- local item=R.loot(math.random(100));local ok,why=inv:AddItem(src,item,1,nil,'pocket:'..a.id)
+ local item=a.localOnly and (math.random(100)<=80 and 'outlaw_tobacco' or 'outlaw_letters') or R.loot(math.random(100));local ok,why=inv:AddItem(src,item,1,nil,'pocket:'..a.id)
  if not ok then return send(src,'Could not take the item: '..tostring(why))end
  skills:GrantXP(a.who,'thievery',6,a.id);send(src,'Pickpocket successful. Stolen item added to your satchel.')
 end
@@ -211,6 +246,7 @@ function M.tick(now)
  end
  if now>=nextExpiry then nextExpiry=now+60
   for _,p in ipairs(Q("SELECT * FROM fs_crime_profiles WHERE state='active' AND expires>0 AND expires<=? LIMIT 40",{now}))do expire(p)end
+  for key,expiry in pairs(localSpent)do if expiry<=now then localSpent[key]=nil end end
   for net,v in pairs(spent)do if not DoesEntityExist(v.ped) or NetworkGetEntityFromNetworkId(net)~=v.ped or GetEntityModel(v.ped)~=v.model then spent[net]=nil end end
  end
  for src,a in pairs(attempts)do if GetGameTimer()>a.start+C.rounds*C.roundMs+2500 or not validAttempt(src,a)then clear(src);TriggerClientEvent(E..'cancel',src)end end
@@ -218,12 +254,12 @@ function M.tick(now)
 end
 function M.install(adapter)
  A=adapter
- RegisterNetEvent(E..'begin',function(net,model,population)local src=source;if rateOK(src)then A.run(src,function()start(src,net,model,population)end)end end)
+ RegisterNetEvent(E..'begin',function(net,model,population,position,clientAlive)local src=source;if rateOK(src)then A.run(src,function()start(src,net,model,population,position,clientAlive)end)end end)
  RegisterNetEvent(E..'hit',function(id,i)
   local a=attempts[source];if not a or a.id~=id or type(i)~='number' or i%1~=0 or i<1 or i>C.rounds or a.used[i]then return end
   a.used[i]=true;a.hits[i]=R.hit(GetGameTimer()-a.start,i,a.targets[i],a.width)
  end)
- RegisterNetEvent(E..'finish',function(id)local src=source;if rateOK(src)then A.run(src,function()finish(src,id)end)end end)
+ RegisterNetEvent(E..'finish',function(id,evidence)local src=source;if rateOK(src)then A.run(src,function()finish(src,id,evidence)end)end end)
  RegisterNetEvent(E..'cancel',function(id)local a=attempts[source];if a and a.id==id then clear(source)end end)
  RegisterNetEvent(E..'observed',function(id,visible)
   local src=source;local o=type(id)=='string' and observations[id]

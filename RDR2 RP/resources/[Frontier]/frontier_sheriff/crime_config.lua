@@ -3,11 +3,14 @@ SheriffCrimeConfig={
  offences={
  pickpocket={label='Pickpocketing',points=10},theft={label='Repeated theft',points=15},assault={label='Assault',points=20},horse_theft={label='Horse theft',points=25},wagon_theft={label='Wagon theft',points=30},
  store_robbery={label='Store robbery',points=40},major_robbery={label='Major robbery',points=60},escape={label='Escape from custody',points=40},bank_robbery={label='Bank robbery',points=75},murder={label='Murder',points=80},officer_attack={label='Killing a law officer',points=100}},
+ -- Local ambient fallback: limited loot and persistent cooldown, not authoritative NPC evidence.
+ localFallback=true,localCooldown=180,localTownRange=350,localTravel=7,localNoticeChance=25,
  minorExpiry=1800,pickCooldown=90,reach=2.2,witnessRange=12,roundMs=1800,rounds=2,baseWidth=230,leadMs=1000,latencyMs=180,
  loot={{item='outlaw_tobacco',weight=55},{item='outlaw_letters',weight=26},{item='outlaw_jewels',weight=16},{item='outlaw_bonds',weight=3}},
  -- Ambient civilian model names (RedMenu ped catalogue; exclude law, prisoners and corpses).
  -- https://github.com/TomGrobbe/RedMenu/blob/master/RedMenu/RedMenuClient/data/PedModels.cs
  humanModels={
+  's_m_m_valcowpoke_01','s_m_m_asbcowpoke_01','s_m_m_blwcowpoke_01','s_m_m_rhdcowpoke_01','s_m_m_sdcowpoke_01','s_m_m_strcowpoke_01','s_m_m_strlumberjack_01','s_m_m_racrailworker_01','s_m_m_stgsailor_01','s_m_m_trainstationworker_01','s_m_m_bwmworker_01','s_m_m_cghworker_01','s_m_m_cktworker_01','s_m_m_mapworker_01','s_m_o_cktworker_01','s_f_m_bwmworker_01','s_f_m_cghworker_01','s_f_m_mapworker_01',
   'a_f_m_armtownfolk_01','a_f_m_armtownfolk_02','a_f_m_asbtownfolk_01','a_f_m_bivfancytravellers_01','a_f_m_blwtownfolk_01',
   'a_f_m_blwtownfolk_02','a_f_m_blwupperclass_01','a_f_m_btchillbilly_01','a_f_m_btcobesewomen_01','a_f_m_bynfancytravellers_01',
   'a_f_m_familytravelers_cool_01','a_f_m_familytravelers_warm_01','a_f_m_gamhighsociety_01','a_f_m_grifancytravellers_01','a_f_m_guatownfolk_01',

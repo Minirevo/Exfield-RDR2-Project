@@ -43,3 +43,15 @@ function R.civilian(serverModel,serverPopulation,nativeHuman,clientModel,clientP
  end
  return false,'model or population not synchronized'
 end
+
+function R.xyz(p)
+ if type(p)~='table' then return nil end
+ for _,k in ipairs({'x','y','z'})do local n=p[k];if type(n)~='number' or n~=n or math.abs(n)>10000 then return nil end end
+ return {x=p.x,y=p.y,z=p.z}
+end
+function R.localEligible(reason,model,pop,models)
+ return C.localFallback and reason=='missing' and models[R.hash(model)]==true and R.ambientPopulation(pop)
+end
+function R.localKey(model,p)
+ return ('local:%s:%d:%d:%d'):format(R.hash(model),math.floor(p.x/3),math.floor(p.y/3),math.floor(p.z/3))
+end
