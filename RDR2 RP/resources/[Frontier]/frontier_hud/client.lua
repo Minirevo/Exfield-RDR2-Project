@@ -22,6 +22,21 @@ end
 
 local function playing() return LocalPlayer.state.IsInSession==true end
 local function active() return ready and enabled and playing() end
+-- Native player stamina/core and health/core only; radar and horse icons are untouched.
+local coreIcons={0,1,4,5}
+local coresHidden=false
+local function setNativeCores(hidden)
+ for _,id in ipairs(coreIcons)do
+  Citizen.InvokeNative(0xC116E6DF68DCE667,id,hidden and 2 or 0)
+ end
+ coresHidden=hidden
+end
+local function updateNativeCores()
+ if active() then
+  -- Refresh periodically because gameplay and other resources may restore native icons.
+  setNativeCores(true)
+ elseif coresHidden then setNativeCores(false) end
+end
 exports('IsReplacingHud',active)
 local function native(name,...)
  local fn=_G[name]
@@ -86,6 +101,12 @@ CreateThread(function()
   Wait(50)
  end
 end)
+CreateThread(function()
+ while true do
+  updateNativeCores()
+  Wait(250)
+ end
+end)
 RegisterNUICallback('ready',function(_,cb) ready=true;cb({ok=true}) end)
 -- Explicit opt-in local notifications; never intercept player chat.
 local function notify(title,message,kind)
@@ -129,5 +150,5 @@ CreateThread(function()
  end
 end)
 AddEventHandler('onClientResourceStop',function(r)
- if r==GetCurrentResourceName() then restore();TriggerEvent('vorp:showUi',true) end
+ if r==GetCurrentResourceName() then if coresHidden then setNativeCores(false) end;restore();TriggerEvent('vorp:showUi',true) end
 end)

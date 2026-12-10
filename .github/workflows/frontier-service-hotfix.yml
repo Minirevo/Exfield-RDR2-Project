@@ -27,6 +27,7 @@ jobs:
           (cd frontier_wheel && for t in tests/*.lua; do lua5.4 "$t"; done)
           (cd frontier_medical && for t in tests/*.lua; do lua5.4 "$t"; done)
           (cd frontier_jobs && for t in tests/*.lua; do lua5.4 "$t"; done)
+          (cd frontier_hud && for t in tests/*.lua; do lua5.4 "$t"; done)
       - name: Package incremental overlay
         run: |
           python3 - <<'PY'
