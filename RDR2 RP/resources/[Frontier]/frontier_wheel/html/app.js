@@ -40,34 +40,7 @@ function showDocs(data){
  document.querySelector('#docsWarning').textContent=data.warning||'';
  document.querySelector('#docsNotice').textContent='';
  recipient.replaceChildren();list.replaceChildren();
- if(data.mode==='journal'){const v=data.journal||{},money=x=>'
- const targets=Array.isArray(data.targets)?data.targets:[];
- const placeholder=new Option(targets.length?'Select nearby player':'No nearby players','');recipient.append(placeholder);
- for(const t of targets)recipient.append(new Option(t.name+' (#'+t.id+')',String(t.id)));
- for(const [i,row] of (data.documents||[]).entries()){
-  const card=document.createElement('article'),heading=document.createElement('h2'),body=document.createElement('p'),button=document.createElement('button');
-  heading.textContent=row.title;body.textContent='Holder: '+row.holder+' · '+row.status;
-  button.textContent='Present';button.disabled=true;
-  button.onclick=()=>{if(recipient.value)post('docsPresent',{index:i+1,target:Number(recipient.value)}).catch(()=>{});};
-  card.append(heading,body,button);list.append(card);
- }
- recipient.onchange=()=>{for(const b of list.querySelectorAll('button'))b.disabled=!recipient.value;};
-}
-document.querySelector('#docsClose').onclick=()=>post('docsClose').catch(()=>{});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!docs.hidden)post('docsClose').catch(()=>{});});
-window.addEventListener('message',({data:d})=>{
- if(!d||typeof d.type!=='string')return;
- if(d.type==='open'){slots=[];selected=0;page='main';loading=false;root.hidden=false;render();}
- if(d.type==='page'&&!root.hidden){page=d.page;slots=Array.isArray(d.slots)?d.slots:[];selected=d.selected||0;loading=!!d.loading;render();}
- if(d.type==='select'&&!root.hidden){selected=Number(d.slot)||0;render();}
- if(d.type==='close')root.hidden=true;
- if(d.type==='docs')showDocs(d.data);
- if(d.type==='docsClose')docs.hidden=true;
- if(d.type==='docsNotice')document.querySelector('#docsNotice').textContent=d.message;
-});
-async function ready(){try{const res=await post('ready');if(!res.ok)throw Error('ready');await res.json();}catch(e){setTimeout(ready,500);}}ready();
-+(Number(x||0)/100).toFixed(2);function card(title,body,page){const a=document.createElement('article'),h=document.createElement('h2'),p=document.createElement('p'),b=document.createElement('button');h.textContent=title;p.textContent=body;b.textContent='Open';b.onclick=()=>post('journalJump',{page});a.append(h,p,b);list.append(a)}const job=v.job;card('Employment',job?job.profession+' · '+job.employer+' · '+money(Math.floor(job.work_seconds*job.hourly/3600)+Number(job.bonus))+' earned':'No active shift','jobs');let route='No current delivery';try{const x=v.freight?JSON.parse(v.freight.payload):JSON.parse(v.delivery?.courier_route||'null');if(x)route=(x.origin?.name||'Pickup')+' → '+(x.destination?.name||x.stops?.[Number(v.delivery.courier_stop||1)-1]?.name||'Destination')+' · '+(v.freight?.state||v.delivery?.courier_phase||'')}catch(e){}card('Deliveries',route,'freight');card('Companies',(v.companies||[]).map(x=>x.name).join(' · ')||'None','business');card('Invoices',String(v.invoices||0)+' pending personal invoices','business');card('Properties',(v.plots||[]).map(x=>x.name).join(' · ')||'None','property');card('Legal status',v.wanted?'★'.repeat(Number(v.wanted.stars))+' · '+money(v.wanted.bounty)+' · '+v.wanted.department:'No wanted record','wanted');card('Medical bills','View treatment invoices','medical');card('Character record','Identification and licenses','profile');return}
-
+ if(data.mode==='journal'){const v=data.journal||{},money=x=>String.fromCharCode(36)+(Number(x||0)/100).toFixed(2);function card(title,body,page){const a=document.createElement('article'),h=document.createElement('h2'),p=document.createElement('p'),b=document.createElement('button');h.textContent=title;p.textContent=body;b.textContent='Open';b.onclick=()=>post('journalJump',{page});a.append(h,p,b);list.append(a)}const job=v.job;card('Employment',job?job.profession+' · '+job.employer+' · '+money(Math.floor(job.work_seconds*job.hourly/3600)+Number(job.bonus))+' earned':'No active shift','jobs');let route='No current delivery';try{const x=v.freight?JSON.parse(v.freight.payload):JSON.parse(v.delivery?.courier_route||'null');if(x)route=(x.origin?.name||'Pickup')+' → '+(x.destination?.name||x.stops?.[Number(v.delivery.courier_stop||1)-1]?.name||'Destination')+' · '+(v.freight?.state||v.delivery?.courier_phase||'')}catch(e){}card('Deliveries',route,'freight');card('Companies',(v.companies||[]).map(x=>x.name).join(' · ')||'None','business');card('Invoices',String(v.invoices||0)+' pending personal invoices','business');card('Properties',(v.plots||[]).map(x=>x.name).join(' · ')||'None','property');card('Legal status',v.wanted?'★'.repeat(Number(v.wanted.stars))+' · '+money(v.wanted.bounty)+' · '+v.wanted.department:'No wanted record','wanted');card('Medical bills','View treatment invoices','medical');card('Character record','Identification and licenses','profile');return}
  const targets=Array.isArray(data.targets)?data.targets:[];
  const placeholder=new Option(targets.length?'Select nearby player':'No nearby players','');recipient.append(placeholder);
  for(const t of targets)recipient.append(new Option(t.name+' (#'+t.id+')',String(t.id)));
