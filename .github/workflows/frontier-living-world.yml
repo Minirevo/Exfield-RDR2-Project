@@ -62,6 +62,7 @@ jobs:
           test "$(sudo mariadb -N -B living_world_ci -e 'SELECT CONCAT(work_seconds,":",bonus,":",units,":",FLOOR(work_seconds*hourly/3600)+bonus) FROM frontier_employment_shifts')" = '600:450:2:750'
           test "$(sudo mariadb -N -B living_world_ci -e 'SELECT COUNT(*) FROM fl_employment_credits')" = '2'
       - name: Package cumulative overlay
+        if: always()
         shell: bash
         run: |
           python3 - <<'PY'
@@ -79,6 +80,7 @@ jobs:
           (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(root).as_posix()+'\n' for p in sorted(root.rglob('*')) if p.is_file()))
           PY
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Frontier_Living_World_Update
           path: release/

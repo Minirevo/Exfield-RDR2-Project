@@ -58,6 +58,8 @@ reset();point={x=0,y=0,z=0};rejected(function()L.store(1,w)end,'Wagon outside ya
 reset();point=nil;rejected(function()L.store(1,w)end,'Approach stationary wagon at yard')
 reset();w.stolen=1;rejected(function()L.store(1,w)end,'Resolve stolen wagon report first')
 reset();L.wreck=function()error('Unexpected destruction of live wagon')end
-L.worldTick();assert(L.entities[id] and #deletes==0 and #writes==1 and L.entities[id].healthWarning)
-reset();currentHealth=nil;L.worldTick();assert(L.entities[id] and #deletes==0 and #writes==1)
+L.worldTick();assert(L.entities[id] and #deletes==0 and #writes==0 and L.entities[id].healthWarning)
+L.entities[id].lastSave=-200;point={x=yard.spawn.x+2,y=yard.spawn.y,z=yard.spawn.z};L.worldTick();assert(#writes==1)
+reset();currentHealth=nil;L.worldTick();assert(L.entities[id] and #deletes==0 and #writes==0)
+L.entities[id].lastSave=-200;point={x=yard.spawn.x+2,y=yard.spawn.y,z=yard.spawn.z};L.worldTick();assert(#writes==1)
 print('Wagon storage and zero-health persistence regressions passed')
