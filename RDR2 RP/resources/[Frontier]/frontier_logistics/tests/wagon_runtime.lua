@@ -2,7 +2,7 @@
 local C=LogisticsConfig
 local yard=C.Depots[1]
 assert(yard.spawn and yard.spawn.x==-351.02 and yard.spawn.heading==292.16)
-assert(C.LoadDistance==20)
+assert(C.LoadDistance==35 and C.EmploymentReach==18)
 local id=string.rep('a',32)
 local point=yard.spawn
 local w={id=id,state='world',stolen=0,quality=50,x=point.x,y=point.y,z=point.z}

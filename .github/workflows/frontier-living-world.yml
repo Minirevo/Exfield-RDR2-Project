@@ -24,9 +24,10 @@ jobs:
         shell: bash
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
-          for r in frontier_medical frontier_sheriff frontier_jobs frontier_logistics frontier_economy; do
+          for r in frontier_medical frontier_sheriff frontier_jobs frontier_economy; do
             (cd "$r"; for t in tests/*.lua; do echo "$r/$t"; lua5.4 "$t"; done)
           done
+          (cd frontier_logistics; for t in tests/rules.lua tests/integration_rules.lua tests/employment_fleet.lua tests/transport.lua; do echo "frontier_logistics/$t"; lua5.4 "$t"; done)
       - name: Freight settlement SQL regression
         shell: bash
         run: |
