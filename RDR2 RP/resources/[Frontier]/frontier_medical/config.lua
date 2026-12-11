@@ -19,6 +19,7 @@ FrontierMedicalConfig={
  -- Professional medicine: gameplay tuning, not real clinical values.
  medicAce='frontier.medical.medic',adminAce='frontier.medical.admin',
  dispatch={automatic=true,reminderMs=60000,markerMove=10},
+ rescue={enabled=true,noMedicMs=25000,unansweredMs=90000,retryMs=30000,maxActive=4,spawnMin=32,spawnMax=55,spawnTimeout=25000,travelTimeout=90000,treatMs=12000,reach=2.8,departMs=20000,departDistance=35,fee=800,model='U_M_M_VALDOCTOR_01'},
  operationSeconds=55,stageLeadMs=550,stagePingCapMs=150,shockDown=750,shockWake=450,
  equipment={stethoscope='Stethoscope',thermometer='Thermometer',surgical_kit='Surgical instrument kit'},
  procedures={

@@ -1,0 +1,36 @@
+name: Frontier NPC Rescue
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4
+      - name: Validate medical and rescue
+        working-directory: RDR2 RP/resources/[Frontier]/frontier_medical
+        run: |
+          set -e
+          find . -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          node --check html/app.js
+          node --check html/hospital.js
+          for test in tests/*.lua; do lua5.4 "$test"; done
+      - name: Package rescue overlay
+        run: |
+          python3 - <<'PY'
+          import pathlib,shutil,hashlib,subprocess
+          src=pathlib.Path('RDR2 RP/resources/[Frontier]/frontier_medical')
+          root=pathlib.Path('rescue-overlay')
+          for name in ['config.lua','fxmanifest.lua','server.lua','hospital.lua','rescue_rules.lua','rescue_server.lua','rescue_client.lua','NPC_RESCUE.md']:
+              target=root/'resources'/'[Frontier]'/'frontier_medical'/name
+              target.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copy2(src/name,target)
+          shutil.copy2(src/'NPC_RESCUE.md',root/'README_FIRST.md')
+          (root/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD']).decode())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Frontier_NPC_Rescue_V1
+          path: rescue-overlay/

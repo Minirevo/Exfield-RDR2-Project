@@ -59,6 +59,29 @@ function H.capture(src,v,key,item,region,life)
  VALUES(?,?,?,?,?,?,?,?,?,?,?,?)]],{key,v.patient,patientName,v.actor,doctorName,life,station,region,item,fee.label,fee.price,os.time()})
  if n==nil then A.notify(src,'Treatment will continue, but the billing record could not be saved.') end
 end
+-- Use the existing invoice procedure and charge key, with a unique virtual
+-- responder identity per rescue so retries cannot group two rescue episodes.
+function H.rescueInvoice(job)
+ if not ready then return false end
+ local key='npc-rescue:'..job.id
+ local doctor='npc_rescue:'..job.id
+ local row=query('single','SELECT invoice_id FROM frontier_medical_charges WHERE request_key=?',{key})
+ if row and row.invoice_id then return true end
+ local patientName=job.patientName or (A.cid(job.src)==job.patient and name(job.src) or job.patient)
+ local now=os.time()
+ local n=query('update',[[INSERT IGNORE INTO frontier_medical_charges
+ (request_key,patient,patient_name,doctor,doctor_name,life,hospital,region,treatment,label,price_minor,created_at,eligible)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,TRUE)]],{key,job.patient,patientName,doctor,'NPC Emergency Medic',job.life,'field','unknown','npc_rescue','Emergency field rescue',FrontierMedicalConfig.rescue.fee,now})
+ if n==nil then return false end
+ local result=query('query','CALL frontier_medical_issue_invoice_v1(?,?,?,?,?,?)',{job.patient,doctor,job.life,'pending',now,now+C.invoiceDueSeconds})
+ local issued=result and result[1] and result[1][1]
+ if issued and issued.code=='ok' then
+  notice(job.patient,('Emergency rescue invoice MED-%s for %s received. Open /medicalbills.'):format(issued.invoice_id,money(issued.amount_minor)))
+  return true
+ end
+ local saved=query('single','SELECT invoice_id FROM frontier_medical_charges WHERE request_key=?',{key})
+ return saved and saved.invoice_id~=nil or false
+end
 function H.debt(id)
  local row=query('single',[[SELECT COUNT(*) AS count,COALESCE(SUM(amount_minor),0) AS total,
  COALESCE(SUM(CASE WHEN due_at<=? THEN 1 ELSE 0 END),0) AS overdue
@@ -386,6 +409,12 @@ function H.init(context)
      for _,o in ipairs(scan("SELECT * FROM frontier_medical_supply_orders WHERE status='pending' ORDER BY created_at LIMIT 30") or {}) do
       -- Do not race the interactive request; retry durable debits only when its character has no request in progress.
       local src=online(o.doctor);if not src or not locks[src] then debitOrder(o) end
+     end
+     -- Recover rescue charges saved before a restart or invoice procedure failure.
+     for _,row in ipairs(scan("SELECT patient,doctor,life FROM frontier_medical_charges WHERE treatment='npc_rescue' AND eligible=TRUE AND invoice_id IS NULL ORDER BY created_at LIMIT 8") or {})do
+      local result=query('query','CALL frontier_medical_issue_invoice_v1(?,?,?,?,?,?)',{row.patient,row.doctor,tonumber(row.life),'pending',now,now+C.invoiceDueSeconds})
+      local issued=result and result[1] and result[1][1]
+      if issued and issued.code=='ok' then notice(row.patient,('Emergency rescue invoice MED-%s for %s received. Open /medicalbills.'):format(issued.invoice_id,money(issued.amount_minor)))end
      end
      for _,row in ipairs(scan("SELECT * FROM frontier_medical_invoices WHERE status='paying' ORDER BY id LIMIT 30") or {}) do
       local src=online(row.patient);if not src or not locks[src] then payInvoice(row) end

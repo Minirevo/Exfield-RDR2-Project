@@ -9,6 +9,7 @@ local reportCounter=0
 local D=FrontierMedicalDispatch
 local board=D.new()
 local H=FrontierHospital
+local N=FrontierMedicalRescue
 local dispatchPublish,dispatchClear,dispatchTick
 local testMedics,operations,patientLocks,testAt={},{},{},{}
 local downSince={}
@@ -688,6 +689,7 @@ local function announce(call,except)
 end
 local function closeCall(call,reason)
  if not D.close(board,call) then return end
+ N.close(call.source,call)
  if call.responder and cid(call.responder)==call.responderId then
   clearMarker(call.responder,call);notify(call.responder,('Emergency #%d closed: %s.'):format(call.number,reason))
  end
@@ -763,7 +765,7 @@ RegisterCommand('giveup',function(src)
  if remaining>0 then return notify(src,('You may give up in %d seconds.'):format(remaining)) end
  if patientLocks[v.id] then return notify(src,'A medic is treating you.') end
  for actor,work in pairs(working)do if work.view and work.view.patient==v.id then return notify(src,'A medic is treating you.') end end
- local call=board.calls[src];if call and call.responder then return notify(src,'A medic is responding to your emergency.') end
+ local call=board.calls[src];if call and call.responder or N.treating(src) then return notify(src,'A medic is responding to your emergency.') end
  if GetResourceState('frontier_sheriff')=='started' and exports.frontier_sheriff:IsRestrained(src) then return notify(src,'You cannot give up while in custody.') end
  local s,rev=read(v.id);if not s or s.life~=d.life or not s.down or s.dead then return end
  s.dead=true;s.down=true;s.nativeSeen=false
@@ -900,6 +902,7 @@ local function acceptCall(src,id)
  if not v or not D.same(call,v.id,v.state.life,GetPlayerRoutingBucket(call.source)) then return notify(src,'Emergency no longer available.') end
  local ok,why=D.claim(board,call,src,cid(src),GetPlayerRoutingBucket(src))
  if not ok then return notify(src,why=='busy' and 'Release your current call first.' or 'Emergency already assigned or unavailable.') end
+ N.cancel(call.source,'Player medic accepted the call')
  local pos=position(call.source);if pos then call.pos=pos end
  marker(src,call);notify(src,('Emergency #%d accepted. Patient marked on your map. Use /medical %d when nearby.'):format(call.number,call.source))
  TriggerClientEvent(E..'dispatchPatient',call.source,true,'A medic has accepted your emergency call.')
@@ -916,6 +919,7 @@ local function releaseAssignedCall(src)
 end
 RegisterCommand('medicrelease',releaseAssignedCall,false)
 local function clear(src)
+ N.cancel(src,'Patient disconnected')
  gearRecovered[src]=nil;gearRetry[src]=nil
  dispatchClear(src);H.clear(src)
  local o=operations[src]
@@ -932,6 +936,25 @@ AddEventHandler('frontier:playerUnloaded',function(p) clear(p.source) end)
 H.init({db=db,cid=cid,medic=medic,testing=testing,ace=ace,capable=capable,nearby=nearby,validView=validView,notify=notify,
  duty=function(src) return board.duty[src]~=nil and board.duty[src]==cid(src) and medic(src) end,setDuty=setDuty,
  snapshot=snapshot,legacy=legacy,position=position,views=views,working=working,board=board,responderReady=responderReady,acceptCall=acceptCall,releaseCall=releaseAssignedCall,manageMedics=manageMedics,setMembership=setMembership})
+N.init({
+ board=board,cid=cid,position=position,down=downPatient,ready=function()return ready and not legacy()end,
+ responderReady=responderReady,notify=notify,
+ busy=function(id)
+  if patientLocks[id] then return true end
+  for _,w in pairs(working)do if w.view and w.view.patient==id then return true end end
+  return false
+ end,
+ uid=function()local id=FrontierState and FrontierState.uuid() or db('scalar','SELECT UUID()');return id and id:gsub('-','')end,
+ treat=function(job)
+  local v=downPatient(job.src)
+  if not v or v.id~=job.patient or v.state.life~=job.life or board.calls[job.src]~=job.call or job.call.responder then return false end
+  local s,rev=read(v.id);if not s or s.life~=job.life or not s.down or s.dead then return false end
+  if not FrontierMedicalRescueRules.stabilize(s,os.time()) or not write(v.id,s,rev)then return false end
+  publish(job.src,v.id,s,rev+1)
+  return true
+ end,
+ bill=function(job)return H.rescueInvoice(job)end
+})
 MySQL.ready(function()
  while not ready do
   ready=H.schema()
