@@ -119,7 +119,8 @@ end
 
 function R.herbOptions(node)
  local preferred=node.item or 'gather_herbs'
- local regional=node.x<-2500 and node.y<-1200 and 'gather_cactus' or node.y>1200 and 'gather_roots' or node.x>1700 and node.y<0 and 'gather_aromatics' or 'gather_berries'
+ local x,y=tonumber(node.x) or 0,tonumber(node.y) or 0
+ local regional=x<-2500 and y<-1200 and 'gather_cactus' or y>1200 and 'gather_roots' or x>1700 and y<0 and 'gather_aromatics' or 'gather_berries'
  return {preferred,'gather_herbs',regional,'gather_roots'}
 end
 function R.herbReward(node,skill,roll)
