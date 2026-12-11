@@ -1,0 +1,50 @@
+name: Frontier Usability bundle
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -qq -o Dir::Etc::sourceparts=- -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources && sudo apt-get install -y lua5.4
+      - name: Syntax
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]'
+          find frontier_admin frontier_bank frontier_business frontier_economy frontier_horses frontier_inventory frontier_jobs frontier_lib frontier_logistics frontier_market frontier_medical frontier_outlaw frontier_sheriff frontier_shops frontier_trade -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          for f in frontier_admin/html/app.js frontier_trade/html/app.js frontier_business/html/app.js frontier_logistics/html/app.js frontier_medical/html/app.js frontier_medical/html/hospital.js frontier_sheriff/html/app.js; do node --check "$f"; done
+      - name: Regression tests
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]'
+          (cd frontier_medical; for f in tests/*.lua; do lua5.4 "$f"; done)
+          (cd frontier_sheriff; for f in tests/*.lua; do lua5.4 "$f"; done)
+          (cd frontier_logistics; for f in tests/*.lua; do lua5.4 "$f"; done)
+          (cd frontier_market; for f in tests/*.lua; do lua5.4 "$f"; done)
+          (cd frontier_admin; lua5.4 tests/testing.lua)
+          (cd frontier_shops; lua5.4 tests/rules.lua)
+      - name: Package cumulative overlay
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib,subprocess,shutil,hashlib
+          root=pathlib.Path('release-usability')
+          names=subprocess.check_output(['git','diff','--name-only','--diff-filter=AM','0757c04ff3701674ffb2db493f5c7bfdba646cf5','HEAD','--','RDR2 RP/resources/'],text=True).splitlines()
+          for n in names:
+              if '/tests/' in n: continue
+              p=pathlib.Path(n)
+              dest=root / p.relative_to('RDR2 RP')
+              dest.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copy2(p,dest)
+          (root/'README_FIRST.md').write_text('Frontier usability update for Commerce and Professions baseline 0757c04. Stop server, back up files and database, extract overlay into server root and restart. No SQL migration. Existing admin ACEs required; F9 can be disabled with set frontier_admin_f9 0. Price history is session-local. Test yard coordinates, NPC feet, clinic payments, admin operations and live medical hits in RedM before public use.\n')
+          (root/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD'],text=True))
+          (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(root).as_posix()+'\n' for p in sorted(root.rglob('*')) if p.is_file()))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Frontier_Usability_Update
+          path: release-usability/
+          if-no-files-found: error

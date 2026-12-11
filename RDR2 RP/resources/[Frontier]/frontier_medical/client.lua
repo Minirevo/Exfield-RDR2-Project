@@ -321,9 +321,7 @@ local function spawnClerk(id,st)
    if not loaded or not playing() or not DoesEntityExist(ped) then
     if DoesEntityExist(ped) then DeleteEntity(ped)end
    else
-    pcall(PlaceEntityOnGroundProperly,ped,true)
-    local q=GetEntityCoords(ped)
-    if math.abs(q.z-z)>1.5 then pcall(SetEntityCoordsNoOffset,ped,st.x+0.0,st.y+0.0,z+0.0,false,false,false)end
+    exports.frontier_lib:GroundStaticPed(ped,st.x,st.y,z)
     pcall(TaskStandStill,ped,-1);FreezeEntityPosition(ped,true);SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true)
     peds[id]=ped
    end

@@ -11,11 +11,11 @@ OutlawConfig={
  towns={
  valentine={name='Valentine',x=-324.628,y=803.9818,z=116.88,contact={x=-335.77,y=762.88,z=116.54},reserve=1200,region='New Hanover'},
  rhodes={name='Rhodes',x=1330.227,y=-1293.41,z=76.021,contact={x=1323.04,y=-1321.56,z=77.889},reserve=1000,region='Lemoyne'},
- strawberry={name='Strawberry',x=-1789.66,y=-387.918,z=159.32,contact={x=-1789.66,y=-387.918,z=159.32},reserve=800,region='West Elizabeth'},
+ strawberry={name='Strawberry',x=-1789.66,y=-387.918,z=159.32,contact={x=-1818.5,y=-411.5,z=158.0},reserve=800,region='West Elizabeth'},
  blackwater={name='Blackwater',x=-784.7386,y=-1321.73,z=42.884,contact={x=-752.75,y=-1288.88,z=43.39},reserve=1500,region='West Elizabeth'},
  saintdenis={name='Saint Denis',x=2824.863,y=-1319.74,z=45.755,contact={x=2821.29,y=-1327.54,z=46.56},reserve=1800,region='Lemoyne'},
  vanhorn={name='Van Horn',x=3025.42,y=561.791,z=43.722,contact={x=3025.42,y=561.791,z=43.722},reserve=850,region='New Hanover'},
- armadillo={name='Armadillo',x=-3687.34,y=-2623.53,z=-13.43,contact={x=-3624.7,y=-2601.96,z=-13.34},reserve=650,region='New Austin'},
+ armadillo={name='Armadillo',x=-3687.34,y=-2623.53,z=-13.43,contact={x=-3671.0,y=-2641.0,z=-13.4},reserve=650,region='New Austin'},
  tumbleweed={name='Tumbleweed',x=-5485.7,y=-2938.08,z=-0.299,contact={x=-5506.42,y=-2964.27,z=-0.64},reserve=750,region='New Austin'}
  },
  gangs={

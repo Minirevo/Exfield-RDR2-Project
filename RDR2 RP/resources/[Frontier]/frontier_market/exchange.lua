@@ -199,7 +199,7 @@ end
 function MarketExchange.step(cycle)
  if busy then return end
  local now=os.time();local changed=cycle and cycle~=lastCycle
- local refresh=now<openUntil and now>=nextRead
+ local refresh=(now<openUntil and now>=nextRead) or now>=nextHistory
  if not changed and now<nextRecover and not refresh then return end
  local ok,e=pcall(function()
   if now>=nextRecover then

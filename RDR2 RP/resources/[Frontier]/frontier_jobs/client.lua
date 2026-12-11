@@ -318,9 +318,7 @@ local function spawnEmployer(id,p)
     end
     setup('mission',SetEntityAsMissionEntity,ped,true,true)
     setup('outfit',Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
-    setup('ground',PlaceEntityOnGroundProperly,ped,true)
-    local snapped=GetEntityCoords(ped)
-    if math.abs(snapped.z-z)>1.5 then setup('restore authored position',SetEntityCoordsNoOffset,ped,p.x+0.0,p.y+0.0,z,false,false,false) end
+    exports.frontier_lib:GroundStaticPed(ped,p.x,p.y,z)
     setup('damage',SetEntityCanBeDamaged,ped,false)
     setup('invincible',SetEntityInvincible,ped,true)
     setup('blocking',SetBlockingOfNonTemporaryEvents,ped,true)

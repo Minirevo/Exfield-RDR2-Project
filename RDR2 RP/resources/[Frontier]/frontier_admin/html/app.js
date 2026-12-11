@@ -142,14 +142,14 @@ function markets(){
  if(!m){const tr=el('tr'),td=el('td','empty','Registry unavailable.');td.colSpan=8;tr.append(td);mt.append(tr)}
 }
 
-const pages={testing:['Testing tools','Self-only character, teleport, money and inventory controls.'],overview:['Economic overview','Real money, stock and supply at a glance.'],shops:['Shops & prices','Physical inventory, current prices and procurement.'],supply:['Supply & employment','Manufacturing, delivery progress and player work.'],money:['Money & funding','Ledger movements and protected wallet balances.'],business:['NPC businesses','Registry, balances and lifetime cash flows.'],regions:['Regional projections','Indicative regional simulation, not physical stock or actual shop prices.']};
+const pages={testing:['Player management','Select a loaded character and manage their state.'],overview:['Economic overview','Real money, stock and supply at a glance.'],shops:['Shops & prices','Physical inventory, current prices and procurement.'],supply:['Supply & employment','Manufacturing, delivery progress and player work.'],money:['Money & funding','Ledger movements and protected wallet balances.'],business:['NPC businesses','Registry, balances and lifetime cash flows.'],regions:['Regional projections','Indicative regional simulation, not physical stock or actual shop prices.']};
 let page='testing',trendProduct='';
 const list=v=>Array.isArray(v)?v:[];
 const finite=v=>v!==null&&v!==undefined&&Number.isFinite(Number(v));
 const delta=n=>Number(n)===0?'No change':(n>0?'+':'−')+money(Math.abs(n));
 function showPage(next){
  if(!pages[next])return;
- page=next;
+ page=next;document.querySelector('.clock-panel').hidden=page==='testing';
  for(const n of document.querySelectorAll('[data-view]'))n.hidden=n.dataset.view!==page;
  for(const b of document.querySelectorAll('[data-page]')){const active=b.dataset.page===page;b.classList.toggle('active',active);b.setAttribute('aria-current',active?'page':'false')}
  $('pageTitle').textContent=pages[page][0];$('pageDescription').textContent=pages[page][1];
@@ -305,3 +305,5 @@ $('custodyRelease').onclick=()=>testAction('law',{mode:'release'});
 $('medGrant').onclick=()=>testAction('medical',{mode:'membership',kind:'on'});$('medRevoke').onclick=()=>testAction('medical',{mode:'membership',kind:'off'});
 $('lawGrant').onclick=()=>testAction('law',{mode:'appoint',department:$('adminDept').value,rank:Number($('adminRank').value)});
 $('lawRevoke').onclick=()=>testAction('law',{mode:'revoke'});
+
+showPage('testing');

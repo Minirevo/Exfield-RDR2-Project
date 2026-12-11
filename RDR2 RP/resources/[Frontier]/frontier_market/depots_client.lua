@@ -29,7 +29,7 @@ local function spawn(d)
   local p=CreatePed(h,d.x+0.0,d.y+0.0,d.z+0.0,0.0,false,false,false,false)
   if p and p~=0 then
    peds[d.id]=p;pcall(SetEntityAsMissionEntity,p,true,true);pcall(Citizen.InvokeNative,0x283978A15512B2FE,p,true)
-   pcall(PlaceEntityOnGroundProperly,p,true);pcall(SetEntityCanBeDamaged,p,false);pcall(SetEntityInvincible,p,true);pcall(SetBlockingOfNonTemporaryEvents,p,true);pcall(FreezeEntityPosition,p,true)
+   exports.frontier_lib:GroundStaticPed(p,d.x,d.y,d.z);pcall(SetEntityCanBeDamaged,p,false);pcall(SetEntityInvincible,p,true);pcall(SetBlockingOfNonTemporaryEvents,p,true);pcall(FreezeEntityPosition,p,true)
   end
  end
  SetModelAsNoLongerNeeded(h)
