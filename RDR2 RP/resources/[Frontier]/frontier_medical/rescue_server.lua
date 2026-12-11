@@ -43,9 +43,11 @@ local function sendTask(j,phase,force)
 end
 local function begin(call)
  local id=A.uid()
- if not id or jobs[call.source] or A.board.calls[call.source]~=call or call.responder or not A.down(call.source) then return end
+ if not id then call.npcRetry=GetGameTimer()+C.retryMs;return end
+ if jobs[call.source] or A.board.calls[call.source]~=call or call.responder or not A.down(call.source) then return end
  local p=A.position(call.source);if not p then return end
  local j={id=id,src=call.source,patient=call.patient,life=call.life,bucket=call.bucket,call=call,origin=p,phase='spawn',deadline=GetGameTimer()+C.spawnTimeout}
+ j.old={};if type(GetAllPeds)=='function' then for _,ped in ipairs(GetAllPeds())do j.old[ped]=true end end
  jobs[j.src]=j
  tell(j,'An emergency medic is on the way.')
  TriggerClientEvent(E..'spawn',j.src,{id=j.id,point=p,model=C.model,min=C.spawnMin,max=C.spawnMax})
@@ -54,11 +56,12 @@ local function register(src,id,net)
  local j=jobs[src]
  if not j or j.id~=id or j.phase~='spawn' or GetGameTimer()>j.deadline or not valid(j) or type(net)~='number' or net%1~=0 or net<1 or net>65535 then return end
  local p=NetworkGetEntityFromNetworkId(net)
- if not exists(p) or p==GetPlayerPed(src) or native(GetEntityType,p)~=1 or native(NetworkGetEntityOwner,p)~=src or native(GetEntityRoutingBucket,p)~=j.bucket or native(GetEntityModel,p)==nil then return end
+ if not exists(p) or j.old[p] or p==GetPlayerPed(src) or native(GetEntityType,p)~=1 or native(NetworkGetEntityOwner,p)~=src or native(GetEntityRoutingBucket,p)~=j.bucket or native(GetEntityModel,p)==nil then return end
  if (GetEntityModel(p)&0xffffffff)~=(joaat(C.model)&0xffffffff) or not R.spawnDistance(R.distance(coords(p),j.origin))then return end
  for _,pl in pairs(exports.frontier_core:GetPlayers())do if GetPlayerPed(pl.source)==p then return end end
  for _,other in pairs(jobs)do if other~=j and other.ped==p then return end end
- j.ped=p;j.net=net;j.phase='travel';j.deadline=GetGameTimer()+C.travelTimeout;j.depart=coords(p)
+ j.ped=p;j.net=net;j.old=nil;j.phase='travel';j.deadline=GetGameTimer()+C.travelTimeout;j.hardDeadline=j.deadline+C.treatMs+6000;j.depart=coords(p)
+ if type(SetEntityOrphanMode)=='function' then pcall(SetEntityOrphanMode,p,2)end
  pcall(function()Entity(p).state:set('frontierRescue',j.id,true)end)
  TriggerClientEvent(E..'accepted',src,id,net)
  sendTask(j,'travel',true)
@@ -69,9 +72,13 @@ local function step(j,now)
   return
  end
  if not valid(j) then return remove(j,nil,false)end
- if now>=j.deadline then return remove(j,'The NPC medic could not reach you.',true)end
+ if now>=j.deadline or (j.hardDeadline and now>=j.hardDeadline) then return remove(j,'The NPC medic could not reach you.',true)end
  if j.phase=='spawn' then return end
  if not exists(j.ped) or NetworkGetEntityFromNetworkId(j.net)~=j.ped then return remove(j,'The NPC medic was lost.',true)end
+ local owner=native(NetworkGetEntityOwner,j.ped)
+ if not j.aliveAt or j.aliveOwner~=owner or now-j.aliveAt>6500 then
+  sendTask(j,j.phase);return
+ end
  local patient=A.position(j.src);local d=R.distance(coords(j.ped),patient)
  if j.phase=='travel' then
   if d<=C.reach and not A.busy(j.patient) then
@@ -80,7 +87,7 @@ local function step(j,now)
    sendTask(j,'treat',true)
   else sendTask(j,'travel')end
  elseif j.phase=='treat' then
-  if d>C.reach+1 or A.busy(j.patient)then j.phase='travel';j.deadline=now+C.travelTimeout;sendTask(j,'travel',true);return end
+  if d>C.reach+1 or A.busy(j.patient)then j.phase='travel';j.deadline=math.min(now+C.travelTimeout,j.hardDeadline);sendTask(j,'travel',true);return end
   sendTask(j,'treat')
   if now>=j.treatUntil then
    -- Mark departing before publication closes the dispatch call.
@@ -95,6 +102,13 @@ end
 function N.init(adapter)
  A=adapter
  RegisterNetEvent(E..'register',function(id,net)register(source,id,net)end)
+ RegisterNetEvent(E..'presence',function(id,net,alive)
+  local src=source;if type(id)~='string' or type(alive)~='boolean' then return end
+  for _,j in pairs(jobs)do if j.id==id and j.net==net and exists(j.ped) and native(NetworkGetEntityOwner,j.ped)==src then
+   if not alive then remove(j,'The NPC medic is incapacitated.',true)else j.aliveAt=GetGameTimer();j.aliveOwner=src end
+   return
+  end end
+ end)
  RegisterNetEvent(E..'failed',function(id)local j=jobs[source];if j and j.id==id and j.phase=='spawn'then remove(j,'The NPC medic could not be spawned.',true)end end)
  CreateThread(function()
   while true do

@@ -13,7 +13,8 @@ local function ground(q)
  native(RequestCollisionAtCoord,q.x,q.y,q.z)
  local deadline=GetGameTimer()+900
  repeat
-  local ok,z=native(GetGroundZFor_3dCoord,q.x,q.y,q.z+25.0,false)
+  local ok,z=native(GetGroundZFor_3dCoord,q.x+0.0,q.y+0.0,q.z+35.0,false)
+  if not truth(ok) then ok,z=native(function()return Citizen.InvokeNative(0x24FA4267BB8D2431,q.x+0.0,q.y+0.0,q.z+35.0,Citizen.PointerValueFloat(),false,Citizen.ReturnResultAnyway())end)end
   if truth(ok) and type(z)=='number' and math.abs(z-q.z)<15 then return z end
   Wait(100)
  until GetGameTimer()>=deadline
@@ -40,10 +41,17 @@ RegisterNetEvent(E..'spawn',function(d)
    while not HasModelLoaded(hash) and GetGameTimer()<deadline and pending[d.id]==a do Wait(50)end
    assert(HasModelLoaded(hash) and pending[d.id]==a,'Model not loaded')
    local ped=CreatePed(hash,q.x+0.0,q.y+0.0,q.z+0.0,0.0,true,true,false,false)
+   if not exists(ped)then ped=CreatePed(hash,q.x+0.0,q.y+0.0,q.z+0.0,0.0,false,false,false,false)end
    SetModelAsNoLongerNeeded(hash);assert(exists(ped),'CreatePed failed')
    a.ped=ped
    SetEntityAsMissionEntity(ped,true,true);native(Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
    native(SetEntityVisible,ped,true);native(SetBlockingOfNonTemporaryEvents,ped,true);native(PlaceEntityOnGroundProperly,ped,true)
+   Wait(350)
+   local hp=native(GetEntityHealth,ped)
+   if truth(native(IsEntityDead,ped)) or not hp or hp<=0 then
+    local max=native(GetPedMaxHealth,ped) or 100;native(Citizen.InvokeNative,0xAC2767ED8BDFAB15,ped,math.max(100,tonumber(max) or 100),0);Wait(350)
+   end
+   assert(not truth(native(IsEntityDead,ped)),'NPC failed health initialization')
    if not truth(NetworkGetEntityIsNetworked(ped))then native(Citizen.InvokeNative,0x06FAACD625D80CAA,ped)end
    local untilAt=GetGameTimer()+14000
    repeat
@@ -68,16 +76,18 @@ end)
 local function walk(p,q)
  if not q then return end
  if type(TaskFollowNavMeshToCoord)=='function' then
-  TaskFollowNavMeshToCoord(p,q.x+0.0,q.y+0.0,q.z+0.0,1.8,-1,1.2,0,0.0)
- else
-  native(TaskGoStraightToCoord,p,q.x+0.0,q.y+0.0,q.z+0.0,1.8,-1,0.0,0.0)
+  local ok=pcall(TaskFollowNavMeshToCoord,p,q.x+0.0,q.y+0.0,q.z+0.0,1.8,-1,1.2,0,0.0);if ok then return end
  end
+ native(Citizen.InvokeNative,0x15D3A79D4E44B913,p,q.x+0.0,q.y+0.0,q.z+0.0,1.8,-1,1.2,0,0.0)
 end
 RegisterNetEvent(E..'task',function(d)
  if source~=65535 or type(d)~='table' then return end
  local p=entity(d.net);if not p or not truth(NetworkHasControlOfEntity(p))then return end
+ local alive=not truth(native(IsEntityDead,p)) and not truth(native(IsPedDeadOrDying,p,true))
+ TriggerServerEvent(E..'presence',d.id,d.net,alive)
+ if not alive then return end
  local old=controlled[d.id]
- if old and old.phase==d.phase and d.phase=='treat'then return end
+ if old and old.ped==p and old.phase==d.phase and d.phase=='treat'then return end
  controlled[d.id]={ped=p,phase=d.phase,net=d.net}
  native(SetBlockingOfNonTemporaryEvents,p,true);native(SetPedKeepTask,p,true)
  if d.phase=='treat' then
@@ -86,7 +96,7 @@ RegisterNetEvent(E..'task',function(d)
   if target~=-1 then native(TaskTurnPedToFaceEntity,p,GetPlayerPed(target),600)end
   native(TaskStandStill,p,16000)
   -- A stock scenario is cosmetic; the authoritative treatment timer is server-side.
-  if type(TaskStartScenarioInPlace)=='function' then native(TaskStartScenarioInPlace,p,joaat('WORLD_HUMAN_CROUCH_INSPECT'),-1,true,false,false,false)end
+  native(Citizen.InvokeNative,0x524B54361229154F,p,joaat('WORLD_HUMAN_CROUCH_INSPECT'),16000,true,0,-1.0,false)
  else
   if not old or old.phase~=d.phase then native(ClearPedTasks,p)end
   walk(p,d.point)

@@ -8,6 +8,7 @@ local sessions,locks,last={}, {}, {}
 local processing,characterLocks,funded={},{},{}
 local ready=false
 local salary={}
+local nextRescueRecovery=0
 local supplyIds={};for id in pairs(C.supplies) do supplyIds[#supplyIds+1]=id end;table.sort(supplyIds)
 local function query(method,sql,args) return A.db(method,sql,args) end
 local function scan(sql,args)
@@ -411,10 +412,13 @@ function H.init(context)
       local src=online(o.doctor);if not src or not locks[src] then debitOrder(o) end
      end
      -- Recover rescue charges saved before a restart or invoice procedure failure.
-     for _,row in ipairs(scan("SELECT patient,doctor,life FROM frontier_medical_charges WHERE treatment='npc_rescue' AND eligible=TRUE AND invoice_id IS NULL ORDER BY created_at LIMIT 8") or {})do
+     if now>=nextRescueRecovery then
+      nextRescueRecovery=now+60
+      for _,row in ipairs(scan("SELECT patient,doctor,life FROM frontier_medical_charges WHERE treatment='npc_rescue' AND eligible=TRUE AND invoice_id IS NULL ORDER BY created_at LIMIT 8") or {})do
       local result=query('query','CALL frontier_medical_issue_invoice_v1(?,?,?,?,?,?)',{row.patient,row.doctor,tonumber(row.life),'pending',now,now+C.invoiceDueSeconds})
       local issued=result and result[1] and result[1][1]
       if issued and issued.code=='ok' then notice(row.patient,('Emergency rescue invoice MED-%s for %s received. Open /medicalbills.'):format(issued.invoice_id,money(issued.amount_minor)))end
+      end
      end
      for _,row in ipairs(scan("SELECT * FROM frontier_medical_invoices WHERE status='paying' ORDER BY id LIMIT 30") or {}) do
       local src=online(row.patient);if not src or not locks[src] then payInvoice(row) end
