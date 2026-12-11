@@ -47,8 +47,8 @@ function L.employmentCanDispatch(src,id)
 end
 local function nearWagon(src,w,p)
  local at=w and L.point(w)
- return w and w.state=='world' and at and L.stationary(w) and L.near(src,at,C.InteractionDistance)
-  and (not p or (L.near(src,p,C.InteractionDistance) and L.dist(at,p)<=C.LoadDistance))
+ return w and w.state=='world' and at and L.stationary(w) and L.near(src,at,p and C.EmploymentReach or C.InteractionDistance)
+  and (not p or (L.near(src,p,C.EmploymentReach) and L.dist(at,p)<=C.LoadDistance))
 end
 function L.employmentTransitValid(c)
  local d=json.decode(c.payload)
@@ -105,6 +105,7 @@ function L.employmentView(src)
  elseif a and a.courier_phase~='none' then
   task={id=a.courier_id,kind='courier',phase=a.courier_phase,origin=y,destination=p.courier}
  end
+ TriggerClientEvent(L.E..'jobMarker',src,{mode='employment',task=task})
  return {mode='employment',name=p.name,yard=y,wagon=w,wagonPoint=w and (L.point(w) or {x=w.x,y=w.y,z=w.z}) or nil,spawned=w and L.entities[w.id]~=nil or false,
   spawnStatus=w and L.spawnStatus and L.spawnStatus[w.id],task=task,canCheckout=atYard(src,s) and (not w or w.state=='stored'),
   canDispatch=a and budgetOK(a) and not task and nearWagon(src,w) or false,
@@ -184,7 +185,8 @@ exports('CloseEmploymentShift',function(id,worker)
   }),'Fleet return failed')
   L.retireEmploymentWagon(a.wagon_id)
   for _,player in pairs(L.Core:GetPlayers())do
-   local v=L.views[player.source];if v and v.mode=='employment' and v.actor==worker then L.views[player.source]=nil;TriggerClientEvent(L.E..'close',player.source) end
+   local v=L.views[player.source];if player.frontierCharacterId==worker then TriggerClientEvent(L.E..'jobMarker',player.source,{mode='employment'})end
+   if v and v.mode=='employment' and v.actor==worker then L.views[player.source]=nil;TriggerClientEvent(L.E..'close',player.source) end
   end
   return true
  end)

@@ -23,6 +23,7 @@ function R.stabilize(s,now)
  s.deprivation=math.min(s.deprivation,500);s.shock=math.min(s.shock,250)
  s.lastDrowning=0
  M.updateDown(s,now)
+ if not s.down and not s.dead then M.treat(s,'tonic','unknown',now)end
  return not s.down and not s.dead
 end
 function R.spawnDistance(d)

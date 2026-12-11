@@ -49,6 +49,19 @@ AddEventHandler('frontier_interaction:stableSpawn',function()
 end)
 RegisterCommand('cancelstablespawn',function()placingStable=nil;tell('Spawn placement cancelled')end,false)
 local freightRoute
+local jobBlip,jobPoint,jobPhase
+local function clearJobMarker()
+ if jobBlip and jobBlip~=0 then pcall(RemoveBlip,jobBlip)end;jobBlip=nil;jobPoint=nil;jobPhase=nil
+end
+local function jobMarker(data)
+ if type(data)~='table' or data.mode~='employment'then return end
+ local t=data.task;local phase=t and t.phase;local q=t and (phase=='pickup' and t.origin or (phase=='transit' or phase=='in_transit') and t.destination)
+ if not q then clearJobMarker();return end
+ if jobPoint and jobPhase==phase and jobPoint.x==q.x and jobPoint.y==q.y then return end
+ clearJobMarker();jobPoint=q;jobPhase=phase
+ local ok,blip=pcall(BlipAddForCoords,1664425300,q.x,q.y,q.z);if ok and blip and blip~=0 then jobBlip=blip;pcall(SetBlipSprite,blip,joaat('blip_ambient_delivery'),true);pcall(SetBlipName,blip,phase=='pickup' and 'Freight pickup' or 'Freight delivery')end
+end
+RegisterNetEvent(E..'jobMarker',function(data)if source==65535 then jobMarker(data)end end)
 local function clearFreightRoute()
  if not freightRoute then return end
  freightRoute=nil
@@ -78,7 +91,7 @@ CreateThread(function()
   Wait(1000)
  end
 end)
-AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName() then pcall(clearFreightRoute) end end)
+AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName() then pcall(clearFreightRoute);clearJobMarker() end end)
 RegisterNUICallback('request',function(d,cb)
  if not ticket or pending or type(d.action)~='string' or type(d.data)~='table' then cb({ok=false});return end
  if not (d.retry and d.seq==seq) then seq=seq+1 end
@@ -430,3 +443,14 @@ AddEventHandler('onClientResourceStop',function(name)
  for _,c in pairs(crates) do delete(c.handle) end
  for _,s in pairs(spawned) do clearSpawn(s) end
 end)
+
+CreateThread(function()while true do
+ if jobPoint and not LocalPlayer.state.IsInSession then clearJobMarker()end
+ if jobPoint then
+  local p=GetEntityCoords(PlayerPedId());local dx,dy,dz=p.x-jobPoint.x,p.y-jobPoint.y,p.z-jobPoint.z;local d=math.sqrt(dx*dx+dy*dy+dz*dz)
+  if d<100 then
+   pcall(Citizen.InvokeNative,0x2A32FAA57B937173,joaat('MARKER_TYPE_CYLINDER'),jobPoint.x+0.0,jobPoint.y+0.0,jobPoint.z+0.15,0.0,0.0,0.0,0.0,0.0,0.0,3.0,3.0,1.0,209,171,94,100,false,false,2,false,nil,nil,false)
+   Wait(0)
+  else Wait(500)end
+ else Wait(500)end
+end end)

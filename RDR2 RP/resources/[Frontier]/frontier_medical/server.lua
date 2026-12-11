@@ -753,6 +753,15 @@ dispatchTick=function()
     if distance>=C.dispatch.markerMove^2 then call.pos=pos;if call.responder then marker(call.responder,call) end end
    end
    if not call.responder and GetGameTimer()-(call.lastNotice or 0)>=C.dispatch.reminderMs then announce(call) end
+   local nearest=nil;local available=0
+   for src in pairs(board.duty)do if src~=call.source and responderReady(src) and GetPlayerRoutingBucket(src)==call.bucket then
+    local d=distance(position(src),pos);available=available+1;if not nearest or d<nearest then nearest=d end
+   end end
+   local phase,range=N.status(call.source);local d=downSince[call.source]
+   local left=d and math.max(0,C.giveUpSeconds-(os.time()-d.at)) or C.giveUpSeconds
+   local assigned=call.responder and distance(position(call.responder),pos)
+   local function metres(x)return x and x<math.huge and math.floor(x+.5) or nil end
+   TriggerClientEvent(E..'downHud',call.source,{status=call.responder and 'Player medic responding' or phase=='treat' and 'NPC medic treating you' or phase and 'NPC medic responding' or 'Awaiting response',distance=metres(assigned or range or nearest),available=available,remaining=left,accepted=call.responder~=nil or phase~=nil,canGiveUp=left==0 and not call.responder and not N.treating(call.source) and not inCustody(call.source),number=call.number})
   end
  end
 end
@@ -813,6 +822,7 @@ RegisterCommand('mediccall',function(src,args)
  if not v then return notify(src,'Only a living unconscious patient can request emergency help.') end
  local call,created=openCall(target,v)
  if not call then return notify(src,'Patient location unavailable.') end
+ if not created and not call.responder and not N.status(target) and GetGameTimer()-(call.lastNotice or 0)>=15000 then announce(call)end
  if target~=src or not created then notify(src,('Emergency #%d %s.'):format(call.number,created and 'sent' or 'already active')) end
 end,false)
 -- Service state is session-local, but issued equipment is durable.

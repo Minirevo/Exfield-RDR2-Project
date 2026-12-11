@@ -19,7 +19,8 @@ local function freightPoint(c,origin)
 end
 local function nearStock(src,w,c,origin)
  local p=freightPoint(c,origin)
- return p and w and w.state=='world' and L.near(src,p,C.InteractionDistance) and L.near(src,L.point(w),C.InteractionDistance) and L.dist(p,L.point(w))<=C.LoadDistance and L.stationary(w)
+ local reach=c.carrier_type=='employment' and C.EmploymentReach or C.InteractionDistance
+ return p and w and w.state=='world' and L.near(src,p,reach) and L.near(src,L.point(w),reach) and L.dist(p,L.point(w))<=C.LoadDistance and L.stationary(w)
 end
 local function reservePlan(src,origin,route,lines,key,revision)
  local ok,box=L.I:LogisticsRead('s_'..origin);L.check(ok,'Origin stock unavailable')
@@ -106,7 +107,7 @@ function L.contractAction(src,w,id,a)
   L.check(authority(src,c.customer_type,c.customer_id,'trade') and c.state=='open','Only unaccepted contracts may be cancelled')
   update(c,'return');return
  end
- L.check(w and w.state=='world' and c.wagon_id==w.id and authority(src,c.carrier_type,c.carrier_id,'trade') and L.right(src,w,'trade') and L.near(src,L.point(w),C.InteractionDistance) and L.stationary(w) and not L.wagonBusy(w.id),'Approach your stationary carrier wagon')
+ L.check(w and w.state=='world' and c.wagon_id==w.id and authority(src,c.carrier_type,c.carrier_id,'trade') and L.right(src,w,'trade') and L.near(src,L.point(w),c.carrier_type=='employment' and C.EmploymentReach or C.InteractionDistance) and L.stationary(w) and not L.wagonBusy(w.id),'Approach your stationary carrier wagon')
  if a=='pickup' then
   L.check(c.state=='pickup' and tonumber(c.deadline)>L.now() and nearStock(src,w,c,true),'Approach origin with the assigned wagon before deadline')
   -- Cargo was frozen at order creation. Pickup associates the reserved hold with the physical wagon.

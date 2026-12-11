@@ -25,6 +25,10 @@ local function remove(j,reason,retry)
 end
 function N.cancel(src,reason)local j=jobs[src];if j then remove(j,reason,false)end end
 function N.close(src,call)local j=jobs[src];if j and j.call==call and j.phase~='depart' then remove(j,nil,false)end end
+function N.status(src)
+ local j=jobs[src];if not j or j.phase=='depart' then return end
+ return j.phase,R.distance(coords(j.ped),A.position(src))
+end
 function N.treating(src)local j=jobs[src];return j and j.phase=='treat' or false end
 local function valid(j)
  local call=A.board.calls[j.src];local v=A.down(j.src)

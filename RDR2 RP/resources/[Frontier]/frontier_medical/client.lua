@@ -12,6 +12,15 @@ local feedbackAt=-10000
 local feedbackActive=false
 local dispatchBlip,dispatchNumber=nil,nil
 local patientDispatchVisible=false
+local downFocus=false
+local function downHud(active,dead)
+ if active and not dead and not downFocus then downFocus=true;SetNuiFocus(true,true);SetNuiFocusKeepInput(false)
+ elseif downFocus and (not active or dead) then downFocus=false;SetNuiFocus(false,false)end
+ SendNUIMessage({type='downScreen',active=active==true,dead=dead==true})
+end
+RegisterNUICallback('downAlert',function(_,cb)if downFocus then ExecuteCommand('mediccall')end;cb({ok=downFocus})end)
+RegisterNUICallback('downGiveUp',function(_,cb)if downFocus then ExecuteCommand('giveup')end;cb({ok=downFocus})end)
+RegisterNetEvent(E..'downHud',function(d)if source==65535 and downFocus and type(d)=='table' then SendNUIMessage({type='downDetails',data=d})end end)
 local function truth(v) return v==true or v==1 end
 local function native(name,...)
  local fn=_G[name];if type(fn)~='function' then return nil end
@@ -88,6 +97,7 @@ RegisterNetEvent(E..'state',function(v)
  end
  if v.down and opened then close() end
  if v.down and hospitalTicket then closeHospital() end
+ downHud(v.down or v.dead,v.dead)
  if not v.down or v.dead then patientDispatch(false)
  elseif not patientDispatchVisible then patientDispatch(true,'You are unconscious. Use /mediccall for help; /giveup after the waiting period.') end
 end)
@@ -103,6 +113,7 @@ CreateThread(function()
   if not playing() or not state or GetGameTimer()-received>=C.stateTimeoutMs or truth(native('IsPlayerDead',PlayerId())) then
    if feedbackActive then clearFeedback() end
    clearDispatchMarker();patientDispatch(false)
+   if not playing() or not state or GetGameTimer()-received>=C.stateTimeoutMs then downHud(false,false)end
    if hospitalTicket then closeHospital() end
   end
  end
@@ -201,8 +212,8 @@ RegisterNUICallback('action',function(d,cb)
  if opened and ticket and type(d)=='table' then TriggerServerEvent(E..'action',ticket,d.action,d.region,d.item) end
  cb({ok=true})
 end)
-RegisterNetEvent('vorp:SelectedCharacter',function() if hospitalTicket then closeHospital() end; state=nil;received=0;requestAt=0;feedbackAt=-10000;clearFeedback();clearDispatchMarker();patientDispatch(false);FrontierMedicalAdapter.reset();if opened then close() end end)
-AddEventHandler('onClientResourceStop',function(r) if r==GetCurrentResourceName() then clearDispatchMarker();if hospitalTicket then closeHospital() end;if opened then close() end end end)
+RegisterNetEvent('vorp:SelectedCharacter',function() if hospitalTicket then closeHospital() end; state=nil;received=0;requestAt=0;feedbackAt=-10000;clearFeedback();clearDispatchMarker();patientDispatch(false);downHud(false,false);FrontierMedicalAdapter.reset();if opened then close() end end)
+AddEventHandler('onClientResourceStop',function(r) if r==GetCurrentResourceName() then downHud(false,false);clearDispatchMarker();if hospitalTicket then closeHospital() end;if opened then close() end end end)
 
 -- Hospital screens share focus ownership with the existing examination chart.
 local function hospitalOpen(mode,station)

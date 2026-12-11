@@ -49,7 +49,7 @@ Depots={
     }
 },
 
-    DepotDistance=12,InteractionDistance=5,LoadDistance=35,StreamDistance=150,SpawnLeaseSeconds=60,
+    DepotDistance=12,InteractionDistance=5,LoadDistance=35,EmploymentReach=18,StreamDistance=150,SpawnLeaseSeconds=60,
     LockpickMs=4500,LockpickItem='logistics_lockpick',
     Assembly={logistics_frame=1,logistics_wheel=4,logistics_axle=2,logistics_fittings=4,logistics_harness=2},
     Repair={logistics_wheel=1,logistics_fittings=1},

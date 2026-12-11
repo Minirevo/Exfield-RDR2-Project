@@ -35,3 +35,6 @@ function R.industryBonus(demand,quantity,remaining,complexity)
  local base=18+6*math.max(1,math.min(3,complexity or 1))
  return math.max(0,math.min(40,base+math.min(8,math.max(0,demand)*quantity),remaining))
 end
+
+R.freightBudget=6000
+function R.freightHourly(position)return ({assistant=1800,worker=2400,specialist=3000})[position] or 0 end
