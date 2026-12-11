@@ -161,10 +161,16 @@ local function queueLoss(p,raw)
  if kind=='drowning' then water=true
  else
   local r=region(p)
+  local count=1
+  if kind=='penetrating' then
+   for _,name in ipairs({'WEAPON_SHOTGUN_PUMP','WEAPON_SHOTGUN_REPEATING','WEAPON_SHOTGUN_DOUBLEBARREL','WEAPON_SHOTGUN_SEMIAUTO','WEAPON_SHOTGUN_SAWEDOFF','WEAPON_SHOTGUN_DOUBLEBARREL_EXOTIC'})do
+    if truth(get('HasEntityBeenDamagedByWeapon',p,GetHashKey(name),0))then count=math.max(1,math.min(8,math.floor(raw/12)));break end
+   end
+  end
   local key=r..':'..kind
   local hit=queued[key] or {region=r,kind=kind,raw=0,count=0}
   local n=math.max(0,math.min(math.floor(raw),C.maxRawGroup-hit.raw,C.maxRawBatch-queuedRaw))
-  if n>0 then hit.raw=hit.raw+n;hit.count=math.min(200,hit.count+1);queued[key]=hit;queuedRaw=queuedRaw+n;totalRaw=totalRaw+n end
+  if n>0 then hit.raw=hit.raw+n;hit.count=math.min(200,hit.count+math.min(n,count));queued[key]=hit;queuedRaw=queuedRaw+n;totalRaw=totalRaw+n end
  end
  get('ClearEntityLastWeaponDamage',p);get('ClearPedLastDamageBone',p)
 end

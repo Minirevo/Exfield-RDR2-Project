@@ -112,6 +112,20 @@ function render(){
  document.querySelector('#hospital-status').textContent=data.mode==='station'?'Hospital administration & duty registration':data.mode==='field'?'Emergency response desk':'Persistent medical records';
  const badge=document.querySelector('#hospital-duty-badge');badge.hidden=!staff;badge.textContent=data.duty?'● ON DUTY':'○ OFF DUTY';badge.className=data.duty?'on':'off';
  document.querySelector('#hospital-nav-note').textContent=data.mode==='field'?'Field service · return to hospital to clock out':data.mode==='station'?'Public medical service':'Medical records';
+ if(data.mode==='clinic'){
+  root.querySelectorAll('[data-hospital-tab]').forEach(b=>b.hidden=true);
+  document.querySelector('#hospital-status').textContent='Examination and treatment';
+  document.querySelector('#hospital-nav-note').textContent='Pay only for selected services';
+  content.replaceChildren();const q=data.clinic;
+  if(!q){content.append(el('p','Patient unavailable.'));return}
+  if(!q.scanned){content.append(el('h2','Detailed examination'),el('p','An NPC clinician will assess your injuries and show individual treatment prices.'),btn('Examination · '+money(q.scanFee),()=>send('scan')));return}
+  content.append(el('h2','Examination findings'));
+  for(const w of q.findings||[]){const c=el('div',null,'card');c.append(el('h3',w.region.replaceAll('_',' ')),el('p','Dressings required: '+w.bandages));if(w.details)c.append(el('p',typeof w.details==='string'?w.details:JSON.stringify(w.details)));content.append(c)}
+  content.append(el('h2','Choose treatment'));
+  if(!(q.lines||[]).length)content.append(el('p','No further treatment available.'));
+  for(const x of q.lines||[]){const c=el('div',null,'card'),n=el('input');n.type='number';n.min=1;n.max=x.max;n.value=1;const purchase=btn('Treat · '+money(x.price),()=>send('clinicTreat',{id:x.id,count:Number(n.value)}));n.oninput=()=>{purchase.textContent='Treat · '+money(x.price*Number(n.value));purchase.disabled=busy||!n.checkValidity()};c.append(el('h3',x.region.replaceAll('_',' ')+' · '+x.item),el('p',money(x.price)+' per treatment · up to '+x.max),n,purchase);content.append(c)}
+  return
+ }
  const tabs=[...root.querySelectorAll('[data-hospital-tab]')];tabs.forEach(b=>{const key=b.dataset.hospitalTab;b.hidden=data.mode==='field'?key!=='dispatch':data.mode!=='station'&&key!=='archive';b.disabled=busy;b.setAttribute('aria-pressed',String(key===tab))});
  document.querySelector('#hospital-refresh').disabled=busy;content.replaceChildren();({service:dutyDesk,supplies,dispatch,finance,archive})[tab]();renderConfirmation();
 }

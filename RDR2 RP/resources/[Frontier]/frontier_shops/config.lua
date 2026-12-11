@@ -66,8 +66,9 @@ item('trading','gather_pelt','Animal pelt','Animal goods',nil,20,'pelt')
 item('trading','gather_hide','Animal hide','Animal goods',nil,20,'pelt')
 item('trading','gather_herbs','Wild herbs','Foraged goods',nil,5,nil)
 item('trading','gather_berries','Wild berries','Foraged goods',nil,5,nil)
+local basicWeapons={weapon_cattleman=true,weapon_doubleaction=true,weapon_schofield=true,weapon_volcanic=true,weapon_carbine=true,weapon_lancaster=true,weapon_varmint=true,weapon_springfield=true,weapon_boltaction=true,weapon_sawedoff=true,weapon_doublebarrel=true,weapon_pump=true}
 for id,w in pairs(FrontierWeaponRules.models) do
- if not w.experimental or C.enableExperimentalBows then
+ if basicWeapons[id] or (w.category=='Bows' and C.enableExperimentalBows) then
   item('gunsmith',id,w.name,w.category,w.price,nil,w.icon)
   if w.category=='Bows' then item('trading',id,w.name,w.category,w.price,nil,w.icon) end
  end

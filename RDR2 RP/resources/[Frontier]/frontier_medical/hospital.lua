@@ -36,6 +36,7 @@ local function nearStation(src,id)
 end
 local function allowed(src,v)
  if not ready or A.legacy() or not A.capable(src) or A.cid(src)~=v.actor then return false end
+ if v.mode=='clinic' then return nearStation(src,v.station) end
  if v.mode=='station' then return A.medic(src) and nearStation(src,v.station) end
  if v.mode=='field' then return A.medic(src) and A.duty(src) end
  if v.mode=='police' then return isPolice(src) end
@@ -267,6 +268,11 @@ local function invoiceDetail(src,v,id)
   canPay=row.patient==v.actor and R.payable(row.status),canResolve=v.mode=='station' and A.duty(src) and row.doctor==v.actor and R.payable(row.status),canReport=v.mode=='station' and A.duty(src) and row.doctor==v.actor and row.status=='pending' and tonumber(row.due_at)<=os.time()})
 end
 local function view(src,v,search,before)
+ if v.mode=='clinic' then
+  if not allowed(src,v) then return end
+  TriggerClientEvent(E..'hospitalView',src,{ticket=v.ticket,mode='clinic',name='Outpatient clinic',clinic=A.clinicQuote(src,v.scanned)})
+  return
+ end
  if sessions[src]~=v or not allowed(src,v) then return end
  local rows,more={},false
  if v.mode~='field' then rows,more=invoiceRows(v,search,before) end
@@ -327,11 +333,11 @@ function H.init(context)
  A=context
  RegisterNetEvent(E..'hospitalOpen',function(mode,station)
   local src=source
-  if mode~='station' and mode~='field' and mode~='patient' and mode~='police' then return end
+  if mode~='station' and mode~='field' and mode~='patient' and mode~='police' and mode~='clinic' then return end
   run(src,function()
    local v={actor=A.cid(src),mode=mode,station=type(station)=='string' and station or nil}
    if not ready then return A.notify(src,'Krankenhaus wird noch initialisiert.') end
-   if mode=='station' and not A.medic(src) then return A.notify(src,'Keine Sanitäterberechtigung (frontier.medical.medic).') end
+   if mode=='station' and not A.medic(src) then mode='clinic';v.mode='clinic' end
    if mode=='station' and not nearStation(src,v.station) then return A.notify(src,'Bitte näher an den Schalter treten.') end
    local able,why=A.capable(src)
    if not able then return A.notify(src,'Krankenhaus nicht verfügbar: '..tostring(why)) end
@@ -351,6 +357,10 @@ function H.init(context)
   if not v or v.ticket~=ticket or not allowed(src,v) then return end
   run(src,function()
    if sessions[src]~=v or not allowed(src,v) then return end
+   if v.mode=='clinic' then
+    if action=='scan' or action=='clinicTreat' then local ok,msg=A.clinicAction(src,v,action,id,count);A.notify(src,msg) end
+    return view(src,v)
+   end
    if v.mode=='field' and not R.fieldAction(action) then return end
    if (action=='recruitMedic' or action=='dismissMedic') and v.mode=='station' and A.manageMedics and A.manageMedics(src) then
     local target=tonumber(id)

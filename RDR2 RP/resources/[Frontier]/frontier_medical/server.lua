@@ -947,7 +947,83 @@ local function clear(src)
 end
 AddEventHandler('playerDropped',function() clear(tonumber(source) or source) end)
 AddEventHandler('frontier:playerUnloaded',function(p) clear(p.source) end)
-H.init({db=db,cid=cid,medic=medic,testing=testing,ace=ace,capable=capable,nearby=nearby,validView=validView,notify=notify,
+-- NPC outpatient care uses the same medical model as player treatment.
+local clinicFees={bandage=50,splint=150,tonic=75,suture=200,extract=250,haemostasis=350,repair=500,realign=250,disinfect=100,untourniquet=100,saline=150,morphine=200}
+local function clinicQuote(src,scanned)
+ local id=cid(src);local s=id and read(id)
+ if not s or s.dead then return nil end
+ local out={scanFee=100,scanned=scanned==true,lines={},findings={}}
+ if not scanned then return out end
+ M.normalize(s)
+ local now=os.time()
+ for _,r in ipairs(C.regions)do
+  local w=s.wounds[r]
+  if w then
+   local details=M.professionalFindings(s,r)
+   out.findings[#out.findings+1]={region=r,bleed=w.bleed or 0,bandages=w.bandages or 0,details=details}
+  end
+  for _,item in ipairs({'bandage','splint','tonic','suture','extract','haemostasis','repair','realign','disinfect','untourniquet','saline','morphine'})do
+   local systemic=item=='tonic' or item=='saline' or item=='morphine'
+   local basic=item=='bandage' or item=='splint' or item=='tonic'
+   if (not systemic or r=='chest') and (basic and M.eligible(s,item,r,now) or not basic and M.procedureEligible(s,r,item,now))then
+    local max=item=='bandage' and math.max(1,w.bandages or 1) or item=='extract' and ((w.projectile or 0)+(w.fragment or 0)) or 1
+    out.lines[#out.lines+1]={id=r..':'..item,region=r,item=item,max=max,price=clinicFees[item]}
+   end
+  end
+ end
+ return out
+end
+local function clinicAction(src,v,action,id,count)
+ local who=cid(src)
+ if who~=v.actor or patientLocks[who] then return false,'Patient is being treated or unavailable.' end
+ for _,w in pairs(working)do if w.view and w.view.patient==who then return false,'Patient already undergoing treatment.' end end
+ local quote=clinicQuote(src,v.scanned)
+ if not quote then return false,'Patient unavailable.' end
+ local line,amount
+ if action=='scan' and not v.scanned then amount=quote.scanFee
+ elseif action=='clinicTreat' and v.scanned then
+  count=tonumber(count)
+  for _,x in ipairs(quote.lines)do if x.id==id then line=x;break end end
+  if not line or not count or count%1~=0 or count<1 or count>line.max then return false,'Treatment changed. Review the current examination.' end
+  amount=line.price*count
+ else return false,'Invalid clinic request.' end
+ local lock={clinic=true};patientLocks[who]=lock
+ local ok,success,message=pcall(function()
+  local s=read(who);if not s or s.dead then return false,'Patient unavailable.' end
+  local life=s.life
+  local eco=exports.frontier_economy
+  local found,a=eco:GetCharacterAccounts(src)
+  if not found or cid(src)~=who then return false,'Bank unavailable.' end
+  local key=FrontierState and FrontierState.uuid() or db('scalar','SELECT UUID()')
+  if not key then return false,'Could not create receipt.' end
+  local paid,why=eco:DebitAccount(a.bank.id,amount,{key='clinic:'..key,reason='NPC outpatient care',reference=key})
+  if not paid then return false,'Payment failed: '..tostring(why) end
+  local current,rev=read(who)
+  local applied=0
+  if current and current.life==life and not current.dead and cid(src)==who then
+   if action=='scan' then v.scanned=true;applied=1
+   else
+    for i=1,count do
+     local basic=line.item=='bandage' or line.item=='splint' or line.item=='tonic'
+     local done=basic and M.treat(current,line.item,line.region,os.time()) or not basic and M.applyProcedure(current,line.region,line.item,'success',os.time())
+     if not done then break end;applied=applied+1
+    end
+    if applied>0 then if write(who,current,rev)then publish(src,who,current,rev+1)else applied=0 end end
+   end
+  end
+  local refund=action=='scan' and (applied==0 and amount or 0) or (count-applied)*line.price
+  if refund>0 then
+   local refunded,err=eco:CreditAccount(a.bank.id,refund,{key='clinic-refund:'..key,reason='Unused outpatient treatment',reference=key})
+   if not refunded then print('[clinic] Refund failed '..key..' '..tostring(err));return false,'Treatment changed; refund needs staff review. Receipt '..key end
+  end
+  print(('[clinic] player=%s operation=%s units=%s net=%s receipt=%s'):format(src,action,applied,amount-refund,key))
+  return applied>0,applied>0 and (action=='scan' and 'Detailed examination completed.' or ('Completed '..applied..' treatment(s).')) or 'No treatment performed; payment refunded.'
+ end)
+ if patientLocks[who]==lock then patientLocks[who]=nil end
+ if not ok then print('[clinic] '..tostring(success));return false,'Clinic request failed. Ask staff to check your receipt.' end
+ return success,message
+end
+H.init({clinicQuote=clinicQuote,clinicAction=clinicAction,db=db,cid=cid,medic=medic,testing=testing,ace=ace,capable=capable,nearby=nearby,validView=validView,notify=notify,
  duty=function(src) return board.duty[src]~=nil and board.duty[src]==cid(src) and medic(src) end,setDuty=setDuty,
  snapshot=snapshot,legacy=legacy,position=position,views=views,working=working,board=board,responderReady=responderReady,acceptCall=acceptCall,releaseCall=releaseAssignedCall,manageMedics=manageMedics,setMembership=setMembership})
 N.init({
