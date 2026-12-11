@@ -9,7 +9,11 @@ FrontierMedicalAdapter={update=function() end,reset=function() end}
 function RegisterNetEvent(name,fn) handlers[name]=fn end
 function AddEventHandler(name,fn) handlers[name]=fn end
 function RegisterCommand() end
-function RegisterNUICallback() end
+local callbacks,focus,commands={},false,{}
+function RegisterNUICallback(n,f)callbacks[n]=f end
+function SetNuiFocus(v)focus=v end
+function SetNuiFocusKeepInput()end
+function ExecuteCommand(n)commands[#commands+1]=n end
 function exports() end
 local nui={}
 function TriggerEvent() end
@@ -41,11 +45,13 @@ local function step(ms)
  local ok,err=coroutine.resume(loop)
  assert(ok,err)
 end
-state(true)
+state(true);assert(focus)
+callbacks.downAlert({},function(r)assert(r.ok)end);assert(commands[1]=='mediccall')
+callbacks.downGiveUp({},function(r)assert(r.ok)end);assert(commands[2]=='giveup')
 for i=1,300 do step() assert(IsPedRagdoll()) end
 assert(ragCalls==1 and resets==300 and blocked>0)
 -- Recover naturally without clearing any unrelated tasks.
-state(false)
+state(false);assert(not focus)
 local before=resets
 step(1100);assert(not IsPedRagdoll() and resets==before)
 -- Already ragdolled by combat: keep that collapse rather than restarting it.
@@ -64,7 +70,8 @@ step(FrontierMedicalConfig.stateTimeoutMs+1);assert(resets==before)
 -- Owner symptom UI and hit cue are separate from the ragdoll thread.
 handlers['frontier_medical:state']({life=1,token='test',down=false,dead=false,symptoms={{kind='bleeding',level='warning',text='You are bleeding.'}}})
 assert(nui[#nui].type=='dispatchPatient' and nui[#nui].active==false)
-assert(nui[#nui-1].type=='symptoms')
+assert(nui[#nui-1].type=='downScreen' and not nui[#nui-1].active)
+assert(nui[#nui-2].type=='symptoms')
 handlers['frontier_medical:injuryFeedback']('test','You were hit.')
 assert(nui[#nui].type=='injuryFeedback')
 local count=#nui

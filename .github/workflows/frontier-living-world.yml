@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4
+      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4 mariadb-server
       - name: Validate Lua and UI
         shell: bash
         run: |
@@ -27,6 +27,17 @@ jobs:
           for r in frontier_medical frontier_sheriff frontier_jobs frontier_logistics frontier_economy; do
             (cd "$r"; for t in tests/*.lua; do echo "$r/$t"; lua5.4 "$t"; done)
           done
+      - name: Freight settlement SQL regression
+        shell: bash
+        run: |
+          sudo service mariadb start
+          sudo mariadb -e 'CREATE DATABASE living_world_ci'
+          cd 'RDR2 RP/resources/[Frontier]/frontier_jobs'
+          sudo mariadb living_world_ci < tests/freight_pay_fixture.sql
+          sudo mariadb living_world_ci < sql/007_freight_pay.sql
+          sudo mariadb living_world_ci < tests/freight_pay_verify.sql
+          test "$(sudo mariadb -N -B living_world_ci -e 'SELECT CONCAT(work_seconds,":",bonus,":",units,":",FLOOR(work_seconds*hourly/3600)+bonus) FROM frontier_employment_shifts')" = '600:450:2:750'
+          test "$(sudo mariadb -N -B living_world_ci -e 'SELECT COUNT(*) FROM fl_employment_credits')" = '2'
       - name: Package cumulative overlay
         shell: bash
         run: |
