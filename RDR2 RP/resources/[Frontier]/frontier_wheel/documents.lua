@@ -45,10 +45,22 @@ end
 local function public(row) return {title=row.title,holder=row.holder,status=row.status} end
 RegisterNetEvent(E..'documentsOpen',function(seq,mode)
  local src=source
- if not rate(src) or type(seq)~='number' or seq%1~=0 or seq<1 or seq>2147483646 or (mode~='documents' and mode~='profile') then return end
+ if not rate(src) or type(seq)~='number' or seq%1~=0 or seq<1 or seq>2147483646 or (mode~='documents' and mode~='profile' and mode~='journal') then return end
  local id=cid(src);if not id then TriggerClientEvent(E..'documentsView',src,seq,false);return end
  views[src]=nil
  local rows,name,warning=records(id)
+ if mode=='journal' then
+  local function query(sql,args)local ok,v=pcall(MySQL.query.await,sql,args);return ok and v or {}end
+  local jobs=query([[SELECT c.profession,c.employer,s.work_seconds,s.hourly,s.bonus,s.units FROM frontier_employment_shifts s JOIN frontier_employment_contracts c ON c.id=s.contract_id WHERE s.worker=? AND s.state='active' LIMIT 1]],{id})
+  local delivery=query([[SELECT l.courier_phase,l.courier_route,l.courier_stop FROM fl_employment_leases l JOIN frontier_employment_shifts s ON s.id=l.shift_id WHERE l.worker=? AND l.returned_at=0 AND s.state='active' LIMIT 1]],{id})
+  local freight=query([[SELECT c.state,c.payload FROM fl_contracts c WHERE c.carrier_actor=? AND c.carrier_type='employment' AND c.state IN ('pickup','in_transit','deliver','pay','xp') LIMIT 1]],{id})
+  local companies=query([[SELECT DISTINCT c.name,c.status FROM fb_companies c LEFT JOIN fb_shares s ON s.company_id=c.id LEFT JOIN fb_employees e ON e.company_id=c.id WHERE s.character_id=? OR e.character_id=? LIMIT 20]],{id,id})
+  local plots=query([[SELECT s.name,s.status FROM fp_settlements s JOIN fp_owners o ON o.settlement_id=s.id WHERE o.character_id=? LIMIT 20]],{id})
+  local wanted=query([[SELECT stars,bounty,department FROM fs_crime_profiles WHERE active_actor=? AND state='active']],{id})
+  local bills=query([[SELECT COUNT(*) AS n FROM fb_invoices WHERE payer_type='character' AND payer_id=? AND state='pending']],{id})
+  if cid(src)~=id then return end
+  TriggerClientEvent(E..'documentsView',src,seq,{mode=mode,name=name or 'Character',journal={job=jobs[1],delivery=delivery[1],freight=freight[1],companies=companies,plots=plots,wanted=wanted[1],invoices=bills[1] and bills[1].n or 0}});return
+ end
  if not rows or cid(src)~=id then TriggerClientEvent(E..'documentsView',src,seq,false);return end
  local targets,allowed={},{}
  for _,s in pairs(core:GetPlayers()) do

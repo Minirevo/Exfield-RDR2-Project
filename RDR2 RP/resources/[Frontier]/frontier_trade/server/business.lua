@@ -191,3 +191,32 @@ exports('WagonDispatch',function(src,company,ref,quantity,wagon,destination)
  end
  return true,delivery
 end)
+
+local function recurringValid(d)
+ return cfg.Markets[d.market] and cfg.Products[d.item] and integer(tonumber(d.quantity),1,math.min(cfg.MaxQuantity,1000)) and integer(tonumber(d.price),1,math.min(cfg.MaxUnitMinor,10000))
+end
+exports('ValidateRecurring',function(src,company,d)
+ if not allowedCaller() or not recurringValid(d) or not fixture(src,company,d.fixture,'deposit',false) then return false,'Invalid recurring order or destination' end
+ local ok,def=inventory:GetTradeItemDefinition(d.item);return ok and def.transferable==true,'Item unavailable'
+end)
+exports('RunRecurring',function(id)
+ if not allowedCaller() or type(id)~='string' then return false,'Forbidden' end
+ local r=S("SELECT * FROM fb_recurring_orders WHERE id=? AND state='active' AND next_due<=UNIX_TIMESTAMP()",{id})
+ if not r or not recurringValid(r) or not exports.frontier_business:RecurringFixture(r.company_id,r.fixture_id,r.author) then return false,'Invalid storage or authorization' end
+ if r.last_request then
+  local previous=S("SELECT id FROM frontier_trade_requests WHERE id=? AND state IN ('funding','open','refund')",{r.last_request})
+  if previous then return false,'Previous request still active' end
+ end
+ local b=S("SELECT account_id FROM fb_companies WHERE id=? AND status='active'",{r.company_id});if not b then return false,'Company unavailable' end
+ local price,quantity=tonumber(r.price),tonumber(r.quantity)
+ local balance=S('SELECT balance_minor FROM frontier_economy_accounts WHERE id=?',{b.account_id})
+ if not balance or tonumber(balance.balance_minor)<price*quantity then return false,'Insufficient company funds' end
+ local ref=fresh();local now=os.time()
+ local ok=MySQL.transaction.await({
+  {query='INSERT INTO fb_trade_routes(reference_id,company_id,fixture_id,created) VALUES(?,?,?,?)',values={ref,r.company_id,r.fixture_id,now}},
+  {query=[[INSERT INTO frontier_trade_requests(id,buyer_id,bank_id,market_id,item_id,quantity,price_minor,budget_minor,state,expires_at,retry_at,base_quote_minor,quote_minor,next_quote_at)
+ VALUES(?,?,?,?,?,?,?,?,'funding',DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? HOUR),UTC_TIMESTAMP(),?,?,DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 HOUR))]],values={ref,r.company_id,b.account_id,r.market,r.item,quantity,price,quantity*price,cfg.LifetimeHours,price,price}},
+  {query="UPDATE fb_recurring_orders SET last_request=?,next_due=?,issue='' WHERE id=? AND state='active'",values={ref,now+tonumber(r.interval_seconds),id}}
+ })
+ return ok==true,ok and ref or 'Request transaction failed'
+end)

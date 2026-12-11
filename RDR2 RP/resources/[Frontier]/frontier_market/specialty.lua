@@ -254,6 +254,13 @@ register('specialtyfulfillhorse',function(src,args)return guarded(src,function()
  submit(o,h.id,h.model,'',h.record,h.updated);say(src,'Horse commission submitted for settlement.')
 end)end,false)
 local counterCursor=''
+local counterReputation={}
+local function customerRating(company,now)
+ local v=counterReputation[company];if v and now<v.untilAt then return v.score end
+ local row=S([[SELECT COALESCE(SUM(state='done'),0) AS good,COALESCE(SUM(state='failed'),0) AS bad FROM frontier_market_specialty WHERE company=? AND mode='counter' AND matched_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY)]],{company})
+ local score=math.max(0,math.min(100,50+math.min(50,tonumber(row and row.good) or 0)-3*(tonumber(row and row.bad) or 0)))
+ counterReputation[company]={score=score,untilAt=now+300};return score
+end
 local function everyday(now)
  local policy=C.specialty.everyday
  local scan=FrontierState and FrontierState.scan or Q
@@ -276,7 +283,8 @@ local function everyday(now)
       local ok,n=I:MarketCounterStock(o.fixture_id,o.item_id)
       local wallet=S([[SELECT id,balance_minor FROM frontier_economy_accounts WHERE owner_type='market_population' AND owner_id=? AND account_type='bank' AND currency='USD']],{reg})
       if ok and wallet then
-       local quantity=math.min(n,policy.maxBatch,cap-tonumber(used.used),math.floor(availableMoney(wallet)/price))
+       local rating=customerRating(o.company,now);local batch=math.max(1,math.floor(policy.maxBatch*(.75+rating/200)))
+       local quantity=math.min(n,batch,cap-tonumber(used.used),math.floor(availableMoney(wallet)/price))
        if quantity>=policy.minBatch or quantity>0 and n<policy.minBatch then
         local asset=need(V('SELECT SHA2(?,256)',{o.cursor_key}),'Counter ID unavailable')
         if not S('SELECT id FROM frontier_market_specialty WHERE active_asset=?',{asset}) then

@@ -21,7 +21,7 @@ function FrontierWheelLayout.character()
   entry('Property','menu','propertymenu','frontier_property'),
   entry('Finances','menu','frontier_bank','frontier_economy'),
   entry('Trade','menu','handel','frontier_trade'),
-  entry('Character','profile'),
+  entry('Journal','journal'),
   entry('Back','page','main')
  }
 end

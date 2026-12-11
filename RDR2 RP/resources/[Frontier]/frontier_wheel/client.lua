@@ -90,7 +90,7 @@ local function close(commit)
     local command=item.target
     SetTimeout(100,function() if not blocker() then ExecuteCommand(command) end end)
    else notifyUnavailable() end
-  elseif item.kind=='documents' or item.kind=='profile' then requestDocuments(item.kind)
+  elseif item.kind=='documents' or item.kind=='profile' or item.kind=='journal' then requestDocuments(item.kind)
   elseif item.kind=='disabled' then notifyUnavailable() end
  end
  token,slots,selected=nil,nil,0;toolSlots=nil;consumables=nil;inventoryGuns=nil;entries={}
@@ -243,6 +243,11 @@ RegisterNetEvent('frontier_wheel:documentsNotice',function(msg)
  if source==65535 then notice(msg);SendNUIMessage({type='docsNotice',message=msg}) end
 end)
 RegisterNUICallback('docsClose',function(_,cb) closeDocuments();cb({ok=true}) end)
+RegisterCommand('journal',function()if not blocker() then requestDocuments('journal')end end,false)
+RegisterNUICallback('journalJump',function(d,cb)
+ local commands={jobs='myjobs',freight='freightwork',business='business',property='propertymenu',wanted='wanted',medical='medicalbills'}
+ local cmd=documents and type(d)=='table' and commands[d.page];if cmd then closeDocuments();SetTimeout(150,function()ExecuteCommand(cmd)end)end;cb({ok=cmd~=nil and cmd~=false})
+end)
 RegisterNUICallback('docsPresent',function(d,cb)
  if documents and type(d)=='table' then TriggerServerEvent('frontier_wheel:documentsPresent',d.index,d.target) end
  cb({ok=true})

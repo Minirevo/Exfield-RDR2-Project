@@ -5,6 +5,7 @@ local Scan=FrontierState and FrontierState.scan or Q
 local Snapshot=FrontierState and FrontierState.snapshot or Q
 local ready,busy=false,false
 local workplaceReady=false
+local commerceReady=false
 local companyDuty={}
 local WR=BusinessWorkplaceRules
 local productionGrant
@@ -363,11 +364,86 @@ exports('CompanyDuty',function(src,on)
 end)
 AddEventHandler('playerDropped',function()local src=source;for who,a in pairs(companyDuty)do if a.src==src then companyDuty[who]=nil end end end)
 AddEventHandler('frontier:playerUnloaded',function(p)for who,a in pairs(companyDuty)do if a.src==p.source then companyDuty[who]=nil end end end)
+local function invoiceRows(typ,id)
+ return commerceReady and Q([[SELECT * FROM fb_invoices WHERE (issuer_type=? AND issuer_id=?) OR (payer_type=? AND payer_id=?) ORDER BY created DESC LIMIT 60]],{typ,id,typ,id}) or {}
+end
+local function invoiceAccount(typ,id)
+ if typ=='company' then local b=company(id);return b and b.status=='active' and account(b) or nil end
+ return bank(id)
+end
+local function invoiceSettle(r)
+ if r.state~='paying' then return end
+ local ok,e=eco:TransferAccounts(tonumber(r.debit_id),tonumber(r.credit_id),tonumber(r.amount),{key='invoice:'..r.id,reason='Business invoice',reference=r.id})
+ if ok then
+  U("UPDATE fb_invoices SET state='paid',paid_at=? WHERE id=? AND state='paying'",{now(),r.id})
+ elseif e=='insufficient_funds' or e=='insufficient_balance' then U("UPDATE fb_invoices SET state='pending',debit_id=NULL,credit_id=NULL WHERE id=? AND state='paying'",{r.id})
+ else error('Invoice settlement pending: '..tostring(e),0)end
+ return ok,e
+end
+local function commerceAction(src,who,b,a,d)
+ requireThat(commerceReady,'Apply 006_commerce.sql')
+ local typ,id=b and 'company' or 'character',b and b.id or who
+ requireThat(not d.company or d.company=='' or b,'Invalid company')
+ requireThat(not b or allowed(b,who,'finance'),'Finance permission required')
+ if a=='invoiceCreate' then
+  local targetType=d.targetType;local target
+  if targetType=='character' then target=cid(tonumber(d.target) or -1)
+  elseif targetType=='company' then local c=company(d.target);target=c and c.status=='active' and c.id end
+  requireThat(target and not (typ==targetType and id==target) and str(d.description,180) and integer(d.amount,1,100000),'Invalid recipient or amount')
+  requireThat(invoiceAccount(typ,id) and invoiceAccount(targetType,target),'Account unavailable')
+  local n=tonumber(MySQL.scalar.await("SELECT COUNT(*) FROM fb_invoices WHERE issuer_type=? AND issuer_id=? AND state IN ('pending','paying')",{typ,id}))
+  requireThat(n and n<30,'Resolve existing invoices first')
+  U('INSERT INTO fb_invoices(id,issuer_type,issuer_id,payer_type,payer_id,description,amount,created) VALUES(?,?,?,?,?,?,?,?)',{uuid(),typ,id,targetType,target,d.description,d.amount,now()})
+  return 'Invoice issued. Recipient must approve payment.'
+ elseif a=='invoicePay' or a=='invoiceDecline' or a=='invoiceCancel' then
+  local r=S('SELECT * FROM fb_invoices WHERE id=?',{d.id});requireThat(r and r.state=='pending','Invoice unavailable')
+  if a=='invoiceCancel' then
+   requireThat(r.issuer_type==typ and r.issuer_id==id,'Not your invoice')
+   U("UPDATE fb_invoices SET state='cancelled' WHERE id=? AND state='pending'",{r.id});return
+  end
+  requireThat(r.payer_type==typ and r.payer_id==id,'Not your invoice')
+  if a=='invoiceDecline' then U("UPDATE fb_invoices SET state='declined' WHERE id=? AND state='pending'",{r.id});return end
+  local from,to=invoiceAccount(typ,id),invoiceAccount(r.issuer_type,r.issuer_id)
+  requireThat(from and to and from~=to,'Account unavailable')
+  requireThat(U("UPDATE fb_invoices SET state='paying',debit_id=?,credit_id=? WHERE id=? AND state='pending'",{from,to,r.id})==1,'Invoice changed')
+  r.state='paying';r.debit_id=from;r.credit_id=to
+  local ok,e=invoiceSettle(r);requireThat(ok,e or 'Insufficient funds');return 'Invoice paid.'
+ elseif a=='recurringCreate' then
+  requireThat(b and isOwner(b.id,who) and str(d.market,32) and str(d.item,48) and str(d.fixture,32) and integer(d.quantity,1,1000) and integer(d.price,1,10000) and integer(d.hours,6,168),'Owner and valid recurring order required')
+  local n=tonumber(MySQL.scalar.await("SELECT COUNT(*) FROM fb_recurring_orders WHERE company_id=? AND state='active'",{b.id}))
+  requireThat(n and n<10,'Recurring order limit reached')
+  local ok,e=exports.frontier_trade:ValidateRecurring(src,b.id,d);requireThat(ok,e)
+  U('INSERT INTO fb_recurring_orders(id,company_id,author,market,item,fixture_id,quantity,price,interval_seconds,next_due) VALUES(?,?,?,?,?,?,?,?,?,?)',{uuid(),b.id,who,d.market,d.item,d.fixture,d.quantity,d.price,d.hours*3600,now()})
+  return 'Recurring purchase schedule created.'
+ elseif a=='recurringCancel' then
+  requireThat(b and isOwner(b.id,who),'Owner required')
+  U("UPDATE fb_recurring_orders SET state='cancelled' WHERE id=? AND company_id=?",{d.id,b.id});return 'Future orders cancelled; existing contracts remain.'
+ end
+end
+local function commerceTick()
+ if not commerceReady then return end
+ for _,r in ipairs(Q("SELECT * FROM fb_invoices WHERE state='paying' ORDER BY created LIMIT 5") or {})do local ok,e=pcall(invoiceSettle,r);if not ok then print('[frontier_business] '..tostring(e))end end
+ for _,r in ipairs(Q("SELECT * FROM fb_recurring_orders WHERE state='active' AND next_due<=? ORDER BY next_due LIMIT 5",{now()}) or {})do
+  local b=company(r.company_id)
+  if not b or b.status~='active' or not isOwner(b.id,r.author) then U("UPDATE fb_recurring_orders SET state='paused',issue='Company or author unavailable' WHERE id=?",{r.id})
+  else
+   local ok,e=exports.frontier_trade:RunRecurring(r.id)
+   if not ok then U("UPDATE fb_recurring_orders SET next_due=?,issue=? WHERE id=? AND state='active'",{now()+900,tostring(e):sub(1,180),r.id})end
+  end
+ end
+end
+local function commerceStats(b)
+ local r=S([[SELECT COALESCE(SUM(IF(entry_type='credit',amount_minor,0)),0) AS credits,COALESCE(SUM(IF(entry_type='debit',amount_minor,0)),0) AS debits
+ FROM frontier_economy_ledger WHERE account_id=? AND created_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY)]],{account(b)})
+ local best=Q([[SELECT item_id,SUM(quantity) AS units,SUM(price) AS revenue FROM fb_retail WHERE seller_type='company' AND seller_id=? AND state='complete' AND created>=? GROUP BY item_id ORDER BY units DESC LIMIT 5]],{b.id,now()-604800})
+ return {credits=r and r.credits or 0,debits=r and r.debits or 0,best=best or {}}
+end
 local function handle(src,a,d)
  local who=cid(src);requireThat(who,'Load a character')
  if fixtureAction and fixtureAction(src,who,a,d) then return end
  if a=='trade' then return tradeAction(src,who,d) end
  local b=company(d.company)
+ if a:match('^invoice') or a:match('^recurring') then return commerceAction(src,who,b,a,d) end
  if a=='workplaceName' or a=='workplaceEnable' or a=='workplaceSave' or a=='productionOrderCreate' or a=='productionOrderClose' then return workplaceAction(src,who,b,a,d) end
  if a=='register' then
   requireThat(office(src),'Visit a registry office');requireThat(str(d.name,80) and str(d.description,255),'Invalid name or description')
@@ -473,12 +549,13 @@ local function view(src)
    b.workplaceCrops=GetResourceState('frontier_farming')=='started' and exports.frontier_farming:CompanyCropOptions() or {}
    for _,r in ipairs(b.ranks)do local policy=rankPolicy(r.id);if policy then b.workplacePolicies[r.id]=policy end end
   end
-  if b.owner or b.rights.finance then local ok,v=eco:GetAccountBalance(account(b));if ok then b.balance=v.balance_minor end end
+  if b.owner or b.rights.finance then local ok,v=eco:GetAccountBalance(account(b));if ok then b.balance=v.balance_minor end;if commerceReady then b.invoices=invoiceRows('company',b.id);if selected=='finance' then b.stats=commerceStats(b)end end end
+  if commerceReady and selected=='trade' and (b.owner or b.rights.trade) then b.recurring=Q('SELECT * FROM fb_recurring_orders WHERE company_id=? ORDER BY next_due LIMIT 30',{b.id})end
   if selected=='history' and (b.owner or b.rights.logs) then historyView(b) end
  end
  local invites=Q('SELECT * FROM fb_invites WHERE target_id=? AND expires>?',{who,now()})
  local offers={};for _,v in ipairs(Q("SELECT * FROM fb_proposals WHERE kind='share' AND status='open' AND expires>?",{now()})) do if decode(v.payload).target==who then offers[#offers+1]=v end end
- TriggerClientEvent('frontier_business:view',src,{plots=exports.frontier_property:GetOwnedPlots(who),companies=list,invites=invites,orders=Q("SELECT * FROM fb_retail WHERE buyer=? AND state='paid'",{who}),offers=offers,office=office(src)==true,licenses=C.licenses,permissions=C.permissions,personal=Q("SELECT * FROM fb_licenses WHERE owner_type='character' AND owner_id=?",{who}),receipts=Q("SELECT * FROM fb_receipts WHERE owner_type='character' AND owner_id=? AND hidden=0 ORDER BY created DESC LIMIT 100",{who})})
+ TriggerClientEvent('frontier_business:view',src,{commerceReady=commerceReady,character=who,invoices=invoiceRows('character',who),plots=exports.frontier_property:GetOwnedPlots(who),companies=list,invites=invites,orders=Q("SELECT * FROM fb_retail WHERE buyer=? AND state='paid'",{who}),offers=offers,office=office(src)==true,licenses=C.licenses,permissions=C.permissions,personal=Q("SELECT * FROM fb_licenses WHERE owner_type='character' AND owner_id=?",{who}),receipts=Q("SELECT * FROM fb_receipts WHERE owner_type='character' AND owner_id=? AND hidden=0 ORDER BY created DESC LIMIT 100",{who})})
 end
 local function run(fn,src)
  if not ready or busy then if src then tell(src,'Business busy, retry shortly.') end;return end
@@ -499,7 +576,7 @@ RegisterNetEvent('frontier_business:action',function(a,d,request)
  local ok,message=pcall(function()
   if a=='ledgerSection' then
    local b,who=company(d.company),cid(src)
-   local permission=({trade='trade',stock='stock',history='logs',workplaces='ranks'})[d.section]
+   local permission=({trade='trade',stock='stock',history='logs',workplaces='ranks',finance='finance'})[d.section]
    requireThat(b and who and permission and (isOwner(b.id,who) or (d.section~='workplaces' and allowed(b,who,permission))),'Permission required')
    sectionWanted[src]={company=b.id,name=d.section}
    if d.section~='trade' then specialtyWanted[src]=nil end
@@ -528,6 +605,7 @@ RegisterNetEvent('frontier_business:action',function(a,d,request)
  busy=false
 end)
 local function tick()
+ commerceTick()
  local t=now()
  U("UPDATE fb_proposals SET status='expired' WHERE status='open' AND expires<=?",{t})
  for _,b in ipairs(Q("SELECT * FROM fb_companies WHERE status='active' AND next_tax<=?",{t})) do
@@ -627,6 +705,7 @@ end
 AddEventHandler('frontier:state:flush',function()payrollFlush=true end)
 MySQL.ready(function()
  requireThat(S('SELECT COUNT(*) AS n FROM fb_companies'),'Apply business migration');ready=true
+ commerceReady=pcall(function()Q('SELECT id FROM fb_invoices LIMIT 0');Q('SELECT id FROM fb_recurring_orders LIMIT 0');Q('SELECT fixture_id FROM fb_counter_menu LIMIT 0')end)
  workplaceReady=pcall(function() S('SELECT rank_id FROM fb_workplace_policies LIMIT 1');S('SELECT facility_id FROM fb_workplace_names LIMIT 1');S('SELECT id FROM fb_production_orders LIMIT 1');S('SELECT company_order_id FROM frontier_production_station_jobs LIMIT 1') end)
  if not workplaceReady then print('[frontier_business] Apply 005_workplaces.sql; employee farm access disabled until migration') end
  CreateThread(function()
@@ -701,8 +780,8 @@ fixtureView=function(src,sid,id)
  local options={}
  if canSetup then for _,b in ipairs(Q("SELECT c.id,c.name FROM fb_companies c JOIN fb_locations l ON c.id=l.company_id WHERE l.property_id=? AND c.status='active'",{sid})) do if allowed(company(b.id),who,'locations') then options[#options+1]=b end end end
  local products={}
- if f and validFixture(f) then local quantities=stock(f);for _,r in ipairs(Q('SELECT * FROM fb_prices WHERE fixture_id=?',{id})) do products[#products+1]={item=r.item_id,price=r.price,quantity=quantities[r.item_id] or 0} end end
- TriggerClientEvent('frontier_business:view',src,{fixture={id=id,property=sid,kind=p.item=='property_counter' and 'counter' or 'storage',registered=f,setup=canSetup,companies=options,products=products,manage=f and fixtureRight(f,who,'retail') or false,access=f and fixtureRight(f,who,'stock') or false,unregister=f and canSetup or false}})
+ if f and validFixture(f) then local quantities=stock(f);for _,r in ipairs(Q(commerceReady and 'SELECT p.*,m.title,m.description FROM fb_prices p LEFT JOIN fb_counter_menu m ON m.fixture_id=p.fixture_id AND m.item_id=p.item_id WHERE p.fixture_id=?' or 'SELECT * FROM fb_prices WHERE fixture_id=?',{id})) do products[#products+1]={item=r.item_id,title=r.title,description=r.description,price=r.price,quantity=quantities[r.item_id] or 0} end end
+ TriggerClientEvent('frontier_business:view',src,{fixture={id=id,property=sid,kind=p.item=='property_counter' and 'counter' or 'storage',registered=f,commerceReady=commerceReady,setup=canSetup,companies=options,products=products,manage=f and fixtureRight(f,who,'retail') or false,access=f and fixtureRight(f,who,'stock') or false,unregister=f and canSetup or false}})
 end
 AddEventHandler('frontier_business:fixture',function(src,sid,id)
  if GetInvokingResource()~='frontier_property' then return end
@@ -863,6 +942,10 @@ fixtureAction=function(src,who,a,d)
   requireThat(f and validFixture(f) and f.kind=='counter' and fixtureRight(f,who,'retail') and str(d.item,48) and integer(d.price,0,100000000),'Denied')
   local ok,def=inv:GetTradeItemDefinition(d.item);requireThat(ok and def.transferable,'Invalid item')
   if d.price==0 then U('DELETE FROM fb_prices WHERE fixture_id=? AND item_id=?',{id,d.item}) else Q('INSERT INTO fb_prices VALUES(?,?,?) ON DUPLICATE KEY UPDATE price=VALUES(price)',{id,d.item,d.price}) end
+ elseif a=='fixtureMenu' then
+  requireThat(commerceReady and f and validFixture(f) and f.kind=='counter' and fixtureRight(f,who,'retail') and str(d.item,48) and str(d.title,60) and type(d.description)=='string' and #d.description<=180,'Denied')
+  requireThat(S('SELECT item_id FROM fb_prices WHERE fixture_id=? AND item_id=?',{id,d.item}),'Set a price first')
+  U('INSERT INTO fb_counter_menu(fixture_id,item_id,title,description) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE title=VALUES(title),description=VALUES(description)',{id,d.item,d.title,d.description})
  elseif a=='fixtureBuy' then
   requireThat(f and validFixture(f) and f.kind=='counter' and integer(d.quantity,1,1000),'Invalid purchase')
   if type(d.item)=='string' and d.item:match('^farm_') and not d.item:match('^farm_seed_') then local l=S('SELECT category FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=? AND active=1',{f.owner_type,f.owner_id,'agriculture'});requireThat(l~=nil,'Agriculture license required') end
@@ -911,6 +994,11 @@ end
 AddEventHandler('frontier:playerUnloaded',function(p) sessions[p.source]=nil;specialtyWanted[p.source]=nil;sectionWanted[p.source]=nil;TriggerClientEvent('frontier_business:close',p.source) end)
 AddEventHandler('playerDropped',function() sessions[source]=nil;specialtyWanted[source]=nil;sectionWanted[source]=nil end)
 
+exports('RecurringFixture',function(companyId,fid,author)
+ if GetInvokingResource()~='frontier_trade' or not ready or not commerceReady then return false end
+ local f=fixture(fid);local b=company(companyId)
+ return b and isOwner(companyId,author)~=nil and f and f.owner_type=='company' and f.owner_id==companyId and f.kind=='storage' and validFixture(f)~=nil or false
+end)
 exports('AuthorizeTradeFixture',function(src,id,fid,perm,physical)
  if GetInvokingResource()~='frontier_trade' or not ready then return false end
  local who=cid(src);local f=fixture(fid);local b=company(id)
