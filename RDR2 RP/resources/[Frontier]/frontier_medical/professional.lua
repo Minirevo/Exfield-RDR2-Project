@@ -108,7 +108,7 @@ function M.applyProcedure(s,r,id,outcome,now)
   s.pain=bounded(s.pain+60,1000);s.trauma=bounded(s.trauma+30,1000)
   if w then w.bleed=bounded(w.bleed+8,100);w.severity=bounded(w.severity+40,1000) end
  elseif outcome=='success' or outcome=='acceptable' then
-  if id=='suture' then w.deep=false;w.bleed=0;w.bandages=0;w.closedDirty=w.dirty==true or foreign(w)>0;if foreign(w)>0 then w.dirty=true end;w.severity=math.max(1,w.severity-100)
+  if id=='suture' then w.deep=false;if w.bleed>0 then M.treat(s,'bandage',r,now)end;w.closedDirty=w.dirty==true or foreign(w)>0;if foreign(w)>0 then w.dirty=true end;w.severity=math.max(1,w.severity-100)
   elseif id=='tourniquet' then w.tourniquet=true;w.tourniquetTicks=0
   elseif id=='untourniquet' then w.tourniquet=nil;w.tourniquetTicks=nil;if w.bleed>0 then M.treat(s,'bandage',r,now)end
   elseif id=='extract' then

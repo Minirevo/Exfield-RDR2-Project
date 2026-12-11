@@ -806,6 +806,7 @@ exports('AdminLawAction',function(src,target,expected,action,d)
  busy=true
  local ok,msg=pcall(function()
   if action=='wanted' then SheriffCrime.adminSet(target,tonumber(d.level));return 'Wanted level updated' end
+  if action=='release' then local c=custody[expected];saveCustody(expected,nil);sendCustody(target,nil,c and c.status=='jailed' and C.release or nil);audit('admin','admin','release',expected);return 'Custody released' end
   check(not officer(target) and not loadouts[expected],'End duty and finish equipment recovery first')
   local prior=S('SELECT * FROM fs_members WHERE character_id=?',{expected})
   if action=='revoke' then U('UPDATE fs_members SET active=0 WHERE character_id=?',{expected});return 'Sheriff membership revoked' end

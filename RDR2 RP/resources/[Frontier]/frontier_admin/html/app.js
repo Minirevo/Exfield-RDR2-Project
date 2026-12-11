@@ -143,7 +143,7 @@ function markets(){
 }
 
 const pages={testing:['Testing tools','Self-only character, teleport, money and inventory controls.'],overview:['Economic overview','Real money, stock and supply at a glance.'],shops:['Shops & prices','Physical inventory, current prices and procurement.'],supply:['Supply & employment','Manufacturing, delivery progress and player work.'],money:['Money & funding','Ledger movements and protected wallet balances.'],business:['NPC businesses','Registry, balances and lifetime cash flows.'],regions:['Regional projections','Indicative regional simulation, not physical stock or actual shop prices.']};
-let page='overview',trendProduct='';
+let page='testing',trendProduct='';
 const list=v=>Array.isArray(v)?v:[];
 const finite=v=>v!==null&&v!==undefined&&Number.isFinite(Number(v));
 const delta=n=>Number(n)===0?'No change':(n>0?'+':'−')+money(Math.abs(n));
@@ -259,21 +259,30 @@ function renderItems(){
  selectedItem=select.value;$('itemCount').textContent=matched.length+' / '+items.length;
  $('giveItem').disabled=testPending||!data?.testing?.allowed||!select.value;
 }
+let targetChoice='';
+function targetRow(){return (data?.testing?.players||[]).find(p=>String(p.id)===targetChoice)}
 function renderTesting(){
- const v=data?.testing||{};
+ const v=data?.testing||{},list=$('adminTarget'),players=v.players||[];
+ if(!players.some(p=>String(p.id)===targetChoice))targetChoice=String(v.self||players[0]?.id||'');
+ list.replaceChildren(...players.map(p=>new Option(p.name+' (#'+p.id+')'+(p.id===v.self?' · you':''),String(p.id))));
+ list.value=targetChoice;const t=targetRow(),self=t?.id===v.self;
+ $('targetInfo').textContent=t?'All changes apply to '+t.name+' (#'+t.id+').':'No loaded character selected.';
  $('testingPermission').textContent=v.allowed?'Testing permission active. All grants are logged.':'Testing requires frontier.admin.testing ACE.';
  $('teleportPermission').textContent=v.teleport?'Authorised':'Requires teleport ACE';
- $('godState').textContent=v.god?'Enabled':'Disabled';
- $('testCash').textContent=money(v.balances?.cash);$('testBank').textContent=money(v.balances?.bank);
- $('godOn').disabled=testPending||!v.allowed||v.god===true;$('godOff').disabled=testPending||!v.allowed||v.god!==true;
- for(const id of ['giveMoney','removeMoney'])$(id).disabled=testPending||!v.allowed||!v.balances;
- for(const id of ['tpCoords','tpMarker'])$(id).disabled=testPending||!v.teleport;
+ $('godState').textContent=t?.god?'Enabled':'Disabled';
+ $('testCash').textContent=money(self?v.balances?.cash:null);$('testBank').textContent=money(self?v.balances?.bank:null);
+ $('godOn').disabled=testPending||!v.allowed||!t||t.god===true;$('godOff').disabled=testPending||!v.allowed||!t||t.god!==true;
+ for(const id of ['giveMoney','removeMoney'])$(id).disabled=testPending||!v.allowed||!t;
+ for(const id of ['tpCoords','goPlayer','bringPlayer'])$(id).disabled=testPending||!v.teleport||!t;
+ $('tpMarker').disabled=testPending||!v.teleport||!self;
+ for(const id of ['removeItem','licenseGrant','licenseRevoke','injurePlayer','removeWound','healPlayer','wantedSet','custodyRelease','medGrant','medRevoke','lawGrant','lawRevoke'])$(id).disabled=testPending||!v.allowed||!t;
  renderItems();
 }
 function testAction(action,payload={}){
  if(testPending||!visible)return;
+ const target=targetRow();if(!target)return;
  testPending=true;$('testingResult').textContent='Submitting…';renderTesting();
- post('testAction',{action,...payload});
+ post('testAction',{action,...payload,target:target.id,character:target.character});
  testTimer=setTimeout(()=>{testPending=false;if(visible){$('testingResult').textContent='No confirmation. Check chat and balance before retrying.';renderTesting();post('refresh')}},8000)
 }
 $('godOn').onclick=()=>testAction('god',{enabled:true});$('godOff').onclick=()=>testAction('god',{enabled:false});
@@ -283,3 +292,16 @@ function adjust(kind){if($('testAmount').reportValidity())testAction('money',{ki
 $('giveMoney').onclick=()=>adjust('credit');$('removeMoney').onclick=()=>adjust('debit');
 $('itemSearch').oninput=renderItems;$('testItem').onchange=()=>{selectedItem=$('testItem').value};
 $('giveItem').onclick=()=>{if($('testQuantity').reportValidity())testAction('item',{item:$('testItem').value,quantity:$('testQuantity').value})};
+
+$('adminTarget').onchange=()=>{targetChoice=$('adminTarget').value;renderTesting()};
+$('removeItem').onclick=()=>{if($('testQuantity').reportValidity())testAction('item',{item:$('testItem').value,quantity:$('testQuantity').value,remove:true})};
+$('goPlayer').onclick=()=>testAction('goto');$('bringPlayer').onclick=()=>testAction('bring');
+for(const [id,enabled] of [['licenseGrant',true],['licenseRevoke',false]])$(id).onclick=()=>testAction('license',{category:$('adminLicense').value,company:$('adminCompany').value.trim(),enabled});
+$('injurePlayer').onclick=()=>testAction('medical',{mode:'add',region:$('adminRegion').value,kind:$('adminInjury').value,raw:Number($('adminSeverity').value)});
+$('removeWound').onclick=()=>testAction('medical',{mode:'remove',region:$('adminRegion').value});
+$('healPlayer').onclick=()=>testAction('medical',{mode:'reset'});
+$('wantedSet').onclick=()=>testAction('law',{mode:'wanted',level:Number($('adminWanted').value)});
+$('custodyRelease').onclick=()=>testAction('law',{mode:'release'});
+$('medGrant').onclick=()=>testAction('medical',{mode:'membership',kind:'on'});$('medRevoke').onclick=()=>testAction('medical',{mode:'membership',kind:'off'});
+$('lawGrant').onclick=()=>testAction('law',{mode:'appoint',department:$('adminDept').value,rank:Number($('adminRank').value)});
+$('lawRevoke').onclick=()=>testAction('law',{mode:'revoke'});
