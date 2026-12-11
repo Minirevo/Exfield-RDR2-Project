@@ -113,3 +113,12 @@ function R.patrolPoints(old,offence,witnessed)
  return points
 end
 function R.npcSpawnDistance(n)return type(n)=='number' and n>=12 and n<=55 end
+
+-- Time is eligible online gameplay, not elapsed wall time.
+R.decaySeconds={1800,900,1200,1500,1800}
+function R.decayEligible(stars,origin,region,populated,pursued,capable)
+ return capable and not pursued and (stars<=2 or stars==3 and origin~=region or stars>=4 and not populated)
+end
+function R.surrenderSeconds(stars)
+ return ({60,90,150,240,360})[stars]
+end

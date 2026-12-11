@@ -5,6 +5,15 @@ local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scal
 local core,inv,eco,skills=exports.frontier_core,exports.frontier_inventory,exports.frontier_economy,exports.frontier_skills
 local A,attempts,spent,reserved,rate,verified,observations=nil,{},{},{},{},{},{}
 local nextInbox,nextExpiry=0,0
+local decay={};local nextDecay=0
+local function saveDecay(v)
+ if type(SetResourceKvp)=='function' then SetResourceKvp('wanted-decay:'..v.who,json.encode({case=v.case,version=v.version,stars=v.stars,seconds=v.seconds}))end
+end
+local function loadDecay(who,p)
+ local v={who=who,case=p.case_id,version=tonumber(p.updated),stars=tonumber(p.stars),seconds=0,last=GetGameTimer()}
+ if type(GetResourceKvpString)=='function' then local raw=GetResourceKvpString('wanted-decay:'..who);local ok,d=pcall(json.decode,raw or '{}');if ok and type(d)=='table' and d.case==v.case and d.version==v.version and d.stars==v.stars then v.seconds=math.max(0,math.min(R.decaySeconds[v.stars],tonumber(d.seconds) or 0))end end
+ return v
+end
 local localSpent={}
 local crimeQueue,violenceSeen,damageProof,violenceRate,assetWatch={}, {}, {}, {}, {}
 local lawModels={};for _,name in ipairs(C.lawModels)do lawModels[R.hash(joaat(name))]=true end
@@ -65,8 +74,18 @@ local function citizen(src)
  return true
 end
 local function sync(src,p)
+ if src then
+  local who=A.cid(src);local v=decay[src]
+  if p and who and tonumber(p.stars)>0 then
+   if not v or v.who~=who or v.case~=p.case_id or v.version~=tonumber(p.updated) or v.stars~=tonumber(p.stars) then v=loadDecay(who,p);decay[src]=v end
+   v.department=p.department
+  else
+   if v and type(DeleteResourceKvp)=='function' then DeleteResourceKvp('wanted-decay:'..v.who)end
+   decay[src]=nil
+  end
+ end
  if src and SheriffNpcLaw then SheriffNpcLaw.update(src,p)end
- if src then TriggerClientEvent(E..'status',src,p and {stars=tonumber(p.stars),bounty=tonumber(p.bounty),department=p.department,identified=p.identified==true or tonumber(p.identified)==1} or false)end
+ if src then TriggerClientEvent(E..'status',src,p and {stars=tonumber(p.stars),bounty=tonumber(p.bounty),department=p.department,identified=p.identified==true or tonumber(p.identified)==1,decayRemaining=decay[src] and math.max(0,R.decaySeconds[tonumber(p.stars)]-math.floor(decay[src].seconds)) or nil} or false)end
 end
 local function closeRows(id,state)
  return {sql("UPDATE fs_crime_profiles SET active_actor=NULL,state=? WHERE case_id=? AND state='active'",{state,id}),
@@ -82,18 +101,18 @@ local function warrant(rows,id,who,name,dept,bounty,reason,now)
  rows[#rows+1]=sql([[INSERT INTO fs_warrants(id,case_id,suspect,suspect_name,officer,department,kind,reason,bounty,status,created)
  VALUES(?,?,?,?,?,?,'arrest',?,?,'active',?) ON DUPLICATE KEY UPDATE suspect=VALUES(suspect),suspect_name=VALUES(suspect_name),department=VALUES(department),reason=VALUES(reason),bounty=VALUES(bounty),status='active']],{id,id,who,name,'npc_report',dept,reason,bounty,now})
 end
-local function record(id,who,offence,dept,model,description,p,witness,knownName,patrolSeen)
+local function record(id,who,offence,dept,model,description,p,witness,knownName,patrolSeen,override)
  if V('SELECT id FROM fs_crime_reports WHERE id=?',{id})then return true end
  local def=check(C.offences[offence],'Invalid offence');check(SheriffConfig.stations[dept] and type(who)=='string' and #who<=64 and p,'Invalid crime record')
  local old=current(who);local now=os.time()
  local actor=A.online(who)
  patrolSeen=patrolSeen or (SheriffNpcLaw and SheriffNpcLaw.near(p) and (not actor or not A.officer(actor)))
  if patrolSeen then witness='officer';description='Patrol witnessed the offence. '..description end
- local n=R.patrolPoints(old and old.points,offence,patrolSeen);local stars,bounty=R.level(n)
+ local n=override or R.patrolPoints(old and old.points,offence,patrolSeen);local stars,bounty=R.level(n)
  local case=old and old.case_id or A.uid();local dispatch=A.uid()
  local identified=knownName~=nil or old and (old.identified==true or tonumber(old.identified)==1)
  local name=knownName or (identified and old.suspect_name) or ''
- local desc=(def.label..' · '..description):sub(1,255);local expiry=stars==1 and now+C.minorExpiry or 0
+ local desc=(def.label..' · '..description):sub(1,255);local expiry=0
  local rows={}
  if old then
   rows[#rows+1]=sql([[UPDATE fs_crime_profiles SET department=?,points=?,stars=?,bounty=?,identified=?,suspect_name=?,model=?,description=?,updated=?,expires=? WHERE case_id=? AND state='active']],{dept,n,stars,bounty,identified and 1 or 0,name,model or 0,desc,now,expiry,case})
@@ -105,9 +124,9 @@ local function record(id,who,offence,dept,model,description,p,witness,knownName,
  rows[#rows+1]=sql('INSERT INTO fs_crime_reports(id,case_id,dispatch_id,offence,department,witness,description,x,y,z,points,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',{id,case,dispatch,offence,dept,witness,desc,p.x,p.y,p.z,math.max(0,n-(old and tonumber(old.points) or 0)),now})
  rows[#rows+1]=sql('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{case,witness,desc,now})
  rows[#rows+1]=sql("INSERT INTO fs_dispatch(id,reporter,category,description,x,y,z,created) VALUES(?,'crime_report','crime',?,?,?,?,?)",{dispatch,desc,p.x,p.y,p.z,now})
- if identified and stars>=2 then warrant(rows,case,who,name,dept,bounty,def.label,now)end
+ if identified and stars>=2 then warrant(rows,case,who,name,dept,bounty,def.label,now)elseif old then rows[#rows+1]=sql("UPDATE fs_warrants SET status='cancelled' WHERE case_id=? AND status='active'",{case})end
  tx(rows)
- local src=A.online(who);if src then sync(src,profile(who));send(src,('Reported crime · %d star(s)'):format(stars))end
+ local src=A.online(who);if src then decay[src]=nil;if type(DeleteResourceKvp)=='function' then DeleteResourceKvp('wanted-decay:'..who)end;sync(src,profile(who));send(src,('Reported crime · %d star(s)'):format(stars))end
  for _,pl in pairs(core:GetPlayers())do local d=A.officer(pl.source)
   if d and R.visible(stars,dept,d.department)then send(pl.source,('Dispatch · %d star(s): %s'):format(stars,desc));TriggerClientEvent('frontier_sheriff:dispatch',pl.source,{id=dispatch,description=desc,x=p.x,y=p.y,z=p.z})end
  end
@@ -119,16 +138,16 @@ function M.gun(src)
  if current(who) then return false end
  return record(A.uid(),who,'weapon_display',region(p),GetEntityModel(GetPlayerPed(src)),'Firearm drawn within sight of a city patrol.',p,'officer',nil,false)
 end
-function M.npcBook(src,dept,seconds)
+function M.npcBook(src,dept,seconds,voluntary)
  local who=A.cid(src);if not who or not A.npcCustody or not A.npcAlive(src) or A.officer(src) or A.restrained(src) then return false end
- local p=current(who);if not p or tonumber(p.stars)~=3 or not SheriffConfig.stations[dept] then return false end
+ local p=current(who);if not p or (not voluntary and tonumber(p.stars)~=3) or not SheriffConfig.stations[dept] then return false end
  local now=os.time();local c={case_id=p.case_id,officer='npc_patrol',department=dept,status='jailed',remaining=seconds,expires=0,suspect=who}
  local rows=closeRows(p.case_id,'served')
  rows[#rows+1]=sql('UPDATE fs_crime_profiles SET identified=1,suspect_name=? WHERE case_id=?',{A.name(src),p.case_id})
  rows[#rows+1]=sql('UPDATE fs_cases SET suspect=?,suspect_name=? WHERE id=?',{who,A.name(src),p.case_id})
- rows[#rows+1]=sql('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{p.case_id,'npc_patrol','Taken alive by NPC law enforcement; no player bounty paid.',now})
+ rows[#rows+1]=sql('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{p.case_id,'npc_patrol',voluntary and 'Voluntary surrender; reduced sentence.' or 'Taken alive by NPC law enforcement; no player bounty paid.',now})
  rows[#rows+1]=sql('INSERT INTO fs_custody(suspect,case_id,officer,department,status,remaining,expires,updated) VALUES(?,?,?,?,?,?,?,?)',{who,c.case_id,c.officer,c.department,c.status,c.remaining,0,now})
- tx(rows);A.npcCustody(src,c);sync(src,nil);return true
+ tx(rows);A.npcCustody(src,c);sync(src,nil);if SheriffNpcLaw and SheriffNpcLaw.stop then SheriffNpcLaw.stop(src)end;return true
 end
 function M.init()Q('SELECT case_id FROM fs_crime_profiles LIMIT 0');Q('SELECT id FROM fs_crime_inbox LIMIT 0');Q('SELECT actor FROM fs_pickpocket_cooldowns LIMIT 0')end
 function M.public(src,dept)
@@ -448,6 +467,58 @@ local function assetTick(now)
  end
  for src in pairs(assetWatch)do if not live[src] then assetWatch[src]=nil end end
 end
+local function clearWanted(who,reason)
+ local p=profile(who);local rows=p and closeRows(p.case_id,'resolved') or {}
+ if p then rows[#rows+1]=sql('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{p.case_id,'registry',reason,os.time()})end
+ rows[#rows+1]=sql('DELETE FROM fs_crime_inbox WHERE suspect_id=?',{who})
+ tx(rows)
+ for i=#crimeQueue,1,-1 do if crimeQueue[i].who==who then table.remove(crimeQueue,i)end end
+ for id,o in pairs(observations)do if o.a.who==who then observations[id]=nil end end
+ local src=A.online(who);if src then clear(src);sync(src,nil);if SheriffNpcLaw and SheriffNpcLaw.stop then SheriffNpcLaw.stop(src)end end
+end
+local function decayTick()
+ local now=GetGameTimer()
+ if now<nextDecay then return end;nextDecay=now+5000
+ for src,v in pairs(decay)do
+  if A.cid(src)~=v.who then saveDecay(v);decay[src]=nil
+  else
+   local delta=math.max(0,math.min(10,(now-v.last)/1000));v.last=now
+   local here=point(src);local dept=here and region(here);local populated=false
+   if here then for id,t in pairs(C.npcLaw.towns)do if dist(here,SheriffConfig.stations[id])<=t.radius+75 then populated=true;break end end end
+   local pursued=SheriffNpcLaw and SheriffNpcLaw.pursued and SheriffNpcLaw.pursued(src)
+   if R.decayEligible(v.stars,v.department,dept,populated,pursued,here and A.capable and A.capable(src))then
+    v.seconds=v.seconds+delta
+    if not v.savedAt or now-v.savedAt>=60000 then saveDecay(v);v.savedAt=now end
+    if v.seconds>=R.decaySeconds[v.stars] then
+     local p=profile(v.who)
+     if p and p.case_id==v.case and tonumber(p.updated)==v.version and tonumber(p.stars)==v.stars then
+      if v.stars==1 then clearWanted(v.who,'Wanted record expired after eligible online time.')
+      else
+       local new=v.stars-1;local rows={sql('UPDATE fs_crime_profiles SET points=?,stars=?,bounty=?,expires=0,updated=? WHERE case_id=? AND state=\'active\'',{C.thresholds[new],new,C.bounties[new],os.time(),v.case})}
+       if new<2 then rows[#rows+1]=sql("UPDATE fs_warrants SET status='cancelled' WHERE case_id=? AND status='active'",{v.case})
+       else rows[#rows+1]=sql("UPDATE fs_warrants SET bounty=? WHERE case_id=? AND status='active'",{C.bounties[new],v.case})end
+       tx(rows);sync(src,profile(v.who))
+      end
+      send(src,'Wanted level reduced after staying out of trouble.')
+     else sync(src,p)end
+    end
+   end
+  end
+ end
+end
+local function officeAction(src,action)
+ local who=check(A.cid(src),'Character unavailable');local here=check(point(src),'Position unavailable')
+ local dept,d=region(here);check(dept and d<=15,'Approach a sheriff office')
+ check(A.capable(src) and not A.officer(src),'You cannot use the civilian desk right now')
+ local p=check(current(who),'No active wanted record')
+ if action=='surrender' then check(M.npcBook(src,dept,R.surrenderSeconds(tonumber(p.stars)),true),'Unable to surrender');return end
+ check(action=='pay' and tonumber(p.stars)<=2,'Only one- and two-star records can be settled here')
+ local amount=math.max(100,tonumber(p.bounty))
+ local ok,a=eco:GetCharacterAccounts(src);check(ok and a.characterId==who,'Cash account unavailable')
+ local paid,why=eco:DebitAccount(tonumber(a.cash.id),amount,{key='wanted-pay:'..p.case_id..':'..p.updated,reason='Voluntary bounty settlement',reference=p.case_id})
+ check(paid,why or 'Payment failed')
+ clearWanted(who,'Minor wanted record settled at sheriff office.');send(src,('Wanted record cleared for $%.2f.'):format(amount/100))
+end
 function M.tick(now)
  for i=1,math.min(12,#crimeQueue)do local j=crimeQueue[1];record(j.id,j.who,j.offence,j.department,j.model,j.description,j.p,'incident',j.known,j.patrol);table.remove(crimeQueue,1)end
  assetTick(now)
@@ -463,11 +534,27 @@ function M.tick(now)
   for key,expiry in pairs(localSpent)do if expiry<=now then localSpent[key]=nil end end
   for net,v in pairs(spent)do if not DoesEntityExist(v.ped) or NetworkGetEntityFromNetworkId(net)~=v.ped or GetEntityModel(v.ped)~=v.model then spent[net]=nil end end
  end
+ decayTick()
  for src,a in pairs(attempts)do if GetGameTimer()>a.start+C.rounds*C.roundMs+2500 or not validAttempt(src,a)then clear(src);TriggerClientEvent(E..'cancel',src)end end
  for id,o in pairs(observations)do if GetGameTimer()>o.untilAt then observations[id]=nil end end
 end
 function M.install(adapter)
  A=adapter
+ if type(RegisterCommand)=='function' then
+  local function admin(src)return src==0 or IsPlayerAceAllowed(src,SheriffConfig.adminAce)end
+  RegisterCommand('clearwanted',function(src,args)if admin(src)then A.run(src,function()local t=tonumber(args[1]) or src;clearWanted(check(A.cid(t),'Target required'),'Admin cleared wanted record');send(src,'Wanted cleared.')end)end end,false)
+  RegisterCommand('setwanted',function(src,args)if admin(src)then A.run(src,function()
+   local t=tonumber(args[1]);local n=tonumber(args[2]);check(t and n and n%1==0 and n>=0 and n<=5,'Usage: /setwanted playerID 0-5')
+   local who=check(A.cid(t),'Target unavailable');if n==0 then clearWanted(who,'Admin reset');return end
+   local here=check(point(t),'Target position unavailable');record(A.uid(),who,'weapon_display',region(here),0,'Admin test wanted level',here,'registry',A.name(t),false,C.thresholds[n])
+  end)end end,false)
+  RegisterCommand('clearwantedall',function(src)if admin(src)then A.run(src,function()
+   for _,p in ipairs(Q("SELECT suspect_id FROM fs_crime_profiles WHERE state='active'"))do clearWanted(p.suspect_id,'Admin global reset')end
+   U('DELETE FROM fs_crime_inbox');for i=#crimeQueue,1,-1 do crimeQueue[i]=nil end;send(src,'All active wanted records cleared.')
+  end)end end,false)
+  RegisterCommand('paybounty',function(src)if src>0 then A.run(src,function()officeAction(src,'pay')end)end end,false)
+  RegisterCommand('surrenderlaw',function(src)if src>0 then A.run(src,function()officeAction(src,'surrender')end)end end,false)
+ end
  AddEventHandler('weaponDamageEvent',function(sender,data)
   if not A.ready() or type(data)~='table' then return end
   local src=tonumber(sender);if not src then return end
@@ -495,7 +582,8 @@ function M.install(adapter)
   end)
  end)
  RegisterNetEvent(E..'statusRequest',function()local src=source;if rateOK(src)then A.run(src,function()local who=A.cid(src);sync(src,current(who));cooldown(src,remaining(who),false)end)end end)
- AddEventHandler('playerDropped',function()clear(source);verified[source]=nil;rate[source]=nil;violenceRate[source]=nil;assetWatch[source]=nil end)
- AddEventHandler('frontier:playerUnloaded',function(p)clear(p.source);verified[p.source]=nil end)
+ AddEventHandler('playerDropped',function()if decay[source]then saveDecay(decay[source]);decay[source]=nil end;clear(source);verified[source]=nil;rate[source]=nil;violenceRate[source]=nil;assetWatch[source]=nil end)
+ AddEventHandler('frontier:playerUnloaded',function(p)if decay[p.source]then saveDecay(decay[p.source]);decay[p.source]=nil end;clear(p.source);verified[p.source]=nil end)
+ AddEventHandler('onResourceStop',function(r)if type(GetCurrentResourceName)=='function' and r==GetCurrentResourceName()then for _,v in pairs(decay)do saveDecay(v)end end end)
  AddEventHandler('frontier:playerLoaded',function(p)if A.ready()then A.run(p.source,function()sync(p.source,current(p.frontierCharacterId))end)end end)
 end

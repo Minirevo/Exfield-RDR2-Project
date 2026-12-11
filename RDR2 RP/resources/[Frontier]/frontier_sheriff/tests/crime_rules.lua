@@ -64,3 +64,7 @@ assert(R.patrolPoints(0,'weapon_display',true)==10 and R.patrolPoints(60,'pickpo
 local n,mode=R.npcResponse(3);assert(n==1 and mode=='capture');n,mode=R.npcResponse(4);assert(n==2 and mode=='lethal');assert(R.npcResponse(5)==3 and R.npcResponse(2)==0)
 assert(R.npcSpawnDistance(35) and not R.npcSpawnDistance(3) and not R.npcSpawnDistance(90))
 print('NPC law response and guaranteed patrol report thresholds passed')
+
+assert(R.decaySeconds[5]==1800 and R.decayEligible(3,'valentine','rhodes',true,false,true))
+assert(not R.decayEligible(3,'valentine','valentine',false,false,true) and not R.decayEligible(5,'valentine','rhodes',true,false,true))
+assert(not R.decayEligible(2,'valentine','rhodes',false,true,true) and R.surrenderSeconds(5)==360)

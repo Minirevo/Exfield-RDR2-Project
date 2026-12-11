@@ -169,7 +169,7 @@ end)
 RegisterNetEvent(E..'status',function(d)
  if source~=65535 then return end
  status=d or nil;TriggerEvent('frontier_hud:wanted',status or false)
- if requested then requested=false;notice(status and ('Wanted: %s%s · $%.2f · %s'):format(string.rep('★',status.stars),string.rep('☆',5-status.stars),status.bounty/100,status.department) or 'No active wanted record.')end
+ if requested then requested=false;notice(status and ('Wanted: %s%s · $%.2f · %s'):format(string.rep('★',status.stars),string.rep('☆',5-status.stars),status.bounty/100,status.department)..(status.decayRemaining and (' · %dm eligible time to next reduction'):format(math.ceil(status.decayRemaining/60)) or '') or 'No active wanted record.')end
 end)
 RegisterCommand('wanted',function()requested=true;TriggerServerEvent(E..'statusRequest')end,false)
 CreateThread(function()

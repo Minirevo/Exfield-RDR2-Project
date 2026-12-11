@@ -60,11 +60,13 @@ local function remove(a,retry,exhausted)
  if owner and owner>0 and owner~=a.spawner then TriggerClientEvent(E..'cleanup',owner,a.id,a.net or 0)end
  publish()
 end
+function N.pursued(src)return groups[src]~=nil end
 local function groupEnd(src)
  local g=groups[src];if not g then return end
  groups[src]=nil;cooldown[src]=GetGameTimer()+C.cooldownMs
  for _,slot in pairs(g.slots)do if slot.actor then remove(slot.actor,false,false)end end
 end
+function N.stop(src)groupEnd(src)end
 local function create(slot,slots,index,kind,town,src,anchor,target)
  if count()>=C.maxActors or kind=='response' and count('response')>=C.maxResponse or not anchor or not A.cid(src) then return end
  serial=serial+1;local id=('law:%d:%d'):format(os.time(),serial)
