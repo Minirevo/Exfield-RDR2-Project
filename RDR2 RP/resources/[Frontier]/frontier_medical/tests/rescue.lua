@@ -9,3 +9,6 @@ assert(R.stabilize(s,100) and not s.down and s.life==7 and s.blood==650 and s.wo
 local dead=M.new(9);dead.dead=true;dead.down=true;assert(not R.stabilize(dead,100) and dead.dead)
 assert(not R.stabilize(M.new(10),100))
 print('Rescue dispatch priority, spawn bounds and nonfatal stabilization passed')
+
+assert(s.tonicUntil==100+C.tonicSeconds and M.pain(s,100)==200,'rescue tonic effect')
+print('NPC rescue pain relief passed')

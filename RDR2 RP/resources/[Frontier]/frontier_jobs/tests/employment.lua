@@ -41,3 +41,7 @@ assert(R.industryBonus(0,1,1)==1)
 assert(R.industryBonus(2,1,0)==0)
 assert(R.industryBonus(3,2,-1)==0)
 print('Industrial completion bonus rules passed')
+
+assert(R.freightHourly('assistant')==1800 and R.freightHourly('worker')==2400 and R.freightHourly('specialist')==3000)
+assert(R.freightBudget==6000 and R.payout(1800,300,150)==300)
+print('Freight rates and five minute courier earnings passed')

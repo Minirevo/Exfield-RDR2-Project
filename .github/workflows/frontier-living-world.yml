@@ -1,0 +1,51 @@
+name: Frontier Living World bundle
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+jobs:
+  validate-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4
+      - name: Validate Lua and UI
+        shell: bash
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]'
+          find frontier_medical frontier_sheriff frontier_jobs frontier_logistics frontier_economy frontier_inventory -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          luac5.4 -p '../[VORP]/vorp_character/server/server.lua'
+          luac5.4 -p '../[VORP]/vorp_barbershop/server/server.lua'
+          node --check frontier_medical/html/app.js
+          node --check frontier_logistics/html/app.js
+      - name: Regression tests
+        shell: bash
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]'
+          for r in frontier_medical frontier_sheriff frontier_jobs frontier_logistics frontier_economy; do
+            (cd "$r"; for t in tests/*.lua; do echo "$r/$t"; lua5.4 "$t"; done)
+          done
+      - name: Package cumulative overlay
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, shutil, hashlib
+          root=pathlib.Path('release')
+          names=subprocess.check_output(['git','diff','--name-only','--diff-filter=AM','7433298fa84cc9614f561f8d39da7f8a7fbabb01','HEAD','--','RDR2 RP/resources/'],text=True).splitlines()
+          for n in names:
+              if '/tests/' in n: continue
+              p=pathlib.Path(n)
+              dest=root / p.relative_to('RDR2 RP')
+              dest.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copy2(p,dest)
+          shutil.copy2('RDR2 RP/LIVING_WORLD_UPDATE.md',root/'README_FIRST.md')
+          (root/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD'],text=True))
+          (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(root).as_posix()+'\n' for p in sorted(root.rglob('*')) if p.is_file()))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Frontier_Living_World_Update
+          path: release/
+          if-no-files-found: error
