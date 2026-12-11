@@ -5,12 +5,12 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4 mariadb-server
+      - run: sudo apt-get update -qq -o Dir::Etc::sourceparts=- -o Dir::Etc::sourcelist=sources.list.d/ubuntu.sources && sudo apt-get install -y lua5.4 mariadb-server
       - name: Syntax
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
