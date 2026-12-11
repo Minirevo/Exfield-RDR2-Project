@@ -67,6 +67,10 @@ AddEventHandler('onClientResourceStop', function(resource)
     if resource == GetCurrentResourceName() and focused then SetNuiFocus(false, false) end
 end)
 
+RegisterNUICallback('licenseRegistry',function(_,cb)
+ if not focused or GetResourceState('frontier_business')~='started' then cb({ok=false});return end
+ close();TriggerEvent('frontier_business:openLicenses');cb({ok=true})
+end)
 RegisterNUICallback('propertyMarket',function(_,cb)
     if not focused or GetResourceState('frontier_property')~='started' then cb({ok=false});return end
     close(); ExecuteCommand('propertymarket'); cb({ok=true})

@@ -161,3 +161,13 @@ if MarketConfig then
  for _,r in ipairs(V.recipes) do r[2]=r[2]:gsub(' ','') end
  for _,reg in ipairs({'armadillo','vanhorn','emerald_ranch'}) do C.specialty.commissions.weaponProfiles[reg]='rancher' end
 end
+
+-- Outdoor exchange yards, shared across wholesalers in each region.
+if MarketConfig then
+ local C=MarketConfig
+ local yards={valentine={x=-366,y=789,z=116.2},blackwater={x=-864.5,y=-1367,z=43.3},rhodes=C.primary.rhodes_fields.point,strawberry=C.primary.strawberry_mill.point,saint_denis=C.harbour.point,annesburg=C.primary.annesburg_mine.point,emerald_ranch=C.primary.heartlands_farm.point}
+ for _,group in ipairs({C.primary,C.wholesaleManufacturers,C.exportBuyers})do
+  for id,p in pairs(group)do local yard=yards[C.merchants[id].region];if yard then p.point=yard;C.depotPoints[id]=yard end end
+ end
+ for _,p in pairs(C.pilot)do local yard=yards[C.merchants[p.merchant].region];if yard then C.depotPoints[p.merchant]=yard end end
+end

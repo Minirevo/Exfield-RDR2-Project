@@ -61,3 +61,5 @@ body[data-frontier-ui="trade"] #exchangeBuys article,body[data-frontier-ui="trad
 .trade-entry .entry-actions:empty{display:none}
 body[data-frontier-ui="trade"] #exchangeResult:empty{display:none}
 .trade-context{max-height:46vh;overflow:auto}
+
+.exchange-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}.exchange-columns>div{min-width:0}#priceFold{margin:12px 0 20px;padding:12px;border:1px solid #86704c}#exchangeResult:not(:empty){padding:12px;border:1px solid #b79661;font-weight:600;background:#31271c;color:#f4dfb4}@media(max-width:1050px){.exchange-columns{grid-template-columns:1fr}}

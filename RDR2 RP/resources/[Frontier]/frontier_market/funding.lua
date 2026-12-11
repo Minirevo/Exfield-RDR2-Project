@@ -124,6 +124,15 @@ local function read()
  end
  return out
 end
+local fundingCursor=0
+local function realProcurementBudget(now)
+ local ids={};for _,p in pairs(C.pilot)do ids[p.merchant]=true end
+ local list={};for id in pairs(ids)do list[#list+1]=id end;table.sort(list)
+ if #list==0 then return end;fundingCursor=fundingCursor%#list+1;local id=list[fundingCursor];local hour=math.floor(now/3600)
+ local key='market:procurement:'..id..':'..hour
+ if S('SELECT request_key FROM frontier_market_funding WHERE request_key=?',{key})then return end
+ local w=account('market_merchant',id);plan('market_merchant',id,hour,R.grant(w.balance,2500,10000),10000,w,key)
+end
 MarketFunding={}
 function MarketFunding.step(test,admin)
  local now=os.time()
@@ -131,8 +140,8 @@ function MarketFunding.step(test,admin)
  local cycleKey=test and (mode..':'..test.hour) or ('normal:'..math.floor(now/3600))
  if not nextRun or now>=nextRun or (lastCycle~=cycleKey and not issue) then
   nextRun=now+(test and 5 or 60);lastCycle=cycleKey
-  local ok,e=pcall(recover)
-  if ok then issue=nil;nextRun=os.time()+300 else
+  local ok,e=pcall(function()recover();realProcurementBudget(now);recover()end)
+  if ok then issue=nil;nextRun=os.time()+60 else
    local msg=tostring(e)
    if issue~=msg then print('[frontier_market/funding] '..msg) end
    issue=msg

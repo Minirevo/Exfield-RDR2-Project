@@ -300,13 +300,16 @@ local function simulate(cycle)
   local t=tasks[(i-1+offset)%#tasks+1];consume(cycle,t.site,t.p,t.item,t.d)
  end
 end
+local reviewCursor,nextProcurement=0,0
 local function reviewStock(now)
- -- Replenishment review uses a real-time bucket solely for deduplication;
- -- population consumption and priority ages still use simulation ticks.
- local key='r:'..math.floor(now/P.reviewSeconds)
- for site,p in pairs(C.pilot) do
-  for item,d in pairs(p.items) do procure(key,site,p,item,d);Wait(0) end
- end
+ local tasks={}
+ for site,p in pairs(C.pilot)do local counts=stock(p.merchant);for item,d in pairs(p.items)do
+  local _,minimum=policy(site,p,item,d);if (counts[item] or 0)<=minimum then tasks[#tasks+1]={site=site,p=p,item=item,d=d,counts=counts,key=site..':'..item}end
+ end end
+ table.sort(tasks,function(a,b)return a.key<b.key end)
+ if #tasks==0 then return end
+ reviewCursor=reviewCursor%#tasks+1;local t=tasks[reviewCursor]
+ procure('r:'..math.floor(now/900),t.site,t.p,t.item,t.d,t.counts)
 end
 local function recordTrend(cycle,data)
  if not cycle or cycle==trendCycle then return end
@@ -386,7 +389,7 @@ function MarketRetail.step(cycle,admin)
   if not nextFreight or now>=nextFreight then freight();nextFreight=os.time()+P.freightSeconds end
   local changed=cycle and cycle~=lastCycle
   if changed then lastCycle=cycle end
-  -- Restock and consumption are scheduled by MarketV3.
+  if MarketSimple and now>=nextProcurement then nextProcurement=now+60;reviewStock(now)end
   -- Read-only statistics must not hold the player checkout lock.
   if admin and (not nextRead or now>=nextRead) then
    snapshot=read();nextRead=os.time()+P.adminOverviewSeconds

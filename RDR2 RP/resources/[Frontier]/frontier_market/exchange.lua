@@ -6,6 +6,7 @@ local Scan=FrontierState and FrontierState.scan or Q
 local busy=false;local lastCycle;local view;local nextRead,nextRecover=0,0;local issue
 local P=C.performance
 local openUntil=0
+local nextHistory=0;local history={}
 local function need(ok,msg)if not ok then error(tostring(msg),0) end;return ok end
 local function uuid()return need(V('SELECT LOWER(UUID())'),'UUID unavailable') end
 local function stock(id)if MarketSimple then return MarketSimple.stock(id) end;local ok,v=I:MarketStock(id);need(ok,v);return v end
@@ -133,7 +134,7 @@ local function advance(id)
   else
    ok,e=E:MarketExchangePayment(id,o.state)
    if ok then nextState=o.state=='pay' and 'goods' or (o.state=='refund' and 'failed' or 'done')
-   elseif o.state=='pay' and e=='insufficient_funds' then nextState='failed' end
+   elseif o.state=='pay' and (e=='insufficient_funds' or e=='insufficient_balance') then nextState='failed' end
   end
   if not nextState then U('UPDATE frontier_market_exchange_orders SET issue=? WHERE id=?',{tostring(e):sub(1,160),id});return o end
   local receipt=ok and type(e)=='table' and e.operationId or ''
@@ -180,9 +181,20 @@ local function read()
  if MarketCommercial then for _,o in ipairs(MarketCommercial.offers()) do out.offers[#out.offers+1]=o end end
  return out
 end
-local function record(cycle,v)
- U('INSERT IGNORE INTO frontier_market_exchange_history(cycle_key,payload) VALUES(?,?)',{cycle,json.encode({offers=v.offers,requests=v.requests})})
- U([[DELETE FROM frontier_market_exchange_history WHERE recorded_at<DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY)]])
+local function sample(v)
+ if os.time()<nextHistory then return end;nextHistory=os.time()+900
+ local h={at=os.time(),items={}}
+ local function add(o,k)
+  if k=='ask' and tonumber(o.quantity or 0)<=0 then return end
+  local n=tonumber(o.price);if not n then return end
+  local a=h.items[o.item] or {places={}};h.items[o.item]=a
+  local p=a.places[o.merchant] or {};a.places[o.merchant]=p;p[k]=n
+  a[k..'Sum']=(a[k..'Sum'] or 0)+n;a[k..'Count']=(a[k..'Count'] or 0)+1
+ end
+ for _,o in ipairs(v.offers)do if o.kind=='buy' then add(o,'ask')elseif o.kind=='export' then add(o,'bid')end end
+ for _,o in ipairs(v.requests)do add(o,'bid')end
+ for _,a in pairs(h.items)do for _,k in ipairs({'ask','bid'})do if a[k..'Count'] then a[k]=a[k..'Sum']/a[k..'Count'];a[k..'Sum']=nil;a[k..'Count']=nil end end end
+ history[#history+1]=h;if #history>48 then table.remove(history,1)end
 end
 function MarketExchange.step(cycle)
  if busy then return end
@@ -201,7 +213,7 @@ function MarketExchange.step(cycle)
   end
   -- Snapshot reads are not part of the checkout critical section.
   if refresh then
-   view=read()
+   view=read();sample(view)
    if changed then lastCycle=cycle end
    nextRead=os.time()+P.overviewSeconds
   end
@@ -212,24 +224,12 @@ exports('ExchangeSnapshot',function(src)
  if GetInvokingResource()~='frontier_trade' then return false,'unavailable' end
  if not view or os.time()>=nextRead then
   local ok,v=pcall(read);if not ok then return false,'Exchange unavailable' end
-  view=v;nextRead=os.time()+P.overviewSeconds
+  view=v;sample(v);nextRead=os.time()+P.overviewSeconds
  end
  local who=exports.frontier_core:GetPlayerCharacterId(src);if not who then return false,'character_unavailable' end
  openUntil=os.time()+P.adminLeaseSeconds
  local result={offers=view.offers,requests=view.requests,products=view.products,asOf=view.asOf,issue=issue and 'Exchange update delayed' or (os.time()-view.asOf>P.overviewSeconds and 'Refreshing cached market data; reopen or refresh shortly' or nil)}
- local rows={} -- Detailed V3 market history is retired; existing rows are retained.
- result.history={}
- -- Summarize each product's best live ask/bid, excluding standing export bid from domestic price if better demand exists.
- for i=#(rows or {}),1,-1 do
-  local row=rows[i];local v=json.decode(row.payload);local items={}
-  for _,o in ipairs(v.offers or {}) do
-   local a=items[o.item] or {};items[o.item]=a
-   if (o.kind=='buy' or o.kind=='company_offer') and tonumber(o.quantity)>0 then a.ask=math.min(a.ask or math.huge,tonumber(o.price))
-   elseif o.kind=='export' then a.bid=math.max(a.bid or 0,tonumber(o.price)) end
-  end
-  for _,o in ipairs(v.requests or {}) do local a=items[o.item] or {};items[o.item]=a;a.bid=math.max(a.bid or 0,tonumber(o.price)) end
-  result.history[#result.history+1]={cycle=row.cycle_key,at=row.at,items=items}
- end
+ result.history=history
  result.orders=Q([[SELECT id,merchant,item_id,direction,quantity,unit_minor,amount,state,receipt,issue FROM frontier_market_exchange_orders WHERE character_id=? ORDER BY created_at DESC LIMIT 15]],{who}) or {}
  result.businessReady=GetResourceState('frontier_business')=='started'
  result.licensed=result.businessReady and B:VerifyLicense('character',who,'commerce')==true
@@ -265,8 +265,8 @@ exports('ExchangeOrder',function(src,kind,merchant,item,qty,quote,wagonId,person
   need(qty*priceNow<=250000,'Order exceeds settlement limit; reduce quantity')
   local reserve=d.reserve or 0
   if kind=='buy' then need(qty<=n,'Insufficient available wholesale stock') end
-  local bank=S([[SELECT id FROM frontier_economy_accounts WHERE id=? AND owner_id=? AND owner_type=? AND account_type='bank' AND currency='USD']],{account,owner,typ=='company' and 'business' or 'character'})
-  need(bank,'Bank unavailable')
+  local bank=S([[SELECT id,balance_minor FROM frontier_economy_accounts WHERE id=? AND owner_id=? AND owner_type=? AND account_type='bank' AND currency='USD']],{account,owner,typ=='company' and 'business' or 'character'})
+  need(bank,'Bank unavailable');if kind=='buy' then need(tonumber(bank.balance_minor)>=qty*priceNow,('Insufficient bank funds: need %.2f USD, available %.2f USD'):format(qty*priceNow/100,tonumber(bank.balance_minor)/100))end
   local still,at=I:MarketExchangePosition(src);need(still and at.character==who and R.near(at,p.point,C.harbour.reach),'Location or character changed')
   local id=uuid()
   if wagon~='' then
@@ -277,7 +277,7 @@ exports('ExchangeOrder',function(src,kind,merchant,item,qty,quote,wagonId,person
   need(U([[INSERT INTO frontier_market_exchange_orders(id,character_id,owner_type,owner_id,wagon_id,account_id,merchant,item_id,direction,quantity,unit_minor,amount,reserve_qty,state)
    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)]],{id,who,typ,owner,wagon,account,merchant,item,kind,qty,priceNow,qty*priceNow,reserve,kind=='buy' and 'pay' or 'goods'})==1,'Order not saved')
   local row=advance(id)
-  return 'Exchange order '..id..' — '..(row and row.state or 'pending')..(row and row.issue and row.issue~='' and (' · '..row.issue) or '')
+  return (row and row.state=='done' and (kind=='buy' and 'Purchased and loaded ' or 'Sold ')..qty..' × '..item..' for '..string.format('%.2f USD',qty*priceNow/100) or row and row.state=='failed' and ('Order failed: '..tostring(row.issue)) or 'Order saved; settlement pending. Check Counter receipts.')
  end)
  busy=false;nextRead=0
  if not ok then return false,tostring(result) end
@@ -302,7 +302,7 @@ RegisterNetEvent('frontier_market:depotList',function()
  local out={}
  for id,p in pairs(C.depotPoints) do
   -- Existing retail shop NPCs remain separate; only wholesale counters get a new ped.
-  if C.primary[id] or C.wholesaleManufacturers[id] or id==C.harbour.id then
+  if C.primary[id] or C.wholesaleManufacturers[id] or C.exportBuyers[id] or id==C.harbour.id then
    out[#out+1]={id=id,name=C.merchants[id].name,region=C.merchants[id].region,x=p.x,y=p.y,z=p.z}
   end
  end

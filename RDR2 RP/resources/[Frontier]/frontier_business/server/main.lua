@@ -463,8 +463,9 @@ local function handle(src,a,d)
   requireThat(office(src),'Visit a registry office');local l=C.licenses[d.category];requireThat(l,'Invalid license')
   if b then requireThat(allowed(b,who,'licenses'),'Denied') end
   local typ,id,from=b and 'company' or 'character',b and b.id or who,b and account(b) or bank(who)
-  requireThat(from,'Bank unavailable');local old=S('SELECT * FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=?',{typ,id,d.category});requireThat(not old or ((old.active==false or tonumber(old.active)==0) and tonumber(old.debt)==0),'Already licensed or outstanding tax')
-  job('license',{company=b and b.id,actor=who,ownerType=typ,owner=id,category=d.category,from=from,amount=l.fee});return
+  requireThat(from,'Bank unavailable');local balanceOK,balance=eco:GetAccountBalance(from);requireThat(balanceOK,'Bank unavailable');requireThat(tonumber(balance.balance_minor)>=l.fee,('Insufficient funds: licence costs %.2f USD; bank balance %.2f USD'):format(l.fee/100,tonumber(balance.balance_minor)/100));local old=S('SELECT * FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=?',{typ,id,d.category});requireThat(not old or ((old.active==false or tonumber(old.active)==0) and tonumber(old.debt)==0),'Already licensed or outstanding tax')
+  local key=job('license',{company=b and b.id,actor=who,ownerType=typ,owner=id,category=d.category,from=from,amount=l.fee});local pending=S('SELECT * FROM fb_jobs WHERE id=?',{key});if pending then process(pending)end
+  local fresh=S('SELECT active FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=?',{typ,id,d.category});requireThat(fresh and (fresh.active==true or tonumber(fresh.active)==1),'Licence not yet issued; check bank funds or refresh');return 'Licence purchased and activated.'
  elseif a=='hideReceipt' then if b then requireThat(allowed(b,who,'logs'),'Denied');U("UPDATE fb_receipts SET hidden=1 WHERE id=? AND owner_type='company' AND owner_id=?",{d.id,b.id}) else U("UPDATE fb_receipts SET hidden=1 WHERE id=? AND owner_type='character' AND owner_id=?",{d.id,who}) end;return
  elseif a=='grant' then
   requireThat(b and b.status=='active','Select an active company')
