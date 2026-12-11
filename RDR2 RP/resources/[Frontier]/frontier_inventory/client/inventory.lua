@@ -160,41 +160,46 @@ CreateThread(function()
     end
 end)
 
-local function closest()
-    if GetGameTimer() - dropTime > Config.GroundUpdateMs * 3 then return end
-    local where = GetEntityCoords(PlayerPedId())
-    local nearest, limit = nil, Config.PickupDistance ^ 2
-    for _, row in pairs(drops) do
-        local d = (where.x - row.x)^2 + (where.y - row.y)^2 + (where.z - row.z)^2
-        if d < limit then nearest, limit = row, d end
-    end
-    return nearest
+-- G uses the same contextual selector as every other Frontier action.
+local groundZ={}
+local function floorOf(d)
+ if groundZ[d.id] then return groundZ[d.id] end
+ local z=d.z-0.8
+ local ok,found,h=pcall(GetGroundZFor_3dCoord,d.x+0.0,d.y+0.0,d.z+1.5,false)
+ if ok and (found==true or found==1) and type(h)=='number' and math.abs(h-d.z)<=2 then z=h;groundZ[d.id]=h end
+ return z
 end
-
-if type(RegisterRawKeymap) == 'function' and keys[Config.PickupKey] then
-    RegisterRawKeymap('frontier_inventory_pickup', nil, function()
-        if active or awaiting or otherNuiFocused() or IsPauseMenuActive() then return end
-        local item = closest()
-        if item then TriggerServerEvent(E .. 'pickup', item.id) end
-    end, keys[Config.PickupKey], true)
-end
-
+AddEventHandler('frontier_interaction:groundPickup',function(id)
+ if active or awaiting or otherNuiFocused() or IsPauseMenuActive() or GetGameTimer()-dropTime>Config.GroundUpdateMs*3 then return end
+ for _,d in pairs(drops)do if d.id==id then TriggerServerEvent(E..'pickup',id);return end end
+end)
 CreateThread(function()
-    while true do
-        local delay = 500
-        if not active and next(drops) and GetGameTimer() - dropTime <= Config.GroundUpdateMs * 3 then
-            local where = GetEntityCoords(PlayerPedId())
-            for _, drop in pairs(drops) do
-                if (where.x-drop.x)^2 + (where.y-drop.y)^2 + (where.z-drop.z)^2 <= Config.VisibilityDistance^2 then
-                    delay = 0
-                    Citizen.InvokeNative(0x2A32FAA57B937173, marker, drop.x, drop.y, drop.z + 0.15,
-                        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.28, 0.28, 0.18,
-                        220, 220, 220, 145, 0, 0, 2, 0, 0, 0, 0)
-                end
-            end
-        end
-        Wait(delay)
+ while true do
+  local list={};local live={}
+  if not active and not awaiting and not otherNuiFocused() and GetGameTimer()-dropTime<=Config.GroundUpdateMs*3 and LocalPlayer.state.IsInSession then
+   for _,d in pairs(drops)do
+    live[d.id]=true
+    list[#list+1]={id=d.id,x=d.x,y=d.y,z=floorOf(d)+.15,range=Config.PickupDistance,label='Pick up '..(d.name or d.item_id),detail=tostring(d.quantity)..' × '..(d.name or d.item_id),icon='object',event='frontier_interaction:groundPickup',data=d.id,priority=1}
+   end
+  end
+  for id in pairs(groundZ)do if not live[id] then groundZ[id]=nil end end
+  if GetResourceState('frontier_interaction')=='started' then exports.frontier_interaction:Publish(list)end
+  Wait(200)
+ end
+end)
+CreateThread(function()
+ while true do
+  local delay=500
+  if not active and GetGameTimer()-dropTime<=Config.GroundUpdateMs*3 then
+   local p=GetEntityCoords(PlayerPedId())
+   for _,d in pairs(drops)do
+    if (p.x-d.x)^2+(p.y-d.y)^2+(p.z-d.z)^2<=Config.VisibilityDistance^2 then
+     delay=0;Citizen.InvokeNative(0x2A32FAA57B937173,marker,d.x,d.y,floorOf(d)+.04,0.0,0.0,0.0,0.0,0.0,0.0,.30,.30,.08,220,220,220,145,0,0,2,0,0,0,0)
     end
+   end
+  end
+  Wait(delay)
+ end
 end)
 AddEventHandler('onClientResourceStop', function(resource)
     if resource == GetCurrentResourceName() and active then SetNuiFocus(false, false) end

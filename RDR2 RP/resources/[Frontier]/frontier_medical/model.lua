@@ -12,6 +12,7 @@ function M.normalize(s)
  s.shock=clamp(s.shock or 0);s.deprivation=clamp(s.deprivation or 0);s.lastDrowning=tonumber(s.lastDrowning) or 0
  -- V1 only set dead after observing provider death. New deaths explicitly set false.
  if s.nativeSeen==nil then s.nativeSeen=s.dead==true end
+ for _,w in pairs(s.wounds or {})do if (w.bleed or 0)<=0 then w.bandages=0 elseif not w.bandages or w.bandages<1 then w.bandages=math.max(1,math.ceil(w.bleed/C.bandageStrength))end end
  return s
 end
 -- Provider death is terminal confirmation, not a second injury calculation.
@@ -26,7 +27,7 @@ function M.reconcileProvider(s,providerDead)
 end
 function M.region(r) return valid[r] and r or 'unknown' end
 function M.bleed(s)
- local n=0;for _,w in pairs(s.wounds) do n=n+(w.tourniquet and 0 or (w.bleed or 0)) end;return math.min(150,n)
+ local n=0;for _,w in pairs(s.wounds) do n=n+(w.tourniquet and 0 or (w.bleed or 0)) end;return math.min(1000,n)
 end
 function M.pain(s,now) return math.max(0,s.pain-((s.tonicUntil or 0)>now and C.tonicRelief or 0)) end
 function M.status(s,now)
@@ -61,7 +62,8 @@ function M.injure(s,region,kind,damage,now)
  w.kind=kind;w.severity=clamp(w.severity+damage*12)
  local bleed=kind=='penetrating' and math.ceil(damage*.8) or (kind=='cut' or kind=='bite') and math.ceil(damage*.5) or kind=='burn' and 0 or math.ceil(damage*.12)
  if minor then bleed=0;w.minorKind=kind=='cut' and 'Small cut' or 'Bruise' else w.minorKind=nil end
- w.bleed=math.min(100,w.bleed+bleed)
+ if bleed>0 then w.bandages=math.min(200,(w.bandages or ((w.bleed or 0)>0 and math.max(1,math.ceil(w.bleed/C.bandageStrength)) or 0))+1)end
+ w.bleed=math.min(1000,w.bleed+bleed)
  if (region:find('_arm',1,true) or region:find('_leg',1,true)) and (kind=='fall' and damage>=20 or damage>=45) then w.fracture=true;w.splinted=false end
  s.wounds[region]=w;if M.advancedInjury then M.advancedInjury(w,region,kind,damage) end;s.pain=clamp(s.pain+damage*(minor and 3 or 9));M.updateDown(s,now);return true
 end
@@ -71,21 +73,24 @@ function M.validReport(hits,drowning)
  if type(hits)~='table' or type(drowning)~='boolean' or #hits>C.maxGroups then return false end
  local total,count=0,0
  for k,v in pairs(hits) do
-  if not integer(k,1,#hits) or type(v)~='table' or not valid[v.region] or not kinds[v.kind] or not integer(v.raw,1,C.maxRawGroup) then return false end
+  if not integer(k,1,#hits) or type(v)~='table' or not valid[v.region] or not kinds[v.kind] or not integer(v.raw,1,C.maxRawGroup) or (v.count~=nil and not integer(v.count,1,math.min(200,v.raw))) then return false end
   total=total+v.raw;count=count+1
   if total>C.maxRawBatch then return false end
  end
  return count==#hits and (count>0 or drowning)
 end
-function M.applyRaw(s,r,kind,raw,now)
+function M.applyRaw(s,r,kind,raw,now,count)
  if s.dead or s.blood<=0 then return false end
  M.normalize(s)
  if not valid[r] or not kinds[kind] or not integer(raw,1,C.maxRawGroup) then return false end
+ count=kind=='penetrating' and math.max(1,math.min(raw,200,math.floor(tonumber(count) or 1))) or 1
  local wound=math.max(1,math.min(C.maxDamageReport,math.floor(raw/C.rawPerWound+.5)))
  -- Fixed raw scale: the artificial native buffer never determines wound severity.
  local multiplier=r=='head' and 1.5 or (r=='chest' or r=='abdomen') and 1 or .65
  s.trauma=clamp(s.trauma+math.ceil(raw*C.traumaPerRaw*multiplier))
- M.injure(s,r,kind,wound,now);M.updateDown(s,now)
+ if count==1 then M.injure(s,r,kind,wound,now)else
+  for i=1,count do if s.dead then break end;local part=math.floor(raw*i/count)-math.floor(raw*(i-1)/count);M.injure(s,r,kind,math.max(1,math.floor(part/C.rawPerWound+.5)),now)end
+ end;M.updateDown(s,now)
  return true
 end
 function M.drown(s,now)
@@ -107,7 +112,7 @@ end
 function M.tick(s,now,nourished)
  M.updateDown(s,now)
  if s.dead then return end
- local bleeding=math.min(150,M.bleed(s)+(M.internalBleed and M.internalBleed(s) or 0))
+ local bleeding=math.min(1000,M.bleed(s)+(M.internalBleed and M.internalBleed(s) or 0))
  if bleeding>0 then s.blood=clamp(s.blood-math.max(1,math.ceil(bleeding/(C.bleedingScale or 1))))
  elseif nourished then s.blood=clamp(s.blood+C.bloodRecovery) end
  s.pain=clamp(s.pain-C.painRecovery)
@@ -146,7 +151,7 @@ end
 function M.treat(s,item,r,now)
  if not M.eligible(s,item,r,now) then return false end
  if item=='tonic' then s.tonicUntil=now+C.tonicSeconds
- elseif item=='bandage' then s.wounds[r].bleed=math.max(0,s.wounds[r].bleed-C.bandageStrength)
+ elseif item=='bandage' then local w=s.wounds[r];local n=math.max(1,w.bandages or math.ceil(w.bleed/C.bandageStrength));w.bleed=n==1 and 0 or math.max(n-1,w.bleed-math.ceil(w.bleed/n));w.bandages=n-1
  elseif item=='splint' then s.wounds[r].splinted=true end
  M.updateDown(s,now);return true
 end
@@ -171,7 +176,7 @@ function M.visible(s,r)
  for _,k in ipairs({'penetrating','cut','bite','burn','blunt','fall'}) do
   if kinds[k] then names[#names+1]=visibleNames[k] end
  end
- return {wounded=true,bleeding=not w.tourniquet and (w.bleed or 0)>0,description=(w.minorKind or (#names>0 and table.concat(names,', ') or 'Visible injury'))..(w.tourniquet and ' · Tourniquet applied' or '')}
+ return {wounded=true,bleeding=not w.tourniquet and (w.bleed or 0)>0,description=(w.minorKind or (#names>0 and table.concat(names,', ') or 'Visible injury'))..((w.bleed or 0)>0 and (' · %d dressing(s) needed'):format(w.bandages or math.max(1,math.ceil(w.bleed/C.bandageStrength))) or '')..(w.tourniquet and ' · Tourniquet applied' or '')}
 end
 function M.observedTreatment(s,item,r,now,examined,self)
  if not valid[r] or not M.eligible(s,item,r,now) then return false end

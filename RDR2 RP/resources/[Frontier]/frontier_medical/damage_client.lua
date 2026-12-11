@@ -162,9 +162,9 @@ local function queueLoss(p,raw)
  else
   local r=region(p)
   local key=r..':'..kind
-  local hit=queued[key] or {region=r,kind=kind,raw=0}
+  local hit=queued[key] or {region=r,kind=kind,raw=0,count=0}
   local n=math.max(0,math.min(math.floor(raw),C.maxRawGroup-hit.raw,C.maxRawBatch-queuedRaw))
-  if n>0 then hit.raw=hit.raw+n;queued[key]=hit;queuedRaw=queuedRaw+n;totalRaw=totalRaw+n end
+  if n>0 then hit.raw=hit.raw+n;hit.count=math.min(200,hit.count+1);queued[key]=hit;queuedRaw=queuedRaw+n;totalRaw=totalRaw+n end
  end
  get('ClearEntityLastWeaponDamage',p);get('ClearPedLastDamageBone',p)
 end

@@ -203,7 +203,7 @@ CreateThread(function()
  while true do
   if opened and (not LocalPlayer.state.IsInSession or view.mode=='office' and nearest()~=view.site) then close()end
   local list={};local site=nearest()
-  if site and not opened and not custody and not IsNuiFocused() and LocalPlayer.state.IsInSession then local s=C.stations[site];list[1]={id=site,x=s.x,y=s.y,z=s.z,range=C.reach,label=s.name,detail='Department desk · public records',icon='person',event='frontier_interaction:sheriffOffice'};list[#list+1]={id=site..':pay',x=s.x,y=s.y,z=s.z,range=C.reach,label='Pay minor bounty',detail='One or two stars · cash',icon='person',event='frontier_interaction:payWanted'};list[#list+1]={id=site..':surrender',x=s.x,y=s.y,z=s.z,range=C.reach,label='Voluntary surrender',detail='Reduced sentence',icon='person',event='frontier_interaction:surrenderWanted'}end
+  if site and not opened and not custody and not IsNuiFocused() and LocalPlayer.state.IsInSession then local s=C.stations[site];list[1]={id=site,x=s.x,y=s.y,z=s.z,range=C.reach,label=s.name,detail='Department desk · public records',icon='person',event='frontier_interaction:sheriffOffice'}end
   if not onDuty and not custody and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then SheriffCrimeClient.append(list)end
   exports.frontier_interaction:Publish(list);Wait(200)
  end

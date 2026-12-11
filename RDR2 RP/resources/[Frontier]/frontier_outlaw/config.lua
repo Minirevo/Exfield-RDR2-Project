@@ -11,7 +11,7 @@ OutlawConfig={
  towns={
  valentine={name='Valentine',x=-324.628,y=803.9818,z=116.88,contact={x=-335.77,y=762.88,z=116.54},reserve=1200,region='New Hanover'},
  rhodes={name='Rhodes',x=1330.227,y=-1293.41,z=76.021,contact={x=1323.04,y=-1321.56,z=77.889},reserve=1000,region='Lemoyne'},
- strawberry={name='Strawberry',x=-1789.66,y=-387.918,z=159.32,contact={x=-1807.03,y=-348.47,z=164.65},reserve=800,region='West Elizabeth'},
+ strawberry={name='Strawberry',x=-1789.66,y=-387.918,z=159.32,contact={x=-1789.66,y=-387.918,z=159.32},reserve=800,region='West Elizabeth'},
  blackwater={name='Blackwater',x=-784.7386,y=-1321.73,z=42.884,contact={x=-752.75,y=-1288.88,z=43.39},reserve=1500,region='West Elizabeth'},
  saintdenis={name='Saint Denis',x=2824.863,y=-1319.74,z=45.755,contact={x=2821.29,y=-1327.54,z=46.56},reserve=1800,region='Lemoyne'},
  vanhorn={name='Van Horn',x=3025.42,y=561.791,z=43.722,contact={x=3025.42,y=561.791,z=43.722},reserve=850,region='New Hanover'},

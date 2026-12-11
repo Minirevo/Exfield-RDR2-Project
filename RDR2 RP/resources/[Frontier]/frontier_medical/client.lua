@@ -150,30 +150,26 @@ CreateThread(function()
   else ragPed=nil;Wait(100) end
  end
 end)
--- J targets nearest player in front; Shift+J opens self. Server validates reach and identity.
+-- J opens the nearest facing player, otherwise your own chart.
+local chartOther,chartTarget
+local function aimedPatient()
+ local ped=PlayerPedId();local p=GetEntityCoords(ped);local f=GetEntityForwardVector(ped)
+ local candidate,best=nil,C.reach
+ for _,player in ipairs(GetActivePlayers())do if player~=PlayerId() then
+  local q=GetEntityCoords(GetPlayerPed(player));local dx,dy=q.x-p.x,q.y-p.y;local distance=#(q-p)
+  if distance<best and dx*f.x+dy*f.y>distance*.35 then candidate=GetPlayerServerId(player);best=distance end
+ end end
+ return candidate
+end
 CreateThread(function()
  while true do
   if playing() and not opened and not hospitalTicket and not IsNuiFocused() and not (state and (state.down or state.dead)) then
-   local selfChart=IsControlPressed(0,C.chartModifier)
-   local candidate,best=nil,C.reach
-   if not selfChart then
-    local ped=PlayerPedId();local p=GetEntityCoords(ped);local f=GetEntityForwardVector(ped)
-    for _,player in ipairs(GetActivePlayers()) do
-     if player~=PlayerId() then
-      local q=GetEntityCoords(GetPlayerPed(player));local dx,dy=q.x-p.x,q.y-p.y;local distance=#(q-p)
-      if distance<best and dx*f.x+dy*f.y>0 then candidate=GetPlayerServerId(player);best=distance end
-     end
-    end
-   end
-   if selfChart or candidate then
-    DisableControlAction(0,C.chartKey,true)
-    if IsDisabledControlJustPressed(0,C.chartKey) then
-     requestAt=GetGameTimer()
-     TriggerServerEvent(E..'open',selfChart and GetPlayerServerId(PlayerId()) or candidate)
-    end
+   DisableControlAction(0,C.chartKey,true)
+   if IsDisabledControlJustPressed(0,C.chartKey) then
+    chartOther=aimedPatient();requestAt=GetGameTimer();TriggerServerEvent(E..'open',chartOther or GetPlayerServerId(PlayerId()))
    end
    Wait(0)
-  else Wait(200) end
+  else Wait(200)end
  end
 end)
 RegisterCommand('medical',function(_,args)
@@ -188,10 +184,11 @@ AddEventHandler('frontier_medical:eventPatient',function(d)
 end)
 RegisterNetEvent(E..'view',function(data)
  if source~=65535 or not playing() or hospitalTicket or type(data)~='table' or type(data.ticket)~='string' then return end
- if opened and ticket~=data.ticket then return end
+ if opened and ticket~=data.ticket and (requestAt==0 or GetGameTimer()-requestAt>10000) then return end
  if not opened and (requestAt==0 or GetGameTimer()-requestAt>10000) then return end
  requestAt=0
  local first=not opened
+ chartTarget=data.target;if not data.self and not data.npc then chartOther=data.target end
  ticket=data.ticket;opened=true;if first then SetNuiFocus(true,true) end;SendNUIMessage({type='view',data=data})
 end)
 RegisterNetEvent(E..'closeView',function(t)
@@ -208,6 +205,12 @@ RegisterNUICallback('operationPress',function(d,cb)
  cb({ok=true})
 end)
 RegisterNUICallback('close',function(_,cb) close();cb({ok=true}) end)
+RegisterNUICallback('switchChart',function(_,cb)
+ if not opened or not ticket then cb({ok=false});return end
+ local self=GetPlayerServerId(PlayerId());local target=chartTarget==self and (aimedPatient() or chartOther) or self
+ if not target then TriggerEvent('frontier_hud:notify','Medical','No other patient nearby');cb({ok=false});return end
+ requestAt=GetGameTimer();TriggerServerEvent(E..'open',target);cb({ok=true})
+end)
 RegisterNUICallback('action',function(d,cb)
  if opened and ticket and type(d)=='table' then TriggerServerEvent(E..'action',ticket,d.action,d.region,d.item) end
  cb({ok=true})

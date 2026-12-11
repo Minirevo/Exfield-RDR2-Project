@@ -358,7 +358,7 @@ local function sendView(src,mode,site)
  local data={ticket=v.ticket,mode=mode,site=site,fleet=fleet[src]~=nil,loadoutPending=loadouts[who]~=nil and not d,loadoutError=loadoutErrors[who],loadoutPhase=loadouts[who] and loadouts[who].phase,former=former and former.department==site or false,name=site and C.stations[site].name or mode=='field' and 'Field operations' or 'Fines & wanted records',now=os.time(),member=m or false,duty=d or false,ranks=C.ranks,stations=C.stations}
  data.fines=Q('SELECT * FROM fs_fines WHERE suspect=? ORDER BY created DESC LIMIT 50',{who})
  data.wanted=Q("SELECT id,suspect_name,department,kind,reason,bounty,created FROM fs_warrants WHERE status='active' AND NOT EXISTS(SELECT 1 FROM fs_crime_profiles p WHERE p.case_id=fs_warrants.case_id) ORDER BY created DESC LIMIT 60")
- data.crimeBoard=SheriffCrime.public(src,d and d.department or site);data.crimeOffences=SheriffCrimeConfig.offences
+ data.personalWanted=mode=='office' and SheriffCrime.personal(src) or nil;data.crimeBoard=SheriffCrime.public(src,d and d.department or site);data.crimeOffences=SheriffCrimeConfig.offences
  if mode~='bills' and (d or m and mode=='office' and m.department==site) then
   local dept=d and d.department or m.department
   data.department=dept;data.balance=funds(dept);data.ledger=Q("SELECT kind,character_id,amount,state,receipt,created FROM fs_payments WHERE department=? AND kind<>'salary' ORDER BY created DESC LIMIT 50",{dept});data.supplies=C.supplies;data.kits=C.kits;data.access={};for item in pairs(C.supplies)do data.access[item]=access(dept,d and d.rank or tonumber(m.rank_no),item)end;if d and d.rank==4 then data.rankAccess={};for rank=1,3 do data.rankAccess[rank]={};for item in pairs(C.supplies)do data.rankAccess[rank][item]=access(dept,rank,item)end end end
@@ -481,6 +481,7 @@ RegisterNetEvent(E..'action',function(ticket,req)
   check(v.mode~='field' or officer(src),'Off duty')
   local op=req.op
   if op=='refresh' then return sendView(src,v.mode,v.site) end
+  if op=='payWanted' or op=='surrenderWanted' then check(v.mode=='office','Approach an office');SheriffCrime.officeAction(src,op=='payWanted' and 'pay' or 'surrender');if op=='payWanted' then return sendView(src,v.mode,v.site)end;views[src]=nil;return end
   if op=='recoverLoadout' then
    check(v.mode=='office' and capable(src) and not officer(src),'Off-duty office visit required')
    local ok,why=recoverLoadout(src,v.actor)

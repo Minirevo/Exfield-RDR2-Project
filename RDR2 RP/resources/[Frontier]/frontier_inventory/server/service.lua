@@ -203,7 +203,7 @@ function Inventory.NearbyDrops(position)
   elseif tonumber(r.bucket)==tonumber(position.bucket) then
    local x,y,z=r.x-position.x,r.y-position.y,r.z-position.z
    if math.abs(x)<=range and math.abs(y)<=range and math.abs(z)<=range then
-    rows[#rows+1]={id=id,x=r.x,y=r.y,z=r.z,item_id=r.item_id,quantity=r.quantity,distance=x*x+y*y+z*z}
+    rows[#rows+1]={id=id,x=r.x,y=r.y,z=r.z,item_id=r.item_id,name=Inventory.items[r.item_id] and Inventory.items[r.item_id].name or r.item_id,quantity=r.quantity,distance=x*x+y*y+z*z}
    end
   end
  end

@@ -526,6 +526,8 @@ local function officeAction(src,action)
  check(paid,why or 'Payment failed')
  clearWanted(who,'Minor wanted record settled at sheriff office.');send(src,('Wanted record cleared for $%.2f.'):format(amount/100))
 end
+function M.officeAction(src,action)return officeAction(src,action)end
+function M.personal(src)local p=current(A.cid(src));return p and {stars=tonumber(p.stars),bounty=tonumber(p.bounty),surrender=R.surrenderSeconds(tonumber(p.stars))} or nil end
 function M.tick(now)
  for i=1,math.min(12,#crimeQueue)do local j=crimeQueue[1];record(j.id,j.who,j.offence,j.department,j.model,j.description,j.p,'incident',j.known,j.patrol);table.remove(crimeQueue,1)end
  assetTick(now)

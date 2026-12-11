@@ -143,7 +143,7 @@ RegisterNetEvent(E..'damageBatch',function(token,seq,hits,drowning)
    local timestamp=os.time()
    local protected=adminGod(src,q.id)
    if not protected then
-    for _,hit in ipairs(hits) do if not s.dead then M.applyRaw(s,hit.region,hit.kind,hit.raw,timestamp) end end
+    for _,hit in ipairs(hits) do if not s.dead then M.applyRaw(s,hit.region,hit.kind,hit.raw,timestamp,hit.count) end end
     if drowning and not s.dead then M.drown(s,timestamp) end
    end
    s.reportToken=q.token;s.reportSeq=seq

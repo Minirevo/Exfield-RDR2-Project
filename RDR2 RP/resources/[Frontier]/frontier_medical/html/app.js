@@ -22,6 +22,7 @@ regions.forEach(n=>{
  n.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(n.dataset.region);}});
 });
 function render(){if(!data)return;
+ document.querySelector('#switch-chart').textContent=data.self?'Nearby patient':'My chart';document.querySelector('#switch-chart').disabled=data.busy||!!operation;
  document.querySelector('#patient').textContent=(data.self?'Self examination':data.npc?(data.patientName||'Incident patient'):'Patient #'+data.target)+' · '+data.status;
  document.querySelector('#region').textContent=labels[region];
  const visible=data.visible?.[region],w=data.wounds?.[region];
@@ -135,7 +136,7 @@ press.onclick=()=>{
  post('operationPress',{key:operation.key,stage:operation.stage});
 };
 document.querySelectorAll('[data-procedure]').forEach(b=>b.onclick=()=>post('action',{action:'procedure',region,item:b.dataset.procedure}));
-document.querySelector('#close').onclick=()=>post('close');
+document.querySelector('#close').onclick=()=>post('close');document.querySelector('#switch-chart').onclick=()=>post('switchChart');
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!chart.hidden)post('close');else if(e.key===' '&&operation&&!e.repeat){e.preventDefault();press.click();}});
 document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>post('action',{action:b.dataset.action,region}));
 document.querySelectorAll('[data-item]').forEach(b=>b.onclick=()=>post('action',{action:'treat',region,item:b.dataset.item}));
