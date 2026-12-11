@@ -1,4 +1,5 @@
 -- Exercise real freight/lock handlers against a deterministic stub environment.
+dofile('config.lua');dofile('shared/rules.lua')
 local C,R=LogisticsConfig,LogisticsRules
 local id=string.rep('b',32);local contractId='11111111-1111-1111-1111-111111111111'
 local wagon={id=id,state='world',owner_type='character',owner_id='carrier',locked=1}
@@ -27,6 +28,7 @@ function L.I:LogisticsConsume()consumed=consumed+1;return true end
 local timer=0
 function GetGameTimer()return timer end
 function TriggerClientEvent()end
+function GetResourceState()return 'stopped' end
 function exports()end
 dofile('server/contracts.lua')
 dofile('server/cargo.lua')
