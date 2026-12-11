@@ -260,9 +260,9 @@ function renderItems(){
  $('giveItem').disabled=testPending||!data?.testing?.allowed||!select.value;
 }
 let targetChoice='';
-function targetRow(){return (data?.testing?.players||[]).find(p=>String(p.id)===targetChoice)}
+function targetRow(){return Object.values(data?.testing?.players||{}).find(p=>String(p.id)===targetChoice)}
 function renderTesting(){
- const v=data?.testing||{},list=$('adminTarget'),players=v.players||[];
+ const v=data?.testing||{},list=$('adminTarget'),players=Object.values(v.players||{});
  if(!players.some(p=>String(p.id)===targetChoice))targetChoice=String(v.self||players[0]?.id||'');
  list.replaceChildren(...players.map(p=>new Option(p.name+' (#'+p.id+')'+(p.id===v.self?' · you':''),String(p.id))));
  list.value=targetChoice;const t=targetRow(),self=t?.id===v.self;
@@ -270,7 +270,7 @@ function renderTesting(){
  $('testingPermission').textContent=v.allowed?'Testing permission active. All grants are logged.':'Testing requires frontier.admin.testing ACE.';
  $('teleportPermission').textContent=v.teleport?'Authorised':'Requires teleport ACE';
  $('godState').textContent=t?.god?'Enabled':'Disabled';
- $('testCash').textContent=money(self?v.balances?.cash:null);$('testBank').textContent=money(self?v.balances?.bank:null);
+ $('testCash').textContent=self?money(v.balances?.cash):'—';$('testBank').textContent=self?money(v.balances?.bank):'—';
  $('godOn').disabled=testPending||!v.allowed||!t||t.god===true;$('godOff').disabled=testPending||!v.allowed||!t||t.god!==true;
  for(const id of ['giveMoney','removeMoney'])$(id).disabled=testPending||!v.allowed||!t;
  for(const id of ['tpCoords','goPlayer','bringPlayer'])$(id).disabled=testPending||!v.teleport||!t;

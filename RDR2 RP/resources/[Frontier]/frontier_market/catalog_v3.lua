@@ -101,7 +101,7 @@ if MarketConfig then
  C.regions.emerald_ranch={name='Emerald Ranch',population=120,focus='Agricultural production',supply={}}
  for id,r in pairs(V.products) do if not C.products[id] then C.products[id]={name=r[1],base=r[2],demand=r[3],supply=.85,category=r[4]} end end
  for id,p in pairs(C.products) do p.category=p.category or ((id=='bread' or id=='water' or id=='meat' or id=='farm_milk' or id=='gather_fish') and 'food' or 'industrial') end
- local points={valentine=C.primary.valentine_waterworks.point,rhodes=C.primary.rhodes_plantation.point,strawberry=C.primary.strawberry_mill.point,saint_denis=C.harbour.point,blackwater=C.primary.blackwater_fish.point,annesburg=C.primary.annesburg_mine.point,emerald_ranch=C.primary.heartlands_farm.point,armadillo=V.sites.armadillo.point,vanhorn=V.sites.vanhorn.point,tumbleweed=V.sites.tumbleweed.point}
+ local points={valentine=C.primary.valentine_waterworks.point,rhodes=C.primary.rhodes_plantation.point,strawberry={x=-1810.5,y=-557,z=156.0},armadillo={x=-3700,y=-2644,z=-13.5},vanhorn={x=3009,y=571,z=43.7},tumbleweed={x=-5514.24,y=-3041.81,z=-2.39},saint_denis=C.harbour.point,blackwater=C.primary.blackwater_fish.point,annesburg=C.primary.annesburg_mine.point,emerald_ranch=C.primary.heartlands_farm.point,armadillo=V.sites.armadillo.point,vanhorn=V.sites.vanhorn.point,tumbleweed=V.sites.tumbleweed.point}
  local function source(id,reg,name,items)
   C.primary[id]={point=points[reg],items={}};C.merchants[id]={region=reg,name=name,kind='production',products={}}
   C.depotPoints[id]=points[reg]
@@ -166,6 +166,7 @@ end
 if MarketConfig then
  local C=MarketConfig
  local yards={valentine={x=-366,y=789,z=116.2},blackwater={x=-864.5,y=-1367,z=43.3},rhodes=C.primary.rhodes_fields.point,strawberry=C.primary.strawberry_mill.point,saint_denis=C.harbour.point,annesburg=C.primary.annesburg_mine.point,emerald_ranch=C.primary.heartlands_farm.point}
+ for region,point in pairs(yards)do C.v3.points[region]=point end
  for _,group in ipairs({C.primary,C.wholesaleManufacturers,C.exportBuyers})do
   for id,p in pairs(group)do local yard=yards[C.merchants[id].region];if yard then p.point=yard;C.depotPoints[id]=yard end end
  end

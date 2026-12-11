@@ -56,7 +56,7 @@ RegisterNUICallback('testAction',function(d,cb)
   cb({ok=ok});return
  end
  TriggerServerEvent(d.target and 'frontier_admin:test:targetAction' or 'frontier_admin:test:action',d.action,d)
- if d.action=='coords' then close() end
+ if d.action=='coords' and (not d.target or tonumber(d.target)==GetPlayerServerId(PlayerId()))then close()end
  cb({ok=true})
 end)
 RegisterNetEvent('frontier_admin:test:result',function(ok,msg)

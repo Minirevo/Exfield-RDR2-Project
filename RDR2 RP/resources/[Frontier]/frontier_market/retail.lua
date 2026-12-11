@@ -24,6 +24,10 @@ local function policy(site,p,item,d)
   local region=C.regions[C.merchants[p.merchant].region]
   local demand=R.demand(region.population,C.products[item].demand)
   local target,minimum,minOrder=R.stockPolicy(demand,C.stockPolicy)
+  if MarketSimple then
+   local cap=MarketSimple.capacity(p.merchant,item)
+   if cap then return cap,math.floor(cap*.70),math.min(15,math.max(5,math.floor(cap*.1))),1,demand end
+  end
   return target,minimum,minOrder,C.stockPolicy.maxOpenOrders,demand
  end
  return d.target,d.minimum,d.minOrder or 1,d.maxOpenOrders or 1,nil

@@ -1084,7 +1084,9 @@ exports('AdminMedicalAction',function(src,target,expected,action,region,kind,raw
  if action=='remove' then if not validRegion(region)then return false,'Invalid region' end;s.wounds[region]=nil
  elseif action=='reset' then s.wounds={};s.blood=1000;s.pain=0;s.trauma=0;s.shock=0;s.oxygen=1000
  elseif action=='add' then
-  raw=tonumber(raw);if not validRegion(region) or not raw or raw%1~=0 or raw<1 or raw>100 or not M.testInjury(s,region,kind,raw,os.time())then return false,'Invalid wound preset' end
+  raw=tonumber(raw);if not validRegion(region) or not raw or raw%1~=0 or raw<1 or raw>100 then return false,'Invalid wound amount or region' end
+  local basic=({penetrating=true,cut=true,blunt=true,burn=true,bite=true,fall=true})[kind]
+  if not (basic and M.injure(s,region,kind,raw,os.time()) or not basic and M.testInjury(s,region,kind,raw,os.time()))then return false,'Invalid wound preset' end
  else return false,'Invalid action' end
  M.updateDown(s,os.time())
  if not write(expected,s,rev)then return false,'Patient changed; retry' end

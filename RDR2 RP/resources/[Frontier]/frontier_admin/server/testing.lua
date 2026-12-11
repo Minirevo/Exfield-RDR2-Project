@@ -144,7 +144,9 @@ RegisterNetEvent(E..'targetAction',function(action,d)
   end
   return false,'Unknown action'
  end)
- busy[src]=nil
+ if busy[src]==identity then busy[src]=nil end
+ local params={};for _,k in ipairs({'kind','account','amount','item','quantity','remove','category','company','enabled','mode','region','raw','department','rank','level','x','y','z'})do local v=d[k];if type(v)=='string' then params[k]=v:sub(1,80)elseif type(v)=='number' or type(v)=='boolean' then params[k]=v end end
+ print('[frontier_admin] parameters '..json.encode(params))
  print(('[frontier_admin] actor=%s target=%s character=%s action=%s mode=%s success=%s details=%s'):format(src,t,expected,action,tostring(d.mode or d.kind),tostring(ran and ok==true),tostring(ran and (type(msg)=='table' and msg.operationId or msg) or ok)))
  if GetPlayerIdentifierByType(src,'license')==identity then result(src,ran and ok==true,ran and (type(msg)=='table' and ('Completed · receipt '..tostring(msg.operationId or msg.id)) or msg) or 'Resource failure; check console')end
 end)

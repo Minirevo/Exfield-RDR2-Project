@@ -151,7 +151,7 @@ CreateThread(function()
  end
 end)
 -- J opens the nearest facing player, otherwise your own chart.
-local chartOther,chartTarget
+local chartOther,chartTarget,chartSelf
 local function aimedPatient()
  local ped=PlayerPedId();local p=GetEntityCoords(ped);local f=GetEntityForwardVector(ped)
  local candidate,best=nil,C.reach
@@ -188,7 +188,7 @@ RegisterNetEvent(E..'view',function(data)
  if not opened and (requestAt==0 or GetGameTimer()-requestAt>10000) then return end
  requestAt=0
  local first=not opened
- chartTarget=data.target;if not data.self and not data.npc then chartOther=data.target end
+ chartSelf=data.self;chartTarget=data.target;if not data.self and not data.npc then chartOther=data.target end
  ticket=data.ticket;opened=true;if first then SetNuiFocus(true,true) end;SendNUIMessage({type='view',data=data})
 end)
 RegisterNetEvent(E..'closeView',function(t)

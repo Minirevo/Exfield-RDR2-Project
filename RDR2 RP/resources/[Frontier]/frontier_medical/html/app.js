@@ -22,7 +22,7 @@ regions.forEach(n=>{
  n.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(n.dataset.region);}});
 });
 function render(){if(!data)return;
- document.querySelector('#switch-chart').textContent=data.self?'Nearby patient':'My chart';document.querySelector('#switch-chart').disabled=data.busy||!!operation;
+ document.querySelector('#switch-chart').textContent=data.self?'Nearby patient':'My chart';document.querySelector('#switch-chart').disabled=data.busy||(typeof operation!=='undefined'&&!!operation);
  document.querySelector('#patient').textContent=(data.self?'Self examination':data.npc?(data.patientName||'Incident patient'):'Patient #'+data.target)+' · '+data.status;
  document.querySelector('#region').textContent=labels[region];
  const visible=data.visible?.[region],w=data.wounds?.[region];
