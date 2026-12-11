@@ -18,16 +18,20 @@ end)
 
 Core.Callback.Register("vorp_barbershop:payforservice", function(source, cb, data)
     local _source = source
-    local Character = Core.getUser(_source).getUsedCharacter
-    local cash = Character.money
-
-    if cash < data.amount then
-        Core.NotifyRightTip(_source, T.nomoney, 10000)
+    if type(data)~='table' or not Core.getUser(_source) or GetResourceState('frontier_economy')~='started' then return cb(false)end
+    local ped=GetPlayerPed(_source);if ped==0 then return cb(false)end
+    local q=GetEntityCoords(ped);local price,nearest
+    for _,shop in pairs(Config.locations)do
+        local p=shop.pos;local d=(q.x-p.x)^2+(q.y-p.y)^2+(q.z-p.z)^2
+        if d<=8^2 and (not nearest or d<nearest)then nearest=d;price=shop.price end
+    end
+    if not price then return cb(false)end
+    local ok,paid=pcall(function()return exports.frontier_economy:AppearancePayment(_source,math.floor(price*100+.5),false)end)
+    if not ok or not paid then
+        Core.NotifyRightTip(_source,T.nomoney,10000)
         return cb(false)
     end
-
-    Character.removeCurrency(0, data.amount)
-    Core.NotifyRightTip(_source, T.youpaid .. data.amount, 10000)
+    Core.NotifyRightTip(_source,T.youpaid .. price,10000)
 
     local newcomps = {}
     if data.beard ~= nil then

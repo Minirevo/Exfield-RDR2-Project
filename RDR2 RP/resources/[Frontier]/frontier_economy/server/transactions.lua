@@ -346,3 +346,16 @@ Economy.Export('BankPayment',function(resource,id)
  else return false,'invalid_account' end
  return Economy.Apply('bank:journal',kind,a,b,tonumber(j.amount),{key='fbank:'..id,reason=j.reason,reference=j.reference_id})
 end)
+
+-- Narrow VORP compatibility: appearance purchases may only debit the calling
+-- player's own Frontier cash. No generic economy privileges are granted.
+exports('AppearancePayment',function(src,minor,checkOnly)
+ local caller=GetInvokingResource()
+ if caller~='vorp_character' and caller~='vorp_barbershop' then return false,'forbidden' end
+ if not Economy.PositiveInteger(minor,2000000) then return false,'invalid_amount' end
+ local ok,a=Economy.GetCharacterAccounts(src);if not ok then return false,a end
+ if checkOnly==true then return tonumber(a.cash.balance_minor)>=minor,'insufficient_funds' end
+ local got,id=Economy.Db('scalar','SELECT UUID()')
+ if not got or type(id)~='string' or not Economy.IsCurrentCharacter(src,a.characterId) then return false,'character_changed' end
+ return Economy.Apply('resource:'..caller,'debit',a.cash.id,0,minor,{key='appearance:'..id,reason=caller=='vorp_barbershop' and 'Barber service' or 'Appearance purchase'})
+end)
