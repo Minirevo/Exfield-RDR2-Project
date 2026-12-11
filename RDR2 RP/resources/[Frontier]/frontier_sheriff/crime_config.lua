@@ -1,8 +1,11 @@
 SheriffCrimeConfig={
  thresholds={10,25,60,120,200},bounties={0,350,1200,3000,7500},
  offences={
- pickpocket={label='Pickpocketing',points=10},theft={label='Repeated theft',points=15},assault={label='Assault',points=20},horse_theft={label='Horse theft',points=25},wagon_theft={label='Wagon theft',points=30},
+ weapon_display={label='Drawn firearm in town',points=10},pickpocket={label='Pickpocketing',points=10},theft={label='Repeated theft',points=15},assault={label='Assault',points=20},horse_theft={label='Horse theft',points=25},wagon_theft={label='Wagon theft',points=30},
  store_robbery={label='Store robbery',points=40},major_robbery={label='Major robbery',points=60},escape={label='Escape from custody',points=40},bank_robbery={label='Bank robbery',points=75},murder={label='Murder',points=80},officer_attack={label='Killing a law officer',points=100}},
+ -- NPC law: shared active city patrols, bounded response groups, all timing in ms.
+ npcLaw={enabled=true,tickMs=2000,witnessRange=25,civilianRange=30,spawnTimeout=25000,retryMs=15000,taskMs=4000,pursuitMs=180000,cooldownMs=60000,leaveGrace=25000,captureReach=2.8,captureMs=4000,sentenceSeconds=300,maxActors=24,maxResponse=12,
+  towns={valentine={count=2,radius=220,model='s_m_m_ambientlawrural_01'},strawberry={count=1,radius=180,model='s_m_m_ambientlawrural_01'},blackwater={count=2,radius=280,model='s_m_m_ambientblwpolice_01'},rhodes={count=1,radius=210,model='s_m_m_ambientlawrural_01'},saintdenis={count=3,radius=480,model='s_m_m_ambientsdpolice_01'},tumbleweed={count=1,radius=180,model='s_m_m_ambientlawrural_01'},annesburg={count=1,radius=230,model='s_m_m_ambientlawrural_01'},armadillo={count=1,radius=180,model='s_m_m_ambientlawrural_01'}}},
  -- Local ambient fallback: limited loot and persistent cooldown, not authoritative NPC evidence.
  -- General crime detection: bounded observation and asset-use sampling, no NPC police spawning.
  violenceRange=80,violenceWitnessRange=28,violenceTownRange=300,violenceBatch=8,violenceRetention=900,assetDistance=7,

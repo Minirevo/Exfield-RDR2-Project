@@ -339,7 +339,16 @@ local function localWorldDispatch(src,id)
  local ok,value=pcall(function()return exports.frontier_events:IsLawEventLocal(src,id)end)
  return ok and value==true
 end
-SheriffCrime.install({check=check,uid=uid,cid=cid,name=name,pos=pos,online=online,officer=officer,capable=capable,run=run,notify=notify,ready=function()return ready end,account=function(dept)return accounts[dept]end,transition=function(src)local j=loadouts[cid(src)];return j and (j.phase~='duty' or not officer(src))end})
+local function npcAlive(src)
+ if GetResourceState('frontier_medical')~='started' then return false end
+ local ok,v=pcall(function()return exports.frontier_medical:LawPatientAlive(src)end);return ok and v==true
+end
+local function npcCustody(src,c)
+ custody[c.suspect]=c;escort[c.suspect]=nil;carried[c.suspect]=nil;escapeWatch[c.suspect]=nil
+ sendCustody(src,c,C.jail);notify(src,'Arrested by NPC law enforcement. Sentence: '..math.floor(c.remaining/60)..' minutes.')
+end
+SheriffCrime.install({check=check,uid=uid,cid=cid,name=name,pos=pos,online=online,officer=officer,capable=capable,run=run,notify=notify,ready=function()return ready end,account=function(dept)return accounts[dept]end,transition=function(src)local j=loadouts[cid(src)];return j and (j.phase~='duty' or not officer(src))end,npcAlive=npcAlive,npcCustody=npcCustody,restrained=restrained})
+SheriffNpcLaw.init({cid=cid,pos=pos,officer=officer,restrained=restrained,alive=npcAlive,ready=function()return ready end,run=run,notify=notify})
 local function sendView(src,mode,site)
  local who=check(cid(src),'Character unavailable');local d=officer(src);local m=member(who)
  if mode=='office' then check(site and near(src,site),'Approach a sheriff office') end

@@ -58,3 +58,9 @@ assert(R.violenceOffence(false,false)=='assault' and R.violenceOffence(true,fals
 assert(R.violenceProgress(nil,false)=='hurt' and R.violenceProgress('hurt',false)==nil and R.violenceProgress('hurt',true)=='dead' and R.violenceProgress('dead',true)==nil)
 assert(not R.assetMoved({x=0,y=0,z=0},{x=1,y=1,z=0}) and R.assetMoved({x=0,y=0,z=0},{x=8,y=0,z=0}))
 print('Automatic offence classification, duplicate suppression and asset movement checks passed')
+
+assert(R.patrolPoints(0,'pickpocket',true)==25 and R.patrolPoints(0,'assault',true)==25)
+assert(R.patrolPoints(0,'weapon_display',true)==10 and R.patrolPoints(60,'pickpocket',true)==70)
+local n,mode=R.npcResponse(3);assert(n==1 and mode=='capture');n,mode=R.npcResponse(4);assert(n==2 and mode=='lethal');assert(R.npcResponse(5)==3 and R.npcResponse(2)==0)
+assert(R.npcSpawnDistance(35) and not R.npcSpawnDistance(3) and not R.npcSpawnDistance(90))
+print('NPC law response and guaranteed patrol report thresholds passed')

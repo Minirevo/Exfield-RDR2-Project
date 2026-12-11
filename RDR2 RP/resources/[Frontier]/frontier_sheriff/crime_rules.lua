@@ -100,3 +100,16 @@ function R.assetMoved(start,current)
  local dx,dy,dz=current.x-start.x,current.y-start.y,current.z-start.z
  return dx*dx+dy*dy+dz*dz>=C.assetDistance*C.assetDistance
 end
+
+function R.npcResponse(stars)
+ stars=tonumber(stars) or 0
+ if stars>=5 then return 3,'lethal' elseif stars>=4 then return 2,'lethal' elseif stars>=3 then return 1,'capture' end
+ return 0,nil
+end
+function R.patrolPoints(old,offence,witnessed)
+ local points=R.points(old,offence)
+ if not points then return nil end
+ if witnessed and offence~='weapon_display' then return math.max(C.thresholds[2],points) end
+ return points
+end
+function R.npcSpawnDistance(n)return type(n)=='number' and n>=12 and n<=55 end

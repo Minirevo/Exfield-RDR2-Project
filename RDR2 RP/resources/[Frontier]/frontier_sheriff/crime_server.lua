@@ -65,6 +65,7 @@ local function citizen(src)
  return true
 end
 local function sync(src,p)
+ if src and SheriffNpcLaw then SheriffNpcLaw.update(src,p)end
  if src then TriggerClientEvent(E..'status',src,p and {stars=tonumber(p.stars),bounty=tonumber(p.bounty),department=p.department,identified=p.identified==true or tonumber(p.identified)==1} or false)end
 end
 local function closeRows(id,state)
@@ -81,10 +82,14 @@ local function warrant(rows,id,who,name,dept,bounty,reason,now)
  rows[#rows+1]=sql([[INSERT INTO fs_warrants(id,case_id,suspect,suspect_name,officer,department,kind,reason,bounty,status,created)
  VALUES(?,?,?,?,?,?,'arrest',?,?,'active',?) ON DUPLICATE KEY UPDATE suspect=VALUES(suspect),suspect_name=VALUES(suspect_name),department=VALUES(department),reason=VALUES(reason),bounty=VALUES(bounty),status='active']],{id,id,who,name,'npc_report',dept,reason,bounty,now})
 end
-local function record(id,who,offence,dept,model,description,p,witness,knownName)
+local function record(id,who,offence,dept,model,description,p,witness,knownName,patrolSeen)
  if V('SELECT id FROM fs_crime_reports WHERE id=?',{id})then return true end
  local def=check(C.offences[offence],'Invalid offence');check(SheriffConfig.stations[dept] and type(who)=='string' and #who<=64 and p,'Invalid crime record')
- local old=current(who);local now=os.time();local n=R.points(old and old.points,offence);local stars,bounty=R.level(n)
+ local old=current(who);local now=os.time()
+ local actor=A.online(who)
+ patrolSeen=patrolSeen or (SheriffNpcLaw and SheriffNpcLaw.near(p) and (not actor or not A.officer(actor)))
+ if patrolSeen then witness='officer';description='Patrol witnessed the offence. '..description end
+ local n=R.patrolPoints(old and old.points,offence,patrolSeen);local stars,bounty=R.level(n)
  local case=old and old.case_id or A.uid();local dispatch=A.uid()
  local identified=knownName~=nil or old and (old.identified==true or tonumber(old.identified)==1)
  local name=knownName or (identified and old.suspect_name) or ''
@@ -97,7 +102,7 @@ local function record(id,who,offence,dept,model,description,p,witness,knownName)
   rows[#rows+1]=sql([[INSERT INTO fs_crime_profiles(case_id,suspect_id,active_actor,department,points,stars,bounty,identified,suspect_name,model,description,updated,expires) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)]],{case,who,who,dept,n,stars,bounty,identified and 1 or 0,name,model or 0,desc,now,expiry})
   rows[#rows+1]=sql([[INSERT INTO fs_cases(id,department,officer,suspect,suspect_name,title,description,created) VALUES(?,?,?,?,?,'Wanted investigation',?,?)]],{case,dept,'npc_report',identified and who or '',name,desc,now})
  end
- rows[#rows+1]=sql('INSERT INTO fs_crime_reports(id,case_id,dispatch_id,offence,department,witness,description,x,y,z,points,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',{id,case,dispatch,offence,dept,witness,desc,p.x,p.y,p.z,def.points,now})
+ rows[#rows+1]=sql('INSERT INTO fs_crime_reports(id,case_id,dispatch_id,offence,department,witness,description,x,y,z,points,created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',{id,case,dispatch,offence,dept,witness,desc,p.x,p.y,p.z,math.max(0,n-(old and tonumber(old.points) or 0)),now})
  rows[#rows+1]=sql('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{case,witness,desc,now})
  rows[#rows+1]=sql("INSERT INTO fs_dispatch(id,reporter,category,description,x,y,z,created) VALUES(?,'crime_report','crime',?,?,?,?,?)",{dispatch,desc,p.x,p.y,p.z,now})
  if identified and stars>=2 then warrant(rows,case,who,name,dept,bounty,def.label,now)end
@@ -107,6 +112,23 @@ local function record(id,who,offence,dept,model,description,p,witness,knownName)
   if d and R.visible(stars,dept,d.department)then send(pl.source,('Dispatch · %d star(s): %s'):format(stars,desc));TriggerClientEvent('frontier_sheriff:dispatch',pl.source,{id=dispatch,description=desc,x=p.x,y=p.y,z=p.z})end
  end
  return true
+end
+function M.gun(src)
+ local who=A.cid(src);local p=point(src)
+ if not who or not p or A.officer(src) or not SheriffNpcLaw or not SheriffNpcLaw.near(p) then return false end
+ if current(who) then return false end
+ return record(A.uid(),who,'weapon_display',region(p),GetEntityModel(GetPlayerPed(src)),'Firearm drawn within sight of a city patrol.',p,'officer',nil,false)
+end
+function M.npcBook(src,dept,seconds)
+ local who=A.cid(src);if not who or not A.npcCustody or not A.npcAlive(src) or A.officer(src) or A.restrained(src) then return false end
+ local p=current(who);if not p or tonumber(p.stars)~=3 or not SheriffConfig.stations[dept] then return false end
+ local now=os.time();local c={case_id=p.case_id,officer='npc_patrol',department=dept,status='jailed',remaining=seconds,expires=0,suspect=who}
+ local rows=closeRows(p.case_id,'served')
+ rows[#rows+1]=sql('UPDATE fs_crime_profiles SET identified=1,suspect_name=? WHERE case_id=?',{A.name(src),p.case_id})
+ rows[#rows+1]=sql('UPDATE fs_cases SET suspect=?,suspect_name=? WHERE id=?',{who,A.name(src),p.case_id})
+ rows[#rows+1]=sql('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{p.case_id,'npc_patrol','Taken alive by NPC law enforcement; no player bounty paid.',now})
+ rows[#rows+1]=sql('INSERT INTO fs_custody(suspect,case_id,officer,department,status,remaining,expires,updated) VALUES(?,?,?,?,?,?,?,?)',{who,c.case_id,c.officer,c.department,c.status,c.remaining,0,now})
+ tx(rows);A.npcCustody(src,c);sync(src,nil);return true
 end
 function M.init()Q('SELECT case_id FROM fs_crime_profiles LIMIT 0');Q('SELECT id FROM fs_crime_inbox LIMIT 0');Q('SELECT actor FROM fs_pickpocket_cooldowns LIMIT 0')end
 function M.public(src,dept)
@@ -220,10 +242,10 @@ local function react(ped,src)
  if owner and owner>0 and net and net>0 then TriggerClientEvent(E..'react',owner,net,src)end
 end
 -- Server-side integrations enqueue validated offences, never client-selected amounts.
-local function enqueue(src,offence,description,p,known)
+local function enqueue(src,offence,description,p,known,patrolSeen)
  local who=A.cid(src);if not who or not C.offences[offence] or not p or #crimeQueue>=256 then return false end
  local dept=region(p);if not dept then return false end
- crimeQueue[#crimeQueue+1]={id=A.uid(),who=who,offence=offence,department=dept,model=GetEntityModel(GetPlayerPed(src)),description=tostring(description):sub(1,180),p={x=p.x,y=p.y,z=p.z},known=known and A.name(src) or nil}
+ crimeQueue[#crimeQueue+1]={id=A.uid(),who=who,offence=offence,department=dept,model=GetEntityModel(GetPlayerPed(src)),description=tostring(description):sub(1,180),p={x=p.x,y=p.y,z=p.z},known=known and A.name(src) or nil,patrol=patrolSeen or (SheriffNpcLaw and (SheriffNpcLaw.near(p) or SheriffNpcLaw.near(point(src))) and not A.officer(src))}
  return true
 end
 function M.confirmed(src,offence,description,known)
@@ -237,7 +259,7 @@ exports('RecordVerifiedOffence',function(src,offence,description)
  return M.confirmed(src,offence,description,false)
 end)
 local function reportPick(a,p,model,kind)
- return record(a.id,a.who,'pickpocket',region(p),model,('Civilian report; appearance model %s; identity unconfirmed.'):format(tostring(model)),p,kind,nil)
+ return record(a.id,a.who,'pickpocket',region(p),model,('Witness report; appearance model %s; identity unconfirmed.'):format(tostring(model)),p,kind,nil,kind=='officer')
 end
 -- The suspect's client can see ordinary local civilians that OneSync never exposes.
 -- Only this attempt's own suspect can be reported; no client-supplied identity or reward.
@@ -275,7 +297,9 @@ local function finish(src,id,evidence)
  local p=point(src);local model=GetEntityModel(GetPlayerPed(src))
  local reported=false;local pendingReport=false
  -- Roll for the victim first; gaze and head tracking do not affect this chance.
- if math.random(100)<=R.victimChance(success,clean,a.localOnly) then
+ if SheriffNpcLaw and SheriffNpcLaw.near(p) then
+  reportPick(a,p,model,'officer');reported=true
+ elseif math.random(100)<=R.victimChance(success,clean,a.localOnly) then
   reportPick(a,p,model,'victim');reported=true
   -- Always notify the actor's client as well, so the local victim can react.
   TriggerClientEvent(E..'localReact',src,a.id,0)
@@ -369,7 +393,7 @@ local function violence(src,rows)
      -- PvP is accepted only with server damage attribution; local NPC observations
      -- must refer to an ambient civilian or known ambient law model.
      if target then eligible=eligible and (verified or attributed)
-     else eligible=eligible and (humanModels[model] or lawModels[model]) and (verified or attributed or owner and R.ambientPopulation(v.population)) end
+     else eligible=eligible and (humanModels[model] or lawModels[model]) and (verified or attributed or owner and (R.ambientPopulation(v.population) or SheriffNpcLaw and SheriffNpcLaw.isOfficer(ped))) end
     elseif not v.player and C.localFallback and (humanModels[model] or lawModels[model]) and R.ambientPopulation(v.population) then
      local _,d=region(q);eligible=d<=C.violenceTownRange
     end
@@ -381,8 +405,9 @@ local function violence(src,rows)
       local seen,reporter=candidateWitness(src,here,q,v.witness)
       -- A surviving victim can report an assault; deaths require a witness,
       -- except an officer death which is recorded through the law registry.
-      local report=not v.dead or seen or isLaw
-      if report and enqueue(src,R.violenceOffence(v.dead,isLaw),v.dead and (isLaw and 'Law officer killed; incident reported.' or 'Fatal assault witnessed by civilian.') or 'Victim reported an assault.',q,false) then
+      local patrolSeen=SheriffNpcLaw and (SheriffNpcLaw.near(here) or SheriffNpcLaw.near(q))
+      local report=not v.dead or seen or isLaw or patrolSeen
+      if report and enqueue(src,R.violenceOffence(v.dead,isLaw),v.dead and (isLaw and 'Law officer killed; incident reported.' or 'Fatal assault witnessed by civilian.') or 'Victim reported an assault.',q,false,patrolSeen) then
        violenceSeen[key]={state=progress,untilAt=now+C.violenceRetention*1000}
        if reporter then react(reporter,src)end
        if type(v.token)=='number' then TriggerClientEvent(E..'violentReaction',src,v.token,v.dead and seen==true)end
@@ -424,7 +449,7 @@ local function assetTick(now)
  for src in pairs(assetWatch)do if not live[src] then assetWatch[src]=nil end end
 end
 function M.tick(now)
- for i=1,math.min(12,#crimeQueue)do local j=crimeQueue[1];record(j.id,j.who,j.offence,j.department,j.model,j.description,j.p,'incident',j.known);table.remove(crimeQueue,1)end
+ for i=1,math.min(12,#crimeQueue)do local j=crimeQueue[1];record(j.id,j.who,j.offence,j.department,j.model,j.description,j.p,'incident',j.known,j.patrol);table.remove(crimeQueue,1)end
  assetTick(now)
  if now>=nextInbox then nextInbox=now+10
   for _,j in ipairs(Q('SELECT * FROM fs_crime_inbox ORDER BY created LIMIT 20'))do

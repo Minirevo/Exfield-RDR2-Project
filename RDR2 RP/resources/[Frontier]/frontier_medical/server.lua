@@ -120,6 +120,10 @@ end)
 exports('CanAct',function(src)
  local ok,r=capable(src);return ok,ok and nil or r
 end)
+exports('LawPatientAlive',function(src)
+ if GetInvokingResource()~='frontier_sheriff' then return false end
+ local v=cache[src];return ready and not legacy() and v~=nil and v.id==cid(src) and not v.state.dead and not death(src)
+end)
 -- One bounded, sequenced batch per 500ms; only the victim's own character.
 -- Apply the batch and its receipt in the same revision CAS, including retries.
 RegisterNetEvent(E..'damageBatch',function(token,seq,hits,drowning)
