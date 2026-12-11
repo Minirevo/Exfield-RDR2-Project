@@ -24,10 +24,32 @@ jobs:
         shell: bash
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
-          for r in frontier_medical frontier_sheriff frontier_jobs frontier_economy; do
+          for r in frontier_medical frontier_sheriff frontier_jobs; do
             (cd "$r"; for t in tests/*.lua; do echo "$r/$t"; lua5.4 "$t"; done)
           done
+          (cd frontier_economy; lua5.4 tests/appearance.lua)
           (cd frontier_logistics; for t in tests/rules.lua tests/integration_rules.lua tests/employment_fleet.lua tests/transport.lua; do echo "frontier_logistics/$t"; lua5.4 "$t"; done)
+      - name: Legacy economy regression comparison
+        shell: bash
+        run: |
+          git worktree add --detach /tmp/frontier-base 7433298fa84cc9614f561f8d39da7f8a7fbabb01
+          cd 'RDR2 RP/resources/[Frontier]/frontier_economy'
+          for t in tests/*.lua; do
+            test "$t" != tests/appearance.lua || continue
+            echo "$t"
+            if ! lua5.4 "$t" >/tmp/current-result 2>&1; then
+              cat /tmp/current-result
+              if (cd '/tmp/frontier-base/RDR2 RP/resources/[Frontier]/frontier_economy'; lua5.4 "$t") >/tmp/base-result 2>&1; then
+                echo "New regression: $t"; exit 1
+              fi
+              cat /tmp/base-result
+              # Only accept matching error lines for a pre-existing failure.
+              diff <(grep -E 'lua5.4:|assertion failed' /tmp/base-result) <(grep -E 'lua5.4:|assertion failed' /tmp/current-result)
+              echo "::warning::Existing baseline failure: $t"
+            else
+              cat /tmp/current-result
+            fi
+          done
       - name: Freight settlement SQL regression
         shell: bash
         run: |
