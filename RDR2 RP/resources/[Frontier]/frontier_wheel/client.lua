@@ -244,8 +244,9 @@ RegisterNetEvent('frontier_wheel:documentsNotice',function(msg)
 end)
 RegisterNUICallback('docsClose',function(_,cb) closeDocuments();cb({ok=true}) end)
 RegisterCommand('journal',function()if not blocker() then requestDocuments('journal')end end,false)
+RegisterCommand('profile',function()if not blocker() then requestDocuments('profile')end end,false)
 RegisterNUICallback('journalJump',function(d,cb)
- local commands={jobs='myjobs',freight='freightwork',business='business',property='propertymenu',wanted='wanted',medical='medicalbills'}
+ local commands={jobs='myjobs',freight='freightwork',business='business',property='propertymenu',wanted='wanted',medical='medicalbills',profile='profile'}
  local cmd=documents and type(d)=='table' and commands[d.page];if cmd then closeDocuments();SetTimeout(150,function()ExecuteCommand(cmd)end)end;cb({ok=cmd~=nil and cmd~=false})
 end)
 RegisterNUICallback('docsPresent',function(d,cb)

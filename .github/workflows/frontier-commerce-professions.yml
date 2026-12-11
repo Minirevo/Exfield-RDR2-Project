@@ -1,0 +1,65 @@
+name: Frontier Commerce and Professions bundle
+on:
+  push:
+    branches: [development]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update -qq && sudo apt-get install -y lua5.4 mariadb-server
+      - name: Syntax
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]'
+          find frontier_sheriff frontier_logistics frontier_gathering frontier_production frontier_business frontier_trade frontier_market frontier_wheel -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          for f in frontier_logistics/html/app.js frontier_production/html/stations.js frontier_business/html/app.js frontier_wheel/html/app.js; do node --check "$f"; done
+      - name: Focused regression tests
+        run: |
+          cd 'RDR2 RP/resources/[Frontier]'
+          (cd frontier_sheriff; for f in tests/*.lua; do lua5.4 "$f"; done)
+          (cd frontier_logistics; lua5.4 tests/rules.lua; lua5.4 tests/employment_fleet.lua; lua5.4 tests/integration_rules.lua; lua5.4 tests/transport.lua)
+          (cd frontier_gathering; lua5.4 tests/rules.lua; lua5.4 tests/herb_rewards.lua)
+          (cd frontier_production; lua5.4 tests/station_rules.lua; lua5.4 tests/mixed_qte.lua)
+      - name: Database migration regression
+        run: |
+          sudo service mariadb start
+          sudo mariadb -e 'CREATE DATABASE commerce_ci'
+          cd 'RDR2 RP/resources/[Frontier]'
+          sudo mariadb commerce_ci < frontier_jobs/tests/freight_pay_fixture.sql
+          sudo mariadb commerce_ci < frontier_jobs/sql/008_courier_routes.sql
+          sudo mariadb commerce_ci -e "UPDATE fl_employment_leases SET courier_bonus=400"
+          sudo mariadb commerce_ci < frontier_jobs/tests/freight_pay_verify.sql
+          test "$(sudo mariadb -N -B commerce_ci -e 'SELECT CONCAT(work_seconds,":",bonus,":",units) FROM frontier_employment_shifts')" = '600:700:2'
+          test "$(sudo mariadb -N -B commerce_ci -e 'SELECT COUNT(*) FROM fl_employment_credits')" = '2'
+          sudo mariadb commerce_ci < frontier_business/sql/001_business.sql
+          sudo mariadb commerce_ci < frontier_business/sql/002_fixtures.sql
+          sudo mariadb commerce_ci < frontier_business/sql/006_commerce.sql
+          sudo mariadb commerce_ci < frontier_business/sql/006_commerce.sql
+          sudo mariadb commerce_ci < frontier_sheriff/sql/003_crime.sql
+          sudo mariadb commerce_ci < frontier_sheriff/sql/004_online_decay.sql
+      - name: Package cumulative overlay
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import pathlib,subprocess,shutil,hashlib
+          root=pathlib.Path('release-commerce')
+          names=subprocess.check_output(['git','diff','--name-only','--diff-filter=AM','4653634290630446391e851dad507478b82a9cd3','HEAD','--','RDR2 RP/resources/'],text=True).splitlines()
+          for n in names:
+              if '/tests/' in n: continue
+              p=pathlib.Path(n)
+              dest=root / p.relative_to('RDR2 RP')
+              dest.parent.mkdir(parents=True,exist_ok=True)
+              shutil.copy2(p,dest)
+          shutil.copy2('RDR2 RP/COMMERCE_PROFESSIONS_UPDATE.md',root/'README_FIRST.md')
+          (root/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD'],text=True))
+          (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(root).as_posix()+'\n' for p in sorted(root.rglob('*')) if p.is_file()))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Frontier_Commerce_Professions
+          path: release-commerce/
+          if-no-files-found: error

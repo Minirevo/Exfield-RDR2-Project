@@ -100,11 +100,11 @@ function R.rentalSettlement(r,now,condition)
 end
 
 local function routeDist(a,b)return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2+(a.z-b.z)^2)end
-function R.courierOffers(pos,last,seed)
+function R.courierOffers(pos,last,seed,level)
  local points=C.CourierPoints;local origin,near
  for _,p in ipairs(points)do local d=routeDist(pos,p);if not near or d<near then near=d;origin=p end end
  local dest={}
- for _,p in ipairs(points)do local d=routeDist(origin,p);if p.id~=origin.id and d>=100 and not (last and last.origin==p.id and last.destination==origin.id) then dest[#dest+1]={p=p,d=d}end end
+ for _,p in ipairs(points)do local d=routeDist(origin,p);if p.id~=origin.id and d>=100 and not (last and ((last.origin==p.id and last.destination==origin.id) or (last.origin==origin.id and last.destination==p.id))) then dest[#dest+1]={p=p,d=d}end end
  table.sort(dest,function(a,b)return a.d==b.d and a.p.id<b.p.id or a.d<b.d end)
  if #dest==0 then return {}end
  local out={}
@@ -116,8 +116,8 @@ function R.courierOffers(pos,last,seed)
    if via.id~=target.p.id and routeDist(origin,via)+routeDist(via,target.p)<target.d*1.6 then stops={via,target.p};distance=routeDist(origin,via)+routeDist(via,target.p)end
   end
   local urgent=i==2 and (seed or 0)%3==0
-  local bonus=math.min(1500,math.max(150,math.floor(distance/6)+100*#stops+(urgent and 150 or 0)))
-  out[#out+1]={origin=origin,stops=stops,destination=stops[1],distance=math.floor(distance),bonus=bonus,kind=i==1 and 'Local parcels' or i==2 and (urgent and 'Priority dispatch' or 'Regional supplies') or (#stops>1 and 'Multi-stop parcels' or 'Long-distance dispatch'),urgent=urgent}
+  local bonus=math.min(1500,math.max(150,math.floor((distance/6+100*#stops+(urgent and 150 or 0))*(1+math.min(100,math.max(0,tonumber(level) or 0))*.002))))
+  out[#out+1]={cargo=({'Sealed correspondence','Supply parcels','Registered packages'})[i],origin=origin,stops=stops,destination=stops[1],distance=math.floor(distance),bonus=bonus,kind=i==1 and 'Local parcels' or i==2 and (urgent and 'Priority dispatch' or 'Regional supplies') or (#stops>1 and 'Multi-stop parcels' or 'Long-distance dispatch'),urgent=urgent}
  end
  return out
 end

@@ -52,7 +52,7 @@ RegisterNetEvent(E..'documentsOpen',function(seq,mode)
  if mode=='journal' then
   local function query(sql,args)local ok,v=pcall(MySQL.query.await,sql,args);return ok and v or {}end
   local jobs=query([[SELECT c.profession,c.employer,s.work_seconds,s.hourly,s.bonus,s.units FROM frontier_employment_shifts s JOIN frontier_employment_contracts c ON c.id=s.contract_id WHERE s.worker=? AND s.state='active' LIMIT 1]],{id})
-  local delivery=query([[SELECT l.courier_phase,l.courier_route,l.courier_stop FROM fl_employment_leases l JOIN frontier_employment_shifts s ON s.id=l.shift_id WHERE l.worker=? AND l.returned_at=0 AND s.state='active' LIMIT 1]],{id})
+  local delivery=query([[SELECT l.courier_phase,l.courier_route,l.courier_stop FROM fl_employment_leases l JOIN frontier_employment_shifts s ON s.id=l.shift_id WHERE l.worker=? AND l.returned_at=0 AND s.state='active' AND l.courier_phase<>'none' LIMIT 1]],{id})
   local freight=query([[SELECT c.state,c.payload FROM fl_contracts c WHERE c.carrier_actor=? AND c.carrier_type='employment' AND c.state IN ('pickup','in_transit','deliver','pay','xp') LIMIT 1]],{id})
   local companies=query([[SELECT DISTINCT c.name,c.status FROM fb_companies c LEFT JOIN fb_shares s ON s.company_id=c.id LEFT JOIN fb_employees e ON e.company_id=c.id WHERE s.character_id=? OR e.character_id=? LIMIT 20]],{id,id})
   local plots=query([[SELECT s.name,s.status FROM fp_settlements s JOIN fp_owners o ON o.settlement_id=s.id WHERE o.character_id=? LIMIT 20]],{id})

@@ -188,9 +188,10 @@ function R.qteChallenges(r,targets,width,random,mixed)
  random=random or math.random
  local primary=R.qteMode(r);local out={}
  local rotation={precision='sequence',sequence='precision',hold='precision',rhythm='precision'}
+ local offset=mixed and random(0,2) or 0
  for i,target in ipairs(targets)do
   local mode=primary
-  if mixed and i%3==2 then mode=rotation[primary] elseif mixed and i%3==0 then mode=primary=='rhythm' and 'hold' or 'rhythm' end
+  if mixed and (i+offset)%3==2 then mode=rotation[primary] elseif mixed and (i+offset)%3==0 then mode=primary=='rhythm' and 'hold' or 'rhythm' end
   local q={mode=mode,target=target,width=width,keys={'SPACE'},positions={target}}
   if mode=='hold' then
    q.target=.35+target*.35;q.width=math.max(.15,width);q.positions={q.target}

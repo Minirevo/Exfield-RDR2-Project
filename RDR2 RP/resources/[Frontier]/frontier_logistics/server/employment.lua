@@ -110,7 +110,7 @@ function L.employmentView(src)
   local d=json.decode(c.payload)
   task={id=c.id,kind='freight',phase=c.state,origin=d.origin,destination=d.destination,item=d.item,units=d.units,grams=d.grams,reward=c.reward}
  elseif a and a.courier_phase~='none' then
-  local d=route(a);task={id=a.courier_id,kind='courier',phase=a.courier_phase,origin=d.origin,destination=destination(a,d),label=d.kind,bonus=d.bonus,stops=#d.stops,stop=tonumber(a.courier_stop) or 1}
+  local d=route(a);task={id=a.courier_id,kind='courier',phase=a.courier_phase,origin=d.origin,destination=destination(a,d),label=d.kind,cargo=d.cargo,bonus=d.bonus,stops=#d.stops,stop=tonumber(a.courier_stop) or 1}
  end
  TriggerClientEvent(L.E..'jobMarker',src,{mode='employment',task=task})
  return {mode='employment',offers=not task and offers[s.id] or nil,name=p.name,yard=y,wagon=w,wagonPoint=w and (L.point(w) or {x=w.x,y=w.y,z=w.z}) or nil,spawned=w and L.entities[w.id]~=nil or false,
@@ -141,7 +141,8 @@ function L.employmentAction(src,action,data)
    if ok then offers[s.id]=nil;return msg end
    if tostring(msg)~='No suitable market freight currently available' then error(msg,0) end
    local previous=route(a);local last=previous.origin.id and {origin=previous.origin.id,destination=previous.stops[#previous.stops].id}
-   offers[s.id]=L.R.courierOffers(L.point(w),last,L.now())
+   local ok,got,skill=pcall(function()return L.K:GetSkill(src,'transportation')end)
+   offers[s.id]=L.R.courierOffers(L.point(w),last,L.now(),ok and got and skill.level or 0)
    return 'No market freight available. Choose an internal company delivery.'
   end
   local i=tonumber(data and data.index);local choices=offers[s.id]

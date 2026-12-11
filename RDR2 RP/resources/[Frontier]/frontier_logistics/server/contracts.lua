@@ -90,7 +90,7 @@ function L.dispatchNext(src,w)
  local at=L.point(w);L.check(at and L.stationary(w) and L.near(src,at,C.InteractionDistance),'Wagon moved; retry while stationary')
  for _,c in ipairs(L.R.dispatchRank(candidates,at,L.now()))do
   local got,f=L.I:LogisticsRead(L.freightRoute(c.id))
-  if got and b.weight+f.weight<=b.weightLimit and #b.slots+#f.slots<=b.capacity then
+  if got and (w.owner_type~='employment' or c.distance<=2500^2) and b.weight+f.weight<=b.weightLimit and #b.slots+#f.slots<=b.capacity then
    L.acceptContract(src,w,c.id)
    return 'Market freight assigned. Open Active deliveries to mark pickup.'
   end

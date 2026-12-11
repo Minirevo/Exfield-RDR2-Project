@@ -476,6 +476,7 @@ local function clearWanted(who,reason)
  for id,o in pairs(observations)do if o.a.who==who then observations[id]=nil end end
  local src=A.online(who);if src then clear(src);sync(src,nil);if SheriffNpcLaw and SheriffNpcLaw.stop then SheriffNpcLaw.stop(src)end end
 end
+local pendingCrime
 local function decayTick()
  local now=GetGameTimer()
  if now<nextDecay then return end;nextDecay=now+5000
@@ -489,7 +490,7 @@ local function decayTick()
    if R.decayEligible(v.stars,v.department,dept,populated,pursued,here and A.capable and A.capable(src))then
     v.seconds=v.seconds+delta
     if not v.savedAt or now-v.savedAt>=60000 then saveDecay(v);v.savedAt=now end
-    if v.seconds>=R.decaySeconds[v.stars] then
+    if v.seconds>=R.decaySeconds[v.stars] and not pendingCrime(v.who) then
      local p=profile(v.who)
      if p and p.case_id==v.case and tonumber(p.updated)==v.version and tonumber(p.stars)==v.stars then
       if v.stars==1 then clearWanted(v.who,'Wanted record expired after eligible online time.')
@@ -506,10 +507,16 @@ local function decayTick()
   end
  end
 end
+pendingCrime=function(who)
+ for _,j in ipairs(crimeQueue)do if j.who==who then return true end end
+ for _,o in pairs(observations)do if o.a.who==who then return true end end
+ return V('SELECT id FROM fs_crime_inbox WHERE suspect_id=? LIMIT 1',{who})~=nil
+end
 local function officeAction(src,action)
  local who=check(A.cid(src),'Character unavailable');local here=check(point(src),'Position unavailable')
  local dept,d=region(here);check(dept and d<=15,'Approach a sheriff office')
  check(A.capable(src) and not A.officer(src),'You cannot use the civilian desk right now')
+ check(not pendingCrime(who),'A new crime report is pending; try again shortly')
  local p=check(current(who),'No active wanted record')
  if action=='surrender' then check(M.npcBook(src,dept,R.surrenderSeconds(tonumber(p.stars)),true),'Unable to surrender');return end
  check(action=='pay' and tonumber(p.stars)<=2,'Only one- and two-star records can be settled here')

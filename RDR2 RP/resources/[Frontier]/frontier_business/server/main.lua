@@ -435,7 +435,10 @@ end
 local function commerceStats(b)
  local r=S([[SELECT COALESCE(SUM(IF(entry_type='credit',amount_minor,0)),0) AS credits,COALESCE(SUM(IF(entry_type='debit',amount_minor,0)),0) AS debits
  FROM frontier_economy_ledger WHERE account_id=? AND created_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY)]],{account(b)})
- local best=Q([[SELECT item_id,SUM(quantity) AS units,SUM(price) AS revenue FROM fb_retail WHERE seller_type='company' AND seller_id=? AND state='complete' AND created>=? GROUP BY item_id ORDER BY units DESC LIMIT 5]],{b.id,now()-604800})
+ local best=Q([[SELECT item_id,SUM(quantity) AS units,SUM(total) AS revenue FROM (
+ SELECT item_id,quantity,price AS total FROM fb_retail WHERE seller_type='company' AND seller_id=? AND state='complete' AND created>=?
+ UNION ALL SELECT item_id,quantity,amount AS total FROM frontier_market_specialty WHERE company=? AND mode='counter' AND state='done' AND matched_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY)
+ ) sales GROUP BY item_id ORDER BY units DESC LIMIT 5]],{b.id,now()-604800,b.id})
  return {credits=r and r.credits or 0,debits=r and r.debits or 0,best=best or {}}
 end
 local function handle(src,a,d)
@@ -705,7 +708,7 @@ end
 AddEventHandler('frontier:state:flush',function()payrollFlush=true end)
 MySQL.ready(function()
  requireThat(S('SELECT COUNT(*) AS n FROM fb_companies'),'Apply business migration');ready=true
- commerceReady=pcall(function()Q('SELECT id FROM fb_invoices LIMIT 0');Q('SELECT id FROM fb_recurring_orders LIMIT 0');Q('SELECT fixture_id FROM fb_counter_menu LIMIT 0')end)
+ commerceReady=pcall(function()requireThat(Q('SELECT id FROM fb_invoices LIMIT 0'));requireThat(Q('SELECT id FROM fb_recurring_orders LIMIT 0'));requireThat(Q('SELECT fixture_id FROM fb_counter_menu LIMIT 0'))end)
  workplaceReady=pcall(function() S('SELECT rank_id FROM fb_workplace_policies LIMIT 1');S('SELECT facility_id FROM fb_workplace_names LIMIT 1');S('SELECT id FROM fb_production_orders LIMIT 1');S('SELECT company_order_id FROM frontier_production_station_jobs LIMIT 1') end)
  if not workplaceReady then print('[frontier_business] Apply 005_workplaces.sql; employee farm access disabled until migration') end
  CreateThread(function()
