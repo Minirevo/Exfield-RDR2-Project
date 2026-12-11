@@ -253,7 +253,7 @@ local function industrialStart(src,previous)
  local got,skill=K:GetSkill(src,r.skill);check(got,'Skill unavailable')
  local roundMs,sweepMs,width=R.timing(r,skill.level)
  local targets={};for i=1,r.rounds do targets[i]=math.random(25,75)/100 end
- local challenges=R.qteChallenges(r,targets,width)
+ local challenges=R.qteChallenges(r,targets,width,nil,true)
  local key=uuid();local w={challenges=challenges,inputs={},id=key,actor=a.worker,industrial=a,ms=roundMs*#targets,rounds=r.rounds,roundMs=roundMs,sweepMs=sweepMs,width=width,targets=targets,scores={},previous=previous and previous.id or nil,completed=previous and previous.completed or 0,earnedBonus=previous and previous.earnedBonus or 0,lastBonus=previous and previous.lastBonus or 0}
  check(cid(src)==a.worker and (not previous or (work[src]==previous and not previous.cancelled)),'Work stopped or character changed')
  w.started=GetGameTimer()+500;work[src]=w;views[src]=nil
@@ -439,7 +439,7 @@ local function step(j)
    local fit,why=labour(src,d.skill,d.batches);if not fit then return state(j,'return',why) end
    local rounds=d.rounds or 1;local roundMs=d.roundMs or C.roundMs;local sweepMs=d.sweepMs or C.sweepMs
    local targets={};for i=1,rounds*d.batches do targets[i]=math.random(25,75)/100 end
-   local challenges=R.qteChallenges(C.recipes[d.recipe],targets,d.width or .18)
+   local challenges=R.qteChallenges(C.recipes[d.recipe],targets,d.width or .18,nil,true)
    local w={challenges=challenges,inputs={},id=j.id,actor=j.actor,ms=roundMs*#targets,rounds=rounds,roundMs=roundMs,sweepMs=sweepMs,width=d.width or .18,targets=targets,scores={},station=j.station_id}
    state(j,'manual','',now()+math.ceil(w.ms/1000)+12)
    w.started=GetGameTimer()+500;work[src]=w;views[src]=nil

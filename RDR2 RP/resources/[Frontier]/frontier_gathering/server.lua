@@ -138,6 +138,8 @@ local function makeClaim(src,id,skill,d,node,left)
 end
 local function sample(src,node,score,skill,tool)
  local item,count=R.reward(node.action,node,score,skill,tool and tool.metadata,math.random())
+ -- Employment orders remain generic herbs; only independent harvests diversify stock.
+ if node.action=='herbalism' and tool and tool.employment then item='gather_herbs' end
  return {kind=C.actions[node.action].tool,instance=tool and tool.instance,item=item,count=count,wear=tool and not tool.employment and skill.wear or 0,xp=math.floor(10+10*score),employment=tool and tool.employment,final=true}
 end
 local function startWork(src,w,action,label)
@@ -164,7 +166,7 @@ RegisterNetEvent(E..'begin',function(d)
   local ok,skill=skills:GetSkill(src,n.action);if not ok then return reject(src,'Skill system unavailable') end
   -- Worst-case preview for every possible output; no animation when bag cannot fit even the minimum.
   local outputs=n.action=='mining' and {'iron_ore','coal','gather_stone','gather_copper_ore','gather_gold_ore'} or n.action=='prospecting' and {'gather_gold_dust','gather_gold_flakes','gather_gold_nugget'} or {n.action=='logging' and 'wood' or n.action=='herbalism' and n.item or 'gather_'..n.action}
-  if tool and tool.employment then outputs={outputs[1]} end
+  if n.action=='herbalism' then outputs=tool and tool.employment and {'gather_herbs'} or R.herbOptions(n) elseif tool and tool.employment then outputs={outputs[1]} end
   for _,item in ipairs(outputs) do
    local fits,e=commitHarvest(src,id,{kind=a.tool,instance=tool and tool.instance,item=item,count=1,wear=0,employment=tool and tool.employment},'preview:'..src,true)
    if not fits then return reject(src,'Inventory cannot receive '..item..': '..tostring(e)) end
