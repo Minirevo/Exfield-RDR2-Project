@@ -1407,3 +1407,20 @@ exports('BankCompanies',function(who)
  end
  return out
 end)
+
+exports('AdminLicense',function(src,target,expected,category,on,companyId)
+ if GetInvokingResource()~='frontier_admin' or not IsPlayerAceAllowed(src,'frontier.admin.testing') or not ready or busy or type(on)~='boolean' or not C.licenses[category] then return false,'Permission or registry unavailable' end
+ if core:GetPlayerCharacterId(target)~=expected then return false,'Character changed' end
+ local kind,id='character',expected
+ if type(companyId)=='string' and companyId~='' then
+  local b=company(companyId)
+  if not b or b.status~='active' or not isOwner(b.id,expected)then return false,'Selected character must own the company' end
+  kind,id='company',b.id
+ end
+ if core:GetPlayerCharacterId(target)~=expected then return false,'Character changed' end
+ if on then
+  U([[INSERT INTO fb_licenses(owner_type,owner_id,category,active,next_tax,debt,overdue) VALUES(?,?,?,1,?,0,NULL)
+  ON DUPLICATE KEY UPDATE active=1,next_tax=VALUES(next_tax)]],{kind,id,category,os.time()+C.week})
+ else U('UPDATE fb_licenses SET active=0 WHERE owner_type=? AND owner_id=? AND category=?',{kind,id,category})end
+ return true,category..(on and ' licence granted' or ' licence revoked')
+end)

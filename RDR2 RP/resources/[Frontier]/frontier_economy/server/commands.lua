@@ -133,3 +133,14 @@ exports('AdminSelfMoney',function(src,kind,account,amount)
  FrontierLib.Log(applied and 'INFO' or 'WARN',Economy.Resource,'Admin self-test money',{source=src,character=a.characterId,amountMinor=amount,kind=kind,account=account,operationId=applied and result.operationId or nil,issue=not applied and result or nil})
  return applied,result
 end)
+
+exports('AdminPlayerMoney',function(src,target,expected,kind,account,amount)
+ if not testingAllowed(src) or (kind~='credit' and kind~='debit') or (account~='cash' and account~='bank') or not Economy.PositiveInteger(amount,10000000)then return false,'invalid_request' end
+ local license=GetPlayerIdentifierByType(src,'license')
+ local ok,a=Economy.GetCharacterAccounts(target)
+ if not license or not ok or a.characterId~=expected then return false,'character_changed' end
+ local got,key=Economy.Db('scalar','SELECT LOWER(UUID())')
+ if not got or not key or not IsPlayerAceAllowed(src,'frontier.admin.testing') or GetPlayerIdentifierByType(src,'license')~=license or not Economy.IsCurrentCharacter(target,expected)then return false,'character_changed' end
+ local id=a[account].id
+ return Economy.Apply('admin:testing',kind,kind=='debit' and id or 0,kind=='credit' and id or 0,amount,{key='admin:target:'..key,reason='Staff character adjustment',reference=expected,metadataJson=json.encode({admin=license,account=account})})
+end)

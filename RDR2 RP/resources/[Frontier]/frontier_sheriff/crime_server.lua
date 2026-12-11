@@ -596,3 +596,10 @@ function M.install(adapter)
  AddEventHandler('onResourceStop',function(r)if type(GetCurrentResourceName)=='function' and r==GetCurrentResourceName()then for _,v in pairs(decay)do saveDecay(v)end end end)
  AddEventHandler('frontier:playerLoaded',function(p)if A.ready()then A.run(p.source,function()sync(p.source,current(p.frontierCharacterId))end)end end)
 end
+
+function M.adminSet(target,n)
+ local who=check(A.cid(target),'Target unavailable')
+ check(type(n)=='number' and n%1==0 and n>=0 and n<=5,'Invalid wanted level')
+ clearWanted(who,'Staff adjustment')
+ if n>0 then local here=check(point(target),'Target position unavailable');record(A.uid(),who,'weapon_display',region(here),0,'Staff wanted adjustment',here,'registry',A.name(target),false,C.thresholds[n])end
+end

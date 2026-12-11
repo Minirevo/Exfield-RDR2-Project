@@ -55,7 +55,7 @@ RegisterNUICallback('testAction',function(d,cb)
   if ok then close() end
   cb({ok=ok});return
  end
- TriggerServerEvent('frontier_admin:test:action',d.action,d)
+ TriggerServerEvent(d.target and 'frontier_admin:test:targetAction' or 'frontier_admin:test:action',d.action,d)
  if d.action=='coords' then close() end
  cb({ok=true})
 end)
@@ -64,3 +64,10 @@ RegisterNetEvent('frontier_admin:test:result',function(ok,msg)
  TriggerEvent('frontier_admin:client:notify',msg)
  if open then SendNUIMessage({type='testResult',ok=ok,message=msg});SetTimeout(1100,function()if open then request() end end) end
 end)
+
+if GetConvarInt('frontier_admin_f9',1)==1 and type(RegisterRawKeymap)=='function'then
+ RegisterRawKeymap('frontier_admin_f9',nil,function()
+  if GetResourceState('frontier_inventory')=='started' then local ok,key=pcall(function()return exports.frontier_inventory:OpenKey()end);if ok and key=='F9' then return end end
+  if open then close()elseif not IsNuiFocused()then request()end
+ end,0x78,true)
+end

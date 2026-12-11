@@ -2230,3 +2230,10 @@ trusted('OutlawInventory',function(resource,src,id)
  if Inventory.Session(src)~=who then return false,'character' end
  return Inventory.Commit(key,actor,fp,box)
 end)
+
+exports('AdminPlayerItem',function(src,target,expected,item,n,add)
+ if not adminTesting(src) or not Inventory.Id(item,48) or not Inventory.Int(n,10000) or type(add)~='boolean' or not Inventory.items[item] then return false,'invalid_request' end
+ local key=Inventory.Uuid()
+ if not key or not IsPlayerAceAllowed(src,'frontier.admin.testing') or Inventory.Session(target)~=expected then return false,'character_changed' end
+ return change('frontier_admin',target,false,add,item,n,nil,'admin:'..key)
+end)

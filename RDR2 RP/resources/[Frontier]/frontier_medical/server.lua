@@ -1071,3 +1071,22 @@ MySQL.ready(function()
   Wait(C.tickMs)
  end
 end)
+
+exports('AdminMedicalAction',function(src,target,expected,action,region,kind,raw)
+ if GetInvokingResource()~='frontier_admin' or not IsPlayerAceAllowed(src,'frontier.admin.testing') or not ready or cid(target)~=expected then return false,'Permission or patient unavailable' end
+ if action=='membership' then
+  if not IsPlayerAceAllowed(src,C.adminAce)then return false,'Medical admin ACE required' end
+  return setMembership(src,target,kind,false)
+ end
+ if patientLocks[expected] then return false,'Patient undergoing treatment' end
+ for _,w in pairs(working)do if w.view and w.view.patient==expected then return false,'Patient undergoing treatment' end end
+ local s,rev=read(expected);if not s or s.dead then return false,'Living patient required' end
+ if action=='remove' then if not validRegion(region)then return false,'Invalid region' end;s.wounds[region]=nil
+ elseif action=='reset' then s.wounds={};s.blood=1000;s.pain=0;s.trauma=0;s.shock=0;s.oxygen=1000
+ elseif action=='add' then
+  raw=tonumber(raw);if not validRegion(region) or not raw or raw%1~=0 or raw<1 or raw>100 or not M.testInjury(s,region,kind,raw,os.time())then return false,'Invalid wound preset' end
+ else return false,'Invalid action' end
+ M.updateDown(s,os.time())
+ if not write(expected,s,rev)then return false,'Patient changed; retry' end
+ publish(target,expected,s,rev+1);return true,'Patient updated'
+end)

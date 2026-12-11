@@ -800,3 +800,22 @@ MySQL.ready(function()
   end)
  end end
 end)
+
+exports('AdminLawAction',function(src,target,expected,action,d)
+ if GetInvokingResource()~='frontier_admin' or not IsPlayerAceAllowed(src,'frontier.admin.testing') or not IsPlayerAceAllowed(src,C.adminAce) or not ready or busy or cid(target)~=expected then return false,'Sheriff admin permission or target unavailable' end
+ busy=true
+ local ok,msg=pcall(function()
+  if action=='wanted' then SheriffCrime.adminSet(target,tonumber(d.level));return 'Wanted level updated' end
+  check(not officer(target) and not loadouts[expected],'End duty and finish equipment recovery first')
+  local prior=S('SELECT * FROM fs_members WHERE character_id=?',{expected})
+  if action=='revoke' then U('UPDATE fs_members SET active=0 WHERE character_id=?',{expected});return 'Sheriff membership revoked' end
+  check(action=='appoint' and C.stations[d.department] and C.ranks[tonumber(d.rank)],'Invalid department or rank')
+  check(not prior or prior.department==d.department,'Use sheriffappoint for department transfers')
+  local rank=tonumber(d.rank)
+  if rank==4 then check(not V('SELECT character_id FROM fs_members WHERE department=? AND rank_no=4 AND active=1 AND character_id<>? LIMIT 1',{d.department,expected}),'Department already has a sheriff')end
+  check(cid(target)==expected,'Character changed')
+  U([[INSERT INTO fs_members(character_id,department,rank_no,name,appointed_by,locker_id,created) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE rank_no=VALUES(rank_no),active=1]],{expected,d.department,rank,name(target),'admin',uid(),os.time()})
+  return 'Sheriff membership updated'
+ end)
+ busy=false;return ok,tostring(msg)
+end)

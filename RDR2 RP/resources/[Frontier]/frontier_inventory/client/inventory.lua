@@ -221,3 +221,5 @@ end
 
 RegisterCommand('toolholster',function()if not active then TriggerServerEvent(E..'holsterTool') end end,false)
 
+
+exports('OpenKey',function()return chosen end)
