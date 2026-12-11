@@ -5,6 +5,7 @@ local shift='11111111-1111-1111-1111-111111111111'
 local wid=shift:gsub('-','')
 local actor='worker';local clock=100;local phase='none';local returned=0
 local active=true;local pooled=false;local exists=false;local lease=nil;local wagon=nil;local paid=0
+json={encode=function(v)return v end,decode=function(v)return v end}
 local pos=C.Depots[1];local caller='frontier_jobs';local deployed=0;local retired=0
 local handlers={};local current
 local s={id=shift,worker=actor,employer='freight_valentine',kind='permanent',hourly=120,work_seconds=0,bonus=0,budget=600,units=0,contract_units=0,quota=0,bank_id=42}
@@ -42,7 +43,7 @@ function L.S(q,args)
 end
 function L.V(q,args)if q:find('information_schema',1,true)then return 1 end;if q:find('SELECT shift_id FROM fl_employment_leases',1,true)then return lease and lease.shift_id==args[1] and lease.shift_id or nil end;error(q)end
 function L.U(q,args)
- if q:find("courier_phase='pickup'",1,true) and q:find('SET courier_id=',1,true) then lease.courier_phase='pickup';lease.courier_id=args[1];lease.courier_started=args[2]
+ if q:find("courier_phase='pickup'",1,true) and q:find('SET courier_id=',1,true) then lease.courier_phase='pickup';lease.courier_id=args[1];lease.courier_started=args[2];lease.courier_route=args[3]
  elseif q:find("SET courier_phase='transit'",1,true)then lease.courier_phase='transit';lease.courier_picked=args[1]
  elseif q:find("SET courier_phase='settling'",1,true)then lease.courier_phase='settling';lease.courier_delivered=args[1]
  elseif q:find('UPDATE frontier_employment_shifts',1,true)then
@@ -70,9 +71,10 @@ L.employmentAction(1,'checkout');assert(deployed==1 and exists)
 assert(L.employmentAuthorized(1,shift,wid));assert(not L.employmentAuthorized(2,shift,wid))
 assert(#L.employmentTeam(wid)==2)
 L.employmentAction(1,'checkout');assert(deployed==1)
-L.employmentAction(1,'nextEmployment');assert(lease.courier_phase=='pickup')
+L.employmentAction(1,'nextEmployment');assert(#L.employmentView(1).offers==3)
+L.employmentAction(1,'chooseCourier',{index=1});assert(lease.courier_phase=='pickup')
 L.employmentAction(1,'employmentPickup');assert(lease.courier_phase=='transit')
-pos=C.Employment.freight_valentine.courier
+pos=L.employmentView(1).task.destination
 local ok=pcall(L.employmentAction,1,'employmentDeliver');assert(not ok and paid==0)
 clock=clock+math.ceil(L.dist(C.Depots[1],pos)/30)+10
 L.employmentAction(1,'employmentDeliver');assert(paid==1 and lease.courier_phase=='none')

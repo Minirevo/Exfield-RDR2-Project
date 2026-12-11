@@ -2,6 +2,13 @@
 local L,C=LogisticsRuntime,LogisticsConfig
 L.employmentReady=false
 local nextRecovery=0
+local offers={}
+local function route(a)
+ if type(a.courier_route)=='table' then return a.courier_route end -- deterministic test adapters
+ if type(a.courier_route)=='string' and #a.courier_route>2 then local ok,d=pcall(json.decode,a.courier_route);if ok and type(d)=='table' and d.origin and d.stops then return d end end
+ local p=C.Employment[a.employer];return {origin=C.Depots[p.yard],stops={p.courier},kind='Company documents',bonus=150}
+end
+local function destination(a,d)return d.stops[tonumber(a.courier_stop) or 1]end
 local function assignment(src)
  if not L.employmentReady or GetResourceState('frontier_jobs')~='started' then return nil,'Apply employment migration 006 and start Frontier Jobs' end
  local ok,a=exports.frontier_jobs:LogisticsAssignment(src)
@@ -103,20 +110,20 @@ function L.employmentView(src)
   local d=json.decode(c.payload)
   task={id=c.id,kind='freight',phase=c.state,origin=d.origin,destination=d.destination,item=d.item,units=d.units,grams=d.grams,reward=c.reward}
  elseif a and a.courier_phase~='none' then
-  task={id=a.courier_id,kind='courier',phase=a.courier_phase,origin=y,destination=p.courier}
+  local d=route(a);task={id=a.courier_id,kind='courier',phase=a.courier_phase,origin=d.origin,destination=destination(a,d),label=d.kind,bonus=d.bonus,stops=#d.stops,stop=tonumber(a.courier_stop) or 1}
  end
  TriggerClientEvent(L.E..'jobMarker',src,{mode='employment',task=task})
- return {mode='employment',name=p.name,yard=y,wagon=w,wagonPoint=w and (L.point(w) or {x=w.x,y=w.y,z=w.z}) or nil,spawned=w and L.entities[w.id]~=nil or false,
+ return {mode='employment',offers=not task and offers[s.id] or nil,name=p.name,yard=y,wagon=w,wagonPoint=w and (L.point(w) or {x=w.x,y=w.y,z=w.z}) or nil,spawned=w and L.entities[w.id]~=nil or false,
   spawnStatus=w and L.spawnStatus and L.spawnStatus[w.id],task=task,canCheckout=atYard(src,s) and (not w or w.state=='stored'),
   canDispatch=a and budgetOK(a) and not task and nearWagon(src,w) or false,
   budgetReached=a and not budgetOK(a) or false,
   canPickup=task and task.phase=='pickup' and nearWagon(src,w,task.origin) or false,
-  canDeliver=task and (task.phase=='transit' or task.phase=='in_transit') and nearWagon(src,w,task.destination) and (c and tonumber(c.deadline)>L.now() and L.employmentTransitValid(c) or (not c and L.R.employmentTravelTime(L.dist(y,p.courier),L.now()-tonumber(a.courier_picked)))) or false,
+  canDeliver=task and (task.phase=='transit' or task.phase=='in_transit') and nearWagon(src,w,task.destination) and (c and tonumber(c.deadline)>L.now() and L.employmentTransitValid(c) or (not c and L.R.employmentTravelTime(L.dist((route(a).stops[(tonumber(a.courier_stop) or 1)-1] or route(a).origin),task.destination),L.now()-tonumber(a.courier_picked)))) or false,
   canRetry=w and w.state=='world' and not L.entities[w.id] and L.near(src,w,C.StreamDistance) or false,
   canRecover=w and w.state=='world' and atYard(src,s) and not task and not L.entities[w.id] and not L.leases[w.id] or false,
   shift={kind=s.kind,hourly=s.hourly,bonus=s.bonus,seconds=s.work_seconds,units=s.units,quota=s.quota,contractUnits=s.contract_units,budget=s.budget}}
 end
-function L.employmentAction(src,action)
+function L.employmentAction(src,action,data)
  local s,why=assignment(src);L.check(s,why)
  if action=='checkout' then return checkout(src,s) end
  local a=L.employmentAuthorized(src,s.id);L.check(a,'Collect your company wagon first')
@@ -127,15 +134,23 @@ function L.employmentAction(src,action)
   L.check(atYard(src,s) and w.state=='world' and not c and a.courier_phase=='none' and not L.entities[w.id] and not L.leases[w.id],'Only an unregistered, empty company wagon can be recovered at the yard')
   L.U("UPDATE fl_wagons SET state='stored' WHERE id=? AND state='world'",{w.id});return checkout(src,s)
  end
- if action=='nextEmployment' then
+ if action=='nextEmployment' or action=='chooseCourier' then
   L.check(nearWagon(src,w) and L.employmentCanDispatch(src,s.id),'Approach your stationary company wagon; finish current work or end duty')
-  local ok,msg=pcall(L.dispatchNext,src,w)
-  if ok then return msg end
-  if tostring(msg)~='No suitable market freight currently available' then error(msg,0) end
-  -- No fabricated commercial goods: a real route for the employer's sealed paperwork.
-  L.check(L.U("UPDATE fl_employment_leases SET courier_id=?,courier_phase='pickup',courier_started=?,courier_picked=0,courier_delivered=0 WHERE shift_id=? AND returned_at=0 AND courier_phase='none'",{L.uuid(true),L.now(),s.id})==1,'Assignment changed')
+  if action=='nextEmployment' then
+   local ok,msg=pcall(L.dispatchNext,src,w)
+   if ok then offers[s.id]=nil;return msg end
+   if tostring(msg)~='No suitable market freight currently available' then error(msg,0) end
+   local previous=route(a);local last=previous.origin.id and {origin=previous.origin.id,destination=previous.stops[#previous.stops].id}
+   offers[s.id]=L.R.courierOffers(L.point(w),last,L.now())
+   return 'No market freight available. Choose an internal company delivery.'
+  end
+  local i=tonumber(data and data.index);local choices=offers[s.id]
+  local d=L.check(i and i%1==0 and choices and choices[i],'Request delivery choices first')
+  L.check(L.dist(L.point(w),d.origin)<5000,'Request new assignments at your current location')
+  L.check(L.U("UPDATE fl_employment_leases SET courier_id=?,courier_phase='pickup',courier_started=?,courier_picked=0,courier_delivered=0,courier_route=?,courier_stop=1,courier_bonus=? WHERE shift_id=? AND returned_at=0 AND courier_phase='none'",{L.uuid(true),L.now(),json.encode(d),d.bonus,s.id})==1,'Assignment changed')
+  offers[s.id]=nil
   L.U("UPDATE frontier_employment_shifts SET last_action=? WHERE id=? AND state='active'",{L.now(),s.id})
-  return 'No market shipment available. Courier assignment issued; collect company documents at the yard.'
+  return 'Company delivery assigned. Collect parcels at the marked pickup.'
  end
  if c then
   if action=='employmentPickup' then L.contractAction(src,w,c.id,'pickup');return 'Freight loaded. Mark destination.'
@@ -149,12 +164,17 @@ function L.employmentAction(src,action)
    L.check(a.courier_phase~='settling','Delivery settlement pending')
    L.U("UPDATE fl_employment_leases SET courier_id=NULL,courier_phase='none' WHERE shift_id=? AND courier_phase IN ('pickup','transit')",{s.id});return 'Courier assignment cancelled.'
   elseif action=='employmentPickup' then
-   L.check(a.courier_phase=='pickup' and nearWagon(src,w,yard(s)),'Bring the stationary company wagon to the yard')
+   L.check(a.courier_phase=='pickup' and nearWagon(src,w,route(a).origin),'Bring the stationary company wagon to the pickup')
    L.check(L.U("UPDATE fl_employment_leases SET courier_phase='transit',courier_picked=? WHERE shift_id=? AND courier_phase='pickup'",{L.now(),s.id})==1,'Assignment changed')
    L.U("UPDATE frontier_employment_shifts SET last_action=? WHERE id=? AND state='active'",{L.now(),s.id})
    return 'Documents collected. Mark destination.'
   elseif action=='employmentDeliver' then
-   L.check(a.courier_phase=='transit' and nearWagon(src,w,profile(s).courier) and L.R.employmentTravelTime(L.dist(yard(s),profile(s).courier),L.now()-tonumber(a.courier_picked)),'Travel to the destination with the company wagon')
+   local d=route(a);local i=tonumber(a.courier_stop) or 1;local target=destination(a,d)
+   L.check(a.courier_phase=='transit' and target and nearWagon(src,w,target) and L.R.employmentTravelTime(L.dist(d.stops[i-1] or d.origin,target),L.now()-tonumber(a.courier_picked)),'Travel to the destination with the company wagon')
+   if i<#d.stops then
+    L.check(L.U("UPDATE fl_employment_leases SET courier_stop=courier_stop+1,courier_picked=? WHERE shift_id=? AND courier_phase='transit' AND courier_stop=?",{L.now(),s.id,i})==1,'Assignment changed')
+    return 'Stop completed. Continue to the next destination.'
+   end
    L.check(L.U("UPDATE fl_employment_leases SET courier_phase='settling',courier_delivered=? WHERE shift_id=? AND courier_phase='transit'",{L.now(),s.id})==1,'Assignment changed')
    settle(a.courier_id,s.id,'courier');return 'Courier delivery complete. Request next assignment.'
   end
@@ -183,6 +203,7 @@ exports('CloseEmploymentShift',function(id,worker)
    {query="UPDATE fl_wagons SET state='stored',owner_id=?,locked=1,stolen=0,condition_value=100,updated_at=? WHERE id=? AND owner_type='employment' AND owner_id=?",values={a.employer,L.now(),a.wagon_id,id}},
    {query="UPDATE fl_employment_leases SET returned_at=?,courier_phase='none',courier_id=NULL WHERE shift_id=? AND returned_at=0",values={L.now(),id}}
   }),'Fleet return failed')
+  offers[id]=nil
   L.retireEmploymentWagon(a.wagon_id)
   for _,player in pairs(L.Core:GetPlayers())do
    local v=L.views[player.source];if player.frontierCharacterId==worker then TriggerClientEvent(L.E..'jobMarker',player.source,{mode='employment'})end

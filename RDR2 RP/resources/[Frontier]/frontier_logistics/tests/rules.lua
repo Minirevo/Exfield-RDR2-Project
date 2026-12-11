@@ -31,3 +31,5 @@ print('Market dispatch distance/deadline ranking passed')
 
 assert(not R.employmentTravelTime(1000,1));assert(not R.employmentTravelTime(1000,33));assert(R.employmentTravelTime(1000,34));assert(R.employmentTravelTime(0,5));assert(not R.employmentTravelTime(0,4));assert(not R.employmentTravelTime(100,7201));assert(not R.employmentTravelTime(-1,20));assert(not R.employmentTravelTime(math.huge,7200))
 print('Company freight minimum travel and maximum transit duration passed')
+
+local first=R.courierOffers(C.Depots[1],nil,1);assert(#first==3 and first[1].origin.id=='valentine');local nxt=R.courierOffers(first[1].destination,{origin=first[1].origin.id,destination=first[1].destination.id},2);assert(nxt[1].origin.id==first[1].destination.id and nxt[1].destination.id~='valentine');assert(first[3].bonus>=first[1].bonus)

@@ -80,3 +80,15 @@ LogisticsConfig.PriceMinor.wagon03x=3500
 LogisticsConfig.PriceMinor.wagon02x=7000
 LogisticsConfig.PriceMinor.wagon04x=20000
 LogisticsConfig.PriceMinor.logwagon=18000
+
+-- Existing verified trade points are reused for internal company parcels.
+LogisticsConfig.CourierPoints={
+ {id='valentine',name='Valentine freight yard',x=-366,y=789,z=116.2},
+ {id='emerald',name='Emerald Ranch depot',x=1417.818,y=268.0298,z=89.61942},
+ {id='blackwater',name='Blackwater fish buyer',x=-733.6,y=-1232,z=43},
+ {id='strawberry',name='Strawberry mill',x=-1789.66,y=-387.918,z=159.32},
+ {id='rhodes',name='Rhodes plantation',x=1340.3,y=-1375.1,z=80.5},
+ {id='saintdenis',name='Saint Denis harbour',x=2694,y=-1440,z=45},
+ {id='annesburg',name='Annesburg mine',x=2789.5,y=1342.6,z=71.3},
+ {id='blackwater_yard',name='Blackwater freight yard',x=-864.5,y=-1367,z=43.3}
+}
