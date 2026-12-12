@@ -101,6 +101,36 @@ for _,p in ipairs(components) do
  C.recipes[p[1]].componentRounds=p[7]
 end
 -- Complexity determines the number of timed actions per batch, not the number of output units.
+recipe('saloon_stew','stove','cooking',"Beef stew",{farm_meat=1,farm_potato=1,water=1},'saloon_stew',2,8,120)
+C.recipes.saloon_stew.componentRounds=2
+recipe('saloon_steak','stove','cooking',"Steak dinner",{cooked_meat=1,farm_potato=1},'saloon_steak',1,8,120)
+C.recipes.saloon_steak.componentRounds=2
+recipe('saloon_eggs','stove','cooking',"Egg breakfast",{farm_egg=2,bread=1},'saloon_eggs',2,8,120)
+C.recipes.saloon_eggs.componentRounds=2
+recipe('saloon_sandwich','stove','cooking',"Meat sandwich",{bread=1,cooked_meat=1},'saloon_sandwich',2,8,120)
+C.recipes.saloon_sandwich.componentRounds=2
+recipe('saloon_soup','stove','cooking',"Vegetable soup",{farm_carrot=1,farm_potato=1,water=1},'saloon_soup',2,8,120)
+C.recipes.saloon_soup.componentRounds=2
+recipe('saloon_pie','oven','cooking',"Berry pie",{flour=1,gather_berries=2},'saloon_pie',2,8,120)
+C.recipes.saloon_pie.componentRounds=2
+recipe('saloon_fish','stove','cooking',"Fish dinner",{gather_fish=1,farm_potato=1},'saloon_fish',1,8,120)
+C.recipes.saloon_fish.componentRounds=2
+recipe('saloon_roast','oven','cooking',"Roast vegetables",{farm_carrot=1,farm_potato=1,farm_corn=1},'saloon_roast',2,8,120)
+C.recipes.saloon_roast.componentRounds=2
+recipe('saloon_tea','stove','cooking',"Herbal tea",{gather_herbs=1,water=1},'saloon_tea',2,8,120)
+C.recipes.saloon_tea.componentRounds=2
+recipe('saloon_juice','stove','cooking',"Berry juice",{gather_berries=2,water=1},'saloon_juice',2,8,120)
+C.recipes.saloon_juice.componentRounds=2
+recipe('saloon_milk','stove','cooking',"Glass of milk",{farm_milk=1},'saloon_milk',2,8,120)
+C.recipes.saloon_milk.componentRounds=2
+recipe('saloon_beer','stove','cooking',"Beer",{farm_wheat=2,water=1},'saloon_beer',2,8,120)
+C.recipes.saloon_beer.componentRounds=3
+recipe('saloon_whiskey','stove','cooking',"Whiskey",{farm_corn=3,prod_bottle=1},'saloon_whiskey',3,8,120)
+C.recipes.saloon_whiskey.componentRounds=3
+recipe('saloon_wine','stove','cooking',"Berry wine",{gather_berries=3,prod_bottle=1},'saloon_wine',3,8,120)
+C.recipes.saloon_wine.componentRounds=3
+recipe('saloon_brandy','stove','cooking',"Brandy",{apple=3,prod_bottle=1},'saloon_brandy',3,8,120)
+C.recipes.saloon_brandy.componentRounds=3
 local tiers={root_extract=1,aromatic_extract=1,berry_extract=1,cactus_extract=1,saw=1,handle=1,medical_splint=1,nails=1,smelt=2,copper=2,refine_gold_dust=2,refine_gold_flakes=2,refine_gold_nugget=2,refine_gold_ore=2,steel=2,horseshoe=2,tan_pelt=2,tan_hide=2,tan_farm_hide=2,leather_strap=1,leather_pouch=3,carpentry_chest=3,table=3,chair=2,cook=1,cook_farm=1,meal=2,preserve_fish=1,bake=2,mill=1,brick=2,shape=1,pottery=3,glass=2,bottle=2,extract=1,tonic=3,ring=4}
 local toolTiers={crude=2,iron=3,steel=4,hardened=5}
 for id,r in pairs(C.recipes) do

@@ -764,6 +764,7 @@ local function validFixture(f)
  end
  return p
 end
+local hospitalityAlcohol={saloon_beer=true,saloon_whiskey=true,saloon_wine=true,saloon_brandy=true,saloon_rum=true}
 local function fixtureRight(f,who,perm)
  if f.owner_type=='character' then return f.owner_id==who end
  local b=company(f.owner_id)
@@ -954,7 +955,8 @@ fixtureAction=function(src,who,a,d)
  elseif a=='fixtureBuy' then
   requireThat(f and validFixture(f) and f.kind=='counter' and integer(d.quantity,1,1000),'Invalid purchase')
   if type(d.item)=='string' and d.item:match('^farm_') and not d.item:match('^farm_seed_') then local l=S('SELECT category FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=? AND active=1',{f.owner_type,f.owner_id,'agriculture'});requireThat(l~=nil,'Agriculture license required') end
-  local r=S('SELECT * FROM fb_prices WHERE fixture_id=? AND item_id=?',{id,d.item});requireThat(r and (stock(f)[d.item] or 0)>=d.quantity,'Stock unavailable')
+  if hospitalityAlcohol[d.item] then requireThat(S('SELECT category FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=? AND active=1',{f.owner_type,f.owner_id,'alcohol'}),'Alcohol license required') end
+   local r=S('SELECT * FROM fb_prices WHERE fixture_id=? AND item_id=?',{id,d.item});requireThat(r and (stock(f)[d.item] or 0)>=d.quantity,'Stock unavailable')
   local from=bank(who);local to=f.owner_type=='company' and account(company(f.owner_id)) or bank(f.owner_id)
   requireThat(from and to and from~=to,'Invalid accounts')
   local sale=uuid();local total=tonumber(r.price)*d.quantity
@@ -1388,7 +1390,7 @@ exports('MarketSpecialtySeller',function(id,category,fid)
  if category=='weapon' then if not licensed('weapons') then return nil end
  elseif category=='tool' then if not (licensed('manufacturing') or licensed('commerce')) then return nil end
  elseif category=='horse' then if not (licensed('agriculture') or licensed('commerce')) then return nil end
- elseif category=='commodity' then if not (licensed('commerce') or licensed('manufacturing') or licensed('agriculture')) then return nil end
+ elseif category=='commodity' then if not (licensed('commerce') or licensed('manufacturing') or licensed('agriculture') or licensed('alcohol')) then return nil end
  else return nil end
  if category=='horse' or (fid=='' and category~='commodity') then return {bank=account(b),name=b.name} end
  local f=fixture(fid)

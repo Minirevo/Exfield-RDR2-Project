@@ -7,7 +7,7 @@ local function truth(v) return v==true or v==1 end
 local function alive(p) return p~=0 and not truth(IsEntityDead(p)) end
 exports('GetState',function()
  if not playing() or not value or GetGameTimer()-last>10000 then return nil end
- return {hunger=value.hunger,thirst=value.thirst,energy=value.energy,stamina=value.stamina,capacity=value.capacity,locked=value.locked}
+ return {hunger=value.hunger,thirst=value.thirst,energy=value.energy,stamina=value.stamina,capacity=value.capacity,locked=value.locked,alcohol=value.alcohol or 0}
 end)
 RegisterNetEvent('frontier_needs:state',function(sequence,data)
  if source~=65535 or not playing() or sequence~=requested or type(data)~='table' then return end
@@ -91,3 +91,17 @@ RegisterNetEvent('frontier_needs:consumed',function(item)
   RemoveAnimDict(dict);animating=false
  end)
 end)
+
+CreateThread(function()
+ local affected=false
+ while true do
+  local p=PlayerPedId();local a=playing() and value and GetGameTimer()-last<10000 and tonumber(value.alcohol) or 0
+  if a>=250 and alive(p) and not mounted(p) then
+   native('SetPedMoveRateOverride',p,math.max(.65,1-a/2500));affected=true;Wait(0)
+  else
+   if affected then native('SetPedMoveRateOverride',p,1.0);affected=false end
+   Wait(250)
+  end
+ end
+end)
+AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then native('SetPedMoveRateOverride',PlayerPedId(),1.0)end end)

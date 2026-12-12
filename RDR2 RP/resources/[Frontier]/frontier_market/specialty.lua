@@ -261,6 +261,7 @@ local function customerRating(company,now)
  local score=math.max(0,math.min(100,50+math.min(50,tonumber(row and row.good) or 0)-3*(tonumber(row and row.bad) or 0)))
  counterReputation[company]={score=score,untilAt=now+300};return score
 end
+local hospitalityAlcohol={saloon_beer=true,saloon_whiskey=true,saloon_wine=true,saloon_brandy=true,saloon_rum=true}
 local function everyday(now)
  local policy=C.specialty.everyday
  local scan=FrontierState and FrontierState.scan or Q
@@ -272,7 +273,7 @@ local function everyday(now)
   counterCursor=o.cursor_key
   if (MarketSimple or policy.items[o.item_id]) and C.products[o.item_id] then
    local info=seller(o.company,'commodity',o.fixture_id)
-   if info and (not o.item_id:match('^farm_') or B:VerifyLicense('company',o.company,'agriculture')) then
+   if info and (not o.item_id:match('^farm_') or B:VerifyLicense('company',o.company,'agriculture')) and (not hospitalityAlcohol[o.item_id] or B:VerifyLicense('company',o.company,'alcohol')) then
     local reg=region(info);local price=tonumber(o.price);local p=C.products[o.item_id];local h=C.harbour.items[o.item_id]
     local ceiling=math.ceil(math.max(p.base,h and h.bid*1.12*1.65 or 0)*policy.pricePremium)
     if price<=ceiling then

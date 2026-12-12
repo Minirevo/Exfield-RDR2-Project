@@ -293,3 +293,34 @@ PropertyConfig.Furniture.property_bench={name='Wooden bench',category='Interior 
 PropertyConfig.Furniture.property_outdoor_table={name='Outdoor work table',category='Outdoor decoration',model='mp005_p_mp_tableplank04x',grams=7000,slots=0,price=1600,value=1600}
 PropertyConfig.Furniture.property_tent_shelter={name='Canvas shelter',category='Utility structures',model='mp001_p_mp_tent_leento03x',grams=6000,slots=0,price=1800,value=1800}
 PropertyConfig.Furniture.property_tent_fire={name='Campfire decoration',category='Outdoor decoration',model='p_campfiredirt01x',grams=2000,slots=0,price=300,value=300}
+
+-- Hospitality catalogue; all models are checked by the existing placement loader.
+PropertyConfig.Furniture.property_dining_table={name="Dining table",category="Hospitality",model='p_sawbucktable01x',grams=8000,slots=0,price=2400,value=2400}
+PropertyConfig.Furniture.property_bar_counter_decor={name="Bar counter decoration",category="Hospitality",model='p_sawbucktable01x',grams=12000,slots=0,price=3300,value=3300}
+PropertyConfig.Furniture.property_card_table={name="Card table",category="Hospitality",model='p_tablework02x',grams=6000,slots=0,price=1800,value=1800}
+PropertyConfig.Furniture.property_saloon_chair={name="Saloon chair",category="Hospitality",model='p_woodenchair01x',grams=3000,slots=0,price=850,value=850}
+PropertyConfig.Furniture.property_saloon_bench={name="Saloon bench",category="Hospitality",model='p_bench01x',grams=4000,slots=0,price=800,value=800}
+PropertyConfig.Furniture.property_bottle_shelf={name="Bottle shelf",category="Hospitality",model='p_shelf01x',grams=5000,slots=0,price=900,value=900}
+PropertyConfig.Furniture.property_bed_single={name="Single bed",category="Residential",model='p_bed01x',grams=9000,slots=0,price=3800,value=3800}
+PropertyConfig.Furniture.property_side_table={name="Side table",category="Residential",model='p_tablework03x',grams=4000,slots=0,price=1100,value=1100}
+PropertyConfig.Furniture.property_dresser={name="Dresser",category="Residential",model='p_armoir04x',grams=9000,slots=0,price=2900,value=2900}
+PropertyConfig.Furniture.property_footlocker={name="Footlocker",category="Residential",model='p_chest01x',grams=5000,slots=0,price=1700,value=1700}
+PropertyConfig.Furniture.property_work_lamp={name="Work lamp",category="Lighting",model='p_lantern05x',grams=800,slots=0,price=250,value=250}
+PropertyConfig.Furniture.property_supply_barrel={name="Supply barrel",category="Commercial",model='p_barrel03x',grams=3500,slots=0,price=350,value=350}
+PropertyConfig.Furniture.property_supply_crate={name="Supply crate",category="Commercial",model='p_crate03x',grams=3000,slots=0,price=300,value=300}
+PropertyConfig.Furniture.property_service_sign={name="Service sign",category="Commercial",model='p_sandwichboard01x',grams=2000,slots=0,price=300,value=300}
+PropertyConfig.Furniture.property_picnic_table={name="Picnic table",category="Outdoor furniture",model='mp005_p_mp_tableplank04x',grams=7000,slots=0,price=1600,value=1600}
+PropertyConfig.Furniture.property_cook_shelter={name="Cook shelter",category="Outdoor furniture",model='mp001_p_mp_tent_leento03x',grams=6000,slots=0,price=1800,value=1800}
+PropertyConfig.Furniture.property_iron_stove_decor={name="Decorative stove",category="Residential",model='p_ambstove01x',grams=9000,slots=0,price=1900,value=1900}
+PropertyConfig.Furniture.property_camp_brazier={name="Camp brazier",category="Outdoor furniture",model='p_campfiredirt01x',grams=2000,slots=0,price=300,value=300}
+PropertyConfig.Furniture.property_wash_basin={name="Wash basin",category="Residential",model='p_washbasin01x',grams=1000,slots=0,price=350,value=350}
+PropertyConfig.Furniture.property_round_table={name="Round table",category="Hospitality",model='p_table02x',grams=6000,slots=0,price=1400,value=1400}
+PropertyConfig.Furniture.property_rug={name="Woven rug",category="Residential",model='p_rug01x',grams=1800,slots=0,price=800,value=800}
+PropertyConfig.Furniture.property_wall_clock={name="Wall clock",category="Residential",model='p_clock01x',grams=1000,slots=0,price=650,value=650}
+PropertyConfig.Furniture.property_piano={name="Upright piano",category="Hospitality",model='p_piano01x',grams=18000,slots=0,price=6500,value=6500}
+PropertyConfig.Furniture.property_candle={name="Table candle",category="Lighting",model='p_candle01x',grams=150,slots=0,price=100,value=100}
+-- Known existing building assets, alternate commercial layouts.
+PropertyConfig.Exteriors.saloon_cabin={label='Saloon cabin',category='Commercial',model='free_house01',radius=14,slots=30,materials={wood=28,wooden_planks=36,iron_ingot=6},seconds=360,value=38000,interior=true}
+PropertyConfig.Exteriors.restaurant_house={label='Restaurant house',category='Commercial',model='bla_house2',radius=16,slots=40,materials={wood=36,wooden_planks=45,iron_ingot=8},seconds=450,value=52000,interior=true}
+PropertyConfig.Exteriors.open_market_shelter={label='Open market shelter',category='Commercial',model='bee_gazebo',radius=8,slots=0,materials={wood=10,wooden_planks=16,iron_ingot=3},seconds=180,value=12000,interior=false}
+PropertyConfig.Exteriors.catering_annex={label='Kitchen annex',category='Commercial',model='bee_addhouse',radius=10,slots=20,materials={wood=22,wooden_planks=26,iron_ingot=5},seconds=240,value=24000,interior=true}

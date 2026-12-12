@@ -2,6 +2,10 @@
 MarketCatalogV3={}
 local V=MarketCatalogV3
 V.sites={
+ valentine_saloon={name="Valentine Saloon",kind='saloon',region='valentine',point={x=-313.8,y=805.1,z=118.98}},
+ rhodes_saloon={name="Rhodes Saloon",kind='saloon',region='rhodes',point={x=1341.2,y=-1374.9,z=80.5}},
+ blackwater_saloon={name="Blackwater Saloon",kind='saloon',region='blackwater',point={x=-813.7,y=-1317.7,z=43.9}},
+ saintdenis_saloon={name="Saint Denis Saloon",kind='saloon',region='saint_denis',point={x=2635.1,y=-1225.5,z=53.4}},
  valentine={name='Valentine General Store',kind='general',region='valentine',point={x=-324.628,y=803.9818,z=116.88}},
  rhodes={name='Rhodes General Store',kind='general',region='rhodes',point={x=1330.227,y=-1293.41,z=76.021}},
  strawberry={name='Strawberry General Store',kind='general',region='strawberry',point={x=-1789.66,y=-387.918,z=159.32}},
@@ -22,6 +26,23 @@ V.sites={
  saintdenisbutcher={name='Saint Denis Butcher',kind='butcher',region='saint_denis',point={x=2821.2917,y=-1327.5411,z=46.5656}},
 }
 V.products={
+ saloon_stew={"Beef stew",115,.08,'food'},
+ saloon_steak={"Steak dinner",145,.08,'food'},
+ saloon_eggs={"Egg breakfast",75,.08,'food'},
+ saloon_sandwich={"Meat sandwich",85,.08,'food'},
+ saloon_soup={"Vegetable soup",65,.08,'food'},
+ saloon_pie={"Berry pie",95,.08,'food'},
+ saloon_fish={"Fish dinner",110,.08,'food'},
+ saloon_roast={"Roast vegetables",70,.08,'food'},
+ saloon_tea={"Herbal tea",40,.08,'food'},
+ saloon_juice={"Berry juice",50,.08,'food'},
+ saloon_milk={"Glass of milk",35,.08,'food'},
+ saloon_coffee={"Coffee",55,.08,'food'},
+ saloon_beer={"Beer",65,.08,'food'},
+ saloon_whiskey={"Whiskey",110,.08,'food'},
+ saloon_wine={"Berry wine",85,.08,'food'},
+ saloon_brandy={"Brandy",125,.08,'food'},
+ saloon_rum={"Rum",120,.08,'food'},
  apple={'Apple',15,.25,'food'},bandage={'Bandage',40,.08,'durable'},splint={'First-aid splint',65,.03,'durable'},tonic={'Health tonic',85,.03,'durable'},
  weapon_oil={'Weapon care supplies',75,.03,'durable'},maintenance_parts={'Maintenance supplies',175,.02,'durable'},gather_bait={'Fishing bait',5,.1,'durable'},
  cooked_meat={'Cooked meat',65,.3,'food'},farm_meat={'Farm meat',35,.2,'food'},
@@ -40,6 +61,7 @@ V.products={
 for _,crop in ipairs({'carrot','potato','corn','wheat','tobacco','cotton','broccoli','artichoke'}) do V.products['farm_seed_'..crop]={crop..' seeds',5,.025,'industrial'} end
 for id,a in pairs(FrontierWeaponRules and FrontierWeaponRules.ammunition or {}) do if id~='ammo_arrow' then V.products[id]={a.name,a.price,.025,'durable'} end end
 V.kinds={
+ saloon={"saloon_stew","saloon_steak","saloon_eggs","saloon_sandwich","saloon_soup","saloon_pie","saloon_fish","saloon_roast","saloon_tea","saloon_juice","saloon_milk","saloon_coffee","saloon_beer","saloon_whiskey","saloon_wine","saloon_brandy","saloon_rum"},
  general={'bread','water','apple','bandage','splint','tonic','weapon_oil','gather_bait','farm_hay','farm_fertilizer','farm_wheat','farm_corn'},
  trading={'bread','water','apple','bandage','splint','tonic','gather_bait'},
  butcher={'meat','cooked_meat','gather_fish','gather_pelt','gather_hide','farm_meat','farm_hide','farm_egg','farm_milk'},

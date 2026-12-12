@@ -2,7 +2,7 @@ local C,M=FrontierNeedsConfig,FrontierNeedsModel
 local core=exports.frontier_core
 local ready=true
 local states,consumptions,labour={},{},{}
-local function fresh()return {hunger=1000,thirst=1000,energy=1000,stamina=1000,capacity=1000,locked=false}end
+local function fresh()return {hunger=1000,thirst=1000,energy=1000,stamina=1000,capacity=1000,locked=false,alcohol=0}end
 local cooldown,requests,knownDead={}, {}, {}
 local runtime={}
 local activityNames={idle=true,walk=true,jog=true,sprint=true,swim=true,mounted=true,unknown=true}
@@ -95,6 +95,7 @@ AddEventHandler('frontier:inventoryItemUsed',function(src,id,item,key)
  s.hunger=math.min(C.maximum,s.hunger+e.hunger)
  s.thirst=math.min(C.maximum,s.thirst+e.thirst)
  s.energy=math.min(C.maximum,s.energy+e.energy)
+ s.alcohol=math.min(C.maximum,(s.alcohol or 0)+(e.alcohol or 0))
  if cid(src)==id then TriggerClientEvent('frontier_needs:consumed',src,item) end
 end)
 AddEventHandler('frontier:inventoryUseReplay',function(src,id,key)
@@ -186,6 +187,8 @@ local function tick(p)
  local locked=r.locked
  if old.stamina==0 then locked=true elseif locked==nil then locked=old.stamina<C.resumeSprint end
  local next=M.step(old,activity,phase==0,locked)
+ next.alcohol=math.max(0,(row.alcohol or 0)-(C.alcoholDecay or 4))
+ if next.alcohol>=C.alcoholSprint then next.locked=true;next.stamina=math.max(0,next.stamina-12) end
  if cid(src)~=id or runtime[src]~=r then return end
  states[id]=next
  if cid(src)~=id or runtime[src]~=r or currentPed(src)~=ped then return end

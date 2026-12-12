@@ -90,3 +90,27 @@ for _,catalog in pairs(ShopConfig.catalogs) do
   if catalog[item] and catalog[item].buy then catalog[item].buy=math.max(catalog[item].buy,floor) end
  end
 end
+
+-- Provisional public saloon service points. Live-check counters and model placement.
+C.types.saloon='Saloon & restaurant';C.catalogs.saloon={}
+C.sites.valentine_saloon={name="Valentine Saloon",kind='saloon',x=-313.8,y=805.1,z=118.98,npc={x=-313.8,y=805.1,z=118.98,h=0,model='S_M_M_UNIBUTCHERS_01'},sprite=1475879922}
+C.sites.rhodes_saloon={name="Rhodes Saloon",kind='saloon',x=1341.2,y=-1374.9,z=80.5,npc={x=1341.2,y=-1374.9,z=80.5,h=0,model='S_M_M_UNIBUTCHERS_01'},sprite=1475879922}
+C.sites.blackwater_saloon={name="Blackwater Saloon",kind='saloon',x=-813.7,y=-1317.7,z=43.9,npc={x=-813.7,y=-1317.7,z=43.9,h=0,model='S_M_M_UNIBUTCHERS_01'},sprite=1475879922}
+C.sites.saintdenis_saloon={name="Saint Denis Saloon",kind='saloon',x=2635.1,y=-1225.5,z=53.4,npc={x=2635.1,y=-1225.5,z=53.4,h=0,model='S_M_M_UNIBUTCHERS_01'},sprite=1475879922}
+item('saloon','saloon_stew',"Beef stew","Meals",115,nil,nil)
+item('saloon','saloon_steak',"Steak dinner","Meals",145,nil,nil)
+item('saloon','saloon_eggs',"Egg breakfast","Meals",75,nil,nil)
+item('saloon','saloon_sandwich',"Meat sandwich","Meals",85,nil,nil)
+item('saloon','saloon_soup',"Vegetable soup","Meals",65,nil,nil)
+item('saloon','saloon_pie',"Berry pie","Meals",95,nil,nil)
+item('saloon','saloon_fish',"Fish dinner","Meals",110,nil,nil)
+item('saloon','saloon_roast',"Roast vegetables","Meals",70,nil,nil)
+item('saloon','saloon_tea',"Herbal tea","Drinks",40,nil,nil)
+item('saloon','saloon_juice',"Berry juice","Drinks",50,nil,nil)
+item('saloon','saloon_milk',"Glass of milk","Drinks",35,nil,nil)
+item('saloon','saloon_coffee',"Coffee","Drinks",55,nil,nil)
+item('saloon','saloon_beer',"Beer","Alcohol",65,nil,nil)
+item('saloon','saloon_whiskey',"Whiskey","Alcohol",110,nil,nil)
+item('saloon','saloon_wine',"Berry wine","Alcohol",85,nil,nil)
+item('saloon','saloon_brandy',"Brandy","Alcohol",125,nil,nil)
+item('saloon','saloon_rum',"Rum","Alcohol",120,nil,nil)

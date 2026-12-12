@@ -266,13 +266,16 @@ CreateThread(function()
 end)
 local keys={left=0xA65EBAB4,right=0xDEB34313,up=0x6319DB71,down=0x05CA7C52,
     raise=0x446258B6,lower=0x3C3DD371,rotateL=0xDE794E3E,rotateR=0xE30CD707,confirm=0xC7B5340A,cancel=0x156F7119}
+local function projectPreview(p)
+ for n,h in ipairs(p.handles)do local q=R.transform(p,p.parts[n]);SetEntityCoordsNoOffset(h,q.x,q.y,q.z,false,false,false);SetEntityRotation(h,0.0,0.0,q.heading+0.0,2,false)end
+end
 local function adjust(k)
     local p=preview; if not p then return end
     local h=math.rad(GetEntityHeading(PlayerPedId()))
     if p.unsnapped then p.x,p.y,p.z,p.heading=p.unsnapped.x,p.unsnapped.y,p.unsnapped.z,p.unsnapped.heading end
-    local step=p.fine and .025 or .12
-    local lift=p.fine and .01 or .05
-    local rotate=p.fine and .25 or 1.5
+    local step=p.coarse and .35 or p.fine and .025 or .12
+    local lift=p.coarse and .2 or p.fine and .01 or .05
+    local rotate=p.coarse and 5 or p.fine and .25 or 1.5
     if k=='up' then p.x=p.x-math.sin(h)*step;p.y=p.y+math.cos(h)*step
     elseif k=='down' then p.x=p.x+math.sin(h)*step;p.y=p.y-math.cos(h)*step
     elseif k=='left' then p.x=p.x-math.cos(h)*step;p.y=p.y-math.sin(h)*step
@@ -283,7 +286,8 @@ local function adjust(k)
     if p.snapEnabled and p.snapLength and (k=='up' or k=='down' or k=='left' or k=='right') then
         local snap=R.snapFence(p,p.snaps,p.snapLength,.25);if snap then p.x,p.y,p.z,p.heading=snap.x,snap.y,snap.z,snap.heading end
     end
-    for n,h in ipairs(p.handles) do local q=R.transform(p,p.parts[n]);SetEntityCoordsNoOffset(h,q.x,q.y,q.z,false,false,false);SetEntityRotation(h,0.0,0.0,q.heading+0.0,2,false) end
+    if p.grid and not p.snapLength and (k=='up' or k=='down' or k=='left' or k=='right') then p.x=math.floor(p.x/p.grid+.5)*p.grid;p.y=math.floor(p.y/p.grid+.5)*p.grid end
+    projectPreview(p)
 end
 for _,k in ipairs({'up','down','left','right','raise','lower','rotateL','rotateR'}) do
     RegisterCommand('property_'..k,function() adjust(k) end,false)
@@ -307,7 +311,10 @@ end
 RegisterCommand('property_confirm',confirm,false)
 RegisterCommand('property_cancel',function() cancel(true) end,false)
 RegisterCommand('propertysnap',function() if preview then preview.snapEnabled=not preview.snapEnabled;preview.unsnapped=nil;notice(preview.snapEnabled and 'Fence snap enabled' or 'Fence snap disabled') end end,false)
-RegisterCommand('propertyfine',function() if preview then preview.fine=not preview.fine;notice(preview.fine and 'Fine placement enabled' or 'Normal placement enabled') end end,false)
+RegisterCommand('propertyfine',function() if preview then preview.fine=not preview.fine;preview.coarse=false;notice(preview.fine and 'Fine placement enabled' or 'Normal placement enabled') end end,false)
+RegisterCommand('propertycoarse',function()if preview then preview.coarse=not preview.coarse;preview.fine=false;notice(preview.coarse and 'Coarse placement enabled' or 'Normal placement enabled')end end,false)
+RegisterCommand('propertygrid',function()if preview and not preview.snapLength then preview.grid=not preview.grid and .25 or nil;preview.unsnapped=nil;notice(preview.grid and 'Grid snap enabled' or 'Grid snap disabled')end end,false)
+RegisterCommand('propertyground',function()local p=preview;if not p then return end;local g=groundAt(p.x,p.y,p.z);if not g or math.abs(g-p.z)>3 then notice('Ground not confirmed.');return end;local min=GetModelDimensions(GetEntityModel(p.handle));p.z=g-(min and min.z or 0);p.unsnapped=nil;projectPreview(p)end,false)
 RegisterCommand('propertyrepeat',function() if preview and preview.mode=='furniture' then preview.repeatPlace=not preview.repeatPlace;notice(preview.repeatPlace and 'Repeat placement enabled' or 'Repeat placement disabled') end end,false)
 CreateThread(function()
     while true do
@@ -315,12 +322,12 @@ CreateThread(function()
         if preview then
             for _,k in ipairs({'up','down','left','right','raise','lower','rotateL','rotateR'}) do
                 DisableControlAction(0,keys[k],true)
-                if IsDisabledControlPressed(0,keys[k]) then adjust(k) end
+                if IsDisabledControlPressed(0,keys[k]) and GetGameTimer()>=(preview.nextAdjust or 0) then adjust(k);preview.nextAdjust=GetGameTimer()+45 end
             end
             DisableControlAction(0,keys.confirm,true); DisableControlAction(0,keys.cancel,true)
             if IsDisabledControlJustPressed(0,keys.confirm) then confirm()
             elseif IsDisabledControlJustPressed(0,keys.cancel) then cancel(true) end
-            if preview then hint((validPreview(preview) and 'VALID' or 'INVALID')..' | Arrows move | Q/R rotate | Enter confirm | Esc cancel | /propertyfine'..(preview.snapLength and ' | /propertysnap · /propertyrepeat' or '')) end
+            if preview then hint((validPreview(preview) and 'VALID' or 'INVALID')..' | Arrows move | Q/R rotate | Enter confirm | Esc cancel | /propertyfine · /propertycoarse · /propertygrid · /propertyground'..(preview.snapLength and ' | /propertysnap · /propertyrepeat' or '')) end
         else Wait(100)
         end
     end

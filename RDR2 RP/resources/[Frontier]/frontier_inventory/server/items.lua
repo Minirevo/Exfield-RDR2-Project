@@ -1,4 +1,45 @@
 local defaults = {
+ saloon_stew={name="Beef stew",description="Beef stew",grams=500,maxStack=10,category="Food",usable=true,classification="food"},
+ saloon_steak={name="Steak dinner",description="Steak dinner",grams=450,maxStack=10,category="Food",usable=true,classification="food"},
+ saloon_eggs={name="Egg breakfast",description="Egg breakfast",grams=300,maxStack=10,category="Food",usable=true,classification="food"},
+ saloon_sandwich={name="Meat sandwich",description="Meat sandwich",grams=250,maxStack=10,category="Food",usable=true,classification="food"},
+ saloon_soup={name="Vegetable soup",description="Vegetable soup",grams=450,maxStack=10,category="Food",usable=true,classification="food"},
+ saloon_pie={name="Berry pie",description="Berry pie",grams=300,maxStack=10,category="Food",usable=true,classification="food"},
+ saloon_fish={name="Fish dinner",description="Fish dinner",grams=400,maxStack=10,category="Food",usable=true,classification="food"},
+ saloon_roast={name="Roast vegetables",description="Roast vegetables",grams=350,maxStack=10,category="Food",usable=true,classification="food"},
+ saloon_tea={name="Herbal tea",description="Herbal tea",grams=220,maxStack=10,category="Drinks",usable=true,classification="drink"},
+ saloon_juice={name="Berry juice",description="Berry juice",grams=250,maxStack=10,category="Drinks",usable=true,classification="drink"},
+ saloon_milk={name="Glass of milk",description="Glass of milk",grams=250,maxStack=10,category="Drinks",usable=true,classification="drink"},
+ saloon_coffee={name="Coffee",description="Coffee",grams=220,maxStack=10,category="Drinks",usable=true,classification="drink"},
+ saloon_beer={name="Beer",description="Beer",grams=350,maxStack=10,category="Drinks",usable=true,classification="drink"},
+ saloon_whiskey={name="Whiskey",description="Whiskey",grams=150,maxStack=10,category="Drinks",usable=true,classification="drink"},
+ saloon_wine={name="Berry wine",description="Berry wine",grams=200,maxStack=10,category="Drinks",usable=true,classification="drink"},
+ saloon_brandy={name="Brandy",description="Brandy",grams=150,maxStack=10,category="Drinks",usable=true,classification="drink"},
+ saloon_rum={name="Rum",description="Rum",grams=150,maxStack=10,category="Drinks",usable=true,classification="drink"},
+ property_dining_table={name="Dining table",description='Placeable property kit',grams=8000,maxStack=1,category="Hospitality",usable=true},
+ property_bar_counter_decor={name="Bar counter decoration",description='Placeable property kit',grams=12000,maxStack=1,category="Hospitality",usable=true},
+ property_card_table={name="Card table",description='Placeable property kit',grams=6000,maxStack=1,category="Hospitality",usable=true},
+ property_saloon_chair={name="Saloon chair",description='Placeable property kit',grams=3000,maxStack=1,category="Hospitality",usable=true},
+ property_saloon_bench={name="Saloon bench",description='Placeable property kit',grams=4000,maxStack=1,category="Hospitality",usable=true},
+ property_bottle_shelf={name="Bottle shelf",description='Placeable property kit',grams=5000,maxStack=1,category="Hospitality",usable=true},
+ property_bed_single={name="Single bed",description='Placeable property kit',grams=9000,maxStack=1,category="Residential",usable=true},
+ property_side_table={name="Side table",description='Placeable property kit',grams=4000,maxStack=1,category="Residential",usable=true},
+ property_dresser={name="Dresser",description='Placeable property kit',grams=9000,maxStack=1,category="Residential",usable=true},
+ property_footlocker={name="Footlocker",description='Placeable property kit',grams=5000,maxStack=1,category="Residential",usable=true},
+ property_work_lamp={name="Work lamp",description='Placeable property kit',grams=800,maxStack=1,category="Lighting",usable=true},
+ property_supply_barrel={name="Supply barrel",description='Placeable property kit',grams=3500,maxStack=1,category="Commercial",usable=true},
+ property_supply_crate={name="Supply crate",description='Placeable property kit',grams=3000,maxStack=1,category="Commercial",usable=true},
+ property_service_sign={name="Service sign",description='Placeable property kit',grams=2000,maxStack=1,category="Commercial",usable=true},
+ property_picnic_table={name="Picnic table",description='Placeable property kit',grams=7000,maxStack=1,category="Outdoor furniture",usable=true},
+ property_cook_shelter={name="Cook shelter",description='Placeable property kit',grams=6000,maxStack=1,category="Outdoor furniture",usable=true},
+ property_iron_stove_decor={name="Decorative stove",description='Placeable property kit',grams=9000,maxStack=1,category="Residential",usable=true},
+ property_camp_brazier={name="Camp brazier",description='Placeable property kit',grams=2000,maxStack=1,category="Outdoor furniture",usable=true},
+ property_wash_basin={name="Wash basin",description='Placeable property kit',grams=1000,maxStack=1,category="Residential",usable=true},
+ property_round_table={name="Round table",description='Placeable property kit',grams=6000,maxStack=1,category="Hospitality",usable=true},
+ property_rug={name="Woven rug",description='Placeable property kit',grams=1800,maxStack=1,category="Residential",usable=true},
+ property_wall_clock={name="Wall clock",description='Placeable property kit',grams=1000,maxStack=1,category="Residential",usable=true},
+ property_piano={name="Upright piano",description='Placeable property kit',grams=18000,maxStack=1,category="Hospitality",usable=true},
+ property_candle={name="Table candle",description='Placeable property kit',grams=150,maxStack=1,category="Lighting",usable=true},
     weapon_oil={name='Weapon care supplies',description='Consumable field maintenance supplies; removes dirt, not wear.',grams=150,maxStack=10,category='Maintenance'},
     maintenance_parts={name='Workshop maintenance supplies',description='Consumable supplies for professional weapon servicing.',grams=250,maxStack=20,category='Maintenance'},
     property_station_gunsmith={name="Gunsmith's workbench",description='Placeable production station kit',grams=10000,maxStack=1,category='Production stations',usable=true},
@@ -317,7 +358,7 @@ function Inventory.BootItems()
         end
     end
     Inventory.Log('INFO','Default inventory definitions verified',{inserted=#missing})
-    for _,id in ipairs({'bread','apple','water','cooked_meat'}) do
+    for _,id in ipairs({'bread','apple','water','cooked_meat',"saloon_stew","saloon_steak","saloon_eggs","saloon_sandwich","saloon_soup","saloon_pie","saloon_fish","saloon_roast","saloon_tea","saloon_juice","saloon_milk","saloon_coffee","saloon_beer","saloon_whiskey","saloon_wine","saloon_brandy","saloon_rum"}) do
         Inventory.handlers[id]={owner=Inventory.resource,consume=true,callback=function()
             return GetResourceState('frontier_needs')=='started'
         end}
