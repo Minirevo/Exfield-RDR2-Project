@@ -1030,6 +1030,7 @@ function L.flushWorld()
 end
 function L.worldTick()
     local players = L.Core:GetPlayers()
+    local nearbyPlayers=FrontierImpound and FrontierImpound.players() or {}
 
     for _, w in ipairs(
         L.Q("SELECT * FROM fl_wagons WHERE state='world'")
@@ -1066,6 +1067,34 @@ function L.worldTick()
             -- Automatic wreck detection is disabled until independently verified.
             -- Position persistence must continue even if health is unavailable.
             if p then
+                if FrontierImpound and (w.owner_type=='character' or w.owner_type=='company') and (not w.rental_id or w.rental_id=='') and tonumber(w.stolen)==0 and GetEntityRoutingBucket(e.vehicle)==0 then
+                    local action,zone
+                    e.impound,action,zone=FrontierImpound.observe(e.impound,p,GetEntitySpeed(e.vehicle),FrontierImpound.attended(p,nearbyPlayers),L.now())
+                    if action then
+                        local locked=false;for _,t in pairs(L.lockTests)do if t.wagon==w.id then locked=true;break end end
+                        if locked or L.wagonBusy(w.id) or #L.freight(w.id)>0 or L.V("SELECT id FROM fl_contracts WHERE wagon_id=? AND state IN ('pay','xp') LIMIT 1",{w.id}) or L.transportListed(w.id) then e.impound=nil
+                        else
+                            local yard=FrontierImpound.nearest(p,C.Depots)
+                            if yard then
+                                local function inform(message)
+                                    for _,player in pairs(players)do if L.right(player.source,w,'trade') then L.tell(player.source,message) end end
+                                end
+                                if action=='warn' then inform('Your unattended wagon will be impounded in 5 minutes. Recovery: '..yard.name)
+                                elseif not FrontierImpound.attended(p,FrontierImpound.players()) and GetEntitySpeed(e.vehicle)<=.35 then
+                                    L.checkpointWagon(w.id,e,p,GetEntityHeading(e.vehicle))
+                                    local dest=yard.spawn or yard
+                                    local ok,why=exports.frontier_horses:ImpoundDraftWagon(w.id,yard.id,dest,dest.heading or yard.heading or 0)
+                                    if ok then
+                                        cleanup(w.id);L.assignmentState()
+                                        inform('Your wagon was impounded. Cargo and team are safe at '..yard.name..'.')
+                                        print('[frontier_logistics] Impounded '..w.id..' to '..yard.id)
+                                        goto nextWagon
+                                    else e.impound=nil;print('[frontier_logistics] Impound skipped: '..tostring(why)) end
+                                end
+                            end
+                        end
+                    end
+                else e.impound=nil end
                 if type(GetEntityHealth)=='function' and not e.healthWarning then
                     local ok,health = pcall(GetEntityHealth,e.vehicle)
                     if ok and type(health)=='number' and health<=0 then
@@ -1139,6 +1168,7 @@ function L.worldTick()
                 end
             end
         end
+        ::nextWagon::
     end
 
     -- One cached world projection, not a spatial SQL query for every player.

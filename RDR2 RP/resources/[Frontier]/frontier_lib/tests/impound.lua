@@ -1,0 +1,16 @@
+dofile('server/impound.lua')
+local I=FrontierImpound
+local p={x=-310,y=805,z=118}
+local t,event=I.observe(nil,p,0,false,100);assert(t and not event)
+t,event=I.observe(t,p,0,false,699);assert(not event)
+t,event=I.observe(t,p,0,false,700);assert(event=='warn')
+t,event=I.observe(t,p,0,false,701);assert(not event)
+t,event=I.observe(t,p,0,false,1000);assert(event=='impound')
+assert(not I.observe(t,p,0,true,1000))
+assert(not I.observe(t,p,.5,false,1000))
+assert(not I.observe(t,{x=0,y=0,z=0},0,false,1000))
+local moved={x=p.x+4,y=p.y,z=p.z};t,event=I.observe(t,moved,0,false,1000);assert(t.since==1000 and not event)
+assert(I.attended(p,{{x=p.x+19,y=p.y,z=p.z}}))
+assert(not I.attended(p,{{x=p.x+21,y=p.y,z=p.z}}))
+local yard,id=I.nearest(p,{{id='near',x=p.x,y=p.y,z=p.z},{id='far',x=100,y=100,z=100}});assert(id=='near')
+print('Impound zone, warning, unattended grace, movement and recovery selection passed')

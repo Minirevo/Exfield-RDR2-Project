@@ -205,16 +205,20 @@ local function store(src,site,dead,reason)
   local d=rec(h)
   if dead==true then d.health=0;if m.department then d.serviceInjuryUntil=os.time()+C.service.healSeconds end end
   if m.department then site=h.stable end
-  U('UPDATE frontier_horses SET status=?,stable=?,record=?,updated=? WHERE id=?',{'stored',site or h.stable,json.encode(d),os.time(),h.id})
+  if reason=='city impound' then d.impounded={at=os.time(),stable=site} end
+  local changed=U('UPDATE frontier_horses SET status=?,stable=?,record=?,updated=? WHERE id=?',{'stored',site or h.stable,json.encode(d),os.time(),h.id})
+  if reason=='city impound' and (not changed or changed<1) then return false end
  end
  print(('[frontier_horses] Horse %s boarded: %s (injured=%s, clientHP=%s, serverHP=%s)'):format(m.id,reason or 'requested/cleanup',tostring(dead==true),tostring(m.lastHealth),tostring(m.lastServerHealth)))
  delete(m.ped);active[src]=nil;leases[src]=nil
  TriggerClientEvent(E..'stored',src)
+ return true
 end
 local function spawn(src,h,serviceDepartment)
  check(not active[src] and not leases[src],'Board your current horse first')
  check(h and h.status=='stored' and (serviceDepartment and h.owner_type=='department' and h.owner_id==serviceDepartment or not serviceDepartment and allowed(src,h)) and not assigned(h.id) and not pending(h.id),'Horse unavailable')
  local d=rec(h);check(not d.rental or d.rental.expires>os.time(),'Rental expired. Return the horse at a public stable.');check(R.ride(d),'An adult, healthy horse with a saddle is required')
+ d.impounded=nil
  local p=check(pos(src),'Cannot retrieve here')
  local _,sites=localStable(src);local home=sites[h.stable];if home and home.private then p=home.spawn end
  check(U("UPDATE frontier_horses SET status='out',record=?,updated=? WHERE id=? AND status='stored'",{json.encode(d),os.time(),h.id})==1,'Horse already in use')
@@ -527,6 +531,7 @@ MySQL.ready(function()
  CreateThread(function()
   while true do Wait(5000);if not busy then run(nil,function()
    for _,o in ipairs((FrontierState and FrontierState.scan or Q)("SELECT * FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') ORDER BY created LIMIT 30")) do finishOrder(o) end
+   local nearbyPlayers=FrontierImpound.players()
    for src,m in pairs(active) do
     local l=leases[src]
     if l and l.untilTime<os.time() then store(src,nil,false,'spawn lease timeout')
@@ -541,10 +546,25 @@ MySQL.ready(function()
      if hp and hp>0 and R.recentAlive(m,GetGameTimer()) then m.serverBaseline=m.serverBaseline or hp end
      if NetworkGetEntityOwner(m.ped)==src and R.deathConfirmed(m,GetGameTimer(),hp) then
       store(src,nil,true,'confirmed death')
-     elseif os.time()-m.last>=60 then
+     else
+      if not m.department and hp and hp>0 and GetEntityRoutingBucket(m.ped)==0 then
+       local p=GetEntityCoords(m.ped);local action,zone
+       m.impound,action,zone=FrontierImpound.observe(m.impound,p,GetEntitySpeed(m.ped),FrontierImpound.attended(p,nearbyPlayers),os.time())
+       if action then
+        local h=horse(m.id);local d=h and rec(h)
+        if not h or not d or d.rental or assigned(m.id) or pending(m.id) then m.impound=nil
+        else
+         local site,id=FrontierImpound.nearest(p,C.sites)
+         if action=='warn' then tell(src,'Your unattended horse will be impounded in 5 minutes. Recovery: '..site.name)
+         elseif not FrontierImpound.attended(p,FrontierImpound.players()) and GetEntitySpeed(m.ped)<=.35 and store(src,id,false,'city impound') then tell(src,'Your horse was impounded. Recover it at '..site.name..'.') end
+        end
+       end
+      else m.impound=nil end
+     if active[src]==m and os.time()-m.last>=60 then
      local h=horse(m.id);if h then local d=rec(h)
       if R.distance(pos(src),GetEntityCoords(m.ped))<4 and GetEntitySpeed(m.ped)>2 then d.training=math.min(100,(d.training or 0)+(d.gear.stirrups and 1.2 or 1));d.care=math.max(0,d.care-.2);save(h,d);Entity(m.ped).state:set('frontierHorseHud',{name=h.name,health=d.health,care=d.care,training=d.training or 0},true) end
      end;m.last=os.time()
+     end
      end
     end
    end
@@ -771,4 +791,22 @@ exports('CrimeUnauthorizedUse',function(src,entity)
   end
  end
  return false
+end)
+
+exports('ImpoundDraftWagon',function(wid,yard,point,heading)
+ if GetInvokingResource()~='frontier_logistics' or not ready or busy or not C.sites[yard] then return false,'Horse registry unavailable' end
+ busy=true
+ local ok,why=pcall(function()
+  local w=check(S("SELECT * FROM fl_wagons WHERE id=? AND state='world'",{wid}),'Wagon unavailable')
+  check((w.owner_type=='character' or w.owner_type=='company') and (not w.rental_id or w.rental_id=='') and tonumber(w.stolen)==0,'Wagon excluded')
+  check(not V("SELECT id FROM fl_contracts WHERE wagon_id=? AND state IN ('pickup','in_transit','deliver','wreck','steal','pay','xp') LIMIT 1",{wid}),'Freight pending')
+  local tx={{query="UPDATE fl_wagons SET state='stored',x=?,y=?,z=?,heading=?,updated_at=?,stable_id=? WHERE id=? AND state='world'",values={point.x,point.y,point.z,heading,os.time(),yard,wid}}}
+  for _,row in ipairs(Q('SELECT horse_id FROM fl_harnesses WHERE wagon_id=? ORDER BY slot_no',{wid}))do
+   local h=check(horse(tostring(row.horse_id)),'Draft horse missing')
+   check(h.status=='stored' and h.owner_type==w.owner_type and h.owner_id==w.owner_id and not pending(h.id),'Draft horse unavailable')
+   tx[#tx+1]={query="UPDATE frontier_horses SET stable=? WHERE id=? AND status='stored'",values={yard,h.id}}
+  end
+  check(MySQL.transaction.await(tx),'Impound transaction failed')
+ end)
+ busy=false;return ok,ok and 'Wagon and draft team boarded' or tostring(why)
 end)

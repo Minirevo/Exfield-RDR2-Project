@@ -73,13 +73,14 @@ function owned(root){
  const cert=el('details',undefined,a);el('summary','Registration certificate',cert);el('p',h.id,cert);
  const controls=el('div',undefined,a,'actions');
  const authorized=!data.private||data.work||h.rental?.home===data.site;
+ if(h.impounded)el('p','Impounded — recover at '+(data.sites?.[h.stable]?.name||h.stable),a,'meta');
  const local=authorized&&h.status==='stored'&&h.stable===data.site&&!h.assigned&&!h.pending;
  if(h.rental){
   eyebrow(a,'RENTAL AGREEMENT');el('p',(h.rental.expires<=data.now?'OVERDUE · ':'Expires ')+new Date(h.rental.expires*1000).toLocaleString()+' · '+money(h.rental.rate)+'/h',a,'meta');
   if((!data.private||h.rental.home===data.site)&&!h.pending){const dur=duration(a,4,()=>{});button(a,'Extend rental',()=>send('rentExtend',{id:h.id,hours:Number(dur.value)}),h.rental.expires<=data.now);if(local)button(a,'Return rental',()=>send('rentReturn',{id:h.id}),false,'primary')}
  }else if(authorized&&h.status==='stored'&&h.stable!==data.site&&!h.assigned&&!h.pending)button(controls,'Transfer here · '+money(data.transferPrice),()=>send('transfer',{id:h.id,site:data.site}));
  if(local){
-  button(controls,'Retrieve horse',()=>send('retrieve',{id:h.id}),!h.gear?.saddle||h.health<30||h.age<345600||(h.rental&&h.rental.expires<=data.now),'primary');
+  button(controls,h.impounded?'Recover impounded horse':'Retrieve horse',()=>send('retrieve',{id:h.id}),!h.gear?.saddle||h.health<30||h.age<345600||(h.rental&&h.rental.expires<=data.now),'primary');
   if(!data.private){button(controls,'Feed & groom · '+money(data.carePrice),()=>send('care',{id:h.id}));button(controls,h.health<30?'Veterinary recovery':'Treatment · '+money(data.healPrice),()=>send('heal',{id:h.id}))}else button(controls,'Feed & groom · 1 hay',()=>send('feed',{id:h.id}));
   if(!h.rental&&data.private&&data.manage&&data.public&&h.gear?.saddle&&!h.gear?.bags&&h.health>=90){const hire=el('div',undefined,a,'hire-list');eyebrow(hire,'DEALERSHIP HIRE');const rate=el('input',undefined,el('label','Hourly rate ($)',hire));rate.type='number';rate.min='.01';rate.step='.01';rate.value='.60';const deposit=el('input',undefined,el('label','Deposit ($)',hire));deposit.type='number';deposit.min='0';deposit.step='.01';deposit.value='5';button(hire,'List horse for hire',()=>send('listRental',{id:h.id,rate:Math.round(Number(rate.value)*100),deposit:Math.round(Number(deposit.value)*100)}),false,'primary')}
   if(!h.rental){const row=el('div',undefined,a,'rename');const input=el('input',undefined,row);input.value=h.name;input.maxLength=48;button(row,'Rename',()=>send('rename',{id:h.id,name:input.value}));eyebrow(a,'FITTED EQUIPMENT');const gear=el('div',undefined,a,'gear-list');for(const [id,g] of Object.entries(data.gear||{})){const item=el('div',undefined,gear,'gear');el('strong',g.name,item);const fitted=h.gear?.[g.slot]===id;el('small',fitted?'Fitted':g.owned+' in satchel',item);if(fitted)button(item,'Remove',()=>send('unequip',{id:h.id,slot:g.slot}));else if(!h.gear?.[g.slot])button(item,'Fit',()=>send('equip',{id:h.id,item:id}),!g.owned)}}

@@ -26,6 +26,7 @@ jobs:
           (cd frontier_admin; lua5.4 tests/testing.lua)
           (cd frontier_shops; lua5.4 tests/rules.lua)
           (cd frontier_bank; lua5.4 tests/rules.lua)
+          (cd frontier_lib; lua5.4 tests/impound.lua)
           (cd frontier_character; lua5.4 -e "dofile('services.lua'); assert(FrontierServiceDirectory.site1 and FrontierServiceDirectory.hospital_valentine)")
       - name: Package cumulative overlay
         if: always()

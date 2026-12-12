@@ -18,6 +18,6 @@ server_scripts {
 dependency 'oxmysql'
 server_script '@oxmysql/lib/MySQL.lua'
 server_script 'server/diagnostics.lua'
-files {'server/state.lua'}
+files {'server/state.lua','server/impound.lua'}
 
 client_script 'client/ground.lua'
