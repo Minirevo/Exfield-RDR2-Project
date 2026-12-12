@@ -14,8 +14,8 @@ jobs:
       - name: Syntax
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
-          find frontier_ui frontier_interaction frontier_character frontier_hud frontier_wheel frontier_admin frontier_bank frontier_business frontier_economy frontier_horses frontier_inventory frontier_jobs frontier_lib frontier_logistics frontier_market frontier_medical frontier_outlaw frontier_sheriff frontier_shops frontier_trade -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
-          for f in frontier_ui/locale.js frontier_ui/return.js frontier_bank/html/app.js frontier_character/html/app.js frontier_character/html/wiki.js frontier_wheel/html/app.js frontier_horses/html/app.js frontier_admin/html/app.js frontier_trade/html/app.js frontier_business/html/app.js frontier_logistics/html/app.js frontier_medical/html/app.js frontier_medical/html/hospital.js frontier_sheriff/html/app.js; do node --check "$f"; done
+          find frontier_property frontier_production frontier_needs frontier_farming frontier_gathering frontier_skills frontier_events frontier_ui frontier_interaction frontier_character frontier_hud frontier_wheel frontier_admin frontier_bank frontier_business frontier_economy frontier_horses frontier_inventory frontier_jobs frontier_lib frontier_logistics frontier_market frontier_medical frontier_outlaw frontier_sheriff frontier_shops frontier_trade -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          for f in frontier_ui/locale.js frontier_ui/return.js frontier_bank/html/app.js frontier_character/html/app.js frontier_character/html/wiki.js frontier_character/html/living.js frontier_character/html/social.js frontier_wheel/html/app.js frontier_horses/html/app.js frontier_admin/html/app.js frontier_trade/html/app.js frontier_business/html/app.js frontier_logistics/html/app.js frontier_medical/html/app.js frontier_medical/html/hospital.js frontier_sheriff/html/app.js; do node --check "$f"; done
       - name: Regression tests
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
@@ -27,6 +27,8 @@ jobs:
           (cd frontier_shops; lua5.4 tests/rules.lua)
           (cd frontier_bank; lua5.4 tests/rules.lua)
           (cd frontier_lib; lua5.4 tests/impound.lua)
+          (cd frontier_character; lua5.4 tests/social.lua)
+          node -e "require('./frontier_character/html/wiki.js'); const w=globalThis.FrontierWiki; if(JSON.stringify(w.sections.map(s=>[s[0],s[2].length]))!==JSON.stringify(w.englishSections.map(s=>[s[0],s[2].length])))process.exit(1)"
           (cd frontier_character; lua5.4 -e "dofile('services.lua'); assert(FrontierServiceDirectory.site1 and FrontierServiceDirectory.hospital_valentine)")
       - name: Package cumulative overlay
         if: always()
@@ -41,13 +43,13 @@ jobs:
               dest=root / p.relative_to('RDR2 RP')
               dest.parent.mkdir(parents=True,exist_ok=True)
               shutil.copy2(p,dest)
-          (root/'README_FIRST.md').write_text('Frontier Language & Transport cumulative update for Commerce and Professions baseline 0757c04. Stop server, back up files and database, extract overlay into server root and restart. No SQL migration. Licenses move to the bank; existing company permissions apply. First steps, service routes and device-local marker/HUD settings are in Character. Test NPC feet, bank permits, map marker toggles and live menu handoffs before public use.\n')
+          (root/'README_FIRST.md').write_text("Frontier Living & Social cumulative overlay (Commerce & Professions baseline 0757c04).\nStop server and BACK UP files and database. Extract into server root and restart. Existing resources only; new post table and item definitions initialize automatically. No manual SQL import or server.cfg additions expected.\nUse Character > Journal, Post and Saloon. Post desks and saloon coordinates are provisional. Social games use nonredeemable session chips, virtual horse races and a reaction challenge, not live shooting. Hospitality uses existing sales counters and NPC demand. New building variants reuse assets; furniture models and placement require live verification. Language coverage expanded; legacy dynamic text may remain untranslated. Test transactions, alcohol, multiplayer games, mail and construction before public launch.\n")
           (root/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD'],text=True))
           (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(root).as_posix()+'\n' for p in sorted(root.rglob('*')) if p.is_file()))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Frontier_Language_Transport_Update
+          name: Frontier_Living_Social_Update
           path: release-usability/
           if-no-files-found: error
