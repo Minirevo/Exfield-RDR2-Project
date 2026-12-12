@@ -18,3 +18,7 @@ files {'html/index.html','html/style.css','html/app.js'}
 
 server_scripts {'server/testing_rules.lua','server/testing.lua'}
 client_script 'client/testing.lua'
+
+dependency 'frontier_ui'
+
+client_script '@frontier_ui/bridge.lua'

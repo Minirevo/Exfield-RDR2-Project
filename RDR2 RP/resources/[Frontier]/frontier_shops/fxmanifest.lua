@@ -16,3 +16,5 @@ dependency 'frontier_ui'
 dependency 'frontier_interaction'
 
 dependency 'frontier_lib'
+
+client_script '@frontier_ui/bridge.lua'

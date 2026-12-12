@@ -13,3 +13,5 @@ files { 'html/index.html', 'html/style.css', 'html/app.js', 'html/stations.js', 
 server_script 'server/market_recipes.lua'
 
 dependency 'frontier_interaction'
+
+client_script '@frontier_ui/bridge.lua'

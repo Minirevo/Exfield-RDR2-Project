@@ -11,3 +11,7 @@ ui_page 'html/fear.html'
 files {'html/fear.html'}
 
 dependency 'frontier_lib'
+
+dependency 'frontier_ui'
+
+client_script '@frontier_ui/bridge.lua'
