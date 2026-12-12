@@ -21,6 +21,9 @@ function SendNUIMessage(v) nui[#nui+1]=v end
 function joaat(s) return s end
 function CreateThread(fn) threads[#threads+1]=coroutine.create(fn) end
 function Wait(ms) coroutine.yield(ms) end
+local kvp={}
+function GetResourceKvpInt(k) return kvp[k] or 0 end
+function SetResourceKvpInt(k,v) kvp[k]=v end
 function GetGameTimer() return now end
 function PlayerPedId() return ped end
 function PlayerId() return 1 end
@@ -36,6 +39,9 @@ function DisableControlAction() blocked=blocked+1 end
 function DisablePlayerFiring() end
 source=65535
 dofile('client.lua')
+handlers['frontier_character:markerPreference']('medical',false);assert(kvp.frontierServiceMarkersHidden==1)
+handlers['frontier_character:markerPreference']('bank',true);assert(kvp.frontierServiceMarkersHidden==1)
+handlers['frontier_character:markerPreference']('medical',true);assert(kvp.frontierServiceMarkersHidden==0)
 local feedbackLoop,loop=assert(threads[1]),assert(threads[2])
 local function state(down,terminal)
  handlers['frontier_medical:state']({life=1,down=down,dead=terminal==true})
