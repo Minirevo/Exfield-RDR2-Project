@@ -2,6 +2,8 @@
 const $=id=>document.getElementById(id), content=$('content'), nav=$('navigation');
 const pages=[
  ['character','Character','Your personal affairs and identity','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21v-2a8 8 0 0 1 16 0v2'],
+ ['activities','Activity journal','Active tasks, obligations and collections','M4 3h16v18H4zM8 7h8M8 12h8M8 17h8'],
+ ['post','Post & telegrams','Letters and correspondence','M3 5h18v14H3zM3 5l9 8 9-8'],
  ['inventory','Inventory','Manage the items, tools and equipment you carry','M6 7h12l2 14H4z M9 7V5a3 3 0 0 1 6 0v2'],
  ['trade','Trade','Regional markets, listings and exchange depots','M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4'],
  ['business','Business','Your companies, ledgers and commercial affairs','M3 21V7h18v14M8 7V3h8v4M2 21h20M9 21v-6h6v6'],
@@ -25,7 +27,7 @@ const icon=(path,parent)=>{const ns='http://www.w3.org/2000/svg',s=document.crea
 function post(route,d={}){return fetch('https://'+GetParentResourceName()+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(r=>r.json())}
 function notice(s){$('notice').hidden=!s;$('notice').textContent=s||'';clearTimeout(timer);if(s)timer=setTimeout(()=>{$('notice').hidden=true},6000)}
 function select(id){if(!open||pending||launching||!pages.some(p=>p[0]===id))return;if(id==='inventory'){if(!available.inventory){notice('Inventory is unavailable.');return}launch('inventory');return}pending=true;post('page',{page:id}).then(r=>{if(!r.ok){pending=false;notice('Section unavailable.')}}).catch(()=>{pending=false;notice('Could not contact client.')})}
-function launch(key){if(launching||!available[key])return;launching=true;post('launch',{action:key}).then(r=>{launching=false;if(!r.ok)notice('This action is not available right now.')}).catch(()=>{launching=false;notice('Could not open this interface.')})}
+function launch(key){if(key==='activities'){select('activities');return}if(launching||!available[key])return;launching=true;post('launch',{action:key}).then(r=>{launching=false;if(!r.ok)notice('This action is not available right now.')}).catch(()=>{launching=false;notice('Could not open this interface.')})}
 function actions(items){const p=create('div',content,undefined,'actions');for(const [key,label] of items){const b=create('button',p,label,'frontier-button');b.disabled=!available[key];b.onclick=()=>launch(key)}}
 function group(title){const g=create('section',content,undefined,'group');create('h3',g,title);return g}
 function row(parent,title,sub,value,status){const r=create('div',parent,undefined,'row'),l=create('div',r);create('strong',l,title);if(sub)create('small',l,sub);if(value!==undefined)create('span',r,value,status===true?'status':status===false?'warn':undefined)}
@@ -36,6 +38,8 @@ function metric(p,label,value){const m=create('div',p,undefined,'metric');create
 const professionState={};
 let newsScope='global',newsRegion='';
 const renderers={
+ activities(){window.FrontierLivingUI.journal(content,data,{create,group,row,records,actions,money,nice,date,select})},
+ post(){window.FrontierLivingUI.post(content,data,{create,group,row,records,money,nice,date,post,notice,select})},
  character(){const m=create('div',content,undefined,'metrics');metric(m,'Character',data.name||'Unknown');metric(m,'Age',Number.isInteger(data.age)?data.age+' years':'Not registered');metric(m,'Cash',money(data.cash));metric(m,'Bank',money(data.bank));const g=group('Condition');const n=data.needs||{};for(const [k,label] of Object.entries({health:'Health',hunger:'Nutrition',thirst:'Hydration',energy:'Energy',stamina:'Stamina'}))if(n[k]!==undefined)meter(g,label,n[k]);if(n.condition)row(g,'Medical condition',null,n.condition);if(!Object.keys(n).length)create('div',g,'No recent condition reading.','empty');actions([['activities','Active activities'],['documents','Present identification'],['medical','Medical chart'],['medicalbills','Medical bills'],['lawbills','Fines & wanted records'],['sheriff','Sheriff office'],['outlaw','Underworld contacts'],['bank','Visit banking interface']]);hint('Your medical chart shows detailed injuries. Banking actions require a nearby bank.')},
  trade(){actions([['trade','Open regional trade market'],['propertyMarket','Property market']]);records('Your purchase requests',data.requests,(g,r)=>row(g,nice(r.item_id),nice(r.market_id)+' · '+r.remaining+' remaining',money(r.price)));records('Your sale offers',data.offers,(g,r)=>row(g,nice(r.item_id),nice(r.market_id)+' · '+r.available+' available',money(r.price)));hint('Company listings are available through the Business Ledger. Visit the appropriate depot to collect or export goods.')},
  business(){actions([['business','Open Business Ledger']]);records('Your companies',data.companies,(g,r)=>row(g,r.name,[r.units!=null?(Number(r.units)/100).toFixed(2)+'% ownership':null,r.rank_name].filter(Boolean).join(' · '),nice(r.status),r.status==='active'));hint('Full company management, finances, NPC commissions, stock and employee permissions remain in the Business Ledger.')},

@@ -16,6 +16,8 @@ AddEventHandler('onClientResourceStart',function(r)
 end)
 local function services()
  local out={};for k,v in pairs(FrontierServiceDirectory or {})do out[k]=v end
+ for k,v in pairs(FrontierLiving.desks)do out['post_'..k]={name=v.name,category='Post',x=v.x,y=v.y,z=v.z}end
+ for k,v in pairs(FrontierLiving.saloons)do out['saloon_'..k]={name=v.name,category='Saloon',x=v.x,y=v.y,z=v.z}end
  if GetResourceState('frontier_market')=='started' then
   local ok,more=pcall(function()return exports.frontier_market:ServiceLocations()end)
   if ok and type(more)=='table' then for k,v in pairs(more)do out[k]=v end end
@@ -41,9 +43,9 @@ local actions={
  outlaw={resource='frontier_outlaw',command='outlaw'},
  bank={resource='frontier_bank',command='bank'},
  bankLicenses={resource='frontier_bank',command='licenses'},
- activities={resource='frontier_wheel',command='journal',closeRoute='docsClose'},
+ events={resource='frontier_events',command='events'},
 }
-local pages={character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,news=true,wiki=true,settings=true}
+local pages={activities=true,post=true,character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,news=true,wiki=true,settings=true}
 local function send(d)SendNUIMessage(d)end
 local function playing()
  local p=PlayerPedId()
@@ -57,7 +59,7 @@ local function close()
  if opened then opened=false;SetNuiFocus(false,false);SetNuiFocusKeepInput(false);send({type='close'}) end
 end
 local function available()
- local t={}
+ local t={activities=true}
  for k,a in pairs(actions)do t[k]=GetResourceState(a.resource)=='started' end
  return t
 end
@@ -94,6 +96,8 @@ local function open(target)
 end
 RegisterCommand('frontier_character',function()if opened then close()else open('character')end end,false)
 AddEventHandler(E..'open',function()open('character')end)
+RegisterCommand('frontier_journal',function()open('activities')end,false)
+RegisterCommand('post',function()open('post')end,false)
 RegisterNUICallback('ready',function(_,cb)ready=true;cb({ok=true})end)
 RegisterNUICallback('close',function(_,cb)close();cancelHandoff();cb({ok=true})end)
 RegisterNUICallback('page',function(d,cb)if opened and type(d)=='table' and pages[d.page] then request(d.page);cb({ok=true})else cb({ok=false})end end)
@@ -106,6 +110,7 @@ RegisterNetEvent(E..'response',function(s,target,ok,data)
  else send({type='error',page=target,message=type(data)=='string' and data or 'Section unavailable.'}) end
 end)
 RegisterNUICallback('launch',function(d,cb)
+ if opened and type(d)=='table' and d.action=='activities' then request('activities');cb({ok=true});return end
  local a=opened and type(d)=='table' and actions[d.action]
  if not a or not playing() or GetResourceState(a.resource)~='started' then cb({ok=false});return end
  local from=page
@@ -169,3 +174,31 @@ RegisterNUICallback('markerPreference',function(d,cb)
  TriggerEvent('frontier_character:markerPreference',d.key,d.value)
  cb({ok=true})
 end)
+
+local livingSeq,livingPending=0,nil
+RegisterNUICallback('postAction',function(d,cb)
+ if not opened or page~='post' or type(d)~='table' or livingPending then cb({ok=false});return end
+ livingSeq=livingSeq%2147483646+1;local n=livingSeq
+ livingPending={n=n,cb=cb};TriggerServerEvent(E..'postAction',n,d)
+ SetTimeout(15000,function()if livingPending and livingPending.n==n then local p=livingPending;livingPending=nil;p.cb({ok=false,result='No confirmation. Refresh sent mail before retrying.'})end end)
+end)
+RegisterNetEvent(E..'livingResult',function(n,ok,result)
+ if source~=65535 or not livingPending or livingPending.n~=n then return end
+ local p=livingPending;livingPending=nil;p.cb({ok=ok,result=result})
+end)
+RegisterNetEvent(E..'livingNotice',function(message)
+ if source~=65535 or type(message)~='string' then return end
+ if opened then send({type='notice',message=message})end
+ TriggerEvent('frontier_hud:notify','Post',message)
+end)
+CreateThread(function()
+ while true do
+  Wait(1500)
+  if GetResourceState('frontier_interaction')=='started' and playing()then
+   local targets={}
+   for id,p in pairs(FrontierLiving.desks)do targets[#targets+1]={id='post_'..id,label=p.name,detail='Letters & telegrams',event=E..'postalDesk',x=p.x,y=p.y,z=p.z,range=4,icon='document'}end
+   exports.frontier_interaction:Publish(targets)
+  end
+ end
+end)
+AddEventHandler(E..'postalDesk',function()open('post')end)

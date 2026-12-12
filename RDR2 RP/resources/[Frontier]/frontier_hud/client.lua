@@ -117,7 +117,7 @@ end)
 RegisterNUICallback('ready',function(_,cb) ready=true;cb({ok=true});if playing() and GetResourceState('frontier_sheriff')=='started' then TriggerServerEvent('frontier_sheriff:crime:statusRequest')end end)
 -- Explicit opt-in local notifications; never intercept player chat.
 local function notify(title,message,kind)
- if not ready or not enabled or not notifications or not playing() or type(message)~='string' or message=='' then return end
+ if not ready or not notifications or not playing() or type(message)~='string' or message=='' then return end
  SendNUIMessage({type='notice',title=tostring(title or 'Frontier'):sub(1,64),message=message:sub(1,280),kind=kind})
 end
 AddEventHandler('frontier_hud:notify',notify)

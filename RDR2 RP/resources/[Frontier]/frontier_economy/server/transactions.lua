@@ -359,3 +359,15 @@ exports('AppearancePayment',function(src,minor,checkOnly)
  if not got or type(id)~='string' or not Economy.IsCurrentCharacter(src,a.characterId) then return false,'character_changed' end
  return Economy.Apply('resource:'..caller,'debit',a.cash.id,0,minor,{key='appearance:'..id,reason=caller=='vorp_barbershop' and 'Barber service' or 'Appearance purchase'})
 end)
+
+-- Narrow postage adapter: only the ledger resource, immutable saved fee,
+-- sender's personal cash account, durable idempotency key.
+exports('PostagePayment',function(id)
+ if GetInvokingResource()~='frontier_character' or type(id)~='string' or #id~=36 then return false,'forbidden' end
+ local ok,rows=Economy.Db('query',[[SELECT p.sender,p.fee,p.kind,a.id AS account FROM frontier_post p JOIN frontier_economy_accounts a ON a.owner_type='character' AND a.owner_id=p.sender AND a.account_type='cash' AND a.currency='USD' WHERE p.id=? AND p.state='pending']],{id})
+ if not ok then return false,rows end
+ local p=rows and rows[1];if not p then return false,'unavailable'end
+ local amount=tonumber(p.fee)
+ if (p.kind=='letter' and amount~=10)or(p.kind=='telegram' and amount~=35)or(p.kind~='letter' and p.kind~='telegram')then return false,'invalid_amount'end
+ return Economy.Apply('post:journal','debit',tonumber(p.account),0,amount,{key='post:'..id,reason='Postage',reference=id})
+end)
