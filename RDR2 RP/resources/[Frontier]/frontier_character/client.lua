@@ -21,6 +21,8 @@ local actions={
  sheriff={resource='frontier_sheriff',command='sheriff'},
  outlaw={resource='frontier_outlaw',command='outlaw'},
  bank={resource='frontier_bank',command='bank'},
+ bankLicenses={resource='frontier_bank',command='licenses'},
+ activities={resource='frontier_wheel',command='journal',closeRoute='docsClose'},
 }
 local pages={character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,news=true,wiki=true,settings=true}
 local function send(d)SendNUIMessage(d)end
@@ -57,7 +59,7 @@ local function request(target)
  if not opened or not pages[target] then return end
  page=target;pending=nil
  send({type='loading',page=page,available=available()})
- if target=='settings' or target=='wiki' then send({type='page',page=page,data={}});return end
+ if target=='settings' or target=='wiki' then send({type='page',page=page,data={services=FrontierServiceDirectory or {},hud=GetResourceState('frontier_hud')=='started' and exports.frontier_hud:Preferences() or {}}});return end
  seq=seq%2147483646+1;local s=seq
  pending={seq=s,page=page}
  TriggerServerEvent(E..'request',s,page)
@@ -124,4 +126,20 @@ CreateThread(function()
   if opened and not playing() then close();cancelHandoff()end
   Wait(250)
  end
+end)
+
+RegisterNUICallback('serviceRoute',function(d,cb)
+ local p=opened and type(d)=='table' and FrontierServiceDirectory[d.id]
+ if not p or not playing() then cb({ok=false});return end
+ local ok=pcall(function()
+  Citizen.InvokeNative(0x9E0AB9AAEE87CE28)
+  Citizen.InvokeNative(0x3D3D15AF7BCAAF83,joaat('COLOR_RED'),true,true)
+  Citizen.InvokeNative(0x64C59DD6834FA942,p.x+0.0,p.y+0.0,p.z+0.0,false)
+  Citizen.InvokeNative(0x4426D65E029A4DC0,true)
+ end)
+ cb({ok=ok})
+end)
+RegisterNUICallback('hudPreference',function(d,cb)
+ if not opened or type(d)~='table' or type(d.value)~='boolean' or (d.key~='hud' and d.key~='notifications') or GetResourceState('frontier_hud')~='started' then cb({ok=false});return end
+ TriggerEvent('frontier_hud:preference',d.key,d.value);cb({ok=true})
 end)

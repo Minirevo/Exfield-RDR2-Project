@@ -1,10 +1,11 @@
 'use strict';
 const $=id=>document.getElementById(id),rows=x=>Array.isArray(x)?x:Object.values(x||{}),money=n=>'$'+(Number(n||0)/100).toFixed(2),when=n=>new Date(Number(n)*1000).toLocaleString();
+let licenseScope='',licenseConfirm='';
 let data,tab='accounts',busy=false,timer,recipient=null,transferDraft={number:'',amount:'',reason:''};
 function el(tag,t,p,c){const n=document.createElement(tag);if(t!==undefined&&t!==null)n.textContent=String(t);if(c)n.className=c;if(p)p.append(n);return n}
 function button(p,t,fn,off=false,c=''){const b=el('button',t,p,c);b.type='button';b.disabled=busy||off;b.onclick=fn;return b}
 function post(route,d={}){return fetch('https://'+GetParentResourceName()+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)}).then(r=>r.json())}
-function send(op,detail={}){if(busy)return;busy=true;$('status').textContent='Processing request…';for(const b of document.querySelectorAll('#bank button'))b.disabled=true;clearTimeout(timer);timer=setTimeout(()=>{busy=false;$('status').textContent='No confirmation. Refresh the register before retrying.';render()},15000);post('action',{op,...detail}).then(r=>{if(!r.ok){busy=false;render()}}).catch(()=>{busy=false;render()})}
+function send(op,detail={}){if(busy)return;busy=true;$('status').textContent='Processing request…';for(const b of document.querySelectorAll('#bank button'))b.disabled=true;clearTimeout(timer);timer=setTimeout(()=>{busy=false;$('status').textContent='No confirmation. Refresh the register before retrying.';render()},15000);post('action',{op,...detail}).then(r=>{if(!r.ok){busy=false;clearTimeout(timer);$('status').textContent='Request was not accepted. Reopen the bank if necessary.';render()}}).catch(()=>{busy=false;clearTimeout(timer);$('status').textContent='Connection failed. Refresh before retrying.';render()})}
 function heading(p,t,d){el('div','FRONTIER NATIONAL BANK',p,'eyebrow');el('h2',t,p);if(d)el('p',d,p,'muted')}
 function card(p,t,d){const a=el('article',undefined,p,'card');if(t)el('h3',t,a);if(d)el('p',d,a,'muted');return a}
 function metric(p,t,v,d){const a=el('div',undefined,p,'metric');el('small',t,a);el('strong',v,a);if(d)el('small',d,a);return a}
@@ -12,7 +13,7 @@ function field(p,t,v='',type='text'){const l=el('label',t,p),n=el(type==='textar
 function select(p,t,opts,v){const l=el('label',t,p),n=el('select',undefined,l);for(const [id,label] of opts)el('option',label,n).value=String(id);if(opts.some(x=>String(x[0])===String(v)))n.value=String(v);return n}
 function table(p,headers,records){const t=el('table',undefined,p,'table'),head=el('tr',undefined,t);for(const h of headers)el('th',h,head);for(const record of records){const r=el('tr',undefined,t);for(const value of record){const c=el('td',undefined,r);if(typeof value==='function')value(c);else c.textContent=value??''}}return t}
 function empty(p,t){el('div',t,p,'empty')}
-function choose(next){if(!busy){tab=next;render()}}
+function choose(next){if(!busy){tab=next;licenseConfirm='';render()}}
 function company(){return rows(data.companies).find(b=>b.id===data.company)}
 function accounts(p){
  heading(p,'Account overview','Your registered account is accessible at every branch. Account balances are never held in a separate currency system.');
@@ -62,11 +63,34 @@ function vault(p){
  for(const b of rows(data.boxes)){const t=data.boxTypes[b.tier],a=card(p,t.label+' box · '+b.branch,t.slots+' slots · '+money(t.rent)+' per week');el('span',Number(b.paid_until)>data.now&&b.state==='active'?'Rent current':'Locked / unpaid',a,'pill');if(b.paid_until>0)el('p','Paid through '+when(b.paid_until),a,'muted');if(data.branch===b.branch){button(a,'Renew one week',()=>send('renewBox'),!!b.payment_id);button(a,'Open secure storage',()=>send('openBox'),Number(b.paid_until)<=data.now||b.state!=='active','primary')}}
  if(!data.branch)empty(p,'Visit the branch holding your box to open or renew it.');
 }
+function licenses(p){
+ heading(p,'Licenses & permits','Choose the holder. Fees are charged once; weekly taxes are collected automatically from the holder’s bank account.');
+ const registry=data.licenseRegistry;if(!registry)return empty(p,'License registry unavailable. Refresh to retry.');
+ const scopes=rows(registry.scopes);if(!scopes.length)return empty(p,'No eligible account.');
+ if(!scopes.some(x=>x.id===licenseScope))licenseScope='';
+ const scope=scopes.find(x=>x.id===licenseScope)||scopes[0];
+ const a=card(p,'License holder');const pick=select(a,'Personal or company',scopes.map(x=>[x.id,x.name]),scope.id);pick.onchange=()=>{licenseScope=pick.value;licenseConfirm='';render()};
+ metric(a,'Holder bank balance',scope.balance==null?'Unavailable':money(scope.balance));
+ if(!data.branch)empty(p,'Read only — visit a bank branch to purchase a license.');
+ const descriptions={agriculture:'Sell agricultural products and operate licensed agricultural businesses.',transport:'Carry licensed paid freight contracts.',commerce:'Access licensed commercial and wholesale trading.',manufacturing:'Operate licensed company production stations.',mining:'Mining business permit.',alcohol:'Alcohol business permit.',weapons:'Weapons business permit.'};
+ const owned=rows(scope.permits);const grid=el('div',undefined,p,'grid');
+ for(const [category,v] of Object.entries(registry.catalog||{})){
+  const old=owned.find(x=>x.category===category),active=old&&(old.active===true||Number(old.active)===1),debt=Number(old?.debt||0),enough=scope.balance!=null&&Number(scope.balance)>=Number(v.fee);
+  const c=card(grid,category[0].toUpperCase()+category.slice(1),descriptions[category]||'Business permit.');
+  el('div',money(v.fee)+' purchase · '+money(v.tax)+' / week',c,'price');
+  el('p',active?'Active · next tax '+when(old.next_tax):debt?'Inactive · outstanding tax '+money(debt):'Not currently active',c,'muted');
+  if(debt&&active)el('p','Outstanding tax '+money(debt),c,'warn');
+  if(!active&&!enough)el('p','Insufficient funds or unavailable account.',c,'warn');
+  const armed=licenseConfirm===category;
+  button(c,active?'Already active':armed?'Confirm '+money(v.fee):old?'Reissue license':'Purchase license',()=>{if(!armed){licenseConfirm=category;render();return}licenseConfirm='';send('purchaseLicense',{company:scope.id,category})},!data.branch||active||debt>0||!enough,'primary');
+  if(armed)button(c,'Cancel',()=>{licenseConfirm='';render()});
+ }
+}
 function render(){
  if(!data)return;$('title').textContent=data.branch?data.branchName+' Branch':'Account ledger';const h=$('accountHeader');h.replaceChildren();el('small',data.name,h);el('div',data.number,h,'number');
- const nav=$('tabs');nav.replaceChildren();const a=[['accounts','Accounts'],['transfers','Transfers'],['loans','Loans'],['businesses','Businesses'],['vault','Safe deposit']];if(!a.some(x=>x[0]===tab))tab='accounts';for(const [id,label] of a)button(nav,label,()=>choose(id),false,id===tab?'active':'');
- $('close').disabled=busy;$('refresh').disabled=busy;const p=$('content');p.replaceChildren();({accounts,transfers,loans,businesses,vault})[tab](p)
+ const nav=$('tabs');nav.replaceChildren();const a=[['accounts','Accounts'],['transfers','Transfers'],['loans','Loans'],['businesses','Businesses'],['licenses','Licenses'],['vault','Safe deposit']];if(!a.some(x=>x[0]===tab))tab='accounts';for(const [id,label] of a)button(nav,label,()=>choose(id),false,id===tab?'active':'');
+ $('close').disabled=busy;$('refresh').disabled=busy;const p=$('content');p.replaceChildren();({accounts,transfers,loans,businesses,licenses,vault})[tab](p)
 }
 function close(){document.body.hidden=true;data=null;busy=false;recipient=null;clearTimeout(timer);post('close').catch(()=>{})}
 $('close').onclick=close;$('refresh').onclick=()=>send('refresh');document.addEventListener('keydown',e=>{if(e.key==='Escape'&&data&&!busy)close()});
-window.addEventListener('message',e=>{const m=e.data;if(m.type==='view'){if(!data){tab='accounts';transferDraft={number:'',amount:'',reason:''};$('status').textContent=''}data=m.data;recipient=null;busy=false;clearTimeout(timer);document.body.hidden=false;render()}else if(m.type==='recipient'){recipient=m.data;transferDraft.number=m.data.number;busy=false;clearTimeout(timer);$('status').textContent='Recipient verified. Confirm the amount.';render()}else if(m.type==='notice'){$('status').textContent=m.message;busy=false;clearTimeout(timer);render()}else if(m.type==='close'){document.body.hidden=true;data=null;busy=false;recipient=null;clearTimeout(timer)}});
+window.addEventListener('message',e=>{const m=e.data;if(m.type==='view'){if(!data){tab=m.initialTab==='licenses'?'licenses':'accounts';licenseScope=m.initialScope||'';licenseConfirm='';transferDraft={number:'',amount:'',reason:''};$('status').textContent=''}data=m.data;recipient=null;busy=false;clearTimeout(timer);document.body.hidden=false;render()}else if(m.type==='recipient'){recipient=m.data;transferDraft.number=m.data.number;busy=false;clearTimeout(timer);$('status').textContent='Recipient verified. Confirm the amount.';render()}else if(m.type==='notice'){$('status').textContent=m.message;busy=false;clearTimeout(timer);render()}else if(m.type==='close'){document.body.hidden=true;data=null;busy=false;recipient=null;clearTimeout(timer)}});

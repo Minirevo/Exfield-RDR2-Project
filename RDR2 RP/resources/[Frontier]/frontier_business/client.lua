@@ -2,10 +2,14 @@ local opened=false
 local function close() opened=false;SetNuiFocus(false,false);SendNUIMessage({type='close'}) end
 RegisterCommand('business',function() TriggerServerEvent('frontier_business:open') end,false)
 local openLicenses=false
-AddEventHandler('frontier_business:openLicenses',function()openLicenses=true;TriggerServerEvent('frontier_business:open')end)
+AddEventHandler('frontier_business:openLicenses',function()TriggerEvent('frontier_bank:openLicenses')end)
+RegisterNUICallback('bankLicenses',function(d,cb)
+ if not opened or GetResourceState('frontier_bank')~='started' then cb({ok=false});return end
+ close();SetTimeout(100,function()TriggerEvent('frontier_bank:openLicenses',type(d)=='table' and d.company or '')end);cb({ok=true})
+end)
 RegisterNetEvent('frontier_business:view',function(d) if source~=65535 then return end;opened=true;SetNuiFocus(true,true);SendNUIMessage({type='view',data=d,openLicenses=openLicenses});openLicenses=false end)
 RegisterNetEvent('frontier_business:close',function() if source==65535 then close() end end)
-RegisterNetEvent('frontier_business:notice',function(m) if source~=65535 then return end;TriggerEvent('chat:addMessage',{args={'Business',m}});SendNUIMessage({type='notice',message=m}) end)
+RegisterNetEvent('frontier_business:notice',function(m) if source~=65535 then return end;if not opened then if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Business',tostring(m)) else TriggerEvent('chat:addMessage',{args={'Business',m}}) end end;SendNUIMessage({type='notice',message=m}) end)
 RegisterNUICallback('close',function(_,cb) close();cb({ok=true}) end)
 RegisterNetEvent('frontier_business:result',function(d) if source==65535 then SendNUIMessage({type='result',data=d}) end end)
 RegisterNUICallback('action',function(d,cb) if not opened then cb({ok=false});return end;TriggerServerEvent('frontier_business:action',d.action,d.data,d.request);cb({ok=true}) end)

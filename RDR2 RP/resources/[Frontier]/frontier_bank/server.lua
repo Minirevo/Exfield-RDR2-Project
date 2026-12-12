@@ -109,6 +109,7 @@ local function sendView(src,branch,company)
  local v={ticket=uid(),actor=who,branch=branch,company=company or ''};views[src]=v
  local data={ticket=v.ticket,branch=branch,branchName=branch and C.branches[branch].name or 'Account ledger',name=owner.name,company=v.company,companies=companies,number=R.number(owner.bank),cash=a.cash.balance_minor,bank=bank.balance_minor,history=history,loans=loanView(owner),loanTypes=C.loans,credit=rating,creditFactor=factor,boxTypes=C.boxes,now=os.time()}
  data.payments=Q('SELECT kind,amount,state,receipt,created FROM fbank_payments WHERE actor=? ORDER BY created DESC LIMIT 20',{who})
+ data.licenseRegistry=biz:BankLicenseView(src)
  data.boxes=Q('SELECT id,branch,tier,paid_until,state,payment_id FROM fbank_boxes WHERE character_id=? ORDER BY branch',{who})
  TriggerClientEvent(E..'view',src,data)
 end
@@ -134,7 +135,9 @@ RegisterNetEvent(E..'action',function(ticket,req)
   if op=='account' then return sendView(src,branchAt(src),req.company)end
   check(v.branch and nearby(src,v.branch) and capable(src),'Visit a bank branch')
   check(not threatened(v.branch),'Bank clerk is frightened; service suspended.')
-  if op=='lookup' then local target=recipient(req.number);v.recipient=target;TriggerClientEvent(E..'recipient',src,target);return
+  if op=='purchaseLicense' then
+   local ok,msg=biz:BankPurchaseLicense(src,req.company,req.category);notify(src,msg);if ok then sendView(src,v.branch,v.company)end;return
+  elseif op=='lookup' then local target=recipient(req.number);v.recipient=target;TriggerClientEvent(E..'recipient',src,target);return
   elseif op=='deposit' or op=='withdraw' or op=='transfer' then
    local owner,a=account(src,v.company,op=='deposit' and 'deposit' or 'withdraw')
    local amount=check(R.amount(req.amount),'Invalid amount');check(amount<=C.maxTransfer,'Transaction limit exceeded')

@@ -1,4 +1,11 @@
-local ready,enabled=false,true
+local ready,enabled=false,GetResourceKvpInt('frontierHudHidden')~=1
+local notifications=GetResourceKvpInt('frontierNotificationsHidden')~=1
+exports('Preferences',function()return {hud=enabled,notifications=notifications}end)
+AddEventHandler('frontier_hud:preference',function(key,value)
+ if type(value)~='boolean' then return end
+ if key=='hud' then enabled=value;SetResourceKvpInt('frontierHudHidden',value and 0 or 1);if not value then SendNUIMessage({type='hide'})end
+ elseif key=='notifications' then notifications=value;SetResourceKvpInt('frontierNotificationsHidden',value and 0 or 1)end
+end)
 local balances,task,wanted=nil,nil,nil
 local seq,requested=0,0
 local showVorp=true
@@ -110,7 +117,7 @@ end)
 RegisterNUICallback('ready',function(_,cb) ready=true;cb({ok=true});if playing() and GetResourceState('frontier_sheriff')=='started' then TriggerServerEvent('frontier_sheriff:crime:statusRequest')end end)
 -- Explicit opt-in local notifications; never intercept player chat.
 local function notify(title,message,kind)
- if not ready or not enabled or not playing() or type(message)~='string' or message=='' then return end
+ if not ready or not enabled or not notifications or not playing() or type(message)~='string' or message=='' then return end
  SendNUIMessage({type='notice',title=tostring(title or 'Frontier'):sub(1,64),message=message:sub(1,280),kind=kind})
 end
 AddEventHandler('frontier_hud:notify',notify)
@@ -126,7 +133,7 @@ RegisterNetEvent('frontier_hud:balance',function(sequence,value)
 end)
 RegisterNetEvent('vorp:SelectedCharacter',function() balances=nil;task=nil;wanted=nil;requested=0;SendNUIMessage({type='reset'}) end)
 RegisterCommand('frontierhud',function()
- enabled=not enabled
+ enabled=not enabled;SetResourceKvpInt('frontierHudHidden',enabled and 0 or 1)
  if not enabled then SendNUIMessage({type='hide'}) end
 end,false)
 AddEventHandler('vorp:showUi',function(v) showVorp=v~=false end)

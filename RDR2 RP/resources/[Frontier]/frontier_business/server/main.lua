@@ -441,7 +441,7 @@ local function commerceStats(b)
  ) sales GROUP BY item_id ORDER BY units DESC LIMIT 5]],{b.id,now()-604800,b.id})
  return {credits=r and r.credits or 0,debits=r and r.debits or 0,best=best or {}}
 end
-local function handle(src,a,d)
+local function handle(src,a,d,bankAccess)
  local who=cid(src);requireThat(who,'Load a character')
  if fixtureAction and fixtureAction(src,who,a,d) then return end
  if a=='trade' then return tradeAction(src,who,d) end
@@ -460,7 +460,8 @@ local function handle(src,a,d)
   tx({sql('INSERT INTO fb_employees(character_id,company_id,rank_id) VALUES(?,?,?)',{who,v.company_id,r.id}),sql('DELETE FROM fb_invites WHERE target_id=?',{who})});log(v.company_id,who,'hired',{rank=r.id});return
  elseif a=='resign' then local e=employee(who);if e then U('DELETE FROM fb_employees WHERE character_id=?',{who});companyDuty[who]=nil;log(e.company_id,who,'resigned',{}) end;return
  elseif a=='license' then
-  requireThat(office(src),'Visit a registry office');local l=C.licenses[d.category];requireThat(l,'Invalid license')
+  requireThat(bankAccess==true,'Purchase licenses at a bank branch');local l=C.licenses[d.category];requireThat(l,'Invalid license')
+  requireThat(d.company==nil or d.company=='' or b~=nil,'Company unavailable')
   if b then requireThat(allowed(b,who,'licenses'),'Denied') end
   local typ,id,from=b and 'company' or 'character',b and b.id or who,b and account(b) or bank(who)
   requireThat(from,'Bank unavailable');local balanceOK,balance=eco:GetAccountBalance(from);requireThat(balanceOK,'Bank unavailable');requireThat(tonumber(balance.balance_minor)>=l.fee,('Insufficient funds: licence costs %.2f USD; bank balance %.2f USD'):format(l.fee/100,tonumber(balance.balance_minor)/100));local old=S('SELECT * FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=?',{typ,id,d.category});requireThat(not old or ((old.active==false or tonumber(old.active)==0) and tonumber(old.debt)==0),'Already licensed or outstanding tax')
@@ -1423,4 +1424,31 @@ exports('AdminLicense',function(src,target,expected,category,on,companyId)
   ON DUPLICATE KEY UPDATE active=1,next_tax=VALUES(next_tax)]],{kind,id,category,os.time()+C.week})
  else U('UPDATE fb_licenses SET active=0 WHERE owner_type=? AND owner_id=? AND category=?',{kind,id,category})end
  return true,category..(on and ' licence granted' or ' licence revoked')
+end)
+
+-- Only the bank server can call these; its existing ticket, branch and capability checks apply.
+exports('BankLicenseView',function(src)
+ if GetInvokingResource()~='frontier_bank' or not ready then return nil end
+ local who=cid(src);if not who then return nil end
+ local scopes={}
+ local function scope(typ,id,label,accountId)
+  local ok,bal=eco:GetAccountBalance(accountId)
+  scopes[#scopes+1]={id=typ=='character' and '' or id,name=label,balance=ok and bal.balance_minor or nil,permits=Q('SELECT category,active,next_tax,debt FROM fb_licenses WHERE owner_type=? AND owner_id=?',{typ,id})}
+ end
+ scope('character',who,'Personal licenses',bank(who))
+ for _,b in ipairs(Q([[SELECT DISTINCT c.* FROM fb_companies c LEFT JOIN fb_shares s ON s.company_id=c.id LEFT JOIN fb_employees e ON e.company_id=c.id WHERE (s.character_id=? OR e.character_id=?) AND c.status='active']],{who,who})) do
+  if allowed(b,who,'licenses') then scope('company',b.id,b.name,account(b)) end
+ end
+ return {catalog=C.licenses,scopes=scopes}
+end)
+exports('BankPurchaseLicense',function(src,companyId,category)
+ if GetInvokingResource()~='frontier_bank' or not ready or busy then return false,'License registry busy; retry shortly.' end
+ if type(companyId)~='string' or #companyId>64 or type(category)~='string' or not C.licenses[category] then return false,'Invalid license selection.' end
+ busy=true
+ local ok,msg=pcall(function()
+  requireThat(not S('SELECT id FROM fb_jobs LIMIT 1'),'A financial transaction is pending. Refresh before retrying.')
+  return handle(src,'license',{company=companyId,category=category},true)
+ end)
+ busy=false
+ return ok,tostring(msg or 'License registry unavailable')
 end)
