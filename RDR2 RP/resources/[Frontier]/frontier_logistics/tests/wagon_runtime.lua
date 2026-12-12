@@ -1,4 +1,5 @@
 -- Regression tests for the live-tested spawn/storage baseline.
+dofile('config.lua');dofile('shared/rules.lua')
 local C=LogisticsConfig
 local yard=C.Depots[1]
 assert(yard.spawn and yard.spawn.x==-351.02 and yard.spawn.heading==292.16)
