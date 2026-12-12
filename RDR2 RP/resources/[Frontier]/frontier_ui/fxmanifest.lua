@@ -3,4 +3,6 @@ game 'rdr3'
 rdr3_warning 'I acknowledge that this is a prerelease build of RedM, and I am aware my resources *will* become incompatible once RedM ships.'
 lua54 'yes'
 version '1.0.0'
-files {'western.css','player-ledgers.css','return.js','time.js','bridge.lua','professions.js','professions.css','icons/longgun.svg','icons/sidearm.svg','icons/ammo.svg'}
+files {'western.css','player-ledgers.css','return.js','locale.js','time.js','bridge.lua','professions.js','professions.css','icons/longgun.svg','icons/sidearm.svg','icons/ammo.svg'}
+
+client_script 'language.lua'

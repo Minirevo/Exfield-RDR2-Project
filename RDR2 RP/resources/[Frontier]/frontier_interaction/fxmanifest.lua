@@ -6,3 +6,6 @@ shared_script 'config.lua'
 client_scripts {'rules.lua','client.lua'}
 ui_page 'html/index.html'
 files {'html/index.html','html/app.js','html/style.css'}
+
+dependency 'frontier_ui'
+client_script '@frontier_ui/bridge.lua'
