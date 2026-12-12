@@ -45,7 +45,7 @@ local actions={
  bankLicenses={resource='frontier_bank',command='licenses'},
  events={resource='frontier_events',command='events'},
 }
-local pages={activities=true,post=true,character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,news=true,wiki=true,settings=true}
+local pages={social=true,activities=true,post=true,character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,news=true,wiki=true,settings=true}
 local function send(d)SendNUIMessage(d)end
 local function playing()
  local p=PlayerPedId()
@@ -98,6 +98,8 @@ RegisterCommand('frontier_character',function()if opened then close()else open('
 AddEventHandler(E..'open',function()open('character')end)
 RegisterCommand('frontier_journal',function()open('activities')end,false)
 RegisterCommand('post',function()open('post')end,false)
+RegisterCommand('saloon',function()open('social')end,false)
+AddEventHandler(E..'socialDesk',function()open('social')end)
 RegisterNUICallback('ready',function(_,cb)ready=true;cb({ok=true})end)
 RegisterNUICallback('close',function(_,cb)close();cancelHandoff();cb({ok=true})end)
 RegisterNUICallback('page',function(d,cb)if opened and type(d)=='table' and pages[d.page] then request(d.page);cb({ok=true})else cb({ok=false})end end)
@@ -197,8 +199,23 @@ CreateThread(function()
   if GetResourceState('frontier_interaction')=='started' and playing()then
    local targets={}
    for id,p in pairs(FrontierLiving.desks)do targets[#targets+1]={id='post_'..id,label=p.name,detail='Letters & telegrams',event=E..'postalDesk',x=p.x,y=p.y,z=p.z,range=4,icon='document'}end
+   for id,p in pairs(FrontierLiving.saloons)do targets[#targets+1]={id='saloon_'..id,label=p.name,detail='Social games & betting',event=E..'socialDesk',x=p.x,y=p.y,z=p.z,range=5,icon='shop'}end
    exports.frontier_interaction:Publish(targets)
   end
  end
 end)
 AddEventHandler(E..'postalDesk',function()open('post')end)
+
+local socialSeq,socialPending=0,nil
+RegisterNUICallback('socialAction',function(d,cb)
+ if not opened or page~='social' or type(d)~='table' or socialPending then cb({ok=false});return end
+ socialSeq=socialSeq%2147483646+1;local n=socialSeq;socialPending={n=n,cb=cb}
+ TriggerServerEvent(E..'socialAction',n,d)
+ SetTimeout(8000,function()if socialPending and socialPending.n==n then local p=socialPending;socialPending=nil;p.cb({ok=false,result='No confirmation. Refresh the table.'})end end)
+end)
+RegisterNetEvent(E..'socialResult',function(n,ok,result)
+ if source~=65535 or not socialPending or socialPending.n~=n then return end
+ local p=socialPending;socialPending=nil
+ if ok and type(result)=='table' and result.range then result.range.wait=math.max(0,result.range.start-GetGameTimer());result.range.window=math.max(0,result.range.ends-GetGameTimer())end
+ p.cb({ok=ok,result=result})
+end)

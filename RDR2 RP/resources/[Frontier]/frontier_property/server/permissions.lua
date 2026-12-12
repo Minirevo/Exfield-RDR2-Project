@@ -137,3 +137,16 @@ exports('ConfigureTransportStable',function(src,id,mode,value)
  end
  return false,'Property owner required'
 end)
+
+-- Read-only public table lookup. No property management permissions granted.
+exports('NearbySocialTable',function(src)
+ if GetInvokingResource()~='frontier_character' or not ready then return nil end
+ local pos=position(src);if not pos or pos.bucket~=0 or not cid(src) then return nil end
+ for _,s in pairs(S.settlements)do
+  if s.status=='active' and not (s.listing and s.listing.active) and R.distance(pos,s)<=s.radius+5 then
+   for fid,f in pairs(s.furniture or {})do
+    if f.item=='property_card_table' and close(src,f,5)then return {id=fid,name=(s.name or 'Settlement')..' · Card table'}end
+   end
+  end
+ end
+end)

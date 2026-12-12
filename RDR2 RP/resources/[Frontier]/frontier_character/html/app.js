@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id), content=$('content'), nav=$('navigation
 const pages=[
  ['character','Character','Your personal affairs and identity','M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M4 21v-2a8 8 0 0 1 16 0v2'],
  ['activities','Activity journal','Active tasks, obligations and collections','M4 3h16v18H4zM8 7h8M8 12h8M8 17h8'],
+ ['social','Saloon & games','Social tables, card games and competitions','M4 3h7v10H4zM13 11h7v10h-7z'],
  ['post','Post & telegrams','Letters and correspondence','M3 5h18v14H3zM3 5l9 8 9-8'],
  ['inventory','Inventory','Manage the items, tools and equipment you carry','M6 7h12l2 14H4z M9 7V5a3 3 0 0 1 6 0v2'],
  ['trade','Trade','Regional markets, listings and exchange depots','M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4'],
@@ -38,6 +39,7 @@ function metric(p,label,value){const m=create('div',p,undefined,'metric');create
 const professionState={};
 let newsScope='global',newsRegion='';
 const renderers={
+ social(){window.FrontierSocialUI.render(content,data,{create,group,row,money,nice,post,notice,select,update(next){if(current==='social'&&open){data=next;render()}}})},
  activities(){window.FrontierLivingUI.journal(content,data,{create,group,row,records,actions,money,nice,date,select})},
  post(){window.FrontierLivingUI.post(content,data,{create,group,row,records,money,nice,date,post,notice,select})},
  character(){const m=create('div',content,undefined,'metrics');metric(m,'Character',data.name||'Unknown');metric(m,'Age',Number.isInteger(data.age)?data.age+' years':'Not registered');metric(m,'Cash',money(data.cash));metric(m,'Bank',money(data.bank));const g=group('Condition');const n=data.needs||{};for(const [k,label] of Object.entries({health:'Health',hunger:'Nutrition',thirst:'Hydration',energy:'Energy',stamina:'Stamina'}))if(n[k]!==undefined)meter(g,label,n[k]);if(n.condition)row(g,'Medical condition',null,n.condition);if(!Object.keys(n).length)create('div',g,'No recent condition reading.','empty');actions([['activities','Active activities'],['documents','Present identification'],['medical','Medical chart'],['medicalbills','Medical bills'],['lawbills','Fines & wanted records'],['sheriff','Sheriff office'],['outlaw','Underworld contacts'],['bank','Visit banking interface']]);hint('Your medical chart shows detailed injuries. Banking actions require a nearby bank.')},

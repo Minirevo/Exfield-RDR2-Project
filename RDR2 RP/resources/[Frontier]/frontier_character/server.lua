@@ -17,6 +17,7 @@ local pages={}
 pages.character=profile
 pages.activities=FrontierLiving.journal
 pages.post=FrontierLiving.mail
+pages.social=FrontierLiving.social
 pages.news=function(src)return FrontierGazette.read(src)end
 pages.trade=function(_,id)
  if not started('frontier_trade') then error('Trade unavailable') end

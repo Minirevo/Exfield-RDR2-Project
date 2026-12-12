@@ -27,7 +27,7 @@ function world(src)
                         end end
                     else obj(bid,C.Camp.site,b.x,b.y,b.z,b.heading,'site',sid,bid,true);data.objects[#data.objects].label=C.Exteriors[b.exterior].label..' · construction' end
                 end end
-                for fid,f in pairs(s.furniture or {}) do if R.distance(p,f)<=C.StreamDistance then obj(fid,C.Furniture[f.item].model,f.x,f.y,f.z,f.heading,f.item=='property_storage' and 'storageFixture' or f.item=='property_counter' and 'fixture' or C.Furniture[f.item].station and 'production' or f.item=='property_wagon_bench' and 'wagonBench' or nil,sid,fid,false);data.objects[#data.objects].label=C.Furniture[f.item].name end end
+                for fid,f in pairs(s.furniture or {}) do if R.distance(p,f)<=C.StreamDistance then obj(fid,C.Furniture[f.item].model,f.x,f.y,f.z,f.heading,f.item=='property_storage' and 'storageFixture' or f.item=='property_counter' and 'fixture' or C.Furniture[f.item].station and 'production' or f.item=='property_wagon_bench' and 'wagonBench' or f.item=='property_card_table' and 'socialTable' or nil,sid,fid,false);data.objects[#data.objects].label=C.Furniture[f.item].name end end
             end
         end end
     elseif v and v.actor==cid(src) then
