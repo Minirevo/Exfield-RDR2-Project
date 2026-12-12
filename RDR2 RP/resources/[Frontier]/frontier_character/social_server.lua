@@ -90,7 +90,7 @@ function C.social(src,id)
   out.table={kind=t.kind,state=t.state,stake=t.stake,pot=t.pot,people=people,joined=me~=nil and not me.folded,host=t.host==id,hand=me and not me.folded and me.hand or nil,drawn=me and me.drawn,ends=t.untilAt}
  end
  local race=raceFor(site);out.race={names=raceNames,ends=race.ends,winner=race.winner,pot=race.pot,bet=race.bets[id]}
- local trial=range[id];if trial and trial.site==site then out.range={round=trial.round,score=trial.score,start=trial.start,ends=trial.ends,done=trial.done}end
+ local trial=range[id];if trial and trial.site==site then out.range={round=trial.round,score=trial.score,wait=math.max(0,trial.start-GetGameTimer()),window=math.max(0,trial.ends-GetGameTimer()),done=trial.done}end
  return out
 end
 local function action(src,id,d,site)

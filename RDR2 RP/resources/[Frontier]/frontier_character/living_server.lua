@@ -45,11 +45,12 @@ local function notifyCharacter(id,msg)
  for _,p in pairs(core:GetPlayers())do if p.frontierCharacterId==id then notify(p.source,msg)end end
 end
 local function finish(row)
+ if not started('frontier_economy') then return end
  local ok,why=eco:PostagePayment(row.id)
  if ok then
   if U("UPDATE frontier_post SET state='sent' WHERE id=? AND state='pending'",{row.id})==1 then
    notifyCharacter(row.sender,'Message posted.')
-   if tonumber(row.deliver_at)<=os.time() then notifyCharacter(row.recipient,'A telegram has arrived at the post office.') end
+   if tonumber(row.deliver_at)<=os.time() and U('UPDATE frontier_post SET announced=1 WHERE id=? AND announced=0',{row.id})==1 then notifyCharacter(row.recipient,'A telegram has arrived at the post office.') end
   end
  elseif why=='insufficient_funds' or why=='insufficient_balance' then
   U("UPDATE frontier_post SET state='failed' WHERE id=? AND state='pending'",{row.id})

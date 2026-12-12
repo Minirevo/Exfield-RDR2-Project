@@ -19,7 +19,6 @@ function removeNotice(key){const n=notifications.get(key);if(!n)return;clearTime
 function notify(d){
  if(typeof d.message!=='string'||!d.message.trim())return;
  const title=String(d.title||'Frontier').slice(0,64),message=d.message.slice(0,280),key=title+'\n'+message;
- if(hud.hidden){while(pending.size>=3&&!pending.has(key))pending.delete(pending.keys().next().value);pending.set(key,d);return}
  if(notifications.has(key))return;
  while(notifications.size>=3)removeNotice(notifications.keys().next().value);
  const el=document.createElement('article'),seal=document.createElement('span'),heading=document.createElement('span'),body=document.createElement('span'),expiry=document.createElement('i');

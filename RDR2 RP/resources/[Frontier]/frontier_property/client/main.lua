@@ -327,7 +327,7 @@ CreateThread(function()
             DisableControlAction(0,keys.confirm,true); DisableControlAction(0,keys.cancel,true)
             if IsDisabledControlJustPressed(0,keys.confirm) then confirm()
             elseif IsDisabledControlJustPressed(0,keys.cancel) then cancel(true) end
-            if preview then hint((validPreview(preview) and 'VALID' or 'INVALID')..' | Arrows move | Q/R rotate | Enter confirm | Esc cancel | /propertyfine · /propertycoarse · /propertygrid · /propertyground'..(preview.snapLength and ' | /propertysnap · /propertyrepeat' or '')) end
+            if preview then hint((validPreview(preview) and 'VALID' or 'INVALID')..' | Arrows move | Q/R rotate | Enter confirm | Esc cancel | /propertyfine · /propertycoarse · /propertygrid · /propertyground'..(preview.mode=='furniture' and ' | /propertyrepeat' or '')..(preview.snapLength and ' | /propertysnap' or '')) end
         else Wait(100)
         end
     end

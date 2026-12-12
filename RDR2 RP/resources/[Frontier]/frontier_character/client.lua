@@ -216,6 +216,5 @@ end)
 RegisterNetEvent(E..'socialResult',function(n,ok,result)
  if source~=65535 or not socialPending or socialPending.n~=n then return end
  local p=socialPending;socialPending=nil
- if ok and type(result)=='table' and result.range then result.range.wait=math.max(0,result.range.start-GetGameTimer());result.range.window=math.max(0,result.range.ends-GetGameTimer())end
  p.cb({ok=ok,result=result})
 end)
