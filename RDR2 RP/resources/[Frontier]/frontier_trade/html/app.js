@@ -204,7 +204,7 @@ function renderExchange(){
  if(best&&bid)detail(summary,'About quoted prices','Indicative spread only; no reservation, travel costs or eligibility guaranteed.');
  if(!selected&&!e.licensed&&companies.length)detail(summary,'Company licence available','Licensed company: '+companies.join(', ')+'. Bring its stationary authorised company wagon to the depot, refresh and select it under Pay / load using. Company licences do not cover your personal satchel.');
  if(!e.businessReady)record(summary,'Business service unavailable; licences cannot be verified.');
- if(!licensed&&!companies.length&&e.businessReady)summary.append(button('Open licence registry',()=>nui('licenseRegistry',{})));
+ if(!licensed&&!companies.length&&e.businessReady)summary.append(button('Open bank licences',()=>nui('licenseRegistry',{})));
  function line(parent,o){
   const {controls:n,grid}=tradeEntry(parent,o.name,o.region+' · '+(o.kind==='export'?(o.regional?'Regional buyer · '+o.quantity+' units wanted':'Standing harbour export'):o.quantity+' units'),dollars(o.price)+' / unit');
   n.append(button('Price trend',()=>{historyMerchant=o.merchant;historyName=o.name;byId('priceFold').open=true;renderExchange()}));if(o.point)n.append(button('Mark freight yard',()=>nui('exchangeWaypoint',o.point)));

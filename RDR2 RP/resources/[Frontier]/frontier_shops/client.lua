@@ -2,6 +2,12 @@ local C=ShopConfig
 local E='frontier_shops:'
 local opened,ticket,requested=false,nil,nil
 local peds,attempts,markers={},{},{}
+local serviceMarkers=GetResourceKvpInt('frontierServiceMarkersHidden')~=1
+AddEventHandler('frontier_character:markerPreference',function(key,on)
+ if key~='shops' or type(on)~='boolean' then return end
+ serviceMarkers=on;SetResourceKvpInt('frontierServiceMarkersHidden',on and 0 or 1)
+end)
+
 local reacting={}
 local function townId(id)return id=='stdenis' and 'saintdenis' or id end
 local function raided(id)local a=GlobalState.frontierOutlawRaids or {};local b=GlobalState.frontierEventShopRaids or {};return a[townId(id)]==true or b[townId(id)]==true end
@@ -120,7 +126,8 @@ CreateThread(function()
 end)
 CreateThread(function()
  while true do
-  if NetworkIsPlayerActive(PlayerId()) then
+  if not serviceMarkers then for id,b in pairs(markers)do pcall(RemoveBlip,b);markers[id]=nil end
+  elseif NetworkIsPlayerActive(PlayerId()) then
    for id,s in pairs(C.sites) do
     if not markers[id] or not DoesBlipExist(markers[id]) then
      local ok,err=pcall(function()

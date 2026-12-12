@@ -3,6 +3,25 @@ local opened,ready=false,false
 local page='character'
 local seq,token=0,0
 local pending,handoff
+local markerCategories={bank='frontier_bank',shops='frontier_shops',stables='frontier_horses',jobs='frontier_jobs',medical='frontier_medical',sheriff='frontier_sheriff',wholesale='frontier_market'}
+local function markerPrefs()
+ local out={};for k in pairs(markerCategories)do out[k]=GetResourceKvpInt('hideMarker_'..k)~=1 end;return out
+end
+local function applyMarkers()
+ for k,on in pairs(markerPrefs())do TriggerEvent('frontier_character:markerPreference',k,on)end
+end
+AddEventHandler('onClientResourceStart',function(r)
+ if r==GetCurrentResourceName() then SetTimeout(1500,applyMarkers);return end
+ for _,res in pairs(markerCategories)do if r==res then SetTimeout(500,applyMarkers);return end end
+end)
+local function services()
+ local out={};for k,v in pairs(FrontierServiceDirectory or {})do out[k]=v end
+ if GetResourceState('frontier_market')=='started' then
+  local ok,more=pcall(function()return exports.frontier_market:ServiceLocations()end)
+  if ok and type(more)=='table' then for k,v in pairs(more)do out[k]=v end end
+ end
+ return out
+end
 local actions={
  inventory={resource='frontier_inventory',command='inventar'},
  trade={resource='frontier_trade',command='handel'},
@@ -59,7 +78,7 @@ local function request(target)
  if not opened or not pages[target] then return end
  page=target;pending=nil
  send({type='loading',page=page,available=available()})
- if target=='settings' or target=='wiki' then send({type='page',page=page,data={services=FrontierServiceDirectory or {},hud=GetResourceState('frontier_hud')=='started' and exports.frontier_hud:Preferences() or {}}});return end
+ if target=='settings' or target=='wiki' then send({type='page',page=page,data={services=services(),markers=markerPrefs(),hud=GetResourceState('frontier_hud')=='started' and exports.frontier_hud:Preferences() or {}}});return end
  seq=seq%2147483646+1;local s=seq
  pending={seq=s,page=page}
  TriggerServerEvent(E..'request',s,page)
@@ -129,7 +148,7 @@ CreateThread(function()
 end)
 
 RegisterNUICallback('serviceRoute',function(d,cb)
- local p=opened and type(d)=='table' and FrontierServiceDirectory[d.id]
+ local p=opened and type(d)=='table' and type(d.id)=='string' and services()[d.id]
  if not p or not playing() then cb({ok=false});return end
  local ok=pcall(function()
   Citizen.InvokeNative(0x9E0AB9AAEE87CE28)
@@ -142,4 +161,11 @@ end)
 RegisterNUICallback('hudPreference',function(d,cb)
  if not opened or type(d)~='table' or type(d.value)~='boolean' or (d.key~='hud' and d.key~='notifications') or GetResourceState('frontier_hud')~='started' then cb({ok=false});return end
  TriggerEvent('frontier_hud:preference',d.key,d.value);cb({ok=true})
+end)
+
+RegisterNUICallback('markerPreference',function(d,cb)
+ if not opened or type(d)~='table' or not markerCategories[d.key] or type(d.value)~='boolean' then cb({ok=false});return end
+ SetResourceKvpInt('hideMarker_'..d.key,d.value and 0 or 1)
+ TriggerEvent('frontier_character:markerPreference',d.key,d.value)
+ cb({ok=true})
 end)

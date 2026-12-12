@@ -182,7 +182,13 @@ local function removeMarkers()
   blips[key]=nil
  end
 end
+local serviceMarkers=GetResourceKvpInt('frontierServiceMarkersHidden')~=1
+AddEventHandler('frontier_character:markerPreference',function(key,on)
+ if key~='jobs' or type(on)~='boolean' then return end
+ serviceMarkers=on;SetResourceKvpInt('frontierServiceMarkersHidden',on and 0 or 1)
+end)
 local function createMarkers()
+ if not serviceMarkers then removeMarkers();return 0 end
  local count=0
  for kind,locations in pairs({board=C.boards,employer=C.employers}) do
   for id,p in pairs(locations) do

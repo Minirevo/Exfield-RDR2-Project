@@ -3,6 +3,12 @@ local E='frontier_bank:'
 local opened,ticket,view=false,nil,nil
 local requestedTab,requestedScope,requestAt
 local npcs,blips={},{}
+local serviceMarkers=GetResourceKvpInt('frontierServiceMarkersHidden')~=1
+AddEventHandler('frontier_character:markerPreference',function(key,on)
+ if key~='bank' or type(on)~='boolean' then return end
+ serviceMarkers=on;SetResourceKvpInt('frontierServiceMarkersHidden',on and 0 or 1)
+end)
+
 local reacting={}
 local function threatened(id)local a=GlobalState.frontierOutlawThreats or {};return a['bank_'..id]==true end
 exports('GetIntimidationTarget',function(site)
@@ -42,11 +48,15 @@ RegisterNUICallback('action',function(d,cb)
  TriggerServerEvent(E..'action',ticket,d);cb({ok=true})
 end)
 CreateThread(function()
- for id,b in pairs(C.branches)do
-  local ok,blip=pcall(BlipAddForCoords,1664425300,b.x,b.y,b.z)
-  if ok and blip and blip~=0 then blips[id]=blip;pcall(SetBlipSprite,blip,-2128054417,false);pcall(SetBlipName,blip,b.name..' Bank')end
- end
  while true do
+  if serviceMarkers and LocalPlayer.state.IsInSession then
+   for id,b in pairs(C.branches)do
+    if not blips[id] or not DoesBlipExist(blips[id]) then
+     local ok,blip=pcall(BlipAddForCoords,1664425300,b.x,b.y,b.z)
+     if ok and blip and blip~=0 then blips[id]=blip;pcall(SetBlipSprite,blip,-2128054417,false);pcall(SetBlipName,blip,b.name..' Bank')end
+    end
+   end
+  else for id,b in pairs(blips)do pcall(RemoveBlip,b);blips[id]=nil end end
   local p=GetEntityCoords(PlayerPedId())
   for id,b in pairs(C.branches)do
    local dist=(p.x-b.x)^2+(p.y-b.y)^2+(p.z-b.z)^2

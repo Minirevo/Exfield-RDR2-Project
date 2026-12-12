@@ -3,6 +3,12 @@ local E='frontier_horses:'
 local opened,ticket=false,nil
 local mount,provisional=0,0
 local npcs,blips={},{}
+local serviceMarkers=GetResourceKvpInt('frontierServiceMarkersHidden')~=1
+AddEventHandler('frontier_character:markerPreference',function(key,on)
+ if key~='stables' or type(on)~='boolean' then return end
+ serviceMarkers=on;SetResourceKvpInt('frontierServiceMarkersHidden',on and 0 or 1)
+end)
+
 local previewSite,previewModels=nil,{}
 local openedLocation=nil
 local previewPed,previewCam,previewGeneration,previewHeading=0,nil,0,0
@@ -183,7 +189,8 @@ CreateThread(function()
  while true do Wait(1500);local p=GetEntityCoords(PlayerPedId())
   if NetworkIsPlayerActive(PlayerId()) then
    for id,s in pairs(C.sites) do
-    if not blips[id] or not DoesBlipExist(blips[id]) then pcall(function()local b=BlipAddForCoords(1664425300,s.x,s.y,s.z);SetBlipSprite(b,joaat('blip_shop_horse'),false);SetBlipName(b,s.name);blips[id]=b end)end
+    if not serviceMarkers then if blips[id] then pcall(RemoveBlip,blips[id]);blips[id]=nil end
+    elseif not blips[id] or not DoesBlipExist(blips[id]) then pcall(function()local b=BlipAddForCoords(1664425300,s.x,s.y,s.z);SetBlipSprite(b,joaat('blip_shop_horse'),false);SetBlipName(b,s.name);blips[id]=b end)end
     if #(p-vector3(s.x,s.y,s.z))<45 and (not npcs[id] or not DoesEntityExist(npcs[id])) then
      local h=joaat('A_M_M_VALTOWNFOLK_01');RequestModel(h,false);local t=GetGameTimer()+3000;while not HasModelLoaded(h) and GetGameTimer()<t do Wait(50)end
      if HasModelLoaded(h) then local n=s.npc;local ped=CreatePed(h,n[1],n[2],n[3],n[4],false,false,false,false);Wait(100);if DoesEntityExist(ped) then npcs[id]=ped;pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true);exports.frontier_lib:GroundStaticPed(ped,n[1],n[2],n[3]);SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true);FreezeEntityPosition(ped,true)end;SetModelAsNoLongerNeeded(h)end

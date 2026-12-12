@@ -195,11 +195,24 @@ CreateThread(function()
  end
 end)
 local blips={}
+local serviceMarkers=GetResourceKvpInt('frontierServiceMarkersHidden')~=1
+AddEventHandler('frontier_character:markerPreference',function(key,on)
+ if key~='sheriff' or type(on)~='boolean' then return end
+ serviceMarkers=on;SetResourceKvpInt('frontierServiceMarkersHidden',on and 0 or 1)
+end)
+
 CreateThread(function()
- for id,s in pairs(C.stations)do
-  local ok,b=pcall(BlipAddForCoords,1664425300,s.x,s.y,s.z)
-  if ok and b and b~=0 then blips[id]=b;pcall(SetBlipSprite,b,joaat('blip_mp_bounty_hunter_introduction'),false);pcall(SetBlipName,b,s.name)end
+ while true do
+  if serviceMarkers and LocalPlayer.state.IsInSession then
+   for id,s in pairs(C.stations)do if not blips[id] or not DoesBlipExist(blips[id]) then
+    local ok,b=pcall(BlipAddForCoords,1664425300,s.x,s.y,s.z)
+    if ok and b and b~=0 then blips[id]=b;pcall(SetBlipSprite,b,joaat('blip_mp_bounty_hunter_introduction'),false);pcall(SetBlipName,b,s.name)end
+   end end
+  else for id,b in pairs(blips)do pcall(RemoveBlip,b);blips[id]=nil end end
+  Wait(1500)
  end
+end)
+CreateThread(function()
  while true do
   if opened and (not LocalPlayer.state.IsInSession or view.mode=='office' and nearest()~=view.site) then close()end
   local list={};local site=nearest()

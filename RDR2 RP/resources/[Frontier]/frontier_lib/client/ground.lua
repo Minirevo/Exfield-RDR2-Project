@@ -18,13 +18,13 @@ exports('GroundStaticPed',function(p,x,y,z)
  -- Reject terrain underneath an interior or the roof above a clerk.
  local floor=z
  if ok and yes(found) and type(h)=='number' and h>=z-.30 and h<=z+1.4 then floor=h end
- pcall(SetEntityCoordsNoOffset,p,x+0.0,y+0.0,floor+.08,false,false,false)
+ pcall(SetEntityCoordsNoOffset,p,x+0.0,y+0.0,floor+.85,false,false,false)
  pcall(ClearPedTasksImmediately,p)
  pcall(TaskStandStill,p,-1)
  Wait(150)
  if not DoesEntityExist(p)then return false end
  local q=GetEntityCoords(p)
- if q.z<floor-.2 or q.z>floor+.6 then pcall(SetEntityCoordsNoOffset,p,x+0.0,y+0.0,floor+.08,false,false,false)end
+ if q.z<floor+.55 or q.z>floor+1.15 then pcall(SetEntityCoordsNoOffset,p,x+0.0,y+0.0,floor+.85,false,false,false)end
  pcall(FreezeEntityPosition,p,true)
  return true
 end)

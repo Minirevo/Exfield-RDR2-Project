@@ -52,4 +52,7 @@ FrontierServiceDirectory={
  ['site50']={name="Tumbleweed Sheriff's Office",category="Sheriff",x=-5529.55,y=-2929.25,z=-1.36},
  ['site51']={name="Annesburg Sheriff's Office",category="Sheriff",x=2907.11,y=1313.93,z=44.94},
  ['site52']={name="Armadillo Sheriff's Office",category="Sheriff",x=-3624.7,y=-2601.96,z=-13.34},
+ ['hospital_valentine']={name='Valentine Krankenhaus',category='Arzt',x=-288.82,y=808.44,z=119.43},
+ ['hospital_strawberry']={name='Strawberry Krankenhaus',category='Arzt',x=-1807.87,y=-430.77,z=158.83},
+ ['hospital_saintdenis']={name='Saint Denis Krankenhaus',category='Arzt',x=2721.29,y=-1233.11,z=50.37},
 }

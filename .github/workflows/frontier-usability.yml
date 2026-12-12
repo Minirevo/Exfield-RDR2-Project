@@ -14,8 +14,8 @@ jobs:
       - name: Syntax
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
-          find frontier_admin frontier_bank frontier_business frontier_economy frontier_horses frontier_inventory frontier_jobs frontier_lib frontier_logistics frontier_market frontier_medical frontier_outlaw frontier_sheriff frontier_shops frontier_trade -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
-          for f in frontier_admin/html/app.js frontier_trade/html/app.js frontier_business/html/app.js frontier_logistics/html/app.js frontier_medical/html/app.js frontier_medical/html/hospital.js frontier_sheriff/html/app.js; do node --check "$f"; done
+          find frontier_character frontier_hud frontier_wheel frontier_admin frontier_bank frontier_business frontier_economy frontier_horses frontier_inventory frontier_jobs frontier_lib frontier_logistics frontier_market frontier_medical frontier_outlaw frontier_sheriff frontier_shops frontier_trade -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+          for f in frontier_bank/html/app.js frontier_character/html/app.js frontier_character/html/wiki.js frontier_wheel/html/app.js frontier_horses/html/app.js frontier_admin/html/app.js frontier_trade/html/app.js frontier_business/html/app.js frontier_logistics/html/app.js frontier_medical/html/app.js frontier_medical/html/hospital.js frontier_sheriff/html/app.js; do node --check "$f"; done
       - name: Regression tests
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
@@ -25,6 +25,8 @@ jobs:
           (cd frontier_market; for f in tests/*.lua; do lua5.4 "$f"; done)
           (cd frontier_admin; lua5.4 tests/testing.lua)
           (cd frontier_shops; lua5.4 tests/rules.lua)
+          (cd frontier_bank; lua5.4 tests/rules.lua)
+          (cd frontier_character; lua5.4 -e "dofile('services.lua'); assert(FrontierServiceDirectory.site1 and FrontierServiceDirectory.hospital_valentine)")
       - name: Package cumulative overlay
         if: always()
         run: |
@@ -38,13 +40,13 @@ jobs:
               dest=root / p.relative_to('RDR2 RP')
               dest.parent.mkdir(parents=True,exist_ok=True)
               shutil.copy2(p,dest)
-          (root/'README_FIRST.md').write_text('Frontier usability update for Commerce and Professions baseline 0757c04. Stop server, back up files and database, extract overlay into server root and restart. No SQL migration. Existing admin ACEs required; F9 can be disabled with set frontier_admin_f9 0. Price history is session-local. Test yard coordinates, NPC feet, clinic payments, admin operations and live medical hits in RedM before public use.\n')
+          (root/'README_FIRST.md').write_text('Frontier Player Experience cumulative update for Commerce and Professions baseline 0757c04. Stop server, back up files and database, extract overlay into server root and restart. No SQL migration. Licenses move to the bank; existing company permissions apply. First steps, service routes and device-local marker/HUD settings are in Character. Test NPC feet, bank permits, map marker toggles and live menu handoffs before public use.\n')
           (root/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD'],text=True))
           (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(root).as_posix()+'\n' for p in sorted(root.rglob('*')) if p.is_file()))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Frontier_Usability_Update
+          name: Frontier_Player_Experience_Update
           path: release-usability/
           if-no-files-found: error

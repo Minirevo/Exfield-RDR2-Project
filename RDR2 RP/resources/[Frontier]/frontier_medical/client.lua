@@ -264,9 +264,15 @@ end)
 local HC=FrontierHospitalConfig
 -- Permanent hospital map markers; separate from moving emergency markers.
 local hospitalBlips={}
+local serviceMarkers=GetResourceKvpInt('frontierServiceMarkersHidden')~=1
+AddEventHandler('frontier_character:markerPreference',function(key,on)
+ if key~='medical' or type(on)~='boolean' then return end
+ serviceMarkers=on;SetResourceKvpInt('frontierServiceMarkersHidden',on and 0 or 1)
+end)
+
 CreateThread(function()
  while true do
-  if playing() then
+  if serviceMarkers and playing() then
    for id,st in pairs(HC.stations) do
     if not hospitalBlips[id] or not DoesBlipExist(hospitalBlips[id]) then
      local ok,b=pcall(BlipAddForCoords,1664425300,st.x,st.y,st.z)

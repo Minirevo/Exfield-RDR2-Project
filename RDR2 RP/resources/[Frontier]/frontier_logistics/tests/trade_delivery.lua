@@ -1,4 +1,5 @@
 -- Regression tests for the physical gate; no live SQL or natives required.
+dofile('config.lua');dofile('shared/rules.lua')
 local C,R=LogisticsConfig,LogisticsRules
 local w={id=string.rep('a',32),state='world',owner_type='company',owner_id='seller'}
 local c={id='11111111-1111-1111-1111-111111111111',buyer_id='buyer',destination_id='warehouse',item_id='wood',remaining=20}
