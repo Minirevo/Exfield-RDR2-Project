@@ -6,10 +6,11 @@ local function cid(src)return core:GetPlayerCharacterId(src)end
 local function check(ok,msg)if not ok then error(msg,0)end;return ok end
 local function now()return os.time()end
 local house,pending,ready,busy=5000,nil,false,false
+local tournaments={}
 local function balance(id)return chips[id] or 0 end
 local function credit(id,n)chips[id]=balance(id)+n end
-local function state()return {chips=chips,house=house,pending=pending,solo=solo,tables=tables,membership=membership,races=races,range=range}end
-local function restore(s)chips=s.chips or {};house=s.house or 0;pending=s.pending;solo=s.solo or {};tables=s.tables or {};membership=s.membership or {};races=s.races or {};range=s.range or {} end
+local function state()return {chips=chips,house=house,pending=pending,solo=solo,tables=tables,membership=membership,races=races,range=range,tournaments=tournaments}end
+local function restore(s)chips=s.chips or {};house=s.house or 0;pending=s.pending;solo=s.solo or {};tables=s.tables or {};membership=s.membership or {};races=s.races or {};range=s.range or {};tournaments=s.tournaments or {} end
 local function save()local n=MySQL.update.await('UPDATE frontier_social_state SET payload=? WHERE id=1',{json.encode(state())});if n==nil then error('Social persistence unavailable')end end
 local function exchangeFinish()
  if not pending then return end
@@ -113,8 +114,39 @@ function C.social(src,id)
   out.table={kind=t.kind,state=t.state,stake=t.stake,pot=t.pot,people=people,joined=me~=nil and not me.folded,host=t.host==id,hand=me and not me.folded and me.hand or nil,drawn=me and me.drawn,ends=t.untilAt}
  end
  local race=raceFor(site);out.race={names=raceNames,ends=race.ends,winner=race.winner,pot=race.pot,bet=race.bets[id]}
- local trial=range[id];if trial and trial.site==site then out.range={round=trial.round,score=trial.score,wait=math.max(0,trial.start-GetGameTimer()),window=math.max(0,trial.ends-GetGameTimer()),done=trial.done}end
+ local trial=range[id];if trial and trial.site==site then local c=({easy={5,.065},normal={7,.047},hard={10,.034},expert={10,.025}})[trial.difficulty] or {7,.047};out.range={round=trial.round,count=c[1],radius=c[2],x=trial.x,y=trial.y,token=trial.token,score=trial.score,hits=trial.hits,accuracy=trial.hits>0 and math.floor(100*trial.accuracy/trial.hits)or 0,misses=trial.misses,npcs=trial.npcs,wait=math.max(0,trial.start-GetGameTimer()),window=math.max(0,trial.ends-GetGameTimer()),done=trial.done,difficulty=trial.difficulty,paid=trial.tournament~=nil}end
+ local v=tournaments[site];if v then local players={};for _,p in pairs(v.players)do players[#players+1]={name=p.name,score=p.score,completed=p.completed}end;out.tournament={entry=v.entry,pot=v.pot,ends=v.ends,difficulty=v.difficulty,done=v.done,refunded=v.refunded,players=players}end
+ out.paidTargets=C.paidTargets==true
  return out
+end
+local difficulties={easy={count=5,r=.065,ms=3000},normal={count=7,r=.047,ms=2300},hard={count=10,r=.034,ms=1700},expert={count=10,r=.025,ms=1300}}
+local function nextTarget(t,delay)
+ local c=difficulties[t.difficulty]
+ t.x=math.random(90,910)/1000;t.y=math.random(120,880)/1000
+ t.token=math.random(10000000,99999999)
+ t.start=GetGameTimer()+delay;t.ends=t.start+c.ms
+end
+local function finishTarget(id,t)
+ if t.done then return end
+ t.done=true;t.finished=now()
+ local boardKey=t.site..':'..t.difficulty
+ local board=leaders[boardKey]or {};leaders[boardKey]=board
+ board[#board+1]={name=t.name,score=t.score};table.sort(board,function(a,b)return a.score>b.score end)
+ while #board>10 do table.remove(board)end
+ if t.tournament then
+  local v=tournaments[t.site];if v and v.id==t.tournament and v.players[id]then v.players[id].score=t.score;v.players[id].completed=true end
+ end
+end
+local function advance(id,t)
+ t.round=t.round+1
+ if t.round>difficulties[t.difficulty].count then finishTarget(id,t)else nextTarget(t,250)end
+end
+local function finishTournament(v)
+ local winners,high={},-1;local completed=0
+ for id,p in pairs(v.players)do if p.completed then completed=completed+1;if p.score>high then high=p.score;winners={id}elseif p.score==high then winners[#winners+1]=id end end end
+ if completed<2 then for id in pairs(v.players)do credit(id,v.entry)end;v.refunded=true
+ else for id,n in pairs(R.split(commission(v.pot,v.owner),winners))do credit(id,n)end end
+ v.done=true;v.high=high;v.winners=winners;v.ends=now()+30
 end
 local function action(src,id,d,site,owner)
  local op=d.op
@@ -162,14 +194,32 @@ local function action(src,id,d,site,owner)
   local n=stake(id,d.stake);t.bets[id]={horse=d.horse,amount=n};t.pot=t.pot+n
  elseif op=='rangeStart'then
   check(not range[id] or range[id].done,'Trial already active.')
-  -- A free reaction challenge, no client-reported score and no financial prize.
-  local at=GetGameTimer()+math.random(1800,3500);range[id]={site=site,round=1,score=0,start=at,ends=at+1500}
- elseif op=='rangeHit'then
-  local t=check(range[id],'No active trial.');check(t.site==site and not t.done,'Trial unavailable.')
-  local ms=GetGameTimer();check(ms>=t.start and ms<=t.ends,'Target not active.')
-  t.score=t.score+math.max(1,100-math.floor((ms-t.start)/15));t.round=t.round+1
-  if t.round>5 then t.done=true;local board=leaders[site]or {};leaders[site]=board;board[#board+1]={name=playerName(src),score=t.score};table.sort(board,function(a,b)return a.score>b.score end);while #board>10 do table.remove(board)end
-  else t.start=ms+math.random(1000,2500);t.ends=t.start+1500 end
+  local difficulty=d.difficulty or 'normal';local c=check(difficulties[difficulty],'Invalid difficulty.')
+  local tournament
+  if d.paid==true then
+   check(C.paidTargets==true,'Paid competitions are disabled.')
+   local v=tournaments[site]
+   if not v then v={id=tostring(now())..':'..site,ends=now()+120,entry=25,players={},pot=0,owner=owner,difficulty=difficulty};tournaments[site]=v end
+   check(not v.done and now()+30<v.ends and v.difficulty==difficulty and not v.players[id],'Tournament unavailable. Check difficulty and remaining time.')
+   stake(id,v.entry);v.pot=v.pot+v.entry;v.players[id]={name=playerName(src)};tournament=v.id
+  end
+  local t={site=site,round=1,score=0,hits=0,accuracy=0,misses=0,name=playerName(src),difficulty=difficulty,tournament=tournament}
+  t.npcs={}
+  for i,name in ipairs({'Amos Reed','Clara Finch','Silas Webb','Nell Harper'})do
+   t.npcs[i]={name=name,score=math.floor(c.count*(math.random(42,75)+i*2)),npc=true}
+  end
+  range[id]=t;nextTarget(t,5000)
+ elseif op=='rangeHit' or op=='rangeMiss'then
+  local t=check(range[id],'No active trial.');check(t.site==site and not t.done and d.token==t.token,'Trial unavailable.')
+  local ms=GetGameTimer();check(ms>=t.start and ms<=t.ends+100,'Target not active.')
+  if op=='rangeHit'then
+   check(type(d.x)=='number'and type(d.y)=='number'and d.x==d.x and d.y==d.y and d.x>=0 and d.x<=1 and d.y>=0 and d.y<=1,'Invalid target position.')
+   local c=difficulties[t.difficulty];local dist=math.sqrt((d.x-t.x)^2+((d.y-t.y)*.6)^2)/c.r
+   if dist<=1 then local accuracy=math.max(0,1-dist);local speed=math.max(0,1-(ms-t.start)/c.ms)
+    t.score=t.score+math.floor(60*accuracy+40*speed);t.hits=t.hits+1;t.accuracy=t.accuracy+accuracy
+   else t.misses=t.misses+1 end
+  else t.misses=t.misses+1 end
+  advance(id,t)
  else error('Unknown action.',0)end
 end
 RegisterNetEvent(E..'socialAction',function(seq,d)
@@ -198,8 +248,8 @@ MySQL.ready(function()
   for id,v in pairs(solo)do if not v.done then credit(id,v.stake);house=house+v.stake end end
   for _,v in pairs(tables)do if v.state~='done'then for id in pairs(v.players)do credit(id,v.stake)end end end
   for _,v in pairs(races)do if not v.state then for id,b in pairs(v.bets)do credit(id,b.amount)end end end
-  for id,v in pairs(range)do if v.entry and not v.done then credit(id,v.entry)end end
-  solo,tables,membership,races,range={},{},{},{},{};save();ready=true
+  for _,v in pairs(tournaments)do if not v.done then for id in pairs(v.players)do credit(id,v.entry)end end end
+  solo,tables,membership,races,range,tournaments={},{},{},{},{},{};save();ready=true
  end)
  if not ok then print('[frontier_social] Init failed: '..tostring(err))end
 end)
@@ -213,9 +263,10 @@ CreateThread(function()
   -- Only persist when timers actually mutate a round.
   local due=false
   for _,v in pairs(solo)do if v.untilAt<=t then due=true;break end end
-  for _,v in pairs(tables)do if v.untilAt<=t or v.state~='done'then due=true;break end end
-  for _,v in pairs(races)do if v.ends<=t then due=true;break end end
+  for _,v in pairs(tables)do if v.untilAt<=t then due=true;break end;if v.state~='done'then for id,p in pairs(v.players)do if not p.folded and cid(p.src)~=id then due=true;break end end end end
+  for site,v in pairs(races)do if v.ends<=t then if not next(v.bets)then races[site]=nil else due=true end end end
   for _,v in pairs(range)do if not v.done and GetGameTimer()>v.ends then due=true;break end end
+  for _,v in pairs(tournaments)do if v.ends<=t then due=true;break end end
   if due then transact(function()
   for id,s in pairs(solo)do if s.untilAt<=t then if s.done then solo[id]=nil else blackjackFinish(id,s)end end end
   for site,v in pairs(tables)do
@@ -230,7 +281,8 @@ CreateThread(function()
    end
   end
   for site,v in pairs(races)do if v.ends<=t then if v.state=='done'then races[site]=nil else finishRace(v)end end end
-  for id,v in pairs(range)do if not v.done and GetGameTimer()>v.ends then v.round=v.round+1;if v.round>5 then v.done=true else v.start=GetGameTimer()+math.random(1000,2500);v.ends=v.start+1500 end end end
+  for id,v in pairs(range)do if not v.done and GetGameTimer()>v.ends then v.misses=v.misses+1;advance(id,v)end end
+  for site,v in pairs(tournaments)do if v.ends<=t then if v.done then tournaments[site]=nil else finishTournament(v)end end end
   end)end
   end
  end

@@ -1,39 +1,115 @@
 (()=>{'use strict';
-const array=v=>Array.isArray(v)?v:Object.values(v||{});
 const L=(en,de)=>window.FrontierLocale?.language==='en'?en:de;
-const ranks={11:'J',12:'Q',13:'K',14:'A'},suits=['♣','♦','♥','♠'];
-let busy=false,choice=new Set(),trialTimer;
-function card(p,c,h,click){const b=h.create('button',p,(ranks[c.rank]||c.rank)+suits[c.suit-1],'social-card');b.type='button';b.classList.toggle('red',c.suit===2||c.suit===3);b.disabled=!click;if(click)b.onclick=()=>click(b);return b}
+const array=v=>Array.isArray(v)?v:Object.values(v||{});
+const names={cashier:['Cashier','Kasse'],blackjack:['Blackjack','Blackjack'],dice:['Dice','Würfel'],poker:['Poker','Poker'],race:['Horse betting','Pferdewetten'],target:['Target competition','Zielwettbewerb']};
+const ranks={11:'J',12:'Q',13:'K',14:'A'},suits=['♣','♦','♥','♠'],faces=['','⚀','⚁','⚂','⚃','⚄','⚅'];
+let tab='cashier',busy=false,choice=new Set(),timer,auto,arena,lastToken,stake=5,challenge=false,drawnResult='';
+function close(){clearTimeout(timer);clearTimeout(auto);if(arena)arena.remove();arena=null;lastToken=null;challenge=false}
 function render(root,d,h){
- clearTimeout(trialTimer);
- const g=h.group(d.name||L('Social tables','Gesellschaftsspiele'));
- h.create('p',g,L('Play chips are free, session-only and cannot be exchanged for Frontier dollars or real money.','Spielchips sind kostenlos, nur für diese Sitzung und nicht gegen Frontier-Dollar oder Echtgeld eintauschbar.'));
- h.row(g,L('Your chips','Deine Chips'),null,String(d.chips??100));
- if(!d.venue){h.create('p',g,L('Visit a public saloon or a placed card table.','Besuche einen öffentlichen Saloon oder einen platzierten Kartentisch.'));return}
- async function act(payload){if(busy)return;busy=true;try{const r=await h.post('socialAction',payload);if(r.ok){choice.clear();h.update(r.result)}else h.notice(String(r.result||L('Request failed.','Anfrage fehlgeschlagen.')))}catch{h.notice(L('Connection failed.','Verbindung fehlgeschlagen.'))}finally{busy=false}}
- const input=h.create('input',g);input.type='number';input.min=1;input.max=25;input.value=5;input.setAttribute('aria-label',L('Stake in chips','Einsatz in Chips'));
- const n=()=>Number(input.value);
- const button=(p,title,fn,disabled=false)=>{const b=h.create('button',p,title,'frontier-button');b.disabled=disabled;b.onclick=fn;return b};
- const bj=h.group(L('Blackjack · dealer','Blackjack · Geber'));
- const s=d.blackjack;
- if(s){h.create('p',bj,L('Your hand','Deine Hand')+' · '+s.value);const hand=h.create('div',bj,undefined,'social-cards');for(const c of array(s.hand))card(hand,c,h);h.create('p',bj,L('Dealer','Geber'));const dealer=h.create('div',bj,undefined,'social-cards');for(const c of array(s.dealer))card(dealer,c,h);if(!s.done)h.create('span',dealer,'▧','social-card');if(s.done)h.create('p',bj,L('Result','Ergebnis')+': '+h.nice(s.outcome));else{button(bj,L('Hit','Karte ziehen'),()=>act({op:'hit'}));button(bj,L('Stand','Halten'),()=>act({op:'stand'}))}}
- if(!s||s.done)button(bj,L('Deal cards','Karten geben'),()=>act({op:'blackjack',stake:n()}));
- const dice=h.group(L('Dice against the house','Würfel gegen das Haus'));button(dice,L('Roll two dice','Zwei Würfel werfen'),()=>act({op:'diceNPC',stake:n()}));if(d.result?.kind==='dice')h.create('p',dice,(d.result.you!=null?L('You: ','Du: ')+d.result.you+' · '+L('House: ','Haus: ')+d.result.npc+' · ':'')+h.nice(d.result.outcome));
- const table=h.group(L('Multiplayer table','Mehrspielertisch'));const t=d.table;
- if(!t){button(table,L('Create five-card draw poker','Five-Card-Draw-Poker eröffnen'),()=>act({op:'createTable',kind:'poker',stake:n()}));button(table,L('Create dice table','Würfeltisch eröffnen'),()=>act({op:'createTable',kind:'dice',stake:n()}))}
- else{h.row(table,t.kind==='poker'?'Five-card draw poker':L('Dice','Würfel'),L('Stake: ','Einsatz: ')+t.stake,L('Pot: ','Topf: ')+t.pot);for(const p of array(t.people)){h.row(table,p.name,[p.host?L('Host','Gastgeber'):'',p.folded?L('Folded','Ausgestiegen'):'',p.ready?L('Ready','Bereit'):''].filter(Boolean).join(' · '),p.winner?L('Winner','Gewinner'):p.roll??'');if(t.state==='done'&&p.hand){const x=h.create('div',table,undefined,'social-cards');for(const c of p.hand)card(x,c,h)}}if(t.state==='lobby'&&!t.joined)button(table,L('Join table','Tisch beitreten'),()=>act({op:'join'}));if(t.state==='lobby'&&t.host)button(table,L('Start game','Spiel starten'),()=>act({op:'startTable'}),t.people.length<2);
- if(t.state==='draw'&&t.joined&&t.hand){h.create('p',table,L('Choose up to three cards to discard, or stand pat.','Bis zu drei Karten zum Tauschen wählen oder behalten.'));const x=h.create('div',table,undefined,'social-cards');for(const [i,c] of t.hand.entries())card(x,c,h,t.drawn?null:b=>{const k=i+1;if(choice.has(k))choice.delete(k);else if(choice.size<3)choice.add(k);b.classList.toggle('selected',choice.has(k))});if(!t.drawn)button(table,L('Confirm draw','Tausch bestätigen'),()=>act({op:'draw',indices:[...choice]}));else h.create('p',table,L('Waiting for other players. Refresh to see the result.','Warte auf andere Spieler. Aktualisieren für das Ergebnis.'))}
- if(t.joined)button(table,t.state==='done'?L('Leave table','Tisch verlassen'):L('Leave / fold','Verlassen / aussteigen'),()=>act({op:'leave'}));button(table,L('Refresh table','Tisch aktualisieren'),()=>h.select('social'))}
- const race=h.group(L('Virtual horse race betting','Virtuelle Pferdewetten'));const r=d.race;
- if(r){h.row(race,L('Pool','Topf'),L('Next result / round: ','Nächster Lauf / Ergebnis: ')+new Date(r.ends*1000).toLocaleTimeString(),r.pot);for(const [i,name] of r.names.entries()){const row=h.create('div',race,undefined,'row');h.create('span',row,name);if(r.winner===i+1)h.create('strong',row,L('Winner','Gewinner'));else if(!r.winner&&!r.bet)button(row,L('Bet','Wetten'),()=>act({op:'bet',horse:i+1,stake:n()}));else if(r.bet?.horse===i+1)h.create('small',row,L('Your bet','Deine Wette')+' '+r.bet.amount)}button(race,L('Refresh race','Rennen aktualisieren'),()=>h.select('social'))}
- const target=h.group(L('Target reaction competition','Ziel-Reaktionswettbewerb'));h.create('p',target,L('Free five-round reaction challenge. Click when the target appears; no firearm or cash prize.','Kostenloser Reaktionstest mit fünf Runden. Klicke, sobald das Ziel erscheint; keine Schusswaffe oder Geldprämie.'));
- const q=d.range;if(!q||q.done){if(q)h.row(target,L('Your score','Deine Punkte'),null,q.score);button(target,L('Start challenge','Wettbewerb starten'),()=>act({op:'rangeStart'}))}else{
- h.row(target,L('Round','Runde')+' '+Math.min(q.round,5)+'/5',null,q.score);
- const hit=button(target,L('Wait for target…','Auf Ziel warten …'),()=>act({op:'rangeHit'}),true);
- if(q.wait!=null){trialTimer=setTimeout(()=>{if(!hit.isConnected)return;hit.textContent='◎ '+L('Hit target','Ziel treffen');hit.disabled=false;setTimeout(()=>{if(hit.isConnected){hit.disabled=true;hit.textContent=L('Target closed','Ziel geschlossen')}},Math.max(0,q.window-q.wait))},q.wait)}
- button(target,L('Refresh challenge','Wettbewerb aktualisieren'),()=>h.select('social'));
+ clearTimeout(auto);root.replaceChildren();root.classList.add('saloon-root');
+ const make=(tag,p,text,cls)=>h.create(tag,p,text,cls);
+ const btn=(p,label,fn,disabled=false,cls='saloon-button')=>{const b=make('button',p,label,cls);b.type='button';b.disabled=disabled;b.onclick=fn;return b};
+ const heading=make('div',root,undefined,'saloon-heading');
+ const brand=make('div',heading);make('small',brand,'FRONTIER · SALOON');make('h2',brand,d.name||L('Social club','Gesellschaftsspiele'));
+ const wallet=make('div',heading,undefined,'saloon-wallet');make('small',wallet,L('YOUR CHIPS','DEINE CHIPS'));make('strong',wallet,String(d.chips??0));make('small',wallet,h.money(d.chips??0));
+ if(!d.venue){make('p',root,L('Visit a public saloon or a placed card table.','Besuche einen öffentlichen Saloon oder einen platzierten Kartentisch.'));return}
+ const nav=make('div',root,undefined,'saloon-tabs');
+ for(const [key,label]of Object.entries(names))btn(nav,L(...label),()=>{tab=key;choice.clear();render(root,d,h)},false,'saloon-tab'+(tab===key?' selected':''));
+ const panel=make('section',root,undefined,'saloon-felt');
+ const tools=make('div',root,undefined,'saloon-tools');
+ let input;
+ if(!['cashier','target'].includes(tab)){
+  const label=make('label',tools,L('Stake','Einsatz')+' · '+L('chips','Chips'));
+  input=make('input',label);input.type='number';input.min=1;input.max=25;input.value=stake;input.onchange=()=>stake=Math.max(1,Math.min(25,Math.round(Number(input.value)||1)));
  }
- for(const [i,p] of (array(d.leaders)).entries())h.row(target,(i+1)+'. '+p.name,null,p.score);
+ const n=()=>Math.max(1,Math.min(25,Math.round(Number(input?.value)||stake)));
+ async function act(payload){
+  if(busy)return;busy=true;
+  try{const res=await h.post('socialAction',payload);if(res.ok){if(payload.op!=='rangeHit')choice.clear();h.update(res.result)}else{h.notice(String(res.result||L('Request failed.','Anfrage fehlgeschlagen.')));if(challenge)h.select('social')}}
+  catch{h.notice(L('Connection failed.','Verbindung fehlgeschlagen.'))}finally{busy=false}
+ }
+ function cards(p,hand,click){const list=make('div',p,undefined,'saloon-cards');for(const [i,c]of array(hand).entries()){const e=btn(list,(ranks[c.rank]||c.rank)+suits[c.suit-1],()=>click?.(i,e),!click,'saloon-card'+((c.suit===2||c.suit===3)?' red':'')+(choice.has(i+1)?' chosen':''));e.dataset.noTranslate='1'}return list}
+ function dice(p,values){const row=make('div',p,undefined,'saloon-dice');for(const v of values){const el=make('span',row,faces[v]||'⚄','die');el.setAttribute('aria-label',String(v));el.dataset.noTranslate='1'}}
+ const outcome=v=>({win:L('WIN','GEWONNEN'),lose:L('LOSS','VERLOREN'),draw:L('DRAW','UNENTSCHIEDEN')})[v]||'';
+ if(tab==='cashier'){
+  make('h3',panel,L('Chip exchange','Chipwechsel'));make('p',panel,L('100 chips = $1.00. Universal balance. Frontier game currency only.','100 Chips = $1,00. Überall gültig. Nur Frontier-Spielgeld.'));
+  const field=make('input',panel);field.type='number';field.min=1;field.max=10000;field.value=100;
+  const amount=()=>Math.max(1,Math.min(10000,Math.floor(Number(field.value)||1)));
+  const cost=make('strong',panel,h.money(amount()));field.oninput=()=>cost.textContent=h.money(amount());
+  const actions=make('div',panel,undefined,'saloon-actions');
+  btn(actions,L('Buy chips','Chips kaufen'),()=>act({op:'buyChips',amount:amount()}),!d.cashReady);
+  btn(actions,L('Cash out','Chips auszahlen'),()=>act({op:'sellChips',amount:amount()}),!d.cashReady);
+ }else if(tab==='blackjack'){
+  const s=d.blackjack;
+  make('h3',panel,L('Dealer','Geber'));
+  cards(panel,s?.dealer||[]);if(s&&!s.done)make('span',panel,'▧','saloon-card back-card');
+  make('div',panel,L('BLACKJACK · 21','BLACKJACK · 21'),'felt-label');
+  make('h3',panel,L('Your hand','Deine Hand')+(s?' · '+s.value:''));
+  cards(panel,s?.hand||[]);
+  if(s?.done)make('div',panel,outcome(s.outcome),'saloon-outcome');
+  if(!s||s.done)btn(tools,L('Deal cards','Karten geben'),()=>act({op:'blackjack',stake:n()}));else{btn(tools,L('Hit','Ziehen'),()=>act({op:'hit'}));btn(tools,L('Stand','Halten'),()=>act({op:'stand'}))}
+ }else if(tab==='dice'){
+  make('h3',panel,L('Dice against the house','Würfel gegen das Haus'));
+  const r=d.result?.kind==='dice'?d.result:null;
+  const grid=make('div',panel,undefined,'dice-match');
+  const player=make('div',grid,undefined,'dice-player');make('small',player,L('YOU','DU'));dice(player,array(r?.yourDice).length?array(r.yourDice):[1,6]);make('strong',player,r?.you??'—');
+  const versus=make('div',grid,'VS','dice-versus');
+  const dealer=make('div',grid,undefined,'dice-player');make('small',dealer,L('HOUSE','HAUS'));dice(dealer,array(r?.houseDice).length?array(r.houseDice):[3,4]);make('strong',dealer,r?.npc??'—');
+  if(r)make('div',panel,outcome(r.outcome),'saloon-outcome');
+  btn(tools,L('Roll dice','Würfeln'),()=>{for(const el of panel.querySelectorAll('.die'))el.classList.add('rolling');setTimeout(()=>act({op:'diceNPC',stake:n()}),420)});
+  multiplayer(panel,tools,'dice');
+ }else if(tab==='poker'){make('h3',panel,L('Five-card draw poker','Five-Card-Draw-Poker'));multiplayer(panel,tools,'poker')}
+ else if(tab==='race'){
+  const r=d.race;
+  make('h3',panel,L('Virtual horse races','Virtuelle Pferderennen'));
+  if(r){make('p',panel,L('Pool','Topf')+' · '+r.pot+' '+L('chips','Chips')+'  |  '+new Date(r.ends*1000).toLocaleTimeString());
+   for(const [i,name]of array(r.names).entries()){const lane=make('div',panel,undefined,'race-lane');make('span',lane,String(i+1),'race-number');make('strong',lane,name).dataset.noTranslate='1';const track=make('div',lane,undefined,'race-track');const horse=make('span',track,'♞','race-horse');horse.style.left=(r.winner===i+1?85:r.winner?50+i*7:6)+'%';if(r.winner===i+1)make('b',lane,L('Winner','Gewinner'));else if(!r.winner&&!r.bet)btn(lane,L('Bet','Wetten'),()=>act({op:'bet',horse:i+1,stake:n()}));else if(r.bet?.horse===i+1)make('b',lane,L('Your bet','Deine Wette')+' '+r.bet.amount)}
+  }
+  btn(tools,L('Refresh race','Rennen aktualisieren'),()=>h.select('social'));
+ }else if(tab==='target'){
+  make('h3',panel,L('Target competition','Zielwettbewerb'));
+  make('p',panel,L('Aim for the bullseye. Speed and precision decide your score.','Triff die Mitte. Geschwindigkeit und Präzision bestimmen deine Punkte.'));
+  const q=d.range;
+  if(q&&!q.done){challenge=true;showArena(q)}
+  else{
+   if(challenge){close();challenge=false}
+   if(q){make('div',panel,String(q.score),'target-final');make('p',panel,L('Hits','Treffer')+': '+q.hits+'/'+q.count+' · '+L('Accuracy','Genauigkeit')+': '+q.accuracy+'%');for(const p of [{name:L('You','Du'),score:q.score},...array(q.npcs)].sort((a,b)=>b.score-a.score)){const row=make('div',panel,undefined,'target-rank');make('span',row,p.name+(p.npc?' (NPC)':''));make('strong',row,p.score)}}
+   const diff=make('select',panel);for(const [id,en,de]of [['easy','Easy · 5','Leicht · 5'],['normal','Normal · 7','Normal · 7'],['hard','Hard · 10','Schwer · 10'],['expert','Expert · 10','Experte · 10']]){const o=make('option',diff,L(en,de));o.value=id}diff.value=q?.difficulty||'normal';
+   btn(tools,L('Free practice','Kostenlos üben'),()=>{challenge=true;act({op:'rangeStart',difficulty:diff.value,paid:false})});
+   btn(tools,L('Paid tournament · 25 chips','Turnier · 25 Chips'),()=>{challenge=true;act({op:'rangeStart',difficulty:diff.value,paid:true})},!d.paidTargets);
+   if(!d.paidTargets)make('small',panel,L('Paid tournaments require staff activation after live testing.','Bezahlte Turniere müssen nach dem Live-Test aktiviert werden.'));
+   if(d.tournament){make('p',panel,L('Tournament pool','Turniertopf')+' · '+d.tournament.pot);for(const p of array(d.tournament.players)){const row=make('div',panel,undefined,'target-rank');make('span',row,p.name);make('strong',row,p.completed?p.score:'…')}}
+  }
+ }
+ function multiplayer(p,controls,kind){
+  const t=d.table;const sub=make('section',p,undefined,'saloon-multi');
+  make('h3',sub,L('Multiplayer table','Mehrspielertisch'));
+  if(!t){btn(sub,L('Host table','Tisch eröffnen'),()=>act({op:'createTable',kind,stake:n()}));return}
+  if(t.kind!==kind){make('p',sub,L('Another game is active at this venue.','An diesem Ort läuft ein anderes Spiel.'));return}
+  make('div',sub,L('POT','TOPF')+' · '+t.pot,'felt-label');
+  const people=make('div',sub,undefined,'saloon-seats');
+  for(const p of array(t.people)){const seat=make('div',people,undefined,'saloon-seat');make('b',seat,p.name).dataset.noTranslate='1';make('small',seat,p.winner?L('Winner','Gewinner'):p.ready?L('Ready','Bereit'):p.folded?L('Folded','Ausgestiegen'):p.host?L('Host','Gastgeber'):'');if(p.roll!=null)make('strong',seat,p.roll);if(p.hand)cards(seat,p.hand)}
+  if(t.state==='lobby'&&!t.joined)btn(controls,L('Join table','Tisch beitreten'),()=>act({op:'join'}));
+  if(t.state==='lobby'&&t.host)btn(controls,L('Start game','Spiel starten'),()=>act({op:'startTable'}),array(t.people).length<2);
+  if(t.state==='draw'&&t.joined&&t.hand){make('p',sub,L('Select up to 3 cards to exchange.','Bis zu 3 Karten zum Tauschen wählen.'));cards(sub,t.hand,t.drawn?null:(i,b)=>{if(choice.has(i+1))choice.delete(i+1);else if(choice.size<3)choice.add(i+1);b.classList.toggle('chosen',choice.has(i+1))});if(!t.drawn)btn(controls,L('Confirm draw','Tausch bestätigen'),()=>act({op:'draw',indices:[...choice]}))}
+  if(t.joined)btn(controls,L('Leave table','Tisch verlassen'),()=>act({op:'leave'}));
+  btn(controls,L('Refresh table','Tisch aktualisieren'),()=>h.select('social'));
+ }
+ function showArena(q){
+  if(arena&&lastToken===q.token)return;
+  if(arena)arena.remove();clearTimeout(timer);lastToken=q.token;
+  arena=document.createElement('section');arena.id='target-arena';document.body.append(arena);
+  const header=make('div',arena,undefined,'arena-header');make('strong',header,L('TARGET','ZIEL')+' '+Math.min(q.round,q.count)+' / '+q.count);make('strong',header,L('SCORE','PUNKTE')+' '+q.score);btn(header,L('Exit','Verlassen'),()=>{close();h.select('character')});
+  const field=make('div',arena,undefined,'arena-field');
+  const countdown=make('div',field,'','arena-countdown');let sent=false;
+  const initial=performance.now();const wait=q.wait||0;const until=q.window||0;
+  const target=make('button',field,undefined,'arena-target');target.style.left=(q.x*100)+'%';target.style.top=(q.y*100)+'%';target.style.width=(q.radius*200)+'%';target.hidden=true;target.setAttribute('aria-label',L('Target','Ziel'));
+  function click(e){if(sent||target.hidden)return;sent=true;const box=field.getBoundingClientRect();const x=(e.clientX-box.left)/box.width,y=(e.clientY-box.top)/box.height;target.hidden=true;act({op:'rangeHit',token:q.token,x,y})}
+  target.addEventListener('click',click);field.addEventListener('click',e=>{if(e.target===field&&!sent&&!target.hidden){sent=true;target.hidden=true;act({op:'rangeMiss',token:q.token})}});
+  function tick(){if(!arena||lastToken!==q.token)return;const elapsed=performance.now()-initial;if(elapsed<wait){countdown.textContent=String(Math.max(1,Math.ceil((wait-elapsed)/1000)));timer=setTimeout(tick,35);return}countdown.textContent='';target.hidden=sent;
+   if(elapsed>=until){target.hidden=true;if(!sent){sent=true;h.select('social')}return}timer=setTimeout(tick,35)}
+  tick();
+ }
 }
-window.FrontierSocialUI={render};
+window.FrontierSocialUI={render,setTab(v){if(names[v]){tab=v;choice.clear()}},close};
 })();

@@ -19,3 +19,6 @@ for id,p in pairs(FrontierLiving.saloons)do
   FrontierLiving.tables[id..'_'..kind]={town=id,kind=kind,name=v[3],x=p.x+v[1],y=p.y+v[2],z=p.z}
  end
 end
+
+-- Paid pool contests can be enabled by staff after live anti-cheat testing.
+FrontierLiving.paidTargets=false
