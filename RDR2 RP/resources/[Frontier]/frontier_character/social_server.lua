@@ -340,3 +340,8 @@ CreateThread(function()
   end
  end
 end)
+
+AddEventHandler('frontier:performance:collect',function(token)
+ local function count(t)local n=0;for _ in pairs(t)do n=n+1 end;return n end
+ TriggerEvent('frontier:state:work',token,GetCurrentResourceName(),{['Chip exchanges pending']=count(pending),['Exchange calls active']=count(exchanging),['Social durable commit active']=busy and 1 or 0,['Social storage ready']=ready,['Open social tables']=count(tables)})
+end)

@@ -2241,3 +2241,8 @@ exports('AdminPlayerItem',function(src,target,expected,item,n,add)
  if not key or not IsPlayerAceAllowed(src,'frontier.admin.testing') or Inventory.Session(target)~=expected then return false,'character_changed' end
  return change('frontier_admin',target,false,add,item,n,nil,'admin:'..key)
 end)
+
+AddEventHandler('frontier:performance:collect',function(token)
+ local function count(t)local n=0;for _ in pairs(t)do n=n+1 end;return n end
+ TriggerEvent('frontier:state:work',token,GetCurrentResourceName(),{['Inventory requests active']=count(inFlight),['Ground reads active']=count(worldInFlight),['Open inventories']=count(views),['Ammo recovery active']=count(Inventory.AmmoRecoveryBusy or {})})
+end)

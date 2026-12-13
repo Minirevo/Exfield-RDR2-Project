@@ -3,10 +3,10 @@ local open,pending,seq=false,nil,0
 local function close()
  open=false;pending=nil;SetNuiFocus(false,false);SendNUIMessage({type='close'})
 end
-local function request()
+local function request(mode)
  if pending then return end
  seq=seq%2147483646+1;pending=seq
- local id=seq;TriggerServerEvent(E..'request',id)
+ local id=seq;TriggerServerEvent(E..'request',id,mode)
  SetTimeout(6000,function()
   if pending~=id then return end
   pending=nil
@@ -34,7 +34,11 @@ RegisterNetEvent(E..'denied',function(id)
  TriggerEvent('frontier_admin:client:notify','You do not have permission to access the admin menu.')
 end)
 RegisterNUICallback('close',function(_,cb)if open then close() end;cb({ok=true})end)
-RegisterNUICallback('refresh',function(_,cb)if open then request() end;cb({ok=open})end)
+RegisterNUICallback('refresh',function(d,cb)if open then request(type(d)=='table' and d.page=='performance' and 'performance' or nil)end;cb({ok=open})end)
+RegisterNetEvent(E..'performance',function(id,data)
+ if source~=65535 or not open or pending~=id then return end
+ pending=nil;SendNUIMessage({type='performance',data=data})
+end)
 AddEventHandler('onResourceStop',function(name)if name==GetCurrentResourceName() and open then close() end end)
 
 RegisterNUICallback('marketSpeed',function(d,cb)

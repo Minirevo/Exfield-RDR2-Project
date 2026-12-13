@@ -9,6 +9,8 @@ local count=0
 local metrics={queries=0,ms=0,maxMs=0,readHits=0,idleHits=0,writes=0,errors=0,coalesced=0,slow=0}
 local limits={1,2,5,10,20,50,100,250,500,1000,2500,5000,10000,math.huge}
 local buckets,inFlight,peak={},0,0
+local recent,slowShapes,slowLogged={},{},{}
+local measuredSince=GetGameTimer()
 local pending={}
 local function percentile(p)
  local target=math.ceil(metrics.queries*p)
@@ -101,6 +103,36 @@ local function observe(method,sql,result)
  else mutation(sql,keys)end
  if next(keys)then metrics.writes=metrics.writes+1;F.changed(keys)end
 end
+-- Never expose SQL parameters or full statements in diagnostics.
+local function queryShape(method,sql)
+ if type(sql)~='string' then return method end
+ local op=sql:match('^%s*(%a+)');op=op and op:upper() or method
+ local lower=sql:lower()
+ local target=lower:match('^%s*call%s+([%w_]+)') or lower:match('^%s*update%s+([%w_]+)') or lower:match('^%s*insert%s+ignore%s+into%s+([%w_]+)') or lower:match('^%s*insert%s+into%s+([%w_]+)') or lower:match('%sfrom%s+([%w_]+)')
+ if target and (target:match('^frontier_') or target:match('^f[blstfop]_') or target:match('^fbank_')) then return op..' '..target end
+ return op
+end
+local function recentSample(elapsed,ok)
+ local second=math.floor(GetGameTimer()/1000);local key=second%60
+ local b=recent[key]
+ if not b or b.second~=second then b={second=second,n=0,ms=0,max=0,errors=0,slow=0,bins={}};recent[key]=b end
+ b.n=b.n+1;b.ms=b.ms+elapsed;b.max=math.max(b.max,elapsed)
+ if not ok then b.errors=b.errors+1 end
+ if elapsed>=500 then b.slow=b.slow+1 end
+ for i,v in ipairs(limits)do if elapsed<=v then b.bins[i]=(b.bins[i]or 0)+1;break end end
+end
+local function slowSample(method,sql,elapsed)
+ local shape=queryShape(method,sql)
+ local n=0;for _ in pairs(slowShapes)do n=n+1 end
+ if n>=64 and not slowShapes[shape]then shape='Other slow calls'end
+ local entry=slowShapes[shape]or {shape=shape,count=0,ms=0,max=0}
+ entry.count=entry.count+1;entry.ms=entry.ms+elapsed;entry.max=math.max(entry.max,elapsed);slowShapes[shape]=entry
+ local now=GetGameTimer()
+ if not slowLogged[shape] or now-slowLogged[shape]>=10000 then
+  slowLogged[shape]=now
+  print(('[frontierdb/slow] %s %s %dms inflight=%d'):format(resource,shape,elapsed,inFlight))
+ end
+end
 -- Instrument await functions only: all returned values/errors remain identical.
 -- Mutations broadcast invalidations; no implicit read caching or SQL rewriting.
 for _,method in ipairs({'query','single','scalar','update','insert','transaction','prepare'})do
@@ -115,11 +147,8 @@ for _,method in ipairs({'query','single','scalar','update','insert','transaction
    local elapsed=math.max(0,GetGameTimer()-start)
    metrics.queries=metrics.queries+1;metrics.ms=metrics.ms+elapsed;metrics.maxMs=math.max(metrics.maxMs,elapsed)
    for i,v in ipairs(limits)do if elapsed<=v then buckets[i]=(buckets[i] or 0)+1;break end end
-   if elapsed>=500 then
-    metrics.slow=metrics.slow+1
-    local op=type(sql)=='string' and (sql:match('^%s*[Cc][Aa][Ll][Ll]%s+([%w_]+)') or sql:match('^%s*(%a+)')) or method
-    print(('[frontierdb/slow] %s %s %dms inflight=%d'):format(resource,op or method,elapsed,inFlight))
-   end
+   recentSample(elapsed,ok)
+   if elapsed>=500 then metrics.slow=metrics.slow+1;slowSample(method,sql,elapsed)end
    if not ok then metrics.errors=metrics.errors+1;observe(method,sql,true);error(result,0)end
    observe(method,sql,result)
    return result
@@ -221,5 +250,32 @@ function F.scheduler(clock)
 end
 AddEventHandler('frontier:state:report',function(reset)
  print(('[frontierdb] %-24s SQL=%d ms=%d max=%d cache=%d idle-skips=%d writes=%d errors=%d p95<=%sms p99<=%sms slow=%d coalesced=%d inFlight=%d peak=%d'):format(resource,metrics.queries,metrics.ms,metrics.maxMs,metrics.readHits,metrics.idleHits,metrics.writes,metrics.errors,percentile(.95),percentile(.99),metrics.slow,metrics.coalesced,inFlight,peak))
- if reset then for k in pairs(metrics)do metrics[k]=0 end;buckets={};peak=inFlight end
+ if reset then for k in pairs(metrics)do metrics[k]=0 end;buckets={};peak=inFlight;recent={};slowShapes={};slowLogged={};measuredSince=GetGameTimer() end
+end)
+
+function F.metrics()
+ local second=math.floor(GetGameTimer()/1000)
+ local n,ms,max,errors,slow=0,0,0,0,0;local bins={}
+ for _,b in pairs(recent)do if second-b.second>=0 and second-b.second<60 then
+  n=n+b.n;ms=ms+b.ms;max=math.max(max,b.max);errors=errors+b.errors;slow=slow+b.slow
+  for i,v in pairs(b.bins)do bins[i]=(bins[i]or 0)+v end
+ end end
+ local function pct(p)
+  if n==0 then return 'n/a'end;local total=0
+  for i,v in ipairs(limits)do total=total+(bins[i]or 0);if total>=math.ceil(n*p)then return v==math.huge and '>10000' or tostring(v)end end
+  return 'n/a'
+ end
+ local shapes={};for _,v in pairs(slowShapes)do shapes[#shapes+1]=clone(v)end
+ table.sort(shapes,function(a,b)return a.ms>b.ms end);while #shapes>12 do shapes[#shapes]=nil end
+ local ok,kb=pcall(collectgarbage,'count')
+ return {queries=n,average=n>0 and math.floor(ms/n+.5) or 0,p95=pct(.95),p99=pct(.99),max=max,errors=errors,slow=slow,
+  total=metrics.queries,totalErrors=metrics.errors,writes=metrics.writes,cacheHits=metrics.readHits+metrics.idleHits,coalesced=metrics.coalesced,
+  inFlight=inFlight,peak=peak,cacheEntries=count,slowOps=shapes,memoryKB=ok and math.floor(kb)or nil,seconds=math.floor(math.max(0,GetGameTimer()-measuredSince)/1000)}
+end
+-- Server-local event bus only. No clients can request or submit these samples.
+AddEventHandler('frontier:state:collect',function(token)
+ TriggerEvent('frontier:state:sample',token,resource,F.metrics())
+end)
+AddEventHandler('frontier:state:flush',function()
+ cache={};count=0;apply({['*']=true})
 end)
