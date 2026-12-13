@@ -3,6 +3,7 @@ local Config = InventoryConfig
 local events = 'frontier_inventory:'
 local views, last, worldLast, inFlight = {}, {}, {}, {}
 local worldInFlight={}
+local dirtyViews={}
 local selectedBelt={}
 local equipped,selectTool -- forward declarations; shared by snapshots and quick slots
 
@@ -40,6 +41,7 @@ end
 local function unload(source)
     local view = views[source]
     views[source] = nil
+    dirtyViews[source]=nil
     Inventory.restricted[source] = nil
     Inventory.generations[source] = nil
     selectedBelt[source]=nil
@@ -130,6 +132,49 @@ local function snapshot(source, id, storageId, includeHeader)
     end
     return true, state
 end
+
+-- Coalesce updates from another player or a server resource. Never write here,
+-- and never return a projection to a replaced character or inventory ticket.
+AddEventHandler('frontier_inventory:containersChanged',function(changed,actor)
+    if type(changed)~='table' then return end
+    for src,v in pairs(views)do
+        if v.ticket and actor~='player:'..v.id then
+            local personal=changed['p_'..v.id] or changed['b_'..v.id] or changed['e_'..v.id] or changed['r_'..v.id]
+            local storage=v.storage and changed['s_'..v.storage]
+            if personal or storage then
+                local d=dirtyViews[src]
+                dirtyViews[src]={view=v,personal=personal or (d and d.view==v and d.personal),due=GetGameTimer()+250}
+            end
+        end
+    end
+end)
+CreateThread(function()
+    while true do
+        Wait(350)
+        local budget=2
+        for src,d in pairs(dirtyViews)do
+            local v=d.view
+            if views[src]~=v then dirtyViews[src]=nil
+            elseif budget>0 and not inFlight[src] and GetGameTimer()>=d.due then
+                budget=budget-1;dirtyViews[src]=nil
+                local ok,loaded,value=pcall(function()
+                    if d.personal then return snapshot(src,v.id,v.storage,true) end
+                    if Inventory.Session(src)~=v.id then return false end
+                    local yes,storage=Inventory.Storage(src,v.storage)
+                    if not yes then return false end
+                    return true,Inventory.Present(storage,true)
+                end)
+                if ok and loaded and views[src]==v and Inventory.Session(src)==v.id then
+                    if not inFlight[src] then
+                        TriggerClientEvent(events..'sync',src,v.viewId,v.ticket,d.personal and 'snapshot' or 'storage',value)
+                    elseif not dirtyViews[src] then
+                        d.due=GetGameTimer()+350;dirtyViews[src]=d
+                    end
+                end
+            end
+        end
+    end
+end)
 
 local function open(source, viewId, storageId)
     local id, position = Inventory.Session(source)

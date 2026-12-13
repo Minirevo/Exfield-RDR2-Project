@@ -108,6 +108,10 @@ RegisterNetEvent(E .. 'result', function(id, seq, result)
     result.type, result.sequence = 'result', seq
     SendNUIMessage(result)
 end)
+RegisterNetEvent(E .. 'sync',function(id,token,kind,payload)
+    if source~=65535 or not active or id~=activeId or token~=ticket then return end
+    SendNUIMessage({type='sync',kind=kind,data=payload})
+end)
 RegisterNetEvent(E .. 'close', function()
     if source == 65535 and (active or awaiting or held) then close() end
 end)
