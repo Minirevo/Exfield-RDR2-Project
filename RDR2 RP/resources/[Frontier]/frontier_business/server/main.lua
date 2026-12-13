@@ -797,9 +797,39 @@ fixtureView=function(src,sid,id)
  local f=fixture(id);local canSetup=propertyOwner(who,sid)
  local options={}
  if canSetup then for _,b in ipairs(Q("SELECT c.id,c.name FROM fb_companies c JOIN fb_locations l ON c.id=l.company_id WHERE l.property_id=? AND c.status='active'",{sid})) do if allowed(company(b.id),who,'locations') then options[#options+1]=b end end end
- local products={}
- if f and validFixture(f) then local quantities=stock(f);for _,r in ipairs(Q(commerceReady and 'SELECT p.*,m.title,m.description FROM fb_prices p LEFT JOIN fb_counter_menu m ON m.fixture_id=p.fixture_id AND m.item_id=p.item_id WHERE p.fixture_id=?' or 'SELECT * FROM fb_prices WHERE fixture_id=?',{id})) do products[#products+1]={item=r.item_id,title=r.title,description=r.description,price=r.price,quantity=quantities[r.item_id] or 0} end end
- TriggerClientEvent('frontier_business:view',src,{fixture={id=id,property=sid,kind=p.item=='property_counter' and 'counter' or 'storage',registered=f,commerceReady=commerceReady,setup=canSetup,companies=options,products=products,manage=f and fixtureRight(f,who,'retail') or false,access=f and fixtureRight(f,who,'stock') or false,unregister=f and canSetup or false}})
+ local products,available,history,summary,market={},{},{},{},{}
+ local manage=f and fixtureRight(f,who,'retail') or false
+ local access=f and fixtureRight(f,who,'stock') or false
+ if f and validFixture(f) then
+  local quantities=stock(f)
+  local function label(item)
+   local ok,def=inv:GetTradeItemDefinition(item);return ok and def and def.name or item
+  end
+  local listed={}
+  for _,row in ipairs(Q(commerceReady and 'SELECT p.*,m.title,m.description FROM fb_prices p LEFT JOIN fb_counter_menu m ON m.fixture_id=p.fixture_id AND m.item_id=p.item_id WHERE p.fixture_id=?' or 'SELECT * FROM fb_prices WHERE fixture_id=?',{id}))do
+   listed[row.item_id]=row;products[#products+1]={item=row.item_id,name=label(row.item_id),title=row.title,description=row.description,price=row.price,quantity=quantities[row.item_id] or 0}
+  end
+  if manage or access then
+   for item,n in pairs(quantities)do if n>0 then local ok,def=inv:GetTradeItemDefinition(item);if ok and def and def.transferable then available[#available+1]={item=item,name=def.name or item,quantity=n,price=listed[item] and listed[item].price or 0}end end end
+   for item,row in pairs(listed)do if not quantities[item]then available[#available+1]={item=item,name=label(item),quantity=0,price=row.price}end end
+   table.sort(available,function(a,b)return a.name<b.name end)
+   if GetResourceState('frontier_market')=='started' then
+    local ok,result=pcall(function()return exports.frontier_market:CounterMarketStatus(id,listed)end);if ok then market=result or {}end
+   end
+   if f.kind=='counter'then
+    local ok,rows=pcall(Q,[[SELECT item_id,quantity,amount,state,issue,UNIX_TIMESTAMP(created_at) AS created FROM frontier_market_specialty WHERE fixture_id=? AND mode='counter' ORDER BY created_at DESC LIMIT 25]],{id})
+    if ok then for _,v in ipairs(rows or {})do v.customer='NPC';history[#history+1]=v end end
+    for _,v in ipairs(Q([[SELECT item_id,quantity,price AS amount,state,created FROM fb_retail WHERE fixture_id=? ORDER BY created DESC LIMIT 25]],{id})or {})do v.customer='Player';history[#history+1]=v end
+    table.sort(history,function(a,b)return tonumber(a.created or 0)>tonumber(b.created or 0)end)
+    local player=S([[SELECT COALESCE(SUM(price),0) AS revenue,COALESCE(SUM(quantity),0) AS units FROM fb_retail WHERE fixture_id=? AND state IN ('paid','complete') AND created>=UNIX_TIMESTAMP(UTC_DATE())]],{id})
+    local npcOk,npc=pcall(S,[[SELECT COALESCE(SUM(amount),0) AS revenue,COALESCE(SUM(quantity),0) AS units FROM frontier_market_specialty WHERE fixture_id=? AND mode='counter' AND state='done' AND completed_at>=UTC_DATE()]],{id})
+    summary={playerRevenue=tonumber(player and player.revenue)or 0,playerUnits=tonumber(player and player.units)or 0,npcRevenue=npcOk and tonumber(npc and npc.revenue)or 0,npcUnits=npcOk and tonumber(npc and npc.units)or 0,npcEligible=f.owner_type=='company'}
+   end
+  end
+ end
+ local layout
+ if f and GetResourceState('frontier_property')=='started' then local ok,v=pcall(function()return exports.frontier_property:HospitalityLayout(sid,id)end);if ok then layout=v end end
+ TriggerClientEvent('frontier_business:view',src,{fixture={id=id,property=sid,kind=p.item=='property_counter' and 'counter' or 'storage',registered=f,commerceReady=commerceReady,setup=canSetup,companies=options,products=products,available=available,history=history,summary=summary,market=market,layout=layout,manage=manage,access=access,unregister=f and canSetup or false}})
 end
 AddEventHandler('frontier_business:fixture',function(src,sid,id)
  if GetInvokingResource()~='frontier_property' then return end
@@ -932,7 +962,7 @@ fixtureAction=function(src,who,a,d)
   local ok,e=inv:BusinessMoveStock(row.fixture_id,row.id,who,row.item_id,tonumber(row.quantity),'claim');requireThat(ok,e)
   U("UPDATE fb_retail SET state='complete' WHERE id=?",{row.id});return true
  end
- if not ({fixtureSetup=true,fixtureStock=true,fixturePrice=true,fixtureBuy=true,fixtureRemove=true})[a] then return false end
+ if not ({fixtureSetup=true,fixtureStock=true,fixturePrice=true,fixtureMenu=true,fixtureBuy=true,fixtureRemove=true})[a] then return false end
  local session=sessions[src];requireThat(session and session.fixture,'Open fixture first')
  local id,sid=session.fixture,session.property;local p=fixturePosition(sid,id);requireThat(p and near(src,p,C.storageDistance),'Approach fixture')
  local f=fixture(id)
@@ -1394,7 +1424,7 @@ exports('MarketOfferPoint',function(companyId,fid,item)
 end)
 
 -- Dedicated read-only specialty authorization. No generic business wallet grant.
-exports('MarketSpecialtySeller',function(id,category,fid)
+exports('MarketSpecialtySeller',function(id,category,fid,item)
  if GetInvokingResource()~='frontier_market' or not ready then return nil end
  local b=company(id)
  if not b or b.status~='active' or not account(b) then return nil end
@@ -1402,13 +1432,14 @@ exports('MarketSpecialtySeller',function(id,category,fid)
  if category=='weapon' then if not licensed('weapons') then return nil end
  elseif category=='tool' then if not (licensed('manufacturing') or licensed('commerce')) then return nil end
  elseif category=='horse' then if not (licensed('agriculture') or licensed('commerce')) then return nil end
- elseif category=='commodity' then if not (licensed('commerce') or licensed('manufacturing') or licensed('agriculture')) then return nil end
+ elseif category=='commodity' then if not (licensed('commerce') or licensed('manufacturing') or licensed('agriculture') or (type(item)=='string' and hospitalityAlcohol[item] and licensed('alcohol'))) then return nil end
  else return nil end
  if category=='horse' or (fid=='' and category~='commodity') then return {bank=account(b),name=b.name} end
  local f=fixture(fid)
  if not f or f.owner_type~='company' or f.owner_id~=id or f.kind~=(category=='commodity' and 'counter' or 'storage') then return nil end
  local p=validFixture(f);if not p then return nil end
- return {bank=account(b),name=b.name,x=p.x,y=p.y,z=p.z}
+ local layout;if category=='commodity' and type(item)=='string' and item:match('^saloon_')then local ok,v=pcall(function()return exports.frontier_property:HospitalityLayout(f.property_id,f.id)end);if ok then layout=v end end
+ return {bank=account(b),name=b.name,x=p.x,y=p.y,z=p.z,layout=layout}
 end)
 
 -- Banking uses the existing company permission model, not a second ownership list.
