@@ -196,8 +196,8 @@ function renderFixture(p,f,nav,ctx){
   submit(s,'Link furniture in world','fixtureLink',()=>({kind:type.value}));
   hint(s,'Walk up to furniture and press G to link or unlink. Stand at your desired entrance and use /propertyentrance. Finish with /propertyfinish.');
   const m=el('div',undefined,s,'metrics');metric(m,'Venue rating',((l.quality||0)/20).toFixed(1)+' / 5');metric(m,'NPC price tolerance',Math.round((l.priceFactor||1)*100)+'%');metric(m,'Active customer visits',String(l.visits||0));
-  row(s,'Customer entrance',l.entrance?'Configured':'Not set');
-  row(s,'Gambling tables',String(vals(l.gamingTables).length));row(s,'Gambling seats',String(vals(l.gameSeats).length));
+  row(s,'Customer entrance',l.entrance?'Configured':'Not set');if(!l.entrance&&hospitality)hint(s,'Set an entrance to see physical customers. Use /propertycustomers in F8 to diagnose visits.');
+  row(s,'Gambling tables',String(vals(l.gamingTables).length));row(s,'Gambling seats',String(vals(l.gameSeats).length));row(s,'NPC gambling this server session',String(l.gamblingSession?.rounds||0)+' rounds · '+String(l.gamblingSession?.chips||0)+' chips');
   if(hospitality)submit(s,l.gambling?'Disable gambling':'Enable gambling','fixtureGambling',{enabled:!l.gambling});
   if(l.gambling&&vals(l.gameSeats).length<2)hint(s,'Link a card table and at least two separate nearby chairs for NPC gambling.');
   row(s,'Linked furniture',String(l.active||0)+' active / '+String(l.linked||0)+' linked');

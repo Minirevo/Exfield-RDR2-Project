@@ -617,15 +617,19 @@ local function customerVisit(d)
    else
     -- Custom streamed buildings often lack usable navmesh. Retain the
     -- visible patron at the entrance rather than deleting it invisibly.
-    -- No teleport through walls: owner sees the failed route in diagnostics.
-    visitStats.fallback=visitStats.fallback+1;report('Path blocked; patron remains near entrance')
-    ClearPedTasks(ped)
+    -- For a linked chair with a streamed prop, fall back to its verified saved
+    -- placement rather than relying on the custom building navmesh.
+    visitStats.fallback=visitStats.fallback+1;ClearPedTasks(ped)
+    local o=objects[chair.id]
+    if not chair.standing and o and DoesEntityExist(o.handle) and not nearPoint(GetEntityCoords(PlayerPedId()),chair,.9) then
+     SetEntityCoordsNoOffset(ped,chair.x+0.0,chair.y+0.0,chair.z+0.0,false,false,false);arrived=true;report('Path blocked; direct seating fallback')
+    else report('Path blocked; patron remains near entrance')end
    end
    if arrived and not chair.standing then
     ClearPedTasks(ped)
-    local scenario=joaat('PROP_HUMAN_SEAT_CHAIR_GENERIC')
+    local scenario=joaat(d.kind=='gambling' and 'GENERIC_SEAT_CHAIR_TABLE_SCENARIO' or 'PROP_HUMAN_SEAT_CHAIR_TABLE_DRINKING')
     -- RDR3 native takes a scenario hash and 12 parameters.
-    pcall(Citizen.InvokeNative,0x4D1F61FC34AF3CD1,ped,scenario,chair.x+0.0,chair.y+0.0,chair.z+0.0,(chair.heading or 0)+180.0,40000,true,true,0,0.0,false)
+    pcall(Citizen.InvokeNative,0x4D1F61FC34AF3CD1,ped,scenario,chair.x+0.0,chair.y+0.0,chair.z+0.0,(chair.heading or 0)+180.0,40000,true,true,'',0.0,false)
    elseif arrived then ClearPedTasks(ped)end
    local sitUntil=GetGameTimer()+40000
    while customers[d.id]==a and DoesEntityExist(ped) and GetGameTimer()<sitUntil do Wait(500)end

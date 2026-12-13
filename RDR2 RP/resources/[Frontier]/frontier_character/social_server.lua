@@ -365,6 +365,6 @@ exports('NpcVenueRound',function(owner,venueId,tableId)
   npcRounds[owner]={day=day,slot=slot,paid=used+2}
   -- Retain bounded historical budget records, but never drop today's entries.
   for id,v in pairs(npcRounds)do if v.day<day-2 then npcRounds[id]=nil end end
-  return {slot=slot,commission=2,game='dice',rolls={math.random(2,12),math.random(2,12)}}
+  return {slot=slot,commission=2,game='dice',rolls={math.random(1,6)+math.random(1,6),math.random(1,6)+math.random(1,6)}}
  end)
 end)

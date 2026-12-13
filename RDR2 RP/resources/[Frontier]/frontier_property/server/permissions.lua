@@ -254,11 +254,13 @@ end)
 -- Recent server-owned visits: streamed with the existing property snapshot.
 -- Never create a financial transaction from a client acknowledgement.
 venueVisits={}
+local gamblingSession={}
 local function addVisit(sid,fid,id,item,kind,seat)
  local s=settlement(sid);local l=s and R.hospitalityLayout(s,C,fid)
  if not s or s.status~='active' or s.listing or not l or not l.open or l.kind=='store' or not l.entrance then return false end
+ local t=os.time();local count=0
+ for key,v in pairs(venueVisits)do if v.untilAt<=t then venueVisits[key]=nil elseif v.venue==fid then count=count+1 end end
  if venueVisits[id]then return false end
- local count=0;for _,v in pairs(venueVisits)do if v.venue==fid and v.untilAt>os.time()then count=count+1 end end
  if count>=4 then return false end
  local spots={}
  if seat then spots[1]=seat else for _,p in ipairs(l.chairs)do spots[#spots+1]=p end end
@@ -321,6 +323,7 @@ CreateThread(function()
            if exports.frontier_business:VenueGamblingRegistered(sid,fid)then
             local paid,result=exports.frontier_character:NpcVenueRound(owner,fid,pair[1].table)
             if paid then
+             local g=gamblingSession[fid]or {rounds=0,chips=0};g.rounds=g.rounds+1;g.chips=g.chips+result.commission;gamblingSession[fid]=g
              local visitId='gambling:'..fid..':'..tostring(result.slot)
              for n,seat in ipairs(pair)do addVisit(sid,fid,visitId..':'..n,'gambling','gambling',seat)end
             end
@@ -337,4 +340,9 @@ CreateThread(function()
    if not ok then print('[frontier_property/gambling] '..tostring(err))end
   end
  end
+end)
+
+exports('HospitalityGamblingStats',function(fid)
+ if GetInvokingResource()~='frontier_business'then return nil end
+ return gamblingSession[fid]or {rounds=0,chips=0}
 end)

@@ -13,6 +13,7 @@ local s={id='plot',x=0,y=0,z=0,radius=100,status='active',owners={owner=true},me
 PropertyRuntime=setmetatable({C=C,R=R,S={settlements={plot=s},jobs={}},ready=true,busy=false,E='frontier_property:',venueEdits={},
  cid=function()return who end,position=function()return pos end,close=function(_,f,d)return pos.bucket==0 and R.near(pos,f,d)end,
  save=function()saved=saved+1 end,notice=function(_,v)lastNotice=v end},{__index=_G})
+CreateThread=function()end
 GetInvokingResource=function()return caller end
 GetPlayerPed=function()return 1 end
 GetEntityHeading=function()return 90 end
@@ -35,3 +36,13 @@ assert(api.ConfigureHospitality(1,'plot','counter','unlink','chair'));assert(not
 assert(api.ConfigureHospitality(1,'plot','counter','reset'));assert(not s.venues.counter)
 assert(saved>=6)
 print('Venue edit caller/ownership, proximity, actual entrance position, permission revocation and remote table session validation passed')
+
+assert(api.ConfigureHospitality(1,'plot','counter','begin','saloon'))
+s.venues.counter.entrance={x=2,y=2,z=0}
+assert(api.QueueHospitalityVisit('plot','counter','sale1','saloon_beer'))
+assert(not api.QueueHospitalityVisit('plot','counter','sale1','saloon_beer'))
+local patrons=E.nearbyVenueVisits({x=0,y=0,z=0});assert(#patrons==1 and patrons[1].chairs[1].standing)
+assert(#E.nearbyVenueVisits({x=500,y=0,z=0})==0)
+assert(api.HospitalityVisitCount('counter')==1)
+s.venues.counter.open=false;assert(#E.nearbyVenueVisits({x=0,y=0,z=0})==0)
+print('Customer visit replay, bar standing fallback, deduplication and closed venue checks passed')

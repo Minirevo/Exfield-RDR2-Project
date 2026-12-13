@@ -22,3 +22,5 @@ body[data-frontier-ui="business"] #content .counter-items{grid-template-columns:
 .fixture-order-controls{display:flex;flex-direction:column;gap:6px;min-width:0}
 .fixture-order-controls .field{margin:0}
 @media(max-width:850px){.fixture-product{grid-template-columns:minmax(0,1fr)}.fixture-price-controls{grid-template-columns:minmax(0,1fr)}}
+
+body[data-frontier-ui="business"] #content .row{flex-wrap:wrap;gap:8px}body[data-frontier-ui="business"] #content .row>div:first-child{flex:1 1 190px;overflow-wrap:break-word;word-break:normal}body[data-frontier-ui="business"] #content .row>.field{flex:1 1 135px;max-width:260px;min-width:0;margin:0}body[data-frontier-ui="business"] #content .row>button{flex:0 0 auto;max-width:100%}

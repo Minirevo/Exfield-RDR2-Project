@@ -832,7 +832,7 @@ fixtureView=function(src,sid,id)
    end
   end
  end
- if layout and not tableId then layout.visits=exports.frontier_property:HospitalityVisitCount(id)end
+ if layout and not tableId then layout.visits=exports.frontier_property:HospitalityVisitCount(id);layout.gamblingSession=exports.frontier_property:HospitalityGamblingStats(id)end
  if tableId and layout then layout={kind=layout.kind,open=layout.open,seats=layout.seats}end
  TriggerClientEvent('frontier_business:view',src,{fixture={id=id,property=sid,kind=p.item=='property_counter' and 'counter' or 'storage',registered=f,tableOrder=tableId~=nil,commerceReady=commerceReady,setup=canSetup,canLink=not tableId and canSetup and manage and f and f.kind=='counter' or false,companies=options,products=products,available=available,history=history,summary=summary,market=market,layout=layout,manage=manage,access=access,unregister=f and canSetup or false}})
 end
