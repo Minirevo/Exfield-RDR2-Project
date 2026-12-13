@@ -167,3 +167,80 @@ exports('SetHospitalityOpen',function(src,sid,fid,on)
  if not ok then print('[frontier_property] Venue settings: '..tostring(e));if not pcall(load)then ready=false end end
  busy=false;return ok
 end)
+
+-- Begin from an already-authorized registered counter. The property resource
+-- independently checks plot ownership, physical range and immutable IDs.
+local function venueOwner(src,sid,fid)
+ local s=settlement(sid);local f=s and s.furniture[fid];local who=cid(src)
+ if not s or not who or not owner(s,who) or s.listing or not f or f.item~='property_counter' then return nil end
+ return s,f,who
+end
+local function venueEditData(src,s,fid)
+ local v=s.venues[fid];local counter=s.furniture[fid];local occupied={}
+ for id,other in pairs(s.venues or {})do
+  if id~=fid and s.furniture[id] then for key,on in pairs(type(other.links)=='table' and other.links or {})do if on==true then occupied[key]=true end end end
+ end
+ TriggerClientEvent(E..'venueEdit',src,{sid=s.id,fid=fid,center={x=counter.x,y=counter.y,z=counter.z},radius=C.HospitalityRadius,links=v.links or {},occupied=occupied,entrance=v.entrance,kind=v.kind,seconds=900})
+end
+function endVenueEdit(src)
+ venueEdits[src]=nil;TriggerClientEvent(E..'venueEdit',src,false)
+end
+function currentVenueEdit(src)
+ local e=venueEdits[src]
+ if not e then return nil end
+ local s,f,who=venueOwner(src,e.sid,e.fid);local pos=position(src)
+ if not s or who~=e.actor or e.untilTime<os.time() or not pos or pos.bucket~=0 or R.distance(s,pos)>s.radius or not R.near(pos,f,C.HospitalityRadius+5)then endVenueEdit(src);return nil end
+ return e,s,f,who,pos
+end
+function venueEditAction(src,action,d)
+ if action=='venueEnd'then endVenueEdit(src);return true end
+ local e,s,f,who,pos=currentVenueEdit(src)
+ if not e then notice(src,'Open the registered counter and start Link furniture first.');return true end
+ -- Revalidate the registration and retail permission every mutation.
+ local ok,allowedCounter=pcall(function()return exports.frontier_business:CanConfigureVenue(src,s.id,e.fid)end)
+ if not ok or not allowedCounter then endVenueEdit(src);notice(src,'Counter registration or permission changed.');return true end
+ if cid(src)~=who then endVenueEdit(src);return true end
+ local v=s.venues[e.fid];if not v then endVenueEdit(src);return true end
+ if action=='hospitalityEntrance'then
+  if not R.linkRange(s,C,e.fid,pos)then notice(src,'Entrance must be on your plot within 40m of the counter.');return true end
+  v.entrance={x=pos.x,y=pos.y,z=pos.z,heading=GetEntityHeading(GetPlayerPed(src))}
+  save();notice(src,'Customer entrance saved.')
+ elseif action=='venueToggle'then
+  local target=type(d.fid)=='string' and s.furniture[d.fid]
+  if not target or not close(src,target,4) or not R.linkable(target.item,C)then notice(src,'Approach the furniture to link or unlink it.');return true end
+  local on=not (v.links and v.links[d.fid])
+  local changed,why=R.setVenueLink(s,C,e.fid,d.fid,on)
+  if not changed then notice(src,why);return true end
+  save();notice(src,(on and 'Linked: 'or 'Unlinked: ')..C.Furniture[target.item].name)
+ end
+ e.untilTime=os.time()+900;venueEditData(src,s,e.fid);return true
+end
+exports('ConfigureHospitality',function(src,sid,fid,mode,value)
+ if GetInvokingResource()~='frontier_business' or not ready or busy or next(S.jobs)then return false,'Property busy' end
+ local s,f,who=venueOwner(src,sid,fid)
+ if not s or not close(src,f,C.InteractionDistance+1)then return false,'Approach the counter as property owner' end
+ if mode~='type' and mode~='begin' and mode~='unlink' and mode~='reset'then return false,'Invalid configuration' end
+ if mode=='type' and not R.venueType(value)then return false,'Invalid establishment type' end
+ if mode=='unlink' and type(value)~='string'then return false,'Invalid furniture' end
+ busy=true
+ local ok,err=pcall(function()
+  s.venues=s.venues or {}
+  if mode=='reset'then s.venues[fid]=nil;save();return end
+  local v=s.venues[fid] or {};s.venues[fid]=v;v.links=type(v.links)=='table' and v.links or {}
+  if mode=='type'then v.kind=value
+  elseif mode=='unlink'then v.links[value]=nil
+  elseif mode=='begin' and not R.venueType(v.kind)then v.kind='saloon' end
+  save()
+  if mode=='begin'then
+   venueEdits[src]={sid=sid,fid=fid,actor=who,untilTime=os.time()+900}
+   venueEditData(src,s,fid)
+  end
+ end)
+ if not ok then print('[frontier_property] Venue configuration: '..tostring(err));if not pcall(load)then ready=false end end
+ busy=false;return ok,ok and 'Saved' or 'Unable to save venue configuration'
+end)
+exports('ValidateHospitalityTable',function(src,sid,fid,tableId)
+ if GetInvokingResource()~='frontier_business' or not ready or type(tableId)~='string'then return false end
+ local s=settlement(sid);local f=s and s.furniture[tableId]
+ return cid(src)~=nil and s and s.status=='active' and not s.listing and f and close(src,f,4) and R.diningCounter(s,C,tableId)==fid or false
+end)

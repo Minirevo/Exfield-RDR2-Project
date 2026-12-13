@@ -35,7 +35,7 @@ function world(src)
                          end
                      end
                 end end
-                for fid,f in pairs(s.furniture or {}) do if R.distance(p,f)<=C.StreamDistance then obj(fid,C.Furniture[f.item].model,f.x,f.y,f.z,f.heading,f.item=='property_storage' and 'storageFixture' or f.item=='property_counter' and 'fixture' or C.Furniture[f.item].station and 'production' or f.item=='property_wagon_bench' and 'wagonBench' or f.item=='property_card_table' and 'socialTable' or R.isDiningTable(f.item) and 'hospitalityOrder' or nil,sid,fid,false);data.objects[#data.objects].label=C.Furniture[f.item].name end end
+                for fid,f in pairs(s.furniture or {}) do if R.distance(p,f)<=C.StreamDistance then obj(fid,C.Furniture[f.item].model,f.x,f.y,f.z,f.heading,f.item=='property_storage' and 'storageFixture' or f.item=='property_counter' and 'fixture' or C.Furniture[f.item].station and 'production' or f.item=='property_wagon_bench' and 'wagonBench' or f.item=='property_card_table' and 'socialTable' or R.isDiningTable(f.item) and 'hospitalityOrder' or nil,sid,fid,false);local o=data.objects[#data.objects];o.label=C.Furniture[f.item].name;o.furnitureItem=f.item;if o.action=='hospitalityOrder' and not R.diningCounter(s,C,fid)then o.action=nil end end end
             end
         end end
     elseif v and v.actor==cid(src) then

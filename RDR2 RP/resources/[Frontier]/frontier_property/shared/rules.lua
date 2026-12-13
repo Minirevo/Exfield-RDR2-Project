@@ -95,32 +95,94 @@ function R.venueAt(s,p,c)
  end
 end
 function R.isDiningTable(item)return item=='property_dining_table' or item=='property_round_table' or item=='property_picnic_table'end
+-- Business membership is explicitly assigned by the owner. Never infer it
+-- from model origins, interiors or building bounds.
+function R.venueType(v)
+ return v=='saloon' or v=='restaurant' or v=='store'
+end
+function R.venueKind(s,fid)
+ local v=s.venues and s.venues[fid]
+ return v and R.venueType(v.kind) and v.kind or 'store'
+end
+function R.linkable(item,c)
+ return type(item)=='string' and item~='property_counter' and c.Furniture[item]~=nil
+end
+function R.linkRange(s,c,fid,f)
+ local counter=s.furniture and s.furniture[fid]
+ return counter and counter.item=='property_counter' and R.point(f) and R.distance(s,f)<=s.radius and R.near(counter,f,c.HospitalityRadius or 40) or false
+end
+function R.linkOwner(s,fid)
+ local best
+ for counter,v in pairs(s.venues or {})do
+  if s.furniture[counter] and s.furniture[counter].item=='property_counter' and type(v.links)=='table' and v.links[fid]==true and (not best or counter<best)then best=counter end
+ end
+ return best
+end
+function R.activeLink(s,c,counter,fid)
+ local f=s.furniture and s.furniture[fid]
+ return f and R.linkable(f.item,c) and R.linkOwner(s,fid)==counter and R.linkRange(s,c,counter,f) or false
+end
+function R.diningCounter(s,c,fid)
+ local f=s.furniture and s.furniture[fid];if not f or not R.isDiningTable(f.item)then return nil end
+ local counter=R.linkOwner(s,fid)
+ local v=counter and s.venues[counter]
+ if v and v.open~=false and R.venueKind(s,counter)~='store' and R.activeLink(s,c,counter,fid)then return counter end
+end
+function R.setVenueLink(s,c,counter,fid,on)
+ local base=s.furniture and s.furniture[counter]
+ if not base or base.item~='property_counter' or type(fid)~='string' or type(on)~='boolean' then return false,'Invalid furniture link' end
+ local v=s.venues and s.venues[counter]
+ if not v then return false,'Configure the establishment first' end
+ v.links=type(v.links)=='table' and v.links or {}
+ if not on then v.links[fid]=nil;return true end
+ local f=s.furniture[fid]
+ if not f or not R.linkable(f.item,c)then return false,'Furniture not available' end
+ if not R.linkRange(s,c,counter,f)then return false,'Furniture must be within 40m on the same property' end
+ local other=R.linkOwner(s,fid);if other and other~=counter then return false,'Furniture already belongs to another establishment' end
+ local count=0;for _ in pairs(v.links)do count=count+1 end
+ if not v.links[fid] and count>=(c.HospitalityMaxLinks or 128)then return false,'Establishment furniture limit reached' end
+ v.links[fid]=true;return true
+end
+function R.removeVenueFurniture(s,fid)
+ if not s.venues then return end
+ s.venues[fid]=nil
+ for _,v in pairs(s.venues)do if type(v.links)=='table'then v.links[fid]=nil end end
+end
 function R.hospitalityLayout(s,c,fid)
  local counter=s.furniture and s.furniture[fid];if not counter or counter.item~='property_counter'then return nil end
- local bid=R.venueAt(s,counter,c);local b=bid and s.buildings[bid]
  local settings=s.venues and s.venues[fid]or {}
- if not b then return {seats=0,tables=0,entertainment=0,multiplier=1,chairs={},open=settings.open~=false}end
- local tables,chairs,decor,entertainment,kitchen={},{},{},{},0
- for id,f in pairs(s.furniture or {})do
-  if R.venueAt(s,f,c)==bid then
-   if R.isDiningTable(f.item)then tables[#tables+1]={id=id,f=f}
-   elseif f.item=='property_saloon_chair' or f.item=='property_chair'then chairs[#chairs+1]={id=id,f=f}
-   elseif f.item=='property_piano' or f.item=='property_card_table'then entertainment[f.item]=true
-   elseif f.item=='property_station_stove' or f.item=='property_station_oven'then kitchen=kitchen+1
-   elseif f.item=='property_bottle_shelf' or f.item=='property_rug' or f.item=='property_candle' or f.item=='property_lantern' or f.item=='property_wall_clock'then decor[f.item]=true end
+ local kind=R.venueKind(s,fid)
+ local tables,chairs,decor,entertainment,kitchen,storage={},{},{},{},0,0
+ local links,active={},0
+ for id,on in pairs(type(settings.links)=='table' and settings.links or {})do
+  local f=s.furniture[id]
+  if on==true and f then
+   local valid=R.activeLink(s,c,fid,id)
+   links[#links+1]={id=id,name=c.Furniture[f.item] and c.Furniture[f.item].name or f.item,item=f.item,active=valid==true}
+   if valid then
+    active=active+1
+    if R.isDiningTable(f.item)then tables[#tables+1]={id=id,f=f}
+    elseif f.item=='property_saloon_chair' or f.item=='property_chair' or f.item=='property_saloon_bench' or f.item=='property_bench'then chairs[#chairs+1]={id=id,f=f}
+    elseif f.item=='property_piano' or f.item=='property_card_table'then entertainment[f.item]=true
+    elseif f.item=='property_storage'then storage=storage+1
+    elseif f.item=='property_station_stove' or f.item=='property_station_oven'then kitchen=kitchen+1
+    elseif c.Furniture[f.item] and not c.Furniture[f.item].station then decor[f.item]=true end
+   end
   end
  end
+ table.sort(links,function(a,b)return a.id<b.id end)
+ table.sort(tables,function(a,b)return a.id<b.id end)
  table.sort(chairs,function(a,b)return a.id<b.id end)
  local seats,used={},{}
  for _,chair in ipairs(chairs)do
   local t,dist
   for _,v in ipairs(tables)do local d=R.distance(chair.f,v.f);if d>=.55 and d<=2.1 and math.abs(chair.f.z-v.f.z)<.75 and (used[v.id]or 0)<4 and (not dist or d<dist)then t,dist=v,d end end
-  local crowded=false;for _,p in ipairs(seats)do if R.distance(p,chair.f)<.65 then crowded=true;break end end
+  local crowded=false;for _,p in ipairs(seats)do if R.distance(p,chair.f)<.65 and math.abs(p.z-chair.f.z)<.75 then crowded=true;break end end
   if t and not crowded then used[t.id]=(used[t.id]or 0)+1;seats[#seats+1]={id=chair.id,x=chair.f.x,y=chair.f.y,z=chair.f.z,heading=chair.f.heading,table=t.id}end
   if #seats>=32 then break end
  end
  local function count(t)local n=0;for _ in pairs(t)do n=n+1 end;return n end
  local ent,dec=count(entertainment),count(decor)
- local mult=math.max(.6,math.min(1.4,.65+math.min(16,#seats)*.025+math.min(2,kitchen)*.055+ent*.06+dec*.025))
- return {building=bid,center={x=b.x,y=b.y,z=b.z,heading=b.heading},entrance=settings.entrance,open=settings.open~=false,seats=#seats,tables=#tables,kitchen=kitchen,entertainment=ent,decor=dec,multiplier=mult,chairs=seats}
+ local mult=kind=='store' and 1 or math.max(.6,math.min(1.4,.65+math.min(16,#seats)*.025+math.min(2,kitchen)*.055+ent*.06+math.min(6,dec)*.025))
+ return {kind=kind,configured=R.venueType(settings.kind),center={x=counter.x,y=counter.y,z=counter.z,heading=counter.heading},entrance=R.linkRange(s,c,fid,settings.entrance) and settings.entrance or nil,open=settings.open~=false,seats=#seats,tables=#tables,kitchen=kitchen,storage=storage,entertainment=ent,decor=dec,multiplier=mult,chairs=seats,links=links,linked=#links,active=active,radius=c.HospitalityRadius or 40}
 end

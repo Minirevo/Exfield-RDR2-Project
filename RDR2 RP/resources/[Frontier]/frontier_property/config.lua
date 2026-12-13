@@ -354,3 +354,6 @@ PropertyConfig.Furniture.property_counter.model='p_countertravel01x'
 PropertyConfig.Furniture.property_counter.name='Service counter / bar'
 PropertyConfig.Furniture.property_dining_table.model='p_table_saloon01x'
 PropertyConfig.Furniture.property_dining_table.name='Saloon dining table'
+
+PropertyConfig.HospitalityRadius=40
+PropertyConfig.HospitalityMaxLinks=128

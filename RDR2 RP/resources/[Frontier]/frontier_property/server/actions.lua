@@ -22,31 +22,13 @@ function request(src,action,d)
         if count>=200 then return notice(src,'Land clearing limit reached (200). Restore unused entries first.')end
         plot.cleared[uuid()]={x=d.x,y=d.y,z=d.z,model=model};save();return notice(src,'Tree cleared permanently from your plot.')
     end
-    if action=='hospitalityEntrance'then
-        local plot=plotAt(src,id);local pos=position(src)
-        if not plot or not pos or not owner(plot,id) or plot.listing then return notice(src,'Only the property owner can set an entrance.')end
-        local best,dist
-        for fid,v in pairs(plot.furniture or {})do if v.item=='property_counter' then
-          local l=R.hospitalityLayout(plot,C,fid);local n=R.distance(pos,v)
-          if l and l.building and n<=25 and (not dist or n<dist)then best,dist=fid,n end
-        end end
-        if not best then return notice(src,'Place a sales counter inside a completed building first.')end
-        plot.venues=plot.venues or {};plot.venues[best]=plot.venues[best] or {};plot.venues[best].entrance={x=pos.x,y=pos.y,z=pos.z,heading=0};save()
-        return notice(src,'Customer entrance saved. Keep the route to tables clear.')
-    end
+    if action=='hospitalityEntrance' or action=='venueToggle' or action=='venueEnd'then return venueEditAction(src,action,d)end
     if action=='hospitalityOrder'then
         local tableItem=s and s.furniture and s.furniture[d.bid]
-        if not s or s.status~='active' or s.listing or not tableItem or not close(src,tableItem,4) or not R.isDiningTable(tableItem.item) then return end
-        local bid=R.venueAt(s,tableItem,C);if not bid then return notice(src,'Dining tables must be inside a completed venue.')end
-        local counter,dist
-        for fid,v in pairs(s.furniture or {})do
-         if v.item=='property_counter' and R.venueAt(s,v,C)==bid and close(src,v,18)then
-          local n=R.distance(tableItem,v)
-          local ok,registered=pcall(function()return exports.frontier_business:HospitalityCounterAvailable(s.id,fid)end)
-          if ok and registered and (not dist or n<dist)then counter,dist=fid,n end
-         end
-        end
-        if counter then TriggerEvent('frontier_business:fixture',src,s.id,counter)else notice(src,'No open service counter for this dining table.')end
+        if not s or s.status~='active' or s.listing or not tableItem or not close(src,tableItem,4) then return end
+        local counter=R.diningCounter(s,C,d.bid)
+        if counter then TriggerEvent('frontier_business:fixture',src,s.id,counter,d.bid)
+        else notice(src,'This dining table is not linked to an open establishment.')end
         return
     end
     if action=='market' then view(src,'market'); return end
@@ -270,6 +252,7 @@ end
 RegisterNetEvent(E..'action',function(action,d)
     local src=tonumber(source); if not src or src<=0 or type(action)~='string' or #action>32 then return end
     local now=GetGameTimer(); if rate[src] and now-rate[src]<200 then return end; rate[src]=now
+    if action=='venueEnd' then endVenueEdit(src);return end
     run(src,function() request(src,action,d) end,action=='exit')
 end)
 AddEventHandler('frontier:inventoryItemUsed',function(src,id,itemId)

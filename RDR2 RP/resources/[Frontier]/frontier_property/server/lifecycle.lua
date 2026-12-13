@@ -10,14 +10,14 @@ AddEventHandler('frontier:playerLoaded',function(player) CreateThread(function()
     if ready then run(player.source,function() restore(player.source,player.frontierCharacterId) end,true) end
 end) end)
 AddEventHandler('frontier:playerUnloaded',function(player)
-    workers[player.source]=nil; previews[player.source]=nil
+    workers[player.source]=nil; previews[player.source]=nil;endVenueEdit(player.source)
     local v=visits[player.source]; visits[player.source]=nil
     if v and v.actor==player.frontierCharacterId then
         local ped=GetPlayerPed(player.source)
         if ped~=0 and DoesEntityExist(ped) then SetPlayerRoutingBucket(player.source,0);SetEntityCoords(ped,v.x,v.y,v.z,false,false,false,false) end
     end
 end)
-AddEventHandler('playerDropped',function() local src=tonumber(source); workers[src]=nil; previews[src]=nil; visits[src]=nil; rate[src]=nil end)
+AddEventHandler('playerDropped',function() local src=tonumber(source); workers[src]=nil; previews[src]=nil; visits[src]=nil; rate[src]=nil;venueEdits[src]=nil end)
 AddEventHandler('onResourceStop',function(name)
     if name~=GetCurrentResourceName() then return end
     for src,v in pairs(visits) do local ped=GetPlayerPed(src); if ped~=0 then SetPlayerRoutingBucket(src,0); SetEntityCoords(ped,v.x,v.y,v.z,false,false,false,false) end end
@@ -41,6 +41,7 @@ MySQL.ready(function()
         Wait(C.TickMs)
         if ready then
             run(nil,function()
+                for src in pairs(venueEdits)do currentVenueEdit(src)end
                 for src,p in pairs(previews) do if p.untilTime<os.time() then previews[src]=nil end end
                 local _,j=next(S.jobs)
                 if j then process(j) else tick() end

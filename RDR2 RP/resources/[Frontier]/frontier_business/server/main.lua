@@ -615,7 +615,7 @@ RegisterNetEvent('frontier_business:action',function(a,d,request)
  if not ok then print('[frontier_business] action='..a..' '..tostring(message)) end
  local queued=ok and ({register=true,license=true,deposit=true,withdraw=true,vote=true,payTax=true,fixtureBuy=true,trade=true})[a]
  actionResult(src,request,a,ok,ok and (type(message)=='string' and message or queued and 'Request accepted. Refresh to check the final result.' or 'Changes saved.') or tostring(message))
- if ok and a~='fixtureStock' and a~='recoverFixture' then
+ if ok and a~='fixtureStock' and a~='recoverFixture' and a~='fixtureLink' then
   local loaded,issue=pcall(view,src);if not loaded then print('[frontier_business] snapshot: '..tostring(issue));tell(src,'Action accepted, but refresh failed.') end
  end
  busy=false
@@ -792,14 +792,16 @@ receipt=function(typ,id,ref,detail)
  Q('INSERT IGNORE INTO fb_receipts(id,owner_type,owner_id,reference_id,detail,created) VALUES(?,?,?,?,?,?)',{uuid(),typ,id,ref,encode(detail),now()})
 end
 fixtureView=function(src,sid,id)
- local who=cid(src);local p=fixturePosition(sid,id)
- requireThat(who and p and near(src,p,C.storageDistance),'Approach fixture')
- local f=fixture(id);local canSetup=propertyOwner(who,sid)
+ local who=cid(src);local p=fixturePosition(sid,id);local session=sessions[src];local tableId=session and session.tableId
+ local tableAccess=tableId and exports.frontier_property:ValidateHospitalityTable(src,sid,id,tableId)
+ requireThat(who and p and (tableId and tableAccess or not tableId and near(src,p,C.storageDistance)),'Approach fixture or linked dining table')
+ local f=fixture(id);if tableId then requireThat(f and validFixture(f),'Establishment unavailable')end
+ local canSetup=not tableId and propertyOwner(who,sid)
  local options={}
  if canSetup then for _,b in ipairs(Q("SELECT c.id,c.name FROM fb_companies c JOIN fb_locations l ON c.id=l.company_id WHERE l.property_id=? AND c.status='active'",{sid})) do if allowed(company(b.id),who,'locations') then options[#options+1]=b end end end
  local products,available,history,summary,market={},{},{},{},{}
- local manage=f and fixtureRight(f,who,'retail') or false
- local access=f and fixtureRight(f,who,'stock') or false
+ local manage=not tableId and f and fixtureRight(f,who,'retail') or false
+ local access=not tableId and f and fixtureRight(f,who,'stock') or false
  if f and validFixture(f) then
   local quantities=stock(f)
   local function label(item)
@@ -830,18 +832,19 @@ fixtureView=function(src,sid,id)
  end
  local layout
  if f and GetResourceState('frontier_property')=='started' then local ok,v=pcall(function()return exports.frontier_property:HospitalityLayout(sid,id)end);if ok then layout=v end end
- TriggerClientEvent('frontier_business:view',src,{fixture={id=id,property=sid,kind=p.item=='property_counter' and 'counter' or 'storage',registered=f,commerceReady=commerceReady,setup=canSetup,companies=options,products=products,available=available,history=history,summary=summary,market=market,layout=layout,manage=manage,access=access,unregister=f and canSetup or false}})
+ if tableId and layout then layout={kind=layout.kind,open=layout.open,seats=layout.seats}end
+ TriggerClientEvent('frontier_business:view',src,{fixture={id=id,property=sid,kind=p.item=='property_counter' and 'counter' or 'storage',registered=f,tableOrder=tableId~=nil,commerceReady=commerceReady,setup=canSetup,canLink=not tableId and canSetup and manage and f and f.kind=='counter' or false,companies=options,products=products,available=available,history=history,summary=summary,market=market,layout=layout,manage=manage,access=access,unregister=f and canSetup or false}})
 end
-AddEventHandler('frontier_business:fixture',function(src,sid,id)
+AddEventHandler('frontier_business:fixture',function(src,sid,id,tableId)
  if GetInvokingResource()~='frontier_property' then return end
  CreateThread(function() run(function()
   local p=fixturePosition(sid,id)
-  requireThat(p and near(src,p,C.storageDistance),'Approach fixture')
-  if p.item=='property_storage' then
+  requireThat(p and (tableId and exports.frontier_property:ValidateHospitalityTable(src,sid,id,tableId) or not tableId and near(src,p,C.storageDistance)),'Approach fixture or linked dining table')
+  if p.item=='property_storage' and not tableId then
    sessions[src]=nil;sectionWanted[src]=nil;specialtyWanted[src]=nil
    return openChest(src,sid,id)
   end
-  sessions[src]={property=sid,fixture=id};fixtureView(src,sid,id)
+  sessions[src]={property=sid,fixture=id,tableId=tableId};fixtureView(src,sid,id)
  end,src) end)
 end)
 exports('FixtureBound',function(id) return not ready or fixture(id)~=nil end)
@@ -963,9 +966,12 @@ fixtureAction=function(src,who,a,d)
   local ok,e=inv:BusinessMoveStock(row.fixture_id,row.id,who,row.item_id,tonumber(row.quantity),'claim');requireThat(ok,e)
   U("UPDATE fb_retail SET state='complete' WHERE id=?",{row.id});return true
  end
- if not ({fixtureSetup=true,fixtureStock=true,fixturePrice=true,fixtureMenu=true,fixtureBuy=true,fixtureRemove=true,fixtureOpen=true})[a] then return false end
+ if not ({fixtureSetup=true,fixtureStock=true,fixturePrice=true,fixtureMenu=true,fixtureBuy=true,fixtureRemove=true,fixtureOpen=true,fixtureLink=true,fixtureType=true,fixtureUnlink=true})[a] then return false end
  local session=sessions[src];requireThat(session and session.fixture,'Open fixture first')
- local id,sid=session.fixture,session.property;local p=fixturePosition(sid,id);requireThat(p and near(src,p,C.storageDistance),'Approach fixture')
+ local id,sid=session.fixture,session.property;local p=fixturePosition(sid,id)
+ if session.tableId then
+  requireThat(a=='fixtureBuy' and p and exports.frontier_property:ValidateHospitalityTable(src,sid,id,session.tableId),'Order from your linked dining table only')
+ else requireThat(p and near(src,p,C.storageDistance),'Approach fixture')end
  local f=fixture(id)
  if a=='fixtureSetup' then
   requireThat(not f and propertyOwner(who,sid) and str(d.name,60),'Invalid fixture setup')
@@ -986,6 +992,7 @@ fixtureAction=function(src,who,a,d)
   local production=GetResourceState('frontier_production');requireThat(production=='missing' or production=='started' and not exports.frontier_production:StorageBound('business_'..id),'Unlink production storage and resolve orders first')
   local logistics=GetResourceState('frontier_logistics');requireThat(logistics~='started' or not exports.frontier_logistics:StockBound('business_'..id),'Resolve freight contracts first')
   requireThat(not exports.frontier_trade:BusinessFixtureBusy(id) and not next(stock(f)) and not S("SELECT id FROM fb_retail WHERE fixture_id=? AND state NOT IN ('complete','failed') LIMIT 1",{id}),'Empty storage and resolve purchases first')
+  if f.kind=='counter'then local reset,why=exports.frontier_property:ConfigureHospitality(src,sid,id,'reset');requireThat(reset,why)end
   tx({sql('DELETE FROM fb_prices WHERE fixture_id=?',{id}),sql('DELETE FROM fb_fixtures WHERE id=?',{id})})
  elseif a=='fixturePrice' then
   requireThat(f and validFixture(f) and f.kind=='counter' and fixtureRight(f,who,'retail') and str(d.item,48) and integer(d.price,0,100000000),'Denied')
@@ -995,6 +1002,11 @@ fixtureAction=function(src,who,a,d)
   requireThat(commerceReady and f and validFixture(f) and f.kind=='counter' and fixtureRight(f,who,'retail') and str(d.item,48) and str(d.title,60) and type(d.description)=='string' and #d.description<=180,'Denied')
   requireThat(S('SELECT item_id FROM fb_prices WHERE fixture_id=? AND item_id=?',{id,d.item}),'Set a price first')
   U('INSERT INTO fb_counter_menu(fixture_id,item_id,title,description) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE title=VALUES(title),description=VALUES(description)',{id,d.item,d.title,d.description})
+ elseif a=='fixtureLink' or a=='fixtureType' or a=='fixtureUnlink' then
+  requireThat(f and validFixture(f) and f.kind=='counter' and propertyOwner(who,sid) and fixtureRight(f,who,'retail'),'Property owner and retail permission required')
+  local mode=a=='fixtureLink' and 'begin' or a=='fixtureType' and 'type' or 'unlink'
+  local ok,why=exports.frontier_property:ConfigureHospitality(src,sid,id,mode,a=='fixtureType' and d.kind or d.fid);requireThat(ok,why)
+  if a=='fixtureLink'then sessions[src]=nil;TriggerClientEvent('frontier_business:close',src)end
  elseif a=='fixtureOpen' then
   requireThat(f and validFixture(f) and f.kind=='counter' and fixtureRight(f,who,'retail') and type(d.open)=='boolean','Denied')
   requireThat(exports.frontier_property:SetHospitalityOpen(src,sid,id,d.open),'Venue settings unavailable; retry shortly')
@@ -1510,15 +1522,22 @@ end)
 exports('HospitalityCounterAvailable',function(sid,fid)
  if GetInvokingResource()~='frontier_property' or not ready then return false end
  local f=fixture(fid);if not f or f.property_id~=sid or f.kind~='counter' or not validFixture(f)then return false end
- local layout=exports.frontier_property:HospitalityLayout(sid,fid);return layout and layout.open~=false and layout.building~=nil or false
+ local layout=exports.frontier_property:HospitalityLayout(sid,fid);return layout and layout.open~=false and layout.kind~='store' or false
 end)
 exports('MarketCounterVisit',function(fid,companyId,saleId,item)
  if GetInvokingResource()~='frontier_market' or not ready or type(saleId)~='string' or type(item)~='string' or not item:match('^saloon_')then return end
  local f=fixture(fid)
  if not f or f.owner_type~='company' or f.owner_id~=companyId or f.kind~='counter' or not validFixture(f)then return end
  local layout=exports.frontier_property:HospitalityLayout(f.property_id,f.id)
- if not layout or layout.open==false or not layout.entrance or layout.seats<1 then return end
+ if not layout or layout.kind=='store' or layout.open==false or not layout.entrance or layout.seats<1 then return end
  for _,p in pairs(core:GetPlayers())do
   if near(p.source,layout.entrance,70)then TriggerClientEvent('frontier_property:customerVisit',p.source,{id=saleId,item=item,venue=fid,entrance=layout.entrance,chairs=layout.chairs})end
  end
+end)
+
+-- Only property server uses this read-only authorization during link mode.
+exports('CanConfigureVenue',function(src,sid,fid)
+ if GetInvokingResource()~='frontier_property' or not ready then return false end
+ local who=cid(src);local f=fixture(fid)
+ return who and f and f.property_id==sid and f.kind=='counter' and validFixture(f) and propertyOwner(who,sid) and fixtureRight(f,who,'retail') and true or false
 end)

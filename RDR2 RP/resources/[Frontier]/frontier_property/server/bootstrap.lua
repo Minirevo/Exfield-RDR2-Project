@@ -6,3 +6,5 @@ core,inv,eco=exports.frontier_core,exports.frontier_inventory,exports.frontier_e
 E='frontier_property:'
 S,revision,ready,busy=nil,0,false,false
 rate,visits,workers,previews={}, {}, {}, {}
+
+venueEdits={}

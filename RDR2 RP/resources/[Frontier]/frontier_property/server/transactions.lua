@@ -122,7 +122,7 @@ function process(j)
         end
     elseif j.kind=='removeFurniture' then
         local ok,err=item(j,true,'return',j.item,1)
-        if ok then if j.physical then s.furniture[j.fid]=nil else s.buildings[j.bid].furniture[j.fid]=nil end; finishJob(j,'Furniture returned to inventory.')
+        if ok then if j.physical then R.removeVenueFurniture(s,j.fid);s.furniture[j.fid]=nil else s.buildings[j.bid].furniture[j.fid]=nil end; finishJob(j,'Furniture returned to inventory.')
         elseif definite(err) then failJob(j,err) end
     elseif j.kind=='sale' then
         if not debit(j) then return end
