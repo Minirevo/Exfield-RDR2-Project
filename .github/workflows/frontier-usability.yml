@@ -23,7 +23,7 @@ jobs:
           (cd frontier_sheriff; for f in tests/*.lua; do lua5.4 "$f"; done)
           (cd frontier_logistics; for f in tests/*.lua; do lua5.4 "$f"; done)
           (cd frontier_market; for f in tests/*.lua; do lua5.4 "$f"; done)
-          (cd frontier_property; lua5.4 tests/experience.lua)
+          (cd frontier_property; lua5.4 tests/experience.lua; lua5.4 tests/venue_edit.lua)
           (cd frontier_admin; lua5.4 tests/testing.lua)
           (cd frontier_shops; lua5.4 tests/rules.lua)
           (cd frontier_bank; lua5.4 tests/rules.lua)

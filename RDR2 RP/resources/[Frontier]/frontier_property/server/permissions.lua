@@ -199,7 +199,11 @@ function venueEditAction(src,action,d)
  -- Revalidate the registration and retail permission every mutation.
  local ok,allowedCounter=pcall(function()return exports.frontier_business:CanConfigureVenue(src,s.id,e.fid)end)
  if not ok or not allowedCounter then endVenueEdit(src);notice(src,'Counter registration or permission changed.');return true end
- if cid(src)~=who then endVenueEdit(src);return true end
+ -- The business authorization can yield; revalidate session and position.
+ if venueEdits[src]~=e then return true end
+ local fresh,plot,counter,actor,newPos=currentVenueEdit(src)
+ if fresh~=e or actor~=who then return true end
+ pos=newPos
  local v=s.venues[e.fid];if not v then endVenueEdit(src);return true end
  if action=='hospitalityEntrance'then
   if not R.linkRange(s,C,e.fid,pos)then notice(src,'Entrance must be on your plot within 40m of the counter.');return true end
@@ -213,14 +217,14 @@ function venueEditAction(src,action,d)
   if not changed then notice(src,why);return true end
   save();notice(src,(on and 'Linked: 'or 'Unlinked: ')..C.Furniture[target.item].name)
  end
- e.untilTime=os.time()+900;venueEditData(src,s,e.fid);return true
+ if venueEdits[src]==e then e.untilTime=os.time()+900;venueEditData(src,s,e.fid)end;return true
 end
 exports('ConfigureHospitality',function(src,sid,fid,mode,value)
  if GetInvokingResource()~='frontier_business' or not ready or busy or next(S.jobs)then return false,'Property busy' end
  local s,f,who=venueOwner(src,sid,fid)
  if not s or not close(src,f,C.InteractionDistance+1)then return false,'Approach the counter as property owner' end
  if mode~='type' and mode~='begin' and mode~='unlink' and mode~='reset'then return false,'Invalid configuration' end
- if mode=='type' and not R.venueType(value)then return false,'Invalid establishment type' end
+ if (mode=='type' or mode=='begin' and value~=nil) and not R.venueType(value)then return false,'Invalid establishment type' end
  if mode=='unlink' and type(value)~='string'then return false,'Invalid furniture' end
  busy=true
  local ok,err=pcall(function()
@@ -229,7 +233,7 @@ exports('ConfigureHospitality',function(src,sid,fid,mode,value)
   local v=s.venues[fid] or {};s.venues[fid]=v;v.links=type(v.links)=='table' and v.links or {}
   if mode=='type'then v.kind=value
   elseif mode=='unlink'then v.links[value]=nil
-  elseif mode=='begin' and not R.venueType(v.kind)then v.kind='saloon' end
+  elseif mode=='begin'then v.kind=value or (R.venueType(v.kind) and v.kind or 'saloon') end
   save()
   if mode=='begin'then
    venueEdits[src]={sid=sid,fid=fid,actor=who,untilTime=os.time()+900}

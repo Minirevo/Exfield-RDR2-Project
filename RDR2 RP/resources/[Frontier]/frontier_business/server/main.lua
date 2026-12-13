@@ -1005,7 +1005,7 @@ fixtureAction=function(src,who,a,d)
  elseif a=='fixtureLink' or a=='fixtureType' or a=='fixtureUnlink' then
   requireThat(f and validFixture(f) and f.kind=='counter' and propertyOwner(who,sid) and fixtureRight(f,who,'retail'),'Property owner and retail permission required')
   local mode=a=='fixtureLink' and 'begin' or a=='fixtureType' and 'type' or 'unlink'
-  local ok,why=exports.frontier_property:ConfigureHospitality(src,sid,id,mode,a=='fixtureType' and d.kind or d.fid);requireThat(ok,why)
+  local ok,why=exports.frontier_property:ConfigureHospitality(src,sid,id,mode,a=='fixtureUnlink' and d.fid or d.kind);requireThat(ok,why)
   if a=='fixtureLink'then sessions[src]=nil;TriggerClientEvent('frontier_business:close',src)end
  elseif a=='fixtureOpen' then
   requireThat(f and validFixture(f) and f.kind=='counter' and fixtureRight(f,who,'retail') and type(d.open)=='boolean','Denied')

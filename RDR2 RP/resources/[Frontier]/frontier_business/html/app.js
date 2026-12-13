@@ -192,7 +192,7 @@ function renderFixture(p,f,nav,ctx){
   const type=select(s,'Establishment type',[['store','General store'],['saloon','Saloon'],['restaurant','Restaurant']],l.configured?l.kind:'saloon');
   submit(s,'Save establishment type','fixtureType',()=>({kind:type.value}));
   hint(s,'No building or room detection is required. Furniture can be inside or outside, on the same property and within 40 m of this counter.');
-  submit(s,'Link furniture in world','fixtureLink',{});
+  submit(s,'Link furniture in world','fixtureLink',()=>({kind:type.value}));
   hint(s,'Walk up to furniture and press G to link or unlink. Stand at your desired entrance and use /propertyentrance. Finish with /propertyfinish.');
   row(s,'Customer entrance',l.entrance?'Configured':'Not set');
   row(s,'Linked furniture',String(l.active||0)+' active / '+String(l.linked||0)+' linked');
