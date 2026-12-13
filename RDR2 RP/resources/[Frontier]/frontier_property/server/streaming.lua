@@ -25,7 +25,14 @@ function world(src)
                             if part.farmSign or (e.farm=='well' and n==1) then o.interaction=2.5;o.action='farmManage';o.label=e.label end
                             if e.transport and n==1 and (allowed(s,cid(src),'work') or (b.transport and b.transport.public)) then o.interaction=8;o.action='transportStable';o.label='Private stable' end
                         end end
-                    else obj(bid,C.Camp.site,b.x,b.y,b.z,b.heading,'site',sid,bid,true);data.objects[#data.objects].label=C.Exteriors[b.exterior].label..' · construction' end
+                    else
+                         obj(bid,C.Camp.construction,b.x,b.y,b.z,b.heading,'site',sid,bid,true)
+                         data.objects[#data.objects].label=C.Exteriors[b.exterior].label..' · construction'
+                         data.objects[#data.objects].interaction=5
+                         for n,offset in ipairs({{x=2.2,y=0},{x=-2.2,y=0},{x=0,y=-2.5}})do
+                          local q=R.transform(b,offset);obj(bid..':supplies:'..n,C.Camp.site,q.x,q.y,q.z,q.heading,nil,sid,bid,true)
+                         end
+                     end
                 end end
                 for fid,f in pairs(s.furniture or {}) do if R.distance(p,f)<=C.StreamDistance then obj(fid,C.Furniture[f.item].model,f.x,f.y,f.z,f.heading,f.item=='property_storage' and 'storageFixture' or f.item=='property_counter' and 'fixture' or C.Furniture[f.item].station and 'production' or f.item=='property_wagon_bench' and 'wagonBench' or f.item=='property_card_table' and 'socialTable' or nil,sid,fid,false);data.objects[#data.objects].label=C.Furniture[f.item].name end end
             end

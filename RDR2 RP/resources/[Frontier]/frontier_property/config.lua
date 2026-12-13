@@ -324,3 +324,26 @@ PropertyConfig.Exteriors.saloon_cabin={label='Saloon cabin',category='Commercial
 PropertyConfig.Exteriors.restaurant_house={label='Restaurant house',category='Commercial',model='bla_house2',radius=16,slots=40,materials={wood=36,wooden_planks=45,iron_ingot=8},seconds=450,value=52000,interior=true}
 PropertyConfig.Exteriors.open_market_shelter={label='Open market shelter',category='Commercial',model='bee_gazebo',radius=8,slots=0,materials={wood=10,wooden_planks=16,iron_ingot=3},seconds=180,value=12000,interior=false}
 PropertyConfig.Exteriors.catering_annex={label='Kitchen annex',category='Commercial',model='bee_addhouse',radius=10,slots=20,materials={wood=22,wooden_planks=26,iron_ingot=5},seconds=240,value=24000,interior=true}
+
+-- Catalogue describes the actual assets, not fictitious model names.
+-- Existing saved IDs stay compatible, including the former generic saloon.
+PropertyConfig.Exteriors.saloon_cabin.label='Converted ranch cabin'
+PropertyConfig.Exteriors.saloon_cabin.description='Existing cabin shell. Furnish it as a tavern; not a purpose-built saloon.'
+PropertyConfig.Exteriors.restaurant_house.label='Converted town house'
+PropertyConfig.Exteriors.restaurant_house.description='Existing town-house shell suitable for a small dining room.'
+PropertyConfig.Assemblies.frontier_tavern_pavilion={parts={
+ {model='bee_gazebo',x=0,y=0,z=0,heading=0}
+}}
+PropertyConfig.Exteriors.tavern_pavilion={label='Open-air tavern pavilion',category='Commercial',description='Open-sided covered venue. Furnish with a bar, tables and chairs.',model='bee_gazebo',assembly='frontier_tavern_pavilion',radius=10,slots=24,materials={wood=18,wooden_planks=26,iron_ingot=4},seconds=180,value=18000,interior=false,hospitality=true,venueBounds={x=5,y=5,z=4}}
+PropertyConfig.Exteriors.grand_inn={label='Grand inn conversion',category='Commercial',description='Large multipart ranch house with an actual interior. Suitable for dining and accommodation.',model='bee_mainhouse_foundext',assembly='bee_mainhouse',indoorPart=3,radius=22,slots=60,materials={wood=48,wooden_planks=65,iron_ingot=12},seconds=600,value=78000,interior=true,hospitality=true}
+PropertyConfig.Exteriors.saloon_cabin.hospitality=true
+PropertyConfig.Exteriors.restaurant_house.hospitality=true
+PropertyConfig.Exteriors.catering_annex.hospitality=true
+PropertyConfig.Furniture.property_counter.description='Functional service counter: stock, prices and orders.'
+PropertyConfig.Furniture.property_bar_counter_decor.description='Decoration only. Does not serve or sell products.'
+PropertyConfig.Furniture.property_card_table.description='Functional gambling table.'
+PropertyConfig.Furniture.property_saloon_chair.description='Customer seat when placed beside a dining table.'
+PropertyConfig.Furniture.property_dining_table.description='Dining service: place chairs nearby.'
+PropertyConfig.Furniture.property_round_table.description='Dining service: place chairs nearby.'
+PropertyConfig.Camp.construction='mp001_p_mp_tent_leento03x'
+PropertyConfig.MaxFoundationSlope=.65

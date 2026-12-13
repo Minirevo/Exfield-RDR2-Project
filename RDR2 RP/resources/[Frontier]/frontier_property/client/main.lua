@@ -85,6 +85,7 @@ end
 local function clear()
     for _,o in pairs(objects) do remove(o.handle) end; objects={}
 end
+local alignPreview -- defined below, shared by initial preview and hotkeys
 local function cancel(send)
     if preview then for _,h in ipairs(preview.handles or {preview.handle}) do remove(h) end; preview=nil; if send then action('cancelPreview') end end
 end
@@ -137,8 +138,9 @@ RegisterNetEvent(E..'preview',function(d)
         handles[n]=handle
         if n==1 and q.ground and not q.terrain then local actual=GetEntityCoords(handle);o.z=actual.z-(part.z or 0) end
     end
-    preview={handle=handles[1],handles=handles,parts=parts,x=o.x,y=o.y,z=o.z,heading=o.heading or 0,mode=d.mode,claim=d.claim,blockers=d.blockers,radius=d.radius,furniture=d.furniture,snapLength=d.snapLength,snaps=d.snaps or {},repeatPlace=d.mode=='furniture' and d.snapLength~=nil,snapEnabled=d.snapLength~=nil}
-    notice('Placement: arrows move, PageUp/Down height, Q/R rotate, Enter confirm, Esc cancel.')
+    preview={handle=handles[1],handles=handles,parts=parts,x=o.x,y=o.y,z=o.z,heading=o.heading or 0,mode=d.mode,claim=d.claim,blockers=d.blockers,radius=d.radius,furniture=d.furniture,snapLength=d.snapLength,snaps=d.snaps or {},repeatPlace=d.mode=='furniture' and d.snapLength~=nil,snapEnabled=d.snapLength~=nil,terrainBuilding=d.terrainBuilding,follow=d.furniture and not d.origin,terrainDirty=true,terrainOkay=not d.terrainBuilding}
+    if alignPreview then alignPreview(preview) end
+    notice('Placement: arrows move, Q/R rotate, Shift coarse, Ctrl fine, G align, X snap, F aim mode, Enter confirm, Esc cancel.')
 end)
 RegisterNUICallback('menuReady',function(d,cb)
     if type(d)=='table' and pendingMenu and d.token==pendingMenu then
@@ -184,6 +186,7 @@ local function interact(target)
         return
     end
     local p=GetEntityCoords(PlayerPedId())
+    for _,claim in ipairs(world.claims or {})do if (p.x-claim.x)^2+(p.y-claim.y)^2<=claim.radius^2 then action('camp',{sid=claim.id});return end end
     for _,s in ipairs(C.Shops) do if atShop(p,s) then action('shop'); return end end
 end
 RegisterCommand('propertymenu',function()interact()end,false)
@@ -269,13 +272,67 @@ local keys={left=0xA65EBAB4,right=0xDEB34313,up=0x6319DB71,down=0x05CA7C52,
 local function projectPreview(p)
  for n,h in ipairs(p.handles)do local q=R.transform(p,p.parts[n]);SetEntityCoordsNoOffset(h,q.x,q.y,q.z,false,false,false);SetEntityRotation(h,0.0,0.0,q.heading+0.0,2,false)end
 end
+-- Surface ray from above for furniture: detects floor of a physical house,
+-- instead of blindly using terrain below the floor. Ignore the ghost.
+local function surfaceAt(p,x,y,z)
+ local fn=StartShapeTestLosProbe or StartShapeTestRay
+ if type(fn)=='function'then
+  local ok,h=pcall(fn,x,y,z+1.5,x,y,z-2.5,17,p.handle,7)
+  if ok and h and h~=0 then
+   for i=1,10 do local ran,st,hit,point,normal=pcall(GetShapeTestResult,h)
+    if not ran or st==0 then break end
+    if st==2 then if (hit==1 or hit==true)and point and normal and normal.z>.65 then return point.z end;break end
+    Wait(0)
+   end
+  end
+ end
+ return groundAt(x,y,z)
+end
+alignPreview=function(p)
+ if not p or preview~=p or p.aligning then return end
+ p.aligning=true
+ if p.terrainBuilding then
+  local heights,baseOffset={},math.huge
+  local origin={x=p.x,y=p.y,z=p.z,heading=p.heading}
+  for n,h in ipairs(p.handles)do
+   local part=p.parts[n];local min,max=GetModelDimensions(GetEntityModel(h));local q=R.transform(origin,part)
+   if n==1 then
+    baseOffset=(part.z or 0)+min.z
+    for _,xy in ipairs({{0,0},{min.x*.85,min.y*.85},{min.x*.85,max.y*.85},{max.x*.85,min.y*.85},{max.x*.85,max.y*.85},{min.x*.85,0},{max.x*.85,0},{0,min.y*.85},{0,max.y*.85}})do
+     local point=R.transform(q,{x=xy[1],y=xy[2]});local g=groundAt(point.x,point.y,q.z)
+     if not g then heights={};break end;heights[#heights+1]=g
+    end
+   end
+  end
+  local result,err,spread=R.terrainProfile(heights,C.MaxFoundationSlope)
+  p.terrainOkay=result~=nil;p.terrainMessage=result and ('Terrain variation %.2fm'):format(result.spread)or err
+  if result then p.z=result.level-baseOffset;projectPreview(p)end
+ elseif p.furniture then
+  local z=surfaceAt(p,p.x,p.y,p.z);if z then local min=GetModelDimensions(GetEntityModel(p.handle));p.z=z-min.z;p.unsnapped=nil;projectPreview(p)end
+ else
+  local z=groundAt(p.x,p.y,p.z);if z then local min=GetModelDimensions(GetEntityModel(p.handle));p.z=z-min.z;projectPreview(p)end
+ end
+ p.aligning=false;p.terrainDirty=false
+end
+local function aimPoint(p)
+ local fn=StartShapeTestLosProbe or StartShapeTestRay;if type(fn)~='function'then return end
+ local a=GetGameplayCamCoord();local rot=GetGameplayCamRot(2)
+ local pitch,yaw=math.rad(rot.x),math.rad(rot.z);local d=vector3(-math.sin(yaw)*math.cos(pitch),math.cos(yaw)*math.cos(pitch),math.sin(pitch))
+ local b=a+d*12.0
+ local ok,h=pcall(fn,a.x,a.y,a.z,b.x,b.y,b.z,17,p.handle,7);if not ok or not h then return end
+ for i=1,8 do local ran,st,hit,q,n=pcall(GetShapeTestResult,h);if not ran or st==0 then return end
+  if st==2 then if (hit==true or hit==1)and q and n and n.z>.65 then return q end;return end
+  Wait(0)
+ end
+end
 local function adjust(k)
     local p=preview; if not p then return end
     local h=math.rad(GetEntityHeading(PlayerPedId()))
     if p.unsnapped then p.x,p.y,p.z,p.heading=p.unsnapped.x,p.unsnapped.y,p.unsnapped.z,p.unsnapped.heading end
-    local step=p.coarse and .35 or p.fine and .025 or .12
-    local lift=p.coarse and .2 or p.fine and .01 or .05
-    local rotate=p.coarse and 5 or p.fine and .25 or 1.5
+    local coarse=p.coarse or IsDisabledControlPressed(0,joaat('INPUT_SPRINT'));local fine=p.fine or IsDisabledControlPressed(0,joaat('INPUT_DUCK'))
+    local step=coarse and .45 or fine and .025 or .15
+    local lift=coarse and .20 or fine and .01 or .05
+    local rotate=coarse and 10 or fine and .5 or 2
     if k=='up' then p.x=p.x-math.sin(h)*step;p.y=p.y+math.cos(h)*step
     elseif k=='down' then p.x=p.x+math.sin(h)*step;p.y=p.y-math.cos(h)*step
     elseif k=='left' then p.x=p.x-math.cos(h)*step;p.y=p.y-math.sin(h)*step
@@ -287,6 +344,8 @@ local function adjust(k)
         local snap=R.snapFence(p,p.snaps,p.snapLength,.25);if snap then p.x,p.y,p.z,p.heading=snap.x,snap.y,snap.z,snap.heading end
     end
     if p.grid and not p.snapLength and (k=='up' or k=='down' or k=='left' or k=='right') then p.x=math.floor(p.x/p.grid+.5)*p.grid;p.y=math.floor(p.y/p.grid+.5)*p.grid end
+    if k=='up' or k=='down' or k=='left' or k=='right' or k=='raise' or k=='lower' then p.follow=false end
+    if p.terrainBuilding then p.terrainDirty=true;p.terrainOkay=false end
     projectPreview(p)
 end
 for _,k in ipairs({'up','down','left','right','raise','lower','rotateL','rotateR'}) do
@@ -304,6 +363,8 @@ local function validPreview(p)
 end
 local function confirm()
     local p=preview;if not p then return end
+    if p.terrainBuilding and (p.terrainDirty or not p.terrainOkay)then alignPreview(p)end
+    if p.terrainBuilding and not p.terrainOkay then notice(p.terrainMessage or 'Terrain unsuitable');return end
     if not validPreview(p) then notice('Invalid placement.'); return end
     local d={x=p.x,y=p.y,z=p.z,heading=p.heading,repeatPlace=p.repeatPlace==true}
     cancel(false);action('place',d)
@@ -314,12 +375,23 @@ RegisterCommand('propertysnap',function() if preview then preview.snapEnabled=no
 RegisterCommand('propertyfine',function() if preview then preview.fine=not preview.fine;preview.coarse=false;notice(preview.fine and 'Fine placement enabled' or 'Normal placement enabled') end end,false)
 RegisterCommand('propertycoarse',function()if preview then preview.coarse=not preview.coarse;preview.fine=false;notice(preview.coarse and 'Coarse placement enabled' or 'Normal placement enabled')end end,false)
 RegisterCommand('propertygrid',function()if preview and not preview.snapLength then preview.grid=not preview.grid and .25 or nil;preview.unsnapped=nil;notice(preview.grid and 'Grid snap enabled' or 'Grid snap disabled')end end,false)
-RegisterCommand('propertyground',function()local p=preview;if not p then return end;local g=groundAt(p.x,p.y,p.z);if not g or math.abs(g-p.z)>3 then notice('Ground not confirmed.');return end;local min=GetModelDimensions(GetEntityModel(p.handle));p.z=g-(min and min.z or 0);p.unsnapped=nil;projectPreview(p)end,false)
+RegisterCommand('propertyground',function()if preview then alignPreview(preview)end end,false)
 RegisterCommand('propertyrepeat',function() if preview and preview.mode=='furniture' then preview.repeatPlace=not preview.repeatPlace;notice(preview.repeatPlace and 'Repeat placement enabled' or 'Repeat placement disabled') end end,false)
 CreateThread(function()
     while true do
         Wait(0)
         if preview then
+            local p=preview
+            local controls={joaat('INPUT_SPRINT'),joaat('INPUT_DUCK'),joaat('INPUT_INTERACT_OPTION1'),joaat('INPUT_SWITCH_SHOULDER'),joaat('INPUT_MELEE_ATTACK')}
+            for _,c in ipairs(controls)do DisableControlAction(0,c,true)end
+            if IsDisabledControlJustPressed(0,controls[3])then alignPreview(p)end
+            if IsDisabledControlJustPressed(0,controls[4])then if p.snapLength then p.snapEnabled=not p.snapEnabled else p.grid=not p.grid and .25 or nil end end
+            if IsDisabledControlJustPressed(0,controls[5])and p.furniture then p.follow=not p.follow end
+            if p.follow and p.furniture and not p.aiming and GetGameTimer()>=(p.nextAim or 0)then
+             p.nextAim=GetGameTimer()+80;p.aiming=true
+             local q=aimPoint(p);if preview==p and q then local min=GetModelDimensions(GetEntityModel(p.handle));p.x,p.y,p.z=q.x,q.y,q.z-min.z;if p.grid then p.x=math.floor(p.x/p.grid+.5)*p.grid;p.y=math.floor(p.y/p.grid+.5)*p.grid end;projectPreview(p)end;p.aiming=false
+            end
+            if p.terrainBuilding and p.terrainDirty and not p.aligning and GetGameTimer()>=(p.nextTerrain or 0)then p.nextTerrain=GetGameTimer()+400;alignPreview(p)end
             for _,k in ipairs({'up','down','left','right','raise','lower','rotateL','rotateR'}) do
                 DisableControlAction(0,keys[k],true)
                 if IsDisabledControlPressed(0,keys[k]) and GetGameTimer()>=(preview.nextAdjust or 0) then adjust(k);preview.nextAdjust=GetGameTimer()+45 end
@@ -327,7 +399,7 @@ CreateThread(function()
             DisableControlAction(0,keys.confirm,true); DisableControlAction(0,keys.cancel,true)
             if IsDisabledControlJustPressed(0,keys.confirm) then confirm()
             elseif IsDisabledControlJustPressed(0,keys.cancel) then cancel(true) end
-            if preview then hint((validPreview(preview) and 'VALID' or 'INVALID')..' | Arrows move | Q/R rotate | Enter confirm | Esc cancel | /propertyfine · /propertycoarse · /propertygrid · /propertyground'..(preview.mode=='furniture' and ' | /propertyrepeat' or '')..(preview.snapLength and ' | /propertysnap' or '')) end
+            if preview then hint((validPreview(preview) and (not preview.terrainBuilding or preview.terrainOkay) and 'VALID' or 'INVALID')..' | '..(preview.terrainMessage or '')..' | Arrows / Q R / PgUp PgDn | Shift / Ctrl | G align | X snap | F aim | Enter / Esc'..(preview.mode=='furniture' and ' | /propertyrepeat' or '')..(preview.snapLength and ' | /propertysnap' or '')) end
         else Wait(100)
         end
     end

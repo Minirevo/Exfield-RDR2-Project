@@ -14,7 +14,7 @@ function tick()
         elseif not worked[b.id] then
             worked[b.id]=true
             if w.hit then
-                w.hit=false;b.progress=math.min(stage.seconds,b.progress+4);changed=true
+                w.hit=false;b.progress=math.min(stage.seconds,b.progress+R.constructionStrike(stage.seconds));changed=true
                 if b.progress>=stage.seconds then
                     b.stage=b.stage+1;b.progress=0;b.delivered={}
                     if not b.stages[b.stage] then
@@ -26,7 +26,7 @@ function tick()
             end
             if workers[src] and (not w.challenge or clock>w.challenge.started+2000) then
                 w.seq=w.seq+1;w.challenge={seq=w.seq,target=math.random(30,75)/100,started=clock+500};w.hit=false
-                TriggerClientEvent(E..'constructionChallenge',src,{seq=w.seq,target=w.challenge.target,lead=500,sweep=1600,width=.18,progress=b.progress,total=stage.seconds,label=stage.label})
+                TriggerClientEvent(E..'constructionChallenge',src,{seq=w.seq,target=w.challenge.target,lead=500,sweep=1600,width=.26,progress=b.progress,total=stage.seconds,label=stage.label})
             end
         end
     end

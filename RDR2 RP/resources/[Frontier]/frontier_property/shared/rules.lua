@@ -73,3 +73,52 @@ function R.snapFence(p,neighbors,length,tolerance)
  end
  return best
 end
+
+-- Existing stages keep their saved work units; adjust progress per successful
+-- strike so old and new buildings both benefit without migrating paid work.
+function R.constructionStrike(units)
+ return math.max(4,math.ceil(math.max(1,tonumber(units)or 1)/math.max(2,math.min(18,math.ceil((tonumber(units)or 1)/24)))))
+end
+function R.terrainProfile(samples,limit)
+ if type(samples)~='table' or #samples<5 then return nil,'Terrain not fully streamed' end
+ local low,high=math.huge,-math.huge
+ for _,v in ipairs(samples)do if not R.finite(v)then return nil,'Terrain not fully streamed'end;low=math.min(low,v);high=math.max(high,v)end
+ if high-low>(limit or .65)then return nil,'Terrain too uneven; select a flatter site',high-low end
+ return {low=low,high=high,level=low-.035,spread=high-low}
+end
+function R.venueAt(s,p,c)
+ local bid=R.buildingAt(s,p,c);if bid then return bid end
+ for id,b in pairs(s.buildings or {})do local e=c.Exteriors[b.exterior]
+  if b.complete and e and e.venueBounds then local q=R.localPoint(b,p);local v=e.venueBounds
+   if math.abs(q.x)<=v.x and math.abs(q.y)<=v.y and math.abs(q.z)<=v.z then return id end
+  end
+ end
+end
+function R.hospitalityLayout(s,c,fid)
+ local counter=s.furniture and s.furniture[fid];if not counter or counter.item~='property_counter'then return nil end
+ local bid=R.venueAt(s,counter,c);local b=bid and s.buildings[bid]
+ if not b then return {seats=0,tables=0,entertainment=0,multiplier=1,chairs={}}end
+ local tables,chairs,decor,entertainment,kitchen={},{},{},{},0
+ for id,f in pairs(s.furniture or {})do
+  if R.venueAt(s,f,c)==bid then
+   if f.item=='property_dining_table' or f.item=='property_round_table' or f.item=='property_picnic_table'then tables[#tables+1]={id=id,f=f}
+   elseif f.item=='property_saloon_chair' or f.item=='property_chair'then chairs[#chairs+1]={id=id,f=f}
+   elseif f.item=='property_piano' or f.item=='property_card_table'then entertainment[f.item]=true
+   elseif f.item=='property_station_stove' or f.item=='property_station_oven'then kitchen=kitchen+1
+   elseif f.item=='property_bottle_shelf' or f.item=='property_rug' or f.item=='property_candle' or f.item=='property_lantern' or f.item=='property_wall_clock'then decor[f.item]=true end
+  end
+ end
+ table.sort(chairs,function(a,b)return a.id<b.id end)
+ local seats,used={},{}
+ for _,chair in ipairs(chairs)do
+  local t,dist
+  for _,v in ipairs(tables)do local d=R.distance(chair.f,v.f);if d>=.55 and d<=2.1 and math.abs(chair.f.z-v.f.z)<.75 and (used[v.id]or 0)<4 and (not dist or d<dist)then t,dist=v,d end end
+  local crowded=false;for _,p in ipairs(seats)do if R.distance(p,chair.f)<.65 then crowded=true;break end end
+  if t and not crowded then used[t.id]=(used[t.id]or 0)+1;seats[#seats+1]={id=chair.id,x=chair.f.x,y=chair.f.y,z=chair.f.z,heading=chair.f.heading,table=t.id}end
+  if #seats>=32 then break end
+ end
+ local function count(t)local n=0;for _ in pairs(t)do n=n+1 end;return n end
+ local ent,dec=count(entertainment),count(decor)
+ local mult=math.max(.6,math.min(1.4,.65+math.min(16,#seats)*.025+math.min(2,kitchen)*.055+ent*.06+dec*.025))
+ return {building=bid,center={x=b.x,y=b.y,z=b.z,heading=b.heading},seats=#seats,tables=#tables,kitchen=kitchen,entertainment=ent,decor=dec,multiplier=mult,chairs=seats}
+end

@@ -100,6 +100,16 @@ function process(j)
         local b=s.buildings[j.bid]
         b.delivered[j.item]=(b.delivered[j.item] or 0)+j.qty
         finishJob(j,'Materials delivered.')
+    elseif j.kind=='furniturePurchase' then
+        -- Purchase the physical object directly: no transient inventory kit.
+        -- The saved job and ledger receipt make crash recovery idempotent.
+        if not s or s.status~='active' or not owner(s,j.actor) or not C.Furniture[j.item] then
+            if j.paid then if not eco:CreditAccount(j.account,j.amount,opts(j,'refund'))then return end end
+            return failJob(j,'Furniture purchase no longer authorized')
+        end
+        if not debit(j)then return end
+        s.furniture=s.furniture or {};s.furniture[j.fid]=j.furniture
+        finishJob(j,'Furniture purchased and placed.')
     elseif j.kind=='furniture' then
         if not take(j) then return end
         if j.physical then s.furniture=s.furniture or {};s.furniture[j.fid]=j.furniture

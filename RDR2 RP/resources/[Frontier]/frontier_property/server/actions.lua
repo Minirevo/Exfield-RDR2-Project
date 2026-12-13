@@ -12,7 +12,7 @@ function request(src,action,d)
     if action=='exit' then exit(src); return end
     if action=='cancelPreview' then previews[src]=nil; return end
     if action=='interior' then local x,y=findVisit(src); if x then view(src,'interior',x,y) end; return end
-    if action=='camp' then if nearCamp(src,s) and (owner(s,id) or s.members[id]) then view(src,'camp',s) end; return end
+    if action=='camp' then if s and s.status=='active' and (nearCamp(src,s) or plotAt(src,id)==s) and (owner(s,id) or s.members[id]) then view(src,'camp',s) end; return end
     if action=='chest' then
         if s and not (s.listing and s.listing.active) and allowed(s,id,'storage') and close(src,{x=s.x+2,y=s.y,z=s.z},C.InteractionDistance) then inv:OpenStorage(src,chestId(s.id)) end; return
     end
@@ -84,7 +84,15 @@ function request(src,action,d)
                 if not s.furniture[p.fid] then return end
                 if f.station and (GetResourceState('frontier_production')~='started' or exports.frontier_production:StationBound(p.fid)) then return notice(src,'Release production station first.') end
                 s.furniture[p.fid]=furniture;save();notice(src,'Furniture moved.')
-            else queue({kind='furniture',actor=id,src=src,sid=s.id,fid=uuid(),item=p.item,furniture=furniture,physical=true,repeatPlace=d.repeatPlace==true}) end
+            else
+                 local j={kind='furniture',actor=id,src=src,sid=s.id,fid=uuid(),item=p.item,furniture=furniture,physical=true,repeatPlace=d.repeatPlace==true}
+                 if p.purchase then
+                  if not owner(s,id) then return notice(src,'Only the owner can buy furniture directly')end
+                  local a=account(src,id);if not a then return notice(src,'Bank account unavailable')end
+                  j.kind='furniturePurchase';j.account=a;j.amount=f.price;j.repeatPlace=false
+                 end
+                 queue(j)
+             end
             return
         end
         local e=C.Exteriors[p.exterior]; local i=nil
@@ -138,7 +146,7 @@ function request(src,action,d)
         end
         return
     end
-    if not nearCamp(src,s) then return end
+    if not nearCamp(src,s) and not ((action=='plan' or action=='move') and plotAt(src,id)==s) then return end
     if action=='plan' and allowed(s,id,'build') then
         local e=type(d.exterior)=='string' and C.Exteriors[d.exterior]
         if not e then return end
@@ -314,10 +322,12 @@ exports('OwnerAtCamp',function(src,sid)
  return s and owner(s,who) and not s.listing and nearCamp(src,s) and true or false
 end)
 function propertyLedgerAction(src,s,who,a,d)
- if not nearCamp(src,s) or not owner(s,who) or s.listing then return notice(src,'Approach the camp as a property owner') end
+ if (not nearCamp(src,s) and not (a=='furniturePlace' and plotAt(src,who)==s)) or not owner(s,who) or s.listing then return notice(src,'Approach your property as its owner') end
  if a=='furniturePlace' then
   if type(d.item)~='string' or not C.Furniture[d.item] then return notice(src,'Select a valid furniture kit') end
-  beginPreview(src,s,nil,nil,nil,'furniture',nil,d.item);return
+  beginPreview(src,s,nil,nil,nil,'furniture',nil,d.item)
+  if d.purchase==true and previews[src]then previews[src].purchase=true end
+  return
  end
  local function resolve(id)
   if type(id)~='string' or #id~=32 then return end
