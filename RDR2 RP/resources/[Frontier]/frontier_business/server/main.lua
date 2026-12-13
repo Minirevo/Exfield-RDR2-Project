@@ -814,7 +814,8 @@ fixtureView=function(src,sid,id)
    for item,row in pairs(listed)do if not quantities[item]then available[#available+1]={item=item,name=label(item),quantity=0,price=row.price}end end
    table.sort(available,function(a,b)return a.name<b.name end)
    if GetResourceState('frontier_market')=='started' then
-    local ok,result=pcall(function()return exports.frontier_market:CounterMarketStatus(id,quantities)end);if ok then market=result or {}end
+    local items={};for item in pairs(quantities)do items[item]=true end;for item in pairs(listed)do items[item]=true end
+    local ok,result=pcall(function()return exports.frontier_market:CounterMarketStatus(id,items)end);if ok then market=result or {}end
    end
    if f.kind=='counter'then
     local ok,rows=pcall(Q,[[SELECT item_id,quantity,amount,state,issue,UNIX_TIMESTAMP(created_at) AS created FROM frontier_market_specialty WHERE fixture_id=? AND mode='counter' ORDER BY created_at DESC LIMIT 25]],{id})

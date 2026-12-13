@@ -277,6 +277,7 @@ local function customerRating(company,now)
 end
 local hospitalityAlcohol={saloon_beer=true,saloon_whiskey=true,saloon_wine=true,saloon_brandy=true,saloon_rum=true}
 local function everyday(now)
+ for key,v in pairs(counterStatus)do if now-v.at>3600 then counterStatus[key]=nil end end
  local policy=C.specialty.everyday
  local scan=FrontierState and FrontierState.scan or Q
  local rows=need(scan([[SELECT f.id AS fixture_id,f.owner_id AS company,p.item_id,p.price,CONCAT(f.id,':',p.item_id) AS cursor_key

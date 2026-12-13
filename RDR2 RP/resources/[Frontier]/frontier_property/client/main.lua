@@ -132,7 +132,7 @@ RegisterNetEvent(E..'preview',function(d)
     local handles={}
     for n,part in ipairs(parts) do
         local q=R.transform(o,part)
-        q.ground=n==1 and not d.origin
+        q.ground=n==1 and not d.origin and not d.furniture
         local handle=spawn(q,true)
         if not handle then for _,h in ipairs(handles) do remove(h) end;notice('Model unavailable: '..part.model);action('cancelPreview');return end
         handles[n]=handle
@@ -270,7 +270,8 @@ end)
 local keys={left=0xA65EBAB4,right=0xDEB34313,up=0x6319DB71,down=0x05CA7C52,
     raise=0x446258B6,lower=0x3C3DD371,rotateL=0xDE794E3E,rotateR=0xE30CD707,confirm=0xC7B5340A,cancel=0x156F7119}
 local function projectPreview(p)
- for n,h in ipairs(p.handles)do local q=R.transform(p,p.parts[n]);SetEntityCoordsNoOffset(h,q.x,q.y,q.z,false,false,false);SetEntityRotation(h,0.0,0.0,q.heading+0.0,2,false)end
+ if preview~=p then return end
+ for n,h in ipairs(p.handles)do if DoesEntityExist(h)then local q=R.transform(p,p.parts[n]);SetEntityCoordsNoOffset(h,q.x,q.y,q.z,false,false,false);SetEntityRotation(h,0.0,0.0,q.heading+0.0,2,false)end end
 end
 -- Surface ray from above for furniture: detects floor of a physical house,
 -- instead of blindly using terrain below the floor. Ignore the ghost.
@@ -308,7 +309,7 @@ alignPreview=function(p)
   p.terrainOkay=result~=nil;p.terrainMessage=result and ('Terrain variation %.2fm'):format(result.spread)or err
   if result then p.z=result.level-baseOffset;projectPreview(p)end
  elseif p.furniture then
-  local z=surfaceAt(p,p.x,p.y,p.z);if z then local min=GetModelDimensions(GetEntityModel(p.handle));p.z=z-min.z;p.unsnapped=nil;projectPreview(p)end
+  local z=surfaceAt(p,p.x,p.y,p.z);if z and preview==p and DoesEntityExist(p.handle)then local min=GetModelDimensions(GetEntityModel(p.handle));p.z=z-min.z;p.unsnapped=nil;projectPreview(p)end
  else
   local z=groundAt(p.x,p.y,p.z);if z then local min=GetModelDimensions(GetEntityModel(p.handle));p.z=z-min.z;projectPreview(p)end
  end

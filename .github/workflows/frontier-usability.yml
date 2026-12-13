@@ -15,7 +15,7 @@ jobs:
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
           find frontier_property frontier_production frontier_needs frontier_farming frontier_gathering frontier_skills frontier_events frontier_ui frontier_interaction frontier_character frontier_hud frontier_wheel frontier_admin frontier_bank frontier_business frontier_economy frontier_horses frontier_inventory frontier_jobs frontier_lib frontier_logistics frontier_market frontier_medical frontier_outlaw frontier_sheriff frontier_shops frontier_trade -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
-          for f in frontier_ui/locale.js frontier_ui/return.js frontier_bank/html/app.js frontier_character/html/app.js frontier_character/html/wiki.js frontier_character/html/living.js frontier_character/html/social.js frontier_wheel/html/app.js frontier_horses/html/app.js frontier_admin/html/app.js frontier_trade/html/app.js frontier_business/html/app.js frontier_logistics/html/app.js frontier_medical/html/app.js frontier_medical/html/hospital.js frontier_sheriff/html/app.js frontier_inventory/html/app.js; do node --check "$f"; done
+          for f in frontier_ui/locale.js frontier_ui/return.js frontier_bank/html/app.js frontier_character/html/app.js frontier_character/html/wiki.js frontier_character/html/living.js frontier_character/html/social.js frontier_wheel/html/app.js frontier_horses/html/app.js frontier_admin/html/app.js frontier_trade/html/app.js frontier_business/html/app.js frontier_logistics/html/app.js frontier_medical/html/app.js frontier_medical/html/hospital.js frontier_sheriff/html/app.js frontier_inventory/html/app.js frontier_property/html/app.js; do node --check "$f"; done
       - name: Regression tests
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
@@ -23,6 +23,7 @@ jobs:
           (cd frontier_sheriff; for f in tests/*.lua; do lua5.4 "$f"; done)
           (cd frontier_logistics; for f in tests/*.lua; do lua5.4 "$f"; done)
           (cd frontier_market; for f in tests/*.lua; do lua5.4 "$f"; done)
+          (cd frontier_property; lua5.4 tests/experience.lua)
           (cd frontier_admin; lua5.4 tests/testing.lua)
           (cd frontier_shops; lua5.4 tests/rules.lua)
           (cd frontier_bank; lua5.4 tests/rules.lua)
@@ -44,13 +45,13 @@ jobs:
               dest=root / p.relative_to('RDR2 RP')
               dest.parent.mkdir(parents=True,exist_ok=True)
               shutil.copy2(p,dest)
-          (root/'README_FIRST.md').write_text("Frontier 0.9.1 Stability Update - cumulative overlay (Commerce & Professions baseline 0757c04).\nSTOP the server and back up BOTH database and server files before extracting into the server root. Restart after extraction. No manual SQL or server.cfg change expected; the database account must have CREATE TABLE permission for automatic migration of social wallets and escrow. The old social singleton row is a migration backup, not live data. Do not downgrade to older code without restoring a matching database backup.\nRead resources/[Frontier]/frontier_lib/STABILITY_0_9_1.md for checks. Admin F9 > Performance monitor, console frontierdbprobe 20 and frontierdbmonitor 120, client F8 frontiernpcs. Static NPCs share compatible bank/post and shop/wholesale clerks or attempt verified spacing. Live coordinates and native behavior still require validation. Paid target tournaments remain disabled by default.\nAutomated tests are not a live RedM or hosted database load test.\n")
+          (root/'README_FIRST.md').write_text("Frontier 0.9.2 Construction & Business update - cumulative overlay (Commerce & Professions baseline 0757c04).\nStop the server and back up the database and server files before extracting into the server root. Restart after extraction. Database account needs CREATE TABLE permission for persistent land clearing and venue settings. No new resource or manual SQL expected.\nRead resources/[Frontier]/frontier_property/EXPERIENCE_0_9_2.md for instructions and live checks. Existing counters must be company-owned, licensed and stocked with priced items for NPC purchases. Native placement, paths and models require live RedM validation.\n")
           (root/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD'],text=True))
           (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(root).as_posix()+'\n' for p in sorted(root.rglob('*')) if p.is_file()))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Frontier_0_9_1_Stability_Update
+          name: Frontier_0_9_2_Construction_Business_Update
           path: release-usability/
           if-no-files-found: error

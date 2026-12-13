@@ -14,7 +14,7 @@ function act(action,data={}){post('action',{action,data}).then(r=>{if(!r.ok)$('s
 function args(data={}){return {sid:state.settlement?.id,bid:state.building?.id,...data}}
 function refresh(){if(!state)return;act(state.kind,args())}
 function confirmInline(parent,label,fn){const b=button(parent,label,()=>{b.textContent='Confirm '+label; b.onclick=()=>{b.disabled=true;fn()}})}
-function sketch(parent,d,kind){const art=node('div',undefined,parent,'catalogue-sketch');const type=kind==='building'?(d.farm?'FIELD':d.transport?'STABLE':d.interior?'HOUSE':'SHELTER'):(d.station?'WORKSHOP':d.name?.match(/chair|bench/i)?'SEATING':d.name?.match(/table|counter/i)?'TABLE':'OBJECT');art.dataset.shape=type;node('span',type,art);node('small','Schematic · inspect actual model in world',art);return art}
+function sketch(parent,d,kind){const art=node('div',undefined,parent);art.className='catalogue-sketch';const type=kind==='building'?(d.farm?'FIELD':d.transport?'STABLE':d.interior?'HOUSE':'SHELTER'):(d.station?'WORKSHOP':d.name?.match(/chair|bench/i)?'SEATING':d.name?.match(/table|counter/i)?'TABLE':'OBJECT');art.dataset.shape=type;node('span',type,art);node('small','Schematic · inspect actual model in world',art);return art}
 function propertyTabs(root,s){
  const nav=$('sections'),labels=['Overview','Construction','Buildings','Furniture','Facilities','Members','Finances','Settings'],panels={},buttons={};
  let active=state.kind==='furnitureMenu'?'Furniture':lastTabs.get(s.id)||'Overview';if(!labels.includes(active))active='Overview';
@@ -43,7 +43,7 @@ function render(){
   contractCard(root,s,b);
   node('h2',stage.label,root);node('p','Tools: '+vals(stage.tools).join(', '),root);
   const progress=node('progress',undefined,root);progress.max=stage.seconds;progress.value=b.progress;
-  node('p',Math.round(100*b.progress/stage.seconds)+'% completed · '+(Math.ceil((stage.seconds-b.progress)/Math.max(4,Math.ceil(stage.seconds/Math.max(2,Math.min(18,Math.ceil(stage.seconds/24)))))))+' successful strikes remaining',root);
+  const perStrike=Math.max(4,Math.ceil(stage.seconds/Math.max(2,Math.min(18,Math.ceil(stage.seconds/24)))));node('p',Math.round(100*b.progress/stage.seconds)+'% completed · '+Math.ceil((stage.seconds-b.progress)/perStrike)+' successful strikes remaining',root);
   for(const [k,n] of entries(stage.materials)){const left=n-(b.delivered?.[k]||0);const r=node('article',k+' · '+(n-left)+' / '+n,root);if(left>0&&s.rights.deliver){const q=input(r,'number',Math.min(left,5));q.min=1;q.max=left;button(r,'Deliver',()=>act('deliver',args({item:k,quantity:Number(q.value)})))}}
   if(s.rights.work)button(root,'Start construction QTE',()=>act('work',args()));button(root,'Stop work',()=>act('stopWork',args()));return
  }
