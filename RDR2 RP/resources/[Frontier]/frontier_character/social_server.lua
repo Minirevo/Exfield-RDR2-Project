@@ -16,7 +16,7 @@ local function exchangeFinish()
  if not pending then return end
  local p=pending;local ok,why=exports.frontier_economy:SocialExchange(p.key)
  if ok then if p.kind=='buy'then credit(p.owner,p.amount)end;pending=nil;save();return true end
- if why=='insufficient_funds' or why=='insufficient_balance' then if p.kind=='sell'then credit(p.owner,p.amount)end;pending=nil;save();return false,'Not enough cash.'end
+ if why=='insufficient_funds' or why=='insufficient_balance' or why=='balance_limit' then if p.kind=='sell'then credit(p.owner,p.amount)end;pending=nil;save();return false,'Not enough cash.'end
  return false,'Exchange pending; retry later.'
 end
 local function transact(fn)
@@ -117,6 +117,7 @@ function C.social(src,id)
  local trial=range[id];if trial and trial.site==site then local c=({easy={5,.065},normal={7,.047},hard={10,.034},expert={10,.025}})[trial.difficulty] or {7,.047};out.range={round=trial.round,count=c[1],radius=c[2],x=trial.x,y=trial.y,token=trial.token,score=trial.score,hits=trial.hits,accuracy=trial.hits>0 and math.floor(100*trial.accuracy/trial.hits)or 0,misses=trial.misses,npcs=trial.npcs,wait=math.max(0,trial.start-GetGameTimer()),window=math.max(0,trial.ends-GetGameTimer()),done=trial.done,difficulty=trial.difficulty,paid=trial.tournament~=nil}end
  local v=tournaments[site];if v then local players={};for _,p in pairs(v.players)do players[#players+1]={name=p.name,score=p.score,completed=p.completed}end;out.tournament={entry=v.entry,pot=v.pot,ends=v.ends,difficulty=v.difficulty,done=v.done,refunded=v.refunded,players=players}end
  out.paidTargets=C.paidTargets==true
+ if trial then out.leaders=leaders[site..':'..trial.difficulty] or {} end
  return out
 end
 local difficulties={easy={count=5,r=.065,ms=3000},normal={count=7,r=.047,ms=2300},hard={count=10,r=.034,ms=1700},expert={count=10,r=.025,ms=1300}}

@@ -76,6 +76,7 @@ end
 local function propFor(item,drink)
  if item=='saloon_beer' then return {'p_mugcoffee01x','p_bottlebeer01x'}
  elseif item=='saloon_coffee' or item=='saloon_tea' or item=='saloon_milk' or item=='saloon_juice' then return {'p_mugcoffee01x','p_cup01x'}
+ elseif item=='water' then return {'p_cs_canteen_hercule','p_canteen01x'}
  elseif drink then return {'p_bottlewhiskey01x','p_bottlebeer01x'}
  elseif item=='apple' then return {'p_apple01x'}
  elseif item=='bread' or item=='saloon_sandwich' then return {'p_bread06x','p_bread01x'}
@@ -107,9 +108,9 @@ RegisterNetEvent('frontier_needs:consumed',function(item)
  local p=PlayerPedId()
  if not alive(p) or mounted(p) or GetPedCurrentHeldWeapon(p)~=joaat('WEAPON_UNARMED')then return end
  local drink=C.effects[item].kind=='drink'
- local dict=drink and 'amb_rest_drunk@world_human_drinking@male_a@idle_a' or 'mech_inventory@eating@multi_bite@sphere_d8-2_sandwich'
- local anim=drink and 'idle_a' or 'eat'
- if drink and not truth(IsPedMale(p))then dict='amb_rest_drunk@world_human_drinking@female_a@idle_b';anim='idle_b'end
+ local dict=drink and 'amb_rest_drunk@world_human_drinking@male_a@idle_a' or 'mech_inventory@eating@multi_bite@wedge_sandwich'
+ local anim=drink and 'idle_a' or 'eat_wedge_sandwich'
+ if drink and not truth(IsPedMale(p))then dict='amb_rest_drunk@world_human_drinking@female_a@idle_a';anim='idle_a'end
  animating=true
  CreateThread(function()
   local ok,err=pcall(function()
@@ -146,7 +147,7 @@ CreateThread(function()
  while true do
   local p=PlayerPedId()
   local a=playing() and value and GetGameTimer()-last<10000 and tonumber(value.alcohol) or 0
-  if a>=100 and alive(p)then
+  if a>=60 and alive(p)then
    if not drunk then
     drunk=true;native('AnimpostfxPlay',effect);native('ShakeGameplayCam','DRUNK_SHAKE',0.15)
    end

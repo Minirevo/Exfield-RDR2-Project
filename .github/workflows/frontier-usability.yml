@@ -27,7 +27,7 @@ jobs:
           (cd frontier_shops; lua5.4 tests/rules.lua)
           (cd frontier_bank; lua5.4 tests/rules.lua)
           (cd frontier_lib; lua5.4 tests/impound.lua)
-          (cd frontier_character; lua5.4 tests/social.lua)
+          (cd frontier_character; lua5.4 tests/social.lua; lua5.4 tests/social_persistence.lua)
           node -e "require('./frontier_character/html/wiki.js'); const w=globalThis.FrontierWiki; if(JSON.stringify(w.sections.map(s=>[s[0],s[2].length]))!==JSON.stringify(w.englishSections.map(s=>[s[0],s[2].length])))process.exit(1)"
           (cd frontier_character; lua5.4 -e "dofile('services.lua'); assert(FrontierServiceDirectory.site1 and FrontierServiceDirectory.hospital_valentine)")
       - name: Package cumulative overlay
@@ -43,13 +43,13 @@ jobs:
               dest=root / p.relative_to('RDR2 RP')
               dest.parent.mkdir(parents=True,exist_ok=True)
               shutil.copy2(p,dest)
-          (root/'README_FIRST.md').write_text("Frontier Living & Social cumulative overlay (Commerce & Professions baseline 0757c04).\nStop server and BACK UP files and database. Extract into server root and restart. Existing resources only; new post table and item definitions initialize automatically. No manual SQL import or server.cfg additions expected.\nUse Character > Journal, Post and Saloon. Post desks and saloon coordinates are provisional. Social games use nonredeemable session chips, virtual horse races and a reaction challenge, not live shooting. Hospitality uses existing sales counters and NPC demand. New building variants reuse assets; furniture models and placement require live verification. Language coverage expanded; legacy dynamic text may remain untranslated. Test transactions, alcohol, multiplayer games, mail and construction before public launch.\n")
+          (root/'README_FIRST.md').write_text("Frontier Saloon & Immersion cumulative overlay (Commerce & Professions baseline 0757c04).\nStop server and BACK UP files and database. Extract into server root and restart. New social persistence table is initialized automatically. Old free chips have no cash value. 100 chips = 1 Frontier dollar, no external money. The NPC house has a one-time 5000-chip reserve; sole property owners receive a portion of settled pots or NPC game losses. Paid target tournaments are implemented but disabled by default (FrontierLiving.paidTargets in living_config.lua) pending live validation.\nNew interaction points and four postal clerks require live coordinate checks. Alcohol post-effects, consumption props and animations need native verification in RedM. Legacy dynamic translations may still need corrections.\n")
           (root/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD'],text=True))
           (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(root).as_posix()+'\n' for p in sorted(root.rglob('*')) if p.is_file()))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Frontier_Living_Social_Update
+          name: Frontier_Saloon_And_Immersion_Update
           path: release-usability/
           if-no-files-found: error

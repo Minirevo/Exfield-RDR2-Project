@@ -25,7 +25,7 @@ function render(root,d,h){
  const n=()=>Math.max(1,Math.min(25,Math.round(Number(input?.value)||stake)));
  async function act(payload){
   if(busy)return;busy=true;
-  try{const res=await h.post('socialAction',payload);if(res.ok){if(payload.op!=='rangeHit')choice.clear();h.update(res.result)}else{h.notice(String(res.result||L('Request failed.','Anfrage fehlgeschlagen.')));if(challenge)h.select('social')}}
+  try{const res=await h.post('socialAction',payload);if(res.ok){if(payload.op!=='rangeHit')choice.clear();h.update(res.result)}else{h.notice(String(res.result||L('Request failed.','Anfrage fehlgeschlagen.')));if(challenge){lastToken=null;h.select('social')}}}
   catch{h.notice(L('Connection failed.','Verbindung fehlgeschlagen.'))}finally{busy=false}
  }
  function cards(p,hand,click){const list=make('div',p,undefined,'saloon-cards');for(const [i,c]of array(hand).entries()){const e=btn(list,(ranks[c.rank]||c.rank)+suits[c.suit-1],()=>click?.(i,e),!click,'saloon-card'+((c.suit===2||c.suit===3)?' red':'')+(choice.has(i+1)?' chosen':''));e.dataset.noTranslate='1'}return list}
@@ -96,7 +96,7 @@ function render(root,d,h){
   btn(controls,L('Refresh table','Tisch aktualisieren'),()=>h.select('social'));
  }
  function showArena(q){
-  if(arena&&lastToken===q.token)return;
+  if(arena&&lastToken===q.token){if((q.window||0)<=0)auto=setTimeout(()=>h.select('social'),450);return;}
   if(arena)arena.remove();clearTimeout(timer);lastToken=q.token;
   arena=document.createElement('section');arena.id='target-arena';document.body.append(arena);
   const header=make('div',arena,undefined,'arena-header');make('strong',header,L('TARGET','ZIEL')+' '+Math.min(q.round,q.count)+' / '+q.count);make('strong',header,L('SCORE','PUNKTE')+' '+q.score);btn(header,L('Exit','Verlassen'),()=>{close();h.select('character')});
@@ -104,10 +104,10 @@ function render(root,d,h){
   const countdown=make('div',field,'','arena-countdown');let sent=false;
   const initial=performance.now();const wait=q.wait||0;const until=q.window||0;
   const target=make('button',field,undefined,'arena-target');target.style.left=(q.x*100)+'%';target.style.top=(q.y*100)+'%';target.style.width=(q.radius*200)+'%';target.hidden=true;target.setAttribute('aria-label',L('Target','Ziel'));
-  function click(e){if(sent||target.hidden)return;sent=true;const box=field.getBoundingClientRect();const x=(e.clientX-box.left)/box.width,y=(e.clientY-box.top)/box.height;target.hidden=true;act({op:'rangeHit',token:q.token,x,y})}
+  function click(e){if(sent||target.hidden)return;sent=true;const box=field.getBoundingClientRect();const x=(e.clientX-box.left-field.clientLeft)/field.clientWidth,y=(e.clientY-box.top-field.clientTop)/field.clientHeight;target.hidden=true;act({op:'rangeHit',token:q.token,x,y})}
   target.addEventListener('click',click);field.addEventListener('click',e=>{if(e.target===field&&!sent&&!target.hidden){sent=true;target.hidden=true;act({op:'rangeMiss',token:q.token})}});
   function tick(){if(!arena||lastToken!==q.token)return;const elapsed=performance.now()-initial;if(elapsed<wait){countdown.textContent=String(Math.max(1,Math.ceil((wait-elapsed)/1000)));timer=setTimeout(tick,35);return}countdown.textContent='';target.hidden=sent;
-   if(elapsed>=until){target.hidden=true;if(!sent){sent=true;h.select('social')}return}timer=setTimeout(tick,35)}
+   if(elapsed>=until){target.hidden=true;if(!sent){sent=true;auto=setTimeout(()=>h.select('social'),450)}return}timer=setTimeout(tick,35)}
   tick();
  }
 }
