@@ -1,23 +1,28 @@
-local C,R=FrontierLiving,FrontierSocialRules
+local C,R,P=FrontierLiving,FrontierSocialRules,FrontierSocialStorage
 local core=exports.frontier_core
 local E='frontier_character:'
 local chips,solo,tables,membership,races,range,leaders,last,results={},{},{},{},{},{},{},{},{}
 local function cid(src)return core:GetPlayerCharacterId(src)end
 local function check(ok,msg)if not ok then error(msg,0)end;return ok end
 local function now()return os.time()end
-local house,pending,ready,busy=5000,nil,false,false
+local house,pending,ready,busy=5000,{},false,false
+local persisted,exchanging,retryAt={},{},{}
 local tournaments={}
 local function balance(id)return chips[id] or 0 end
 local function credit(id,n)chips[id]=balance(id)+n end
 local function state()return {chips=chips,house=house,pending=pending,solo=solo,tables=tables,membership=membership,races=races,range=range,tournaments=tournaments}end
-local function restore(s)chips=s.chips or {};house=s.house or 0;pending=s.pending;solo=s.solo or {};tables=s.tables or {};membership=s.membership or {};races=s.races or {};range=s.range or {};tournaments=s.tournaments or {} end
-local function save()local n=MySQL.update.await('UPDATE frontier_social_state SET payload=? WHERE id=1',{json.encode(state())});if n==nil then error('Social persistence unavailable')end end
-local function exchangeFinish()
- if not pending then return end
- local p=pending;local ok,why=exports.frontier_economy:SocialExchange(p.key)
- if ok then if p.kind=='buy'then credit(p.owner,p.amount)end;pending=nil;save();return true end
- if why=='insufficient_funds' or why=='insufficient_balance' or why=='balance_limit' then if p.kind=='sell'then credit(p.owner,p.amount)end;pending=nil;save();return false,'Not enough cash.'end
- return false,'Exchange pending; retry later.'
+local function restore(s)chips=s.chips or {};house=s.house or 0;pending=s.pending or {};if pending.key then pending={[pending.owner]=pending}end;solo=s.solo or {};tables=s.tables or {};membership=s.membership or {};races=s.races or {};range=s.range or {};tournaments=s.tournaments or {} end
+local function save()
+ local nextParts=P.project(state())
+ local delta=P.delta(persisted,nextParts)
+ if #delta==0 then return end
+ local stm={}
+ for _,v in ipairs(delta)do
+  if v.delete then stm[#stm+1]={query='DELETE FROM frontier_social_parts WHERE part_key=?',values={v.key}}
+  else stm[#stm+1]={query='INSERT INTO frontier_social_parts(part_key,payload) VALUES(?,?) ON DUPLICATE KEY UPDATE payload=VALUES(payload)',values={v.key,json.encode(v.value)}}end
+ end
+ assert(MySQL.transaction.await(stm),'Social persistence unavailable')
+ persisted=nextParts
 end
 local function transact(fn)
  if not ready or busy then return false,'Social desk busy or unavailable.'end
@@ -26,6 +31,27 @@ local function transact(fn)
  local saved,err=pcall(save);busy=false
  if not saved then ready=false;print('[frontier_social] Persistence uncertain; restart resource: '..tostring(err));return false,'Storage unavailable. Do not retry until resource is restarted.'end
  return true,result
+end
+-- The economy debit/credit can yield without holding the game-state lock.
+-- A pending receipt blocks another exchange by that owner only.
+local function exchangeFinish(id)
+ local p=pending[id]
+ if not ready or not p or exchanging[id] then return false,'Exchange pending; retry later.'end
+ exchanging[id]=true
+ local ran,ok,why=pcall(function()return exports.frontier_economy:SocialExchange(p.key)end)
+ exchanging[id]=nil
+ if not ran then retryAt[id]=now()+10;return false,'Exchange pending; retry later.'end
+ local definite=why=='insufficient_funds' or why=='insufficient_balance' or why=='balance_limit'
+ if not ok and not definite then retryAt[id]=now()+10;return false,'Exchange pending; retry later.'end
+ local saved,issue=transact(function()
+  check(pending[id] and pending[id].key==p.key,'Exchange changed.')
+  if ok and p.kind=='buy' or not ok and p.kind=='sell'then credit(id,p.amount)end
+  pending[id]=nil
+ end)
+ if not saved then retryAt[id]=now()+3;return false,issue end
+ retryAt[id]=nil
+ if not ok then return false,'Not enough cash or balance limit.'end
+ return true
 end
 local function commission(pot,owner)
  local fee=math.floor(pot*.05);if fee>0 then if owner then credit(owner,fee)else house=house+fee end end;return pot-fee
@@ -102,7 +128,7 @@ local function finishRace(t)
  else for id,b in pairs(t.bets)do credit(id,b.amount)end end
 end
 function C.social(src,id)
- local site,name=venue(src);local out={venue=site,name=name,chips=balance(id),cashReady=ready,now=now(),result=results[id],leaders=leaders[site]or {}}
+ local site,name=venue(src);local out={venue=site,name=name,chips=balance(id),cashReady=ready and not pending[id],exchangePending=pending[id]~=nil,now=now(),result=results[id],leaders=leaders[site]or {}}
  if not site then return out end
  local s=solo[id];if s and s.site==site then
   out.blackjack={hand=s.hand,dealer=s.done and s.dealer or {s.dealer[1]},value=R.blackjack(s.hand),done=s.done,outcome=s.outcome,stake=s.stake}
@@ -153,11 +179,12 @@ local function action(src,id,d,site,owner)
  local op=d.op
  local s=solo[id]
  if op=='buyChips' or op=='sellChips'then
-  check(not pending,'An exchange is still pending.')
+  check(not pending[id],'An exchange is still pending.')
   local n=d.amount;check(type(n)=='number' and n%1==0 and n>=1 and n<=10000,'Exchange must be 1–10000 chips.')
   if op=='sellChips'then check(balance(id)>=n,'Not enough chips.');chips[id]=balance(id)-n end
-  pending={key=MySQL.scalar.await('SELECT UUID()'),owner=id,amount=n,kind=op=='buyChips' and 'buy' or 'sell'}
-  check(type(pending.key)=='string','Exchange ID unavailable.')
+  local key=FrontierState and FrontierState.uuid() or MySQL.scalar.await('SELECT UUID()')
+  check(type(key)=='string','Exchange ID unavailable.')
+  pending[id]={key=key,owner=id,amount=n,kind=op=='buyChips' and 'buy' or 'sell'}
   return
  elseif op=='blackjack'then
   check(not membership[id] and (not s or s.done),'Finish your current game first.')
@@ -227,15 +254,14 @@ RegisterNetEvent(E..'socialAction',function(seq,d)
  local src=source;local id=cid(src);if not id or type(seq)~='number'or type(d)~='table'then return end
  local t=GetGameTimer();if last[src] and t-last[src]<180 then TriggerClientEvent(E..'socialResult',src,seq,false,'Slow down.');return end;last[src]=t
  local ok,result=transact(function()
-  check(not pending,'Exchange pending; retry later.')
   local site,name,owner=venue(src);check(site,'Visit a saloon or card table.')
   action(src,id,d,site,owner)
   return C.social(src,id)
  end)
  if ok and (d.op=='buyChips' or d.op=='sellChips')then
   -- Persist the intent before touching cash; on uncertain outcome recovery replays the same key.
-  busy=true;local ran,ex,why=pcall(exchangeFinish);busy=false
-  if not ran then ready=false;ok=false;result='Exchange recovery required.'elseif not ex then ok=false;result=why else result=C.social(src,id)end
+  local ex,why=exchangeFinish(id)
+  if not ex then ok=false;result=why else result=C.social(src,id)end
  end
  if cid(src)==id then TriggerClientEvent(E..'socialResult',src,seq,ok,result)end
 end)
@@ -243,28 +269,36 @@ AddEventHandler('playerDropped',function()last[source]=nil end)
 MySQL.ready(function()
  local ok,err=pcall(function()
   MySQL.query.await([[CREATE TABLE IF NOT EXISTS frontier_social_state(id TINYINT PRIMARY KEY,payload LONGTEXT NOT NULL) ENGINE=InnoDB]])
-  MySQL.update.await('INSERT IGNORE INTO frontier_social_state(id,payload) VALUES(1,?)',{json.encode(state())})
-  local row=MySQL.scalar.await('SELECT payload FROM frontier_social_state WHERE id=1');restore(json.decode(row))
-  -- Refund open stakes on resource restart, including reserved NPC exposure. Never convert old free chips.
-  for id,v in pairs(solo)do if not v.done then credit(id,v.stake);house=house+v.stake end end
-  for _,v in pairs(tables)do if v.state~='done'then for id in pairs(v.players)do credit(id,v.stake)end end end
-  for _,v in pairs(races)do if not v.state then for id,b in pairs(v.bets)do credit(id,b.amount)end end end
-  for _,v in pairs(tournaments)do if not v.done then for id in pairs(v.players)do credit(id,v.entry)end end end
-  solo,tables,membership,races,range,tournaments={},{},{},{},{},{};save();ready=true
+  MySQL.query.await([[CREATE TABLE IF NOT EXISTS frontier_social_parts(
+   part_key VARCHAR(190) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PRIMARY KEY,
+   payload LONGTEXT NOT NULL
+  ) ENGINE=InnoDB]])
+  local rows=assert(MySQL.query.await('SELECT part_key,payload FROM frontier_social_parts'))
+  for _,row in ipairs(rows)do persisted[row.part_key]=assert(json.decode(row.payload),'Invalid social storage JSON')end
+  if persisted.version then
+   restore(P.recover(persisted))
+  else
+   assert(not next(persisted),'Incomplete social storage migration')
+   local legacy=MySQL.scalar.await('SELECT payload FROM frontier_social_state WHERE id=1')
+   if legacy then restore(assert(json.decode(legacy),'Invalid legacy social JSON'))end
+   restore(P.recover(P.project(state())))
+  end
+  -- Migration/refunds and removal of escrow are committed together.
+  -- The old row is retained only as a migration backup; never read it again.
+  save();ready=true
  end)
  if not ok then print('[frontier_social] Init failed: '..tostring(err))end
 end)
 CreateThread(function()
  while true do
   Wait(1000)
-  if ready and not busy and pending then busy=true;local ok=pcall(exchangeFinish);busy=false;if not ok then ready=false end end
-  if ready and not busy and not pending then
+  if ready and not busy then
   local dirty=false
   local t=now()
   -- Only persist when timers actually mutate a round.
   local due=false
   for _,v in pairs(solo)do if v.untilAt<=t then due=true;break end end
-  for _,v in pairs(tables)do if v.untilAt<=t then due=true;break end;if v.state~='done'then for id,p in pairs(v.players)do if not p.folded and cid(p.src)~=id then due=true;break end end end end
+  for site,v in pairs(tables)do if v.untilAt<=t then due=true;break end;if v.state~='done'then for id,p in pairs(v.players)do if not p.folded and not live(p.src,id,site)then due=true;break end end end end
   for site,v in pairs(races)do if v.ends<=t then if not next(v.bets)then races[site]=nil else due=true end end end
   for _,v in pairs(range)do if not v.done and GetGameTimer()>v.ends then due=true;break end end
   for _,v in pairs(tournaments)do if v.ends<=t then due=true;break end end
@@ -285,6 +319,24 @@ CreateThread(function()
   for id,v in pairs(range)do if not v.done and GetGameTimer()>v.ends then v.misses=v.misses+1;advance(id,v)end end
   for site,v in pairs(tournaments)do if v.ends<=t then if v.done then tournaments[site]=nil else finishTournament(v)end end end
   end)end
+  end
+ end
+end)
+
+-- Separate recovery lane: an unavailable cash account cannot freeze every
+-- other venue. Bound the retries and never issue a second economic key.
+CreateThread(function()
+ while true do
+  Wait(1500)
+  if ready then
+   local count=0
+   for id in pairs(pending)do
+    if not exchanging[id] and (retryAt[id] or 0)<=now()then
+     count=count+1;local who=id
+     CreateThread(function()exchangeFinish(who)end)
+     if count>=2 then break end
+    end
+   end
   end
  end
 end)
