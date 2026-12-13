@@ -294,7 +294,8 @@ local function everyday(now)
    if hospitalityAlcohol[o.item_id] and not B:VerifyLicense('company',o.company,'alcohol')then return status(o,'alcohol_license')end
    local reg=region(info);local price=tonumber(o.price);local p=C.products[o.item_id];local h=C.harbour.items[o.item_id]
    if not C.regions[reg] or not price or price<1 then return status(o,'invalid_region_or_price')end
-   local ceiling=math.ceil(math.max(p.base,h and h.bid*1.12*1.65 or 0)*policy.pricePremium)
+   local ceiling=R.counterCeiling(p,h,policy,info.layout)
+   if info.layout and info.layout.open==false then return status(o,'venue_closed')end
    if price>ceiling then return status(o,'price_high',{ceiling=ceiling,region=reg})end
    local used=need(S([[SELECT COALESCE(SUM(quantity),0) AS used,COALESCE(SUM(matched_at>DATE_SUB(UTC_TIMESTAMP(),INTERVAL ? SECOND)),0) AS recent
    FROM frontier_market_specialty WHERE region=? AND category='commodity' AND item_id=? AND matched_at>=UTC_DATE() AND state IN ('pay','commission','goods','settle','done')]],{policy.interval,reg,o.item_id}),'Counter demand unavailable')
@@ -342,7 +343,7 @@ local function recover()
     if o.state=='pay' then mark(o.id,'pay',o.mode=='commission' and 'commission' or 'goods')
     elseif o.state=='settle' then
      local changed=mark(o.id,'settle','done')
-     if changed==1 and o.mode=='counter'then pcall(function()B:MarketCounterVisit(o.fixture_id,o.company,o.id,o.item_id)end)end
+     if changed==1 and o.mode=='counter'then local sent,why=pcall(function()return B:MarketCounterVisit(o.fixture_id,o.company,o.id,o.item_id)end);if not sent then print('[frontier_market/customer] '..tostring(why))end end
     else mark(o.id,'refund','failed',o.issue or 'Refunded') end
    elseif o.state=='pay' and e=='insufficient_funds' then mark(o.id,'pay','failed','NPC funds exhausted before reservation; relist')
    else note(o,e or 'Payment pending') end
@@ -444,14 +445,14 @@ exports('MarketSpecialtyView',function(src,company)
 end)
 
 -- On-demand read-only information, no new polling or financial side effects.
-exports('CounterMarketStatus',function(fid,items)
+exports('CounterMarketStatus',function(fid,items,layout)
  if GetInvokingResource()~='frontier_business' or type(fid)~='string' or type(items)~='table'then return {}end
  local out={}
  for item in pairs(items)do
   local p=C.products[item];local h=C.harbour.items[item]
   local cached=counterStatus[fid..':'..item]
   out[item]={code=cached and cached.code or 'awaiting_scan',at=cached and cached.at or nil,
-   ceiling=p and math.ceil(math.max(p.base,h and h.bid*1.12*1.65 or 0)*C.specialty.everyday.pricePremium)or nil,reference=p and p.base or nil}
+   ceiling=p and R.counterCeiling(p,h,C.specialty.everyday,layout)or nil,reference=p and p.base or nil}
  end
  return out
 end)

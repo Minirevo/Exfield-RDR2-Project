@@ -153,6 +153,7 @@ function R.hospitalityLayout(s,c,fid)
  local settings=s.venues and s.venues[fid]or {}
  local kind=R.venueKind(s,fid)
  local tables,chairs,decor,entertainment,kitchen,storage={},{},{},{},0,0
+ local gaming={}
  local links,active={},0
  for id,on in pairs(type(settings.links)=='table' and settings.links or {})do
   local f=s.furniture[id]
@@ -163,7 +164,8 @@ function R.hospitalityLayout(s,c,fid)
     active=active+1
     if R.isDiningTable(f.item)then tables[#tables+1]={id=id,f=f}
     elseif f.item=='property_saloon_chair' or f.item=='property_chair' or f.item=='property_saloon_bench' or f.item=='property_bench'then chairs[#chairs+1]={id=id,f=f}
-    elseif f.item=='property_piano' or f.item=='property_card_table'then entertainment[f.item]=true
+    elseif f.item=='property_card_table'then entertainment[f.item]=true;gaming[#gaming+1]={id=id,x=f.x,y=f.y,z=f.z,heading=f.heading}
+    elseif f.item=='property_piano'then entertainment[f.item]=true
     elseif f.item=='property_storage'then storage=storage+1
     elseif f.item=='property_station_stove' or f.item=='property_station_oven'then kitchen=kitchen+1
     elseif c.Furniture[f.item] and not c.Furniture[f.item].station then decor[f.item]=true end
@@ -183,6 +185,17 @@ function R.hospitalityLayout(s,c,fid)
  end
  local function count(t)local n=0;for _ in pairs(t)do n=n+1 end;return n end
  local ent,dec=count(entertainment),count(decor)
+ local gambling=kind~='store' and (settings.gambling==true or settings.gambling==nil and kind=='saloon')
+ local gameSeats={};local gameUsed={};local dining={};for _,p in ipairs(seats)do dining[p.id]=true end
+ table.sort(gaming,function(a,b)return a.id<b.id end)
+ for _,chair in ipairs(chairs)do if not dining[chair.id]then
+  for _,t in ipairs(gaming)do local d=R.distance(chair.f,t);if d>=.55 and d<=2.1 and math.abs(chair.f.z-t.z)<.75 and (gameUsed[t.id]or 0)<4 then
+   local crowded=false;for _,p in ipairs(gameSeats)do if R.near(p,chair.f,.65)then crowded=true;break end end
+   if not crowded then gameUsed[t.id]=(gameUsed[t.id]or 0)+1;gameSeats[#gameSeats+1]={id=chair.id,x=chair.f.x,y=chair.f.y,z=chair.f.z,heading=chair.f.heading,table=t.id};break end
+  end end
+ end end
+ local quality=kind=='store' and 50 or math.min(100,20+math.min(12,#seats)*3+math.min(2,kitchen)*7+math.min(6,dec)*3+(entertainment.property_piano and 6 or 0)+(gambling and #gameSeats>=2 and 6 or 0))
+ local priceFactor=kind=='store' and 1 or (.85+quality*.0045)
  local mult=kind=='store' and 1 or math.max(.6,math.min(1.4,.65+math.min(16,#seats)*.025+math.min(2,kitchen)*.055+ent*.06+math.min(6,dec)*.025))
- return {kind=kind,configured=R.venueType(settings.kind),center={x=counter.x,y=counter.y,z=counter.z,heading=counter.heading},entrance=R.linkRange(s,c,fid,settings.entrance) and settings.entrance or nil,open=settings.open~=false,seats=#seats,tables=#tables,kitchen=kitchen,storage=storage,entertainment=ent,decor=dec,multiplier=mult,chairs=seats,links=links,linked=#links,active=active,radius=c.HospitalityRadius or 40}
+ return {kind=kind,configured=R.venueType(settings.kind),center={x=counter.x,y=counter.y,z=counter.z,heading=counter.heading},entrance=R.linkRange(s,c,fid,settings.entrance) and settings.entrance or nil,open=settings.open~=false,seats=#seats,tables=#tables,kitchen=kitchen,storage=storage,entertainment=ent,decor=dec,multiplier=mult,quality=quality,priceFactor=priceFactor,gambling=gambling,gamingTables=gaming,gameSeats=gameSeats,chairs=seats,links=links,linked=#links,active=active,radius=c.HospitalityRadius or 40}
 end

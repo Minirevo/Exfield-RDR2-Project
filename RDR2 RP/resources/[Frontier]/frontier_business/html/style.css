@@ -3,3 +3,22 @@
 main{border-radius:5px}#nav button.active,.subnav button.active{border-color:var(--gold)}#nav button:focus-visible,.subnav button:focus-visible{outline-offset:-2px}
 
 .counter-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:10px}.counter-items>div{border:1px solid #8e76514d;padding:12px;border-radius:6px}.counter-items input{max-width:100%}
+
+/* Fixture screens deliberately avoid the horizontal generic row editor. */
+body[data-frontier-ui="business"] #content.fixture-content .panel{min-width:0;max-width:100%}
+body[data-frontier-ui="business"] #content.fixture-content .row{flex-wrap:wrap;gap:8px;align-items:center}
+body[data-frontier-ui="business"] #content.fixture-content .row>div:first-child{flex:1 1 190px;min-width:0;overflow-wrap:break-word;word-break:normal}
+body[data-frontier-ui="business"] #content.fixture-content .row>button{flex:0 0 auto;max-width:100%}
+body[data-frontier-ui="business"] #content .counter-items{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+.fixture-stock-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:14px;border:1px solid #ad8b59;border-radius:4px;overflow-wrap:break-word;word-break:normal}
+.fixture-stock-card h3,.fixture-stock-card .hint{margin:0}
+.fixture-price-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}
+.fixture-price-controls .field{margin:0}
+.fixture-price-controls button:last-child:nth-child(3){grid-column:1/-1}
+.fixture-menu-editor{display:flex;flex-direction:column;gap:7px;border-top:1px solid #ad8b5977;padding-top:10px}
+.fixture-menu-editor .field{margin:0}
+.fixture-product{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,170px);gap:14px;padding:12px;margin:6px 0;border:1px solid #ad8b59;align-items:center}
+.fixture-product-info{min-width:0;overflow-wrap:break-word;word-break:normal}
+.fixture-order-controls{display:flex;flex-direction:column;gap:6px;min-width:0}
+.fixture-order-controls .field{margin:0}
+@media(max-width:850px){.fixture-product{grid-template-columns:minmax(0,1fr)}.fixture-price-controls{grid-template-columns:minmax(0,1fr)}}

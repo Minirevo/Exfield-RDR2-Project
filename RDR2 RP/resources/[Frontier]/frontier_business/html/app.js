@@ -39,7 +39,7 @@ function setTab(k){tab=k;render();const b=company();if(!b||pending)return;const 
 function render(){
  if(!state)return;const root=$('content'),nav=$('nav'),ctx=$('context');root.replaceChildren();nav.replaceChildren();ctx.replaceChildren();
  if(state.fixture){mode='fixture';renderFixture(root,state.fixture,nav,ctx);lock();return}
- mode='management';const companies=vals(state.companies);
+ root.classList.remove('fixture-content');mode='management';const companies=vals(state.companies);
  if(companyId===null||(companyId!==''&&!companies.some(b=>b.id===companyId)))companyId=companies[0]?.id||'';
  const b=company();const options=[['','Personal'],...companies.map(c=>[c.id,c.name+(c.status==='active'?'':' · '+c.status)])];
  const picker=select(ctx,'Working as',options,companyId);picker.onchange=()=>{companyId=picker.value;tab='overview';render()};
@@ -178,6 +178,7 @@ function inbox(p){intro(p,'Invitations','Employment invitations and shareholder 
 function registry(p){intro(p,'Government registry','Register companies at the registry office; purchase licenses at a bank.');let s=panel(p,'Company registration');if(!state.office){hint(s,'You must be within the registry office interaction radius.');return}let n=field(s,'Company name'),d=field(s,'Description');submit(s,'Register company','register',()=>({name:n.value,description:d.value}));button(actions(s),'Personal licenses',()=>{companyId='';tab='licenses';render()})}
 const counterReasons={no_market_product:'Not an NPC market product',license_or_grant:'Missing company licence or property retail rights',agriculture_license:'Agriculture licence required',alcohol_license:'Alcohol licence required',invalid_region_or_price:'Invalid region or price',price_high:'Price above NPC valuation',daily_limit:'Regional daily demand reached',recent_purchase:'Regional purchase cooldown',stock_not_eligible:'Item cannot be sold to NPCs',out_of_stock:'Out of stock',wallet_unavailable:'NPC wallet unavailable',no_demand:'No available demand',purchase_pending:'Purchase processing',write_failed:'Could not create purchase',market_error:'Market error — see server console',venue_closed:'Establishment closed',awaiting_scan:'Waiting for next market scan'};
 function renderFixture(p,f,nav,ctx){
+ p.classList.add('fixture-content');
  el('strong',f.registered?.name||f.kind,ctx);
  const hospitality=f.layout?.kind==='saloon'||f.layout?.kind==='restaurant';
  const tabsList=[['shop',hospitality?'Food & drinks':f.kind==='counter'?'Shop':'Storage']];
@@ -194,7 +195,11 @@ function renderFixture(p,f,nav,ctx){
   hint(s,'No building or room detection is required. Furniture can be inside or outside, on the same property and within 40 m of this counter.');
   submit(s,'Link furniture in world','fixtureLink',()=>({kind:type.value}));
   hint(s,'Walk up to furniture and press G to link or unlink. Stand at your desired entrance and use /propertyentrance. Finish with /propertyfinish.');
+  const m=el('div',undefined,s,'metrics');metric(m,'Venue rating',((l.quality||0)/20).toFixed(1)+' / 5');metric(m,'NPC price tolerance',Math.round((l.priceFactor||1)*100)+'%');metric(m,'Active customer visits',String(l.visits||0));
   row(s,'Customer entrance',l.entrance?'Configured':'Not set');
+  row(s,'Gambling tables',String(vals(l.gamingTables).length));row(s,'Gambling seats',String(vals(l.gameSeats).length));
+  if(hospitality)submit(s,l.gambling?'Disable gambling':'Enable gambling','fixtureGambling',{enabled:!l.gambling});
+  if(l.gambling&&vals(l.gameSeats).length<2)hint(s,'Link a card table and at least two separate nearby chairs for NPC gambling.');
   row(s,'Linked furniture',String(l.active||0)+' active / '+String(l.linked||0)+' linked');
   row(s,'Functional seats',String(l.seats||0));row(s,'Dining tables',String(l.tables||0));row(s,'Kitchen stations',String(l.kitchen||0));row(s,'Storage chests',String(l.storage||0));row(s,'Entertainment types',String(l.entertainment||0));
   hint(s,'Seats count only beside dining tables. Links identify venue furniture; storage and production permissions stay separate.');
@@ -205,7 +210,7 @@ function renderFixture(p,f,nav,ctx){
   if(f.canLink&&!f.layout?.configured)hint(s,'To set up a saloon or restaurant, open the Establishment tab.');
   if(f.access)submit(s,'Open stock inventory','fixtureStock',{});
   if(f.layout?.open===false)hint(s,'This establishment is closed.');
-  for(const v of vals(f.products)){let r=row(s,v.title||v.name||v.item,(v.description?v.description+' · ':'')+v.quantity+' available · '+money(v.price)),q=field(r,'Quantity','number','1');submit(r,'Order','fixtureBuy',()=>({item:v.item,quantity:number(q)}),{disabled:Number(v.quantity)<=0||f.layout?.open===false})}
+  for(const v of vals(f.products)){let r=el('article',undefined,s,'fixture-product'),info=el('div',undefined,r,'fixture-product-info');el('strong',v.title||v.name||v.item,info);if(v.description)el('p',v.description,info,'hint');el('small',v.quantity+' available · '+money(v.price),info);let controls=el('div',undefined,r,'fixture-order-controls'),q=field(controls,'Quantity','number','1');submit(controls,'Order','fixtureBuy',()=>({item:v.item,quantity:number(q)}),{disabled:Number(v.quantity)<=0||f.layout?.open===false})}
   if(f.kind==='counter'&&!vals(f.products).length)empty(s,'No products available. The owner must add stock and prices.');return
  }
  if(!f.manage&&!f.access){empty(p,'Management permission required.');return}
@@ -226,12 +231,12 @@ function renderFixture(p,f,nav,ctx){
   if(f.registered.owner_type!=='company')hint(s,'NPCs only purchase from company-owned counters. Personal counters support player purchases.');
   const items=vals(f.available);const search=field(s,'Find stock item','search');const list=el('div',undefined,s,'counter-items');
   const paint=()=>{list.replaceChildren();for(const v of items.filter(x=>String(x.name).toLowerCase().includes(search.value.toLowerCase()))){
-   const r=row(list,v.name,v.quantity+' in stock · '+(v.price>0?money(v.price):'Not on menu'));
-   const state=f.market?.[v.item];if(state&&v.price>0)hint(r,(counterReasons[state.code]||state.code)+(state.ceiling?' · NPC max '+money(state.ceiling):''));
-   let price=field(r,'Unit price (USD)','number',v.price?(v.price/100).toFixed(2):state?.reference?(state.reference/100).toFixed(2):'');
-   submit(r,v.price?'Update price':'Add to menu','fixturePrice',()=>({item:v.item,price:amount(price)}));
-   if(v.price)submit(r,'Remove from menu','fixturePrice',{item:v.item,price:0});
-   if(f.commerceReady&&v.price){const old=vals(f.products).find(x=>x.item===v.item)||{};let title=field(r,'Menu name','text',old.title||v.name),description=field(r,'Menu description','text',old.description||'');submit(r,'Save menu entry','fixtureMenu',()=>({item:v.item,title:title.value,description:description.value}))}
+   const r=el('article',undefined,list,'fixture-stock-card');el('h3',v.name,r);el('p',v.quantity+' in stock · '+(v.price>0?money(v.price):'Not on menu'),r,'hint');
+   const state=f.market?.[v.item];if(state)hint(r,(v.price>0?(counterReasons[state.code]||state.code)+' · ':'')+(state.ceiling?'NPC max '+money(state.ceiling):'No NPC valuation'));
+   let pricing=el('div',undefined,r,'fixture-price-controls');let price=field(pricing,'Unit price (USD)','number',v.price?(v.price/100).toFixed(2):state?.reference?(state.reference/100).toFixed(2):'');
+   submit(pricing,v.price?'Update price':'Add to menu','fixturePrice',()=>({item:v.item,price:amount(price)}));
+   if(v.price)submit(pricing,'Remove from menu','fixturePrice',{item:v.item,price:0});
+   if(f.commerceReady&&v.price){const old=vals(f.products).find(x=>x.item===v.item)||{};let editor=el('div',undefined,r,'fixture-menu-editor');let title=field(editor,'Menu name','text',old.title||v.name),description=field(editor,'Menu description','text',old.description||'');submit(editor,'Save menu entry','fixtureMenu',()=>({item:v.item,title:title.value,description:description.value}))}
   }if(!items.length)empty(list,'Put goods in this counter first.');};search.oninput=paint;paint();
  }
  if(f.unregister)submit(s,'Unregister empty fixture','fixtureRemove',{}, {cls:'danger'});

@@ -6,6 +6,7 @@ function world(src)
         data.objects[#data.objects+1]={key=key,model=model,x=x,y=y,z=z,heading=h or 0,action=action,sid=sid,bid=bid,ground=ground==true}
     end
     if p.bucket==0 then
+        data.customers=nearbyVenueVisits(p)
         for sid,s in pairs(S.settlements) do if s.status=='active' then
             if s.map then data.markers[#data.markers+1]=public(s) end
             if R.distance(p,s)<=s.radius+C.StreamDistance then

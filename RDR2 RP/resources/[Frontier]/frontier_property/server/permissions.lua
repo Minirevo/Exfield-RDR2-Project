@@ -145,7 +145,7 @@ exports('NearbySocialTable',function(src)
  for _,s in pairs(S.settlements)do
   if s.status=='active' and not (s.listing and s.listing.active) and R.distance(pos,s)<=s.radius+5 then
    for fid,f in pairs(s.furniture or {})do
-    if f.item=='property_card_table' and close(src,f,5)then local owner,count=nil,0;for who in pairs(s.owners or {})do owner=who;count=count+1 end;return {id=fid,name=(s.name or 'Settlement')..' · Card table',owner=count==1 and owner or nil}end
+    if f.item=='property_card_table' and close(src,f,5)then local linked=R.linkOwner(s,fid);local l=linked and R.hospitalityLayout(s,C,linked);if linked and (not l or not l.open or not l.gambling or not R.activeLink(s,C,linked,fid))then return nil end;local owner,count=nil,0;for who in pairs(s.owners or {})do owner=who;count=count+1 end;return {id=fid,name=(s.name or 'Settlement')..' · Card table',owner=count==1 and owner or nil}end
    end
   end
  end
@@ -223,8 +223,9 @@ exports('ConfigureHospitality',function(src,sid,fid,mode,value)
  if GetInvokingResource()~='frontier_business' or not ready or busy or next(S.jobs)then return false,'Property busy' end
  local s,f,who=venueOwner(src,sid,fid)
  if not s or not close(src,f,C.InteractionDistance+1)then return false,'Approach the counter as property owner' end
- if mode~='type' and mode~='begin' and mode~='unlink' and mode~='reset'then return false,'Invalid configuration' end
+ if mode~='type' and mode~='begin' and mode~='unlink' and mode~='reset' and mode~='gambling'then return false,'Invalid configuration' end
  if (mode=='type' or mode=='begin' and value~=nil) and not R.venueType(value)then return false,'Invalid establishment type' end
+ if mode=='gambling' and type(value)~='boolean'then return false,'Invalid gambling setting'end
  if mode=='unlink' and type(value)~='string'then return false,'Invalid furniture' end
  busy=true
  local ok,err=pcall(function()
@@ -232,6 +233,7 @@ exports('ConfigureHospitality',function(src,sid,fid,mode,value)
   if mode=='reset'then s.venues[fid]=nil;save();return end
   local v=s.venues[fid] or {};s.venues[fid]=v;v.links=type(v.links)=='table' and v.links or {}
   if mode=='type'then v.kind=value
+  elseif mode=='gambling'then v.gambling=value
   elseif mode=='unlink'then v.links[value]=nil
   elseif mode=='begin'then v.kind=value or (R.venueType(v.kind) and v.kind or 'saloon') end
   save()
@@ -247,4 +249,43 @@ exports('ValidateHospitalityTable',function(src,sid,fid,tableId)
  if GetInvokingResource()~='frontier_business' or not ready or type(tableId)~='string'then return false end
  local s=settlement(sid);local f=s and s.furniture[tableId]
  return cid(src)~=nil and s and s.status=='active' and not s.listing and f and close(src,f,4) and R.diningCounter(s,C,tableId)==fid or false
+end)
+
+-- Recent server-owned visits: streamed with the existing property snapshot.
+-- Never create a financial transaction from a client acknowledgement.
+venueVisits={}
+local function addVisit(sid,fid,id,item,kind,seat)
+ local s=settlement(sid);local l=s and R.hospitalityLayout(s,C,fid)
+ if not s or s.status~='active' or s.listing or not l or not l.open or l.kind=='store' or not l.entrance then return false end
+ if venueVisits[id]then return false end
+ local count=0;for _,v in pairs(venueVisits)do if v.venue==fid and v.untilAt>os.time()then count=count+1 end end
+ if count>=4 then return false end
+ local spots={}
+ if seat then spots[1]=seat else for _,p in ipairs(l.chairs)do spots[#spots+1]=p end end
+ -- No chair required to buy a drink: stand on the entrance-facing side of the counter.
+ if #spots==0 then
+  local a,b=l.center,l.entrance;local dx,dy=b.x-a.x,b.y-a.y;local n=math.sqrt(dx*dx+dy*dy)
+  if n<.1 then dx,dy,n=1,0,1 end
+  spots[1]={id=fid..':bar',x=a.x+dx/n*1.6,y=a.y+dy/n*1.6,z=a.z,heading=(a.heading or 0)+180,standing=true}
+ end
+ venueVisits[id]={id=id,sid=sid,venue=fid,item=item,kind=kind,entrance=l.entrance,chairs=spots,untilAt=os.time()+100}
+ return true
+end
+exports('QueueHospitalityVisit',function(sid,fid,id,item)
+ if GetInvokingResource()~='frontier_business' or not ready or type(id)~='string' or #id>100 then return false end
+ return addVisit(sid,fid,id,item,'purchase')
+end)
+function nearbyVenueVisits(p)
+ local out={};local t=os.time()
+ for id,v in pairs(venueVisits)do
+  local s=settlement(v.sid);local f=s and s.furniture[v.venue];local settings=s and s.venues and s.venues[v.venue]
+  if v.untilAt<=t or not s or s.status~='active' or s.listing or not f or not settings or settings.open==false or R.venueKind(s,v.venue)=='store' then venueVisits[id]=nil
+  elseif R.near(p,v.entrance,70)and #out<12 then out[#out+1]=v end
+ end
+ return out
+end
+-- Local diagnostics for the owner: count queued visual visits, not sales.
+exports('HospitalityVisitCount',function(fid)
+ if GetInvokingResource()~='frontier_business'then return 0 end
+ local n=0;for _,v in pairs(venueVisits)do if v.venue==fid and v.untilAt>os.time()then n=n+1 end end;return n
 end)
