@@ -371,3 +371,16 @@ exports('PostagePayment',function(id)
  if (p.kind=='letter' and amount~=10)or(p.kind=='telegram' and amount~=35)or(p.kind~='letter' and p.kind~='telegram')then return false,'invalid_amount'end
  return Economy.Apply('post:journal','debit',tonumber(p.account),0,amount,{key='post:'..id,reason='Postage',reference=id})
 end)
+
+-- Narrow cash exchange against an immutable persisted social intent. 1 chip = 1 cent.
+exports('SocialExchange',function(key)
+ if GetInvokingResource()~='frontier_character' or type(key)~='string' or not key:match('^[a-fA-F0-9%-]+$') or #key~=36 then return false,'forbidden'end
+ local ok,row=Economy.Db('scalar','SELECT payload FROM frontier_social_state WHERE id=1')
+ if not ok or not row then return false,'unavailable'end
+ local parsed,data=pcall(json.decode,row);local p=parsed and data.pending
+ if not p or p.key~=key or type(p.owner)~='string' or not Economy.PositiveInteger(p.amount,10000) or (p.kind~='buy' and p.kind~='sell')then return false,'invalid_intent'end
+ local found,a=Economy.Db('single',[[SELECT id FROM frontier_economy_accounts WHERE owner_type='character' AND owner_id=? AND account_type='cash' AND currency='USD']],{p.owner})
+ if not found or not a then return false,'unavailable'end
+ local id=tonumber(a.id)
+ return Economy.Apply('social:exchange',p.kind=='buy' and 'debit' or 'credit',p.kind=='buy' and id or 0,p.kind=='sell' and id or 0,p.amount,{key='social:'..key,reason=p.kind=='buy' and 'Purchase saloon chips' or 'Redeem saloon chips',reference=p.owner})
+end)

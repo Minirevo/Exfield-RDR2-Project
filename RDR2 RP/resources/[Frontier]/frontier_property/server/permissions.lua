@@ -145,7 +145,7 @@ exports('NearbySocialTable',function(src)
  for _,s in pairs(S.settlements)do
   if s.status=='active' and not (s.listing and s.listing.active) and R.distance(pos,s)<=s.radius+5 then
    for fid,f in pairs(s.furniture or {})do
-    if f.item=='property_card_table' and close(src,f,5)then return {id=fid,name=(s.name or 'Settlement')..' · Card table'}end
+    if f.item=='property_card_table' and close(src,f,5)then local owner,count=nil,0;for who in pairs(s.owners or {})do owner=who;count=count+1 end;return {id=fid,name=(s.name or 'Settlement')..' · Card table',owner=count==1 and owner or nil}end
    end
   end
  end

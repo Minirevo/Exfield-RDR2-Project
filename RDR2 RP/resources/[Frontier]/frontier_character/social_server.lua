@@ -5,14 +5,36 @@ local chips,solo,tables,membership,races,range,leaders,last,results={},{},{},{},
 local function cid(src)return core:GetPlayerCharacterId(src)end
 local function check(ok,msg)if not ok then error(msg,0)end;return ok end
 local function now()return os.time()end
-local function balance(id)if chips[id]==nil then chips[id]=100 end;return chips[id]end
-local function credit(id,n)chips[id]=math.min(10000,balance(id)+n)end
+local house,pending,ready,busy=5000,nil,false,false
+local function balance(id)return chips[id] or 0 end
+local function credit(id,n)chips[id]=balance(id)+n end
+local function state()return {chips=chips,house=house,pending=pending,solo=solo,tables=tables,membership=membership,races=races,range=range}end
+local function restore(s)chips=s.chips or {};house=s.house or 0;pending=s.pending;solo=s.solo or {};tables=s.tables or {};membership=s.membership or {};races=s.races or {};range=s.range or {} end
+local function save()local n=MySQL.update.await('UPDATE frontier_social_state SET payload=? WHERE id=1',{json.encode(state())});if n==nil then error('Social persistence unavailable')end end
+local function exchangeFinish()
+ if not pending then return end
+ local p=pending;local ok,why=exports.frontier_economy:SocialExchange(p.key)
+ if ok then if p.kind=='buy'then credit(p.owner,p.amount)end;pending=nil;save();return true end
+ if why=='insufficient_funds' or why=='insufficient_balance' then if p.kind=='sell'then credit(p.owner,p.amount)end;pending=nil;save();return false,'Not enough cash.'end
+ return false,'Exchange pending; retry later.'
+end
+local function transact(fn)
+ if not ready or busy then return false,'Social desk busy or unavailable.'end
+ busy=true;local before=json.encode(state());local ok,result=pcall(fn)
+ if not ok then restore(json.decode(before));busy=false;return false,tostring(result)end
+ local saved,err=pcall(save);busy=false
+ if not saved then ready=false;print('[frontier_social] Persistence uncertain; restart resource: '..tostring(err));return false,'Storage unavailable. Do not retry until resource is restarted.'end
+ return true,result
+end
+local function commission(pot,owner)
+ local fee=math.floor(pot*.05);if fee>0 then if owner then credit(owner,fee)else house=house+fee end end;return pot-fee
+end
 local function stake(id,n)check(R.validStake(n),'Stake must be 1–25 chips.');check(balance(id)>=n,'Not enough play chips.');chips[id]=balance(id)-n;return n end
 local function venue(src)
  local id,p=C.near(src,C.saloons);if id then return 'town_'..id,p.name end
  if GetResourceState('frontier_property')=='started'then
   local ok,v=pcall(function()return exports.frontier_property:NearbySocialTable(src)end)
-  if ok and v then return 'plot_'..v.id,v.name end
+  if ok and v then return 'plot_'..v.id,v.name,v.owner end
  end
 end
 local function playerName(src)local p=core:GetPlayer(src);return p and p.name or 'Player'end
@@ -21,7 +43,8 @@ local function blackjackFinish(id,s)
  local p=R.blackjack(s.hand);while R.blackjack(s.dealer)<17 and p<=21 do s.dealer[#s.dealer+1]=table.remove(s.deck)end
  local d=R.blackjack(s.dealer);local outcome='lose'
  if p<=21 and (d>21 or p>d)then credit(id,s.stake*2);outcome='win'
- elseif p<=21 and p==d then credit(id,s.stake);outcome='draw'end
+ elseif p<=21 and p==d then credit(id,s.stake);house=house+s.stake;outcome='draw'
+ else house=house+s.stake*2;if s.owner then local fee=math.floor(s.stake*.10);house=house-fee;credit(s.owner,fee)end end
  s.done=true;s.outcome=outcome;s.untilAt=now()+45
 end
 local function settleTable(t)
@@ -35,7 +58,7 @@ local function settleTable(t)
  end
  if #winners==0 then for id in pairs(t.players)do credit(id,t.stake)end
  else
-  for id,n in pairs(R.split(t.pot,winners))do credit(id,n)end
+  for id,n in pairs(R.split(commission(t.pot,t.owner),winners))do credit(id,n)end
  end
  t.state='done';t.winners=winners;t.untilAt=now()+45
  for id,p in pairs(t.players)do
@@ -74,11 +97,11 @@ local function finishRace(t)
  t.winner=math.random(1,4);t.state='done';t.ends=now()+15
  local winning=0;for _,b in pairs(t.bets)do if b.horse==t.winner then winning=winning+b.amount end end
  -- Pool only, no money creation from multiplayer betting.
- if winning>0 then for id,b in pairs(t.bets)do if b.horse==t.winner then credit(id,math.floor(t.pot*b.amount/winning))end end
+ if winning>0 then local pot=commission(t.pot,t.owner);local paid=0;for id,b in pairs(t.bets)do if b.horse==t.winner then local n=math.floor(pot*b.amount/winning);credit(id,n);paid=paid+n end end;house=house+pot-paid
  else for id,b in pairs(t.bets)do credit(id,b.amount)end end
 end
 function C.social(src,id)
- local site,name=venue(src);local out={venue=site,name=name,chips=balance(id),now=now(),result=results[id],leaders=leaders[site]or {}}
+ local site,name=venue(src);local out={venue=site,name=name,chips=balance(id),cashReady=ready,now=now(),result=results[id],leaders=leaders[site]or {}}
  if not site then return out end
  local s=solo[id];if s and s.site==site then
   out.blackjack={hand=s.hand,dealer=s.done and s.dealer or {s.dealer[1]},value=R.blackjack(s.hand),done=s.done,outcome=s.outcome,stake=s.stake}
@@ -93,25 +116,32 @@ function C.social(src,id)
  local trial=range[id];if trial and trial.site==site then out.range={round=trial.round,score=trial.score,wait=math.max(0,trial.start-GetGameTimer()),window=math.max(0,trial.ends-GetGameTimer()),done=trial.done}end
  return out
 end
-local function action(src,id,d,site)
+local function action(src,id,d,site,owner)
  local op=d.op
  local s=solo[id]
- if op=='blackjack'then
+ if op=='buyChips' or op=='sellChips'then
+  check(not pending,'An exchange is still pending.')
+  local n=d.amount;check(type(n)=='number' and n%1==0 and n>=1 and n<=10000,'Exchange must be 1–10000 chips.')
+  if op=='sellChips'then check(balance(id)>=n,'Not enough chips.');chips[id]=balance(id)-n end
+  pending={key=MySQL.scalar.await('SELECT UUID()'),owner=id,amount=n,kind=op=='buyChips' and 'buy' or 'sell'}
+  check(type(pending.key)=='string','Exchange ID unavailable.')
+  return
+ elseif op=='blackjack'then
   check(not membership[id] and (not s or s.done),'Finish your current game first.')
-  local n=stake(id,d.stake);local deck=R.deck()
-  s={site=site,deck=deck,hand=R.deal(deck,2),dealer=R.deal(deck,2),stake=n,untilAt=now()+60};solo[id]=s
+  check(R.validStake(d.stake) and house>=d.stake,'House reserve too low.');local n=stake(id,d.stake);house=house-n;local deck=R.deck()
+  s={site=site,owner=owner,deck=deck,hand=R.deal(deck,2),dealer=R.deal(deck,2),stake=n,untilAt=now()+60};solo[id]=s
   if R.blackjack(s.hand)==21 or R.blackjack(s.dealer)==21 then blackjackFinish(id,s)end
  elseif op=='hit' or op=='stand'then
   check(s and s.site==site and not s.done,'No active blackjack hand.')
   if op=='hit'then s.hand[#s.hand+1]=table.remove(s.deck);if R.blackjack(s.hand)>=21 then blackjackFinish(id,s)end
   else blackjackFinish(id,s)end
  elseif op=='diceNPC'then
-  local n=stake(id,d.stake);local you=math.random(1,6)+math.random(1,6);local npc=math.random(1,6)+math.random(1,6)
-  if you>=npc then credit(id,you==npc and n or n*2)end;results[id]={kind='dice',outcome=you>npc and 'win' or you==npc and 'draw' or 'lose',you=you,npc=npc}
+  check(R.validStake(d.stake) and house>=d.stake,'House reserve too low.');local n=stake(id,d.stake);local a,b,c,e=math.random(1,6),math.random(1,6),math.random(1,6),math.random(1,6);local you,npc=a+b,c+e
+  if you>npc then house=house-n;credit(id,n*2)elseif you==npc then credit(id,n)else local fee=owner and math.floor(n*.10)or 0;house=house+n-fee;if fee>0 then credit(owner,fee)end end;results[id]={kind='dice',outcome=you>npc and 'win' or you==npc and 'draw' or 'lose',you=you,npc=npc,yourDice={a,b},houseDice={c,e}}
  elseif op=='createTable'then
   check(not membership[id] and (not s or s.done),'Finish your current game first.')
   check(not tables[site] and (d.kind=='poker'or d.kind=='dice'),'Table unavailable.')
-  local n=stake(id,d.stake);tables[site]={site=site,kind=d.kind,state='lobby',stake=n,pot=n,host=id,players={[id]={name=playerName(src),src=src}},untilAt=now()+120};membership[id]=site
+  local n=stake(id,d.stake);tables[site]={site=site,owner=owner,kind=d.kind,state='lobby',stake=n,pot=n,host=id,players={[id]={name=playerName(src),src=src}},untilAt=now()+120};membership[id]=site
  elseif op=='join'then
   local t=check(tables[site],'Table unavailable.')
   check(t.state=='lobby' and not membership[id] and (not s or s.done),'Table unavailable.')
@@ -127,7 +157,7 @@ local function action(src,id,d,site)
   if t.state=='done'then membership[id]=nil;t.players[id]=nil;if not next(t.players)then tables[site]=nil end
   else removeMember(id,t,t.state=='lobby')end
  elseif op=='bet'then
-  local t=raceFor(site);check(not t.state and now()<t.ends and not t.bets[id],'Betting is closed or you already bet.')
+  local t=raceFor(site);t.owner=owner;check(not t.state and now()<t.ends and not t.bets[id],'Betting is closed or you already bet.')
   check(type(d.horse)=='number'and d.horse%1==0 and raceNames[d.horse],'Invalid entrant.')
   local n=stake(id,d.stake);t.bets[id]={horse=d.horse,amount=n};t.pot=t.pot+n
  elseif op=='rangeStart'then
@@ -145,18 +175,48 @@ end
 RegisterNetEvent(E..'socialAction',function(seq,d)
  local src=source;local id=cid(src);if not id or type(seq)~='number'or type(d)~='table'then return end
  local t=GetGameTimer();if last[src] and t-last[src]<180 then TriggerClientEvent(E..'socialResult',src,seq,false,'Slow down.');return end;last[src]=t
- local ok,result=pcall(function()
-  local site=check(venue(src),'Visit a saloon or card table.')
-  action(src,id,d,site)
+ local ok,result=transact(function()
+  check(not pending,'Exchange pending; retry later.')
+  local site,name,owner=venue(src);check(site,'Visit a saloon or card table.')
+  action(src,id,d,site,owner)
   return C.social(src,id)
  end)
+ if ok and (d.op=='buyChips' or d.op=='sellChips')then
+  -- Persist the intent before touching cash; on uncertain outcome recovery replays the same key.
+  busy=true;local ran,ex,why=pcall(exchangeFinish);busy=false
+  if not ran then ready=false;ok=false;result='Exchange recovery required.'elseif not ex then ok=false;result=why else result=C.social(src,id)end
+ end
  if cid(src)==id then TriggerClientEvent(E..'socialResult',src,seq,ok,result)end
 end)
 AddEventHandler('playerDropped',function()last[source]=nil end)
+MySQL.ready(function()
+ local ok,err=pcall(function()
+  MySQL.query.await([[CREATE TABLE IF NOT EXISTS frontier_social_state(id TINYINT PRIMARY KEY,payload LONGTEXT NOT NULL) ENGINE=InnoDB]])
+  MySQL.update.await('INSERT IGNORE INTO frontier_social_state(id,payload) VALUES(1,?)',{json.encode(state())})
+  local row=MySQL.scalar.await('SELECT payload FROM frontier_social_state WHERE id=1');restore(json.decode(row))
+  -- Refund open stakes on resource restart, including reserved NPC exposure. Never convert old free chips.
+  for id,v in pairs(solo)do if not v.done then credit(id,v.stake);house=house+v.stake end end
+  for _,v in pairs(tables)do if v.state~='done'then for id in pairs(v.players)do credit(id,v.stake)end end end
+  for _,v in pairs(races)do if not v.state then for id,b in pairs(v.bets)do credit(id,b.amount)end end end
+  for id,v in pairs(range)do if v.entry and not v.done then credit(id,v.entry)end end
+  solo,tables,membership,races,range={},{},{},{},{};save();ready=true
+ end)
+ if not ok then print('[frontier_social] Init failed: '..tostring(err))end
+end)
 CreateThread(function()
  while true do
   Wait(1000)
+  if ready and not busy and pending then busy=true;local ok=pcall(exchangeFinish);busy=false;if not ok then ready=false end end
+  if ready and not busy and not pending then
+  local dirty=false
   local t=now()
+  -- Only persist when timers actually mutate a round.
+  local due=false
+  for _,v in pairs(solo)do if v.untilAt<=t then due=true;break end end
+  for _,v in pairs(tables)do if v.untilAt<=t or v.state~='done'then due=true;break end end
+  for _,v in pairs(races)do if v.ends<=t then due=true;break end end
+  for _,v in pairs(range)do if not v.done and GetGameTimer()>v.ends then due=true;break end end
+  if due then transact(function()
   for id,s in pairs(solo)do if s.untilAt<=t then if s.done then solo[id]=nil else blackjackFinish(id,s)end end end
   for site,v in pairs(tables)do
    if v.state~='done'then
@@ -171,5 +231,7 @@ CreateThread(function()
   end
   for site,v in pairs(races)do if v.ends<=t then if v.state=='done'then races[site]=nil else finishRace(v)end end end
   for id,v in pairs(range)do if not v.done and GetGameTimer()>v.ends then v.round=v.round+1;if v.round>5 then v.done=true else v.start=GetGameTimer()+math.random(1000,2500);v.ends=v.start+1500 end end end
+  end)end
+  end
  end
 end)
