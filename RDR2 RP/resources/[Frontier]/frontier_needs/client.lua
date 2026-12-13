@@ -68,40 +68,92 @@ RegisterNetEvent('frontier_needs:diagnostic',function(msg)
  print('[frontier_needs] '..msg)
  TriggerEvent('chat:addMessage',{args={'Frontier Needs',msg}})
 end)
+-- Purely cosmetic, local props; authoritative consumption already committed.
+local heldProp
+local function removeHeld()
+ if heldProp and DoesEntityExist(heldProp) then DeleteEntity(heldProp)end;heldProp=nil
+end
+local function propFor(item,drink)
+ if item=='saloon_beer' then return {'p_mugcoffee01x','p_bottlebeer01x'}
+ elseif item=='saloon_coffee' or item=='saloon_tea' or item=='saloon_milk' or item=='saloon_juice' then return {'p_mugcoffee01x','p_cup01x'}
+ elseif drink then return {'p_bottlewhiskey01x','p_bottlebeer01x'}
+ elseif item=='apple' then return {'p_apple01x'}
+ elseif item=='bread' or item=='saloon_sandwich' then return {'p_bread06x','p_bread01x'}
+ else return {'p_cs_meat01x','p_bread06x'}end
+end
+local function hold(p,item,drink)
+ for _,model in ipairs(propFor(item,drink))do
+  local h=joaat(model);native('RequestModel',h,false)
+  local untilAt=GetGameTimer()+850
+  while not truth(native('HasModelLoaded',h))and GetGameTimer()<untilAt do Wait(25)end
+  if truth(native('HasModelLoaded',h)) then
+   local q=GetEntityCoords(p);local o=native('CreateObject',h,q.x,q.y,q.z,false,false,false,false,false)
+   native('SetModelAsNoLongerNeeded',h)
+   if o and o~=0 and DoesEntityExist(o)then
+    local bone=native('GetEntityBoneIndexByName',p,'SKEL_R_Hand')
+    if not bone or bone<0 then bone=native('GetPedBoneIndex',p,7966)end
+    if bone and bone>=0 then
+     heldProp=o;native('SetEntityCollision',o,false,false)
+     native('AttachEntityToEntity',o,p,bone,0.06,0.02,-0.025,-85.0,0.0,10.0,false,false,false,false,2,true,false,false)
+     return
+    end
+    DeleteEntity(o)
+   end
+  end
+ end
+end
 RegisterNetEvent('frontier_needs:consumed',function(item)
  if source~=65535 or not playing() or animating or not C.effects[item] then return end
  local p=PlayerPedId()
- if not alive(p) or truth(IsPedOnMount(p)) or truth(IsPedInAnyVehicle(p,false)) then return end
- if GetPedCurrentHeldWeapon(p)~=joaat('WEAPON_UNARMED') then return end
- -- Best-effort cosmetic animation AFTER the durable effect. Never consume twice
- -- or refund on animation interruption. No network props or unbounded loads.
+ if not alive(p) or mounted(p) or GetPedCurrentHeldWeapon(p)~=joaat('WEAPON_UNARMED')then return end
  local drink=C.effects[item].kind=='drink'
- local dict=drink and 'amb_rest_drunk@world_human_drinking@male_a@idle_a' or 'mech_inventory@clothing@bandana'
- local anim=drink and 'idle_a' or 'NECK_2_FACE_RH'
- if drink and not truth(IsPedMale(p)) then dict='amb_rest_drunk@world_human_drinking@female_a@idle_b';anim='idle_b' end
+ local dict=drink and 'amb_rest_drunk@world_human_drinking@male_a@idle_a' or 'mech_inventory@eating@multi_bite@sphere_d8-2_sandwich'
+ local anim=drink and 'idle_a' or 'eat'
+ if drink and not truth(IsPedMale(p))then dict='amb_rest_drunk@world_human_drinking@female_a@idle_b';anim='idle_b'end
  animating=true
  CreateThread(function()
-  RequestAnimDict(dict)
-  local start=GetGameTimer()
-  while not HasAnimDictLoaded(dict) and GetGameTimer()-start<1500 do Wait(50) end
-  if HasAnimDictLoaded(dict) and PlayerPedId()==p and alive(p) and GetPedCurrentHeldWeapon(p)==joaat('WEAPON_UNARMED') then
-   TaskPlayAnim(p,dict,anim,1.0,8.0,2500,31,0.0,false,false,false)
-   Wait(2500)
-  end
-  RemoveAnimDict(dict);animating=false
+  local ok,err=pcall(function()
+   RequestAnimDict(dict)
+   local deadline=GetGameTimer()+1800
+   while not HasAnimDictLoaded(dict) and GetGameTimer()<deadline do Wait(25)end
+   if not HasAnimDictLoaded(dict) and not drink then
+    dict='mech_inventory@clothing@bandana';anim='NECK_2_FACE_RH';RequestAnimDict(dict)
+    deadline=GetGameTimer()+1000
+    while not HasAnimDictLoaded(dict)and GetGameTimer()<deadline do Wait(25)end
+   end
+   if not playing()or PlayerPedId()~=p or not alive(p)or mounted(p)then return end
+   if HasAnimDictLoaded(dict)then
+    hold(p,item,drink)
+    TaskPlayAnim(p,dict,anim,1.0,8.0,3200,31,0.0,false,false,false)
+    local endAt=GetGameTimer()+3200
+    while GetGameTimer()<endAt and playing()and PlayerPedId()==p and alive(p)and not mounted(p)and GetPedCurrentHeldWeapon(p)==joaat('WEAPON_UNARMED')do Wait(100)end
+    native('StopAnimTask',p,dict,anim,1.0)
+   end
+  end)
+  removeHeld();native('RemoveAnimDict',dict);animating=false
+  if not ok then print('[frontier_needs] Consumption animation: '..tostring(err))end
  end)
 end)
-
+local effect='PlayerDrunk01'
+local drunk=false
+local function sober()
+ if not drunk then return end;drunk=false
+ native('StopGameplayCamShaking',true)
+ native('AnimpostfxStop',effect)
+ native('SetPedMoveRateOverride',PlayerPedId(),1.0)
+end
 CreateThread(function()
- local affected=false
  while true do
-  local p=PlayerPedId();local a=playing() and value and GetGameTimer()-last<10000 and tonumber(value.alcohol) or 0
-  if a>=250 and alive(p) and not mounted(p) then
-   native('SetPedMoveRateOverride',p,math.max(.65,1-a/2500));affected=true;Wait(0)
-  else
-   if affected then native('SetPedMoveRateOverride',p,1.0);affected=false end
-   Wait(250)
-  end
+  local p=PlayerPedId()
+  local a=playing() and value and GetGameTimer()-last<10000 and tonumber(value.alcohol) or 0
+  if a>=100 and alive(p)then
+   if not drunk then
+    drunk=true;native('AnimpostfxPlay',effect);native('ShakeGameplayCam','DRUNK_SHAKE',0.15)
+   end
+   native('SetGameplayCamShakeAmplitude',math.min(.85,a/1150))
+   if not mounted(p)then native('SetPedMoveRateOverride',p,math.max(.65,1-a/2500))end
+   Wait(0)
+  else sober();Wait(200)end
  end
 end)
-AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then native('SetPedMoveRateOverride',PlayerPedId(),1.0)end end)
+AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then removeHeld();sober()end end)

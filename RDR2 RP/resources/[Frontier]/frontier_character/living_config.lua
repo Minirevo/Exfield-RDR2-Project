@@ -1,14 +1,21 @@
--- Public desks are co-located with existing registry points for the first release.
 FrontierLiving={
  desks={
-  valentine={name='Valentine Post Office',x=-308.5,y=778.8,z=118.7},
-  blackwater={name='Blackwater Post Office',x=-875.5,y=-1328.2,z=43.9},
-  saintdenis={name='Saint Denis Post Office',x=2510.0,y=-1308.0,z=48.9}},
+ valentine={name='Valentine Post Office',x=-306.7,y=775.0,z=116.7,h=18.69},
+ blackwater={name='Blackwater Post Office',x=-810.9,y=-1277.0,z=43.68,h=176.86},
+ saintdenis={name='Saint Denis Post Office',x=2646.0,y=-1291.3,z=52.29,h=30.64},
+ rhodes={name='Rhodes Post Office',x=1295.8,y=-1302.5,z=77.04,h=327.08}},
  saloons={
-  valentine={name='Valentine Saloon',x=-313.8,y=805.1,z=118.98},
-  rhodes={name='Rhodes Saloon',x=1341.2,y=-1374.9,z=80.5},
-  blackwater={name='Blackwater Saloon',x=-813.7,y=-1317.7,z=43.9},
-  saintdenis={name='Saint Denis Saloon',x=2635.1,y=-1225.5,z=53.4}},
- reach=8,letterFee=10,telegramFee=35,letterDelay=300,
- maxLetter=2000,maxTelegram=160
+ valentine={name='Valentine Saloon',x=-313.8,y=805.1,z=118.98},
+ rhodes={name='Rhodes Saloon',x=1341.2,y=-1374.9,z=80.5},
+ blackwater={name='Blackwater Saloon',x=-813.7,y=-1317.7,z=43.9},
+ saintdenis={name='Saint Denis Saloon',x=2635.1,y=-1225.5,z=53.4}},
+ reach=5,letterFee=10,telegramFee=35,letterDelay=300,maxLetter=2000,maxTelegram=160
 }
+-- Configured table offsets relative to the existing saloon service point.
+-- Validate against streamed interior furniture in the live game before public use.
+FrontierLiving.tables={}
+for id,p in pairs(FrontierLiving.saloons)do
+ for kind,v in pairs({poker={-2,1.5,'Poker table'},dice={2,1.5,'Dice table'},blackjack={-2,-1.5,'Blackjack table'},race={2,-1.5,'Betting counter'},target={0,3.8,'Target competition'},cashier={0,-3.8,'Chip cashier'}})do
+  FrontierLiving.tables[id..'_'..kind]={town=id,kind=kind,name=v[3],x=p.x+v[1],y=p.y+v[2],z=p.z}
+ end
+end
