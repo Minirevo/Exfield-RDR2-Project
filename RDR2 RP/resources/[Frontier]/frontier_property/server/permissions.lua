@@ -150,3 +150,20 @@ exports('NearbySocialTable',function(src)
   end
  end
 end)
+
+exports('HospitalityLayout',function(sid,fid)
+ if GetInvokingResource()~='frontier_business' or not ready then return nil end
+ local s=settlement(sid);if not s or s.status~='active' or s.listing then return nil end
+ return R.hospitalityLayout(s,C,fid)
+end)
+exports('SetHospitalityOpen',function(src,sid,fid,on)
+ if GetInvokingResource()~='frontier_business' or not ready or busy or next(S.jobs) or type(on)~='boolean' then return false end
+ local s=settlement(sid);local f=s and s.furniture[fid]
+ if not s or s.status~='active' or s.listing or not f or f.item~='property_counter' or not close(src,f,20)then return false end
+ busy=true
+ local ok,e=pcall(function()
+  s.venues=s.venues or {};s.venues[fid]=s.venues[fid] or {};s.venues[fid].open=on;save()
+ end)
+ if not ok then print('[frontier_property] Venue settings: '..tostring(e));if not pcall(load)then ready=false end end
+ busy=false;return ok
+end)

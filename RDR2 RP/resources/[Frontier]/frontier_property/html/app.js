@@ -17,7 +17,7 @@ function confirmInline(parent,label,fn){const b=button(parent,label,()=>{b.textC
 function sketch(parent,d,kind){const art=node('div',undefined,parent,'catalogue-sketch');const type=kind==='building'?(d.farm?'FIELD':d.transport?'STABLE':d.interior?'HOUSE':'SHELTER'):(d.station?'WORKSHOP':d.name?.match(/chair|bench/i)?'SEATING':d.name?.match(/table|counter/i)?'TABLE':'OBJECT');art.dataset.shape=type;node('span',type,art);node('small','Schematic · inspect actual model in world',art);return art}
 function propertyTabs(root,s){
  const nav=$('sections'),labels=['Overview','Construction','Buildings','Furniture','Facilities','Members','Finances','Settings'],panels={},buttons={};
- let active=lastTabs.get(s.id)||'Overview';if(!labels.includes(active))active='Overview';
+ let active=state.kind==='furnitureMenu'?'Furniture':lastTabs.get(s.id)||'Overview';if(!labels.includes(active))active='Overview';
  function show(label){lastTabs.set(s.id,label);for(const l of labels){panels[l].hidden=l!==label;buttons[l].setAttribute('aria-pressed',String(l===label))}root.scrollTop=0}
  nav.hidden=false;for(const label of labels){buttons[label]=button(nav,label,()=>show(label));panels[label]=node('div',undefined,root);panels[label].className='page'}show(active);return panels
 }
@@ -47,17 +47,13 @@ function render(){
   for(const [k,n] of entries(stage.materials)){const left=n-(b.delivered?.[k]||0);const r=node('article',k+' · '+(n-left)+' / '+n,root);if(left>0&&s.rights.deliver){const q=input(r,'number',Math.min(left,5));q.min=1;q.max=left;button(r,'Deliver',()=>act('deliver',args({item:k,quantity:Number(q.value)})))}}
   if(s.rights.work)button(root,'Start construction QTE',()=>act('work',args()));button(root,'Stop work',()=>act('stopWork',args()));return
  }
- if(state.kind==='furnitureMenu'){
-  node('p','Use furniture from inventory anywhere on your settlement. Move or pick up nearby objects below.',root);
-  for(const [id,f] of entries(state.furniture)){const r=node('article',f.item,root);button(r,'Move',()=>act('moveFurniture',args({fid:id})));button(r,'Pick up',()=>act('removeFurniture',args({fid:id})))}
-  return
- }
  if(state.kind==='interior'&&b){
   button(root,'Leave building',()=>act('exit'));node('p','Furnishing capacity: '+b.capacity+' slots',root);
   node('p','Use a furniture item from Frontier Inventory to place it.',root);
   for(const [id,f] of entries(b.furniture)){const r=node('article',f.item,root);if(s.rights.furnish){button(r,'Move',()=>act('moveFurniture',args({fid:id})));button(r,'Pick up',()=>act('removeFurniture',args({fid:id})))}}return
  }
  const p=propertyTabs(root,s);
+ const prep=section(p.Overview,'Land preparation');node('p','Close this menu, look at a tree trunk and use /propertyclear to permanently hide supported trees on your own plot. /propertyrestore restores the nearest cleared tree. No resources are gained.',prep);node('p','For physical saloon customers, stand just outside your doorway and use /propertyentrance. Keep the route to dining tables clear.',prep);
  const guide=section(p.Overview,'Build your settlement');const completed=vals(state.buildings).filter(b=>b.complete);const furnished=vals(state.furniture);const steps=[['Claim land',true,'Your settlement is ready.'],['Choose a building',vals(state.buildings).length>0,'Open Construction to inspect a real model before confirming.'],['Finish construction',completed.length>0,'Deliver stage materials, then work with tools.'],['Furnish your venue',furnished.length>0,'Open Furniture to buy or place objects directly.'],['Open for business',furnished.some(f=>f.item==='property_counter'),'Place a functional sales counter, then register it with a company.']];for(const [title,done,sub]of steps){const a=node('article',undefined,guide);a.className='setup-step';node('strong',(done?'✓ ':'○ ')+title,a);node('p',sub,a)}
  const shortcut=node('div',undefined,p.Overview);shortcut.className='property-cards';
  for(const [label,sub] of [['Construction','Plan projects and funded contracts'],['Buildings','Existing structures and construction stages'],['Furniture','Place kits and decorate'],['Facilities','Register or transfer farm and production assets']]){const r=node('article',undefined,shortcut);node('h3',label,r);node('p',sub,r);button(r,'Open '+label.toLowerCase(),()=>[...$('sections').children].find(x=>x.textContent===label)?.click())}

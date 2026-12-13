@@ -193,7 +193,7 @@ RegisterCommand('propertymenu',function()interact()end,false)
 AddEventHandler('frontier_interaction:property',function(d)
     if type(d)=='table' and d.shop then action('shop') else interact(d) end
 end)
-local promptNames={socialTable={'Card table','Play social games','object'},transportStable={'Private stable','Manage horses and wagons','horse'},camp={'Settlement ledger','Manage land and construction','camp'},chest={'Camp storage','Open settlement chest','storage'},storageFixture={'Storage chest','Open inventory','storage'},fixture={'Sales counter','Browse goods','shop'},farmManage={'Farm facility','Manage crops or animals','farm'},production={'Production station','Craft and manage orders','production'},wagonBench={'Wagon bench','Wagon construction','wagon'},site={'Construction site','Deliver materials and build','site'}}
+local promptNames={hospitalityOrder={'Dining table','Order food & drinks','shop'},socialTable={'Card table','Play social games','object'},transportStable={'Private stable','Manage horses and wagons','horse'},camp={'Settlement ledger','Manage land and construction','camp'},chest={'Camp storage','Open settlement chest','storage'},storageFixture={'Storage chest','Open inventory','storage'},fixture={'Sales counter','Browse goods','shop'},farmManage={'Farm facility','Manage crops or animals','farm'},production={'Production station','Craft and manage orders','production'},wagonBench={'Wagon bench','Wagon construction','wagon'},site={'Construction site','Deliver materials and build','site'}}
 CreateThread(function()
  while true do
   local list={}
@@ -451,3 +451,103 @@ RegisterNetEvent(E..'openFacility',function(sid,fid,kind,item)
   else action(item=='property_storage' and 'storageFixture' or 'fixture',{sid=sid,bid=fid}) end
  end)
 end)
+
+-- Persistent land preparation is cosmetic world projection only: no wood or
+-- XP reward. Server accepts only gathering's known tree models on owned land.
+local clearedModels={}
+local function applyClears(rows)
+ for id,v in pairs(clearedModels)do if not rows[id] then
+  pcall(Citizen.InvokeNative,0x3F38A98576F6213A,v.x,v.y,v.z,1.1,v.model,true);clearedModels[id]=nil
+ end end
+ for id,v in pairs(rows)do if not clearedModels[id] and R.point(v) and type(v.model)=='number'then
+  pcall(Citizen.InvokeNative,0x069848B3FB3C4426,v.x,v.y,v.z,1.1,v.model,true);clearedModels[id]=v
+ end end
+end
+CreateThread(function()
+ while true do
+  applyClears(LocalPlayer.state.IsInSession and not interior and world.cleared or {})
+  Wait(750)
+ end
+end)
+RegisterCommand('propertyclear',function()
+ if preview or IsNuiFocused()then return end
+ local fn=StartShapeTestLosProbe or StartShapeTestRay
+ if type(fn)~='function'then return notice('Tree selection native unavailable.')end
+ local a=GetGameplayCamCoord();local rot=GetGameplayCamRot(2)
+ local pitch,yaw=math.rad(rot.x),math.rad(rot.z)
+ local b=a+vector3(-math.sin(yaw)*math.cos(pitch),math.cos(yaw)*math.cos(pitch),math.sin(pitch))*15
+ local ok,h=pcall(fn,a.x,a.y,a.z,b.x,b.y,b.z,17,PlayerPedId(),7)
+ if not ok or not h then return end
+ for i=1,20 do
+  local ran,st,hit,q,n,entity=pcall(GetShapeTestResult,h)
+  if not ran or st==0 then break end
+  if st==2 then
+   if (hit==true or hit==1)and entity and entity~=0 and DoesEntityExist(entity)then
+    local pos=GetEntityCoords(entity);local model=GetEntityModel(entity)&0xffffffff
+    return action('clearVegetation',{x=pos.x,y=pos.y,z=pos.z,model=model})
+   end
+   break
+  end
+  Wait(25)
+ end
+ notice('Aim at the trunk of a supported tree and try again.')
+end,false)
+RegisterCommand('propertyrestore',function()if not IsNuiFocused()then action('restoreVegetation')end end,false)
+RegisterCommand('propertyentrance',function()if not IsNuiFocused()then action('hospitalityEntrance')end end,false)
+-- Visits visualize a real settled sale. No client events can generate money
+-- or remove stock. Cap local actors and clean them on leave or restart.
+local customers,visitsSeen={},{}
+local function removeCustomer(id)
+ local a=customers[id];if a and a.ped and DoesEntityExist(a.ped)then DeleteEntity(a.ped)end;customers[id]=nil
+end
+local function nearPoint(pos,p,r)return (pos.x-p.x)^2+(pos.y-p.y)^2+(pos.z-p.z)^2<=r*r end
+RegisterNetEvent(E..'customerVisit',function(d)
+ if source~=65535 or not LocalPlayer.state.IsInSession or type(d)~='table' or type(d.id)~='string' or visitsSeen[d.id] or not R.point(d.entrance) or type(d.chairs)~='table'then return end
+ visitsSeen[d.id]=GetGameTimer()+180000
+ local pos=GetEntityCoords(PlayerPedId());if not nearPoint(pos,d.entrance,70)then return end
+ local count,venueCount,occupied=0,0,{}
+ for _,a in pairs(customers)do count=count+1;if a.venue==d.venue then venueCount=venueCount+1;occupied[a.seat]=true end end
+ if count>=8 or venueCount>=3 then return end
+ local chair
+ for _,c in ipairs(d.chairs)do if R.point(c) and not occupied[c.id] and not nearPoint(pos,c,1)then chair=c;break end end
+ if not chair then return end
+ local a={venue=d.venue,seat=chair.id,entrance=d.entrance,expires=GetGameTimer()+95000};customers[d.id]=a
+ CreateThread(function()
+  local ok,err=pcall(function()
+   local h=model('A_F_M_VALTOWNFOLK_01')or model('S_M_M_UNIBUTCHERS_01');if not h or customers[d.id]~=a then return end
+   local ground=groundAt(d.entrance.x,d.entrance.y,d.entrance.z)
+   if not ground then SetModelAsNoLongerNeeded(h);return end
+   local ped=CreatePed(h,d.entrance.x,d.entrance.y,ground,0.0,false,false,false,false)
+   SetModelAsNoLongerNeeded(h);if not ped or ped==0 or not DoesEntityExist(ped)then return end
+   a.ped=ped;SetEntityAsMissionEntity(ped,true,true);pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
+   SetBlockingOfNonTemporaryEvents(ped,true);pcall(SetEntityInvincible,ped,true)
+   pcall(Citizen.InvokeNative,0x15D3A79D4E44B913,ped,chair.x,chair.y,chair.z,1.0,20000,.7,0,chair.heading or 0)
+   local deadline=GetGameTimer()+22000;local arrived=false
+   while customers[d.id]==a and DoesEntityExist(ped) and GetGameTimer()<deadline do
+    if nearPoint(GetEntityCoords(ped),chair,1.35)then arrived=true;break end;Wait(400)
+   end
+   if not arrived or customers[d.id]~=a then return end
+   local scenario=joaat(d.item and d.item:match('saloon_') and 'PROP_HUMAN_SEAT_CHAIR_TABLE_DRINKING' or 'GENERIC_SEAT_CHAIR_SCENARIO')
+   pcall(Citizen.InvokeNative,0x4D1F61FC34AF3CD1,ped,scenario,chair.x,chair.y,chair.z,(chair.heading or 0)+180,30000,true,false,false,false,false)
+   local sitUntil=GetGameTimer()+30000
+   while customers[d.id]==a and DoesEntityExist(ped) and GetGameTimer()<sitUntil do Wait(500)end
+   if customers[d.id]~=a then return end
+   ClearPedTasks(ped);pcall(Citizen.InvokeNative,0x15D3A79D4E44B913,ped,d.entrance.x,d.entrance.y,d.entrance.z,1.0,12000,1.0,0,0.0)
+   local leave=GetGameTimer()+14000
+   while customers[d.id]==a and DoesEntityExist(ped) and GetGameTimer()<leave do
+    if nearPoint(GetEntityCoords(ped),d.entrance,1.5)then break end;Wait(400)
+   end
+  end)
+  if not ok then print('[frontier_property/customer] '..tostring(err))end
+  if customers[d.id]==a then removeCustomer(d.id)end
+ end)
+end)
+CreateThread(function()
+ while true do
+  local pos=GetEntityCoords(PlayerPedId());local now=GetGameTimer()
+  for id,a in pairs(customers)do if not LocalPlayer.state.IsInSession or not nearPoint(pos,a.entrance,95) or a.expires<now then removeCustomer(id)end end
+  for id,untilAt in pairs(visitsSeen)do if now>=untilAt then visitsSeen[id]=nil end end
+  Wait(2000)
+ end
+end)
+AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then applyClears({});for id in pairs(customers)do removeCustomer(id)end end end)

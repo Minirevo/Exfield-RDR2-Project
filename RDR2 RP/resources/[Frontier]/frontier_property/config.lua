@@ -347,3 +347,10 @@ PropertyConfig.Furniture.property_dining_table.description='Dining service: plac
 PropertyConfig.Furniture.property_round_table.description='Dining service: place chairs nearby.'
 PropertyConfig.Camp.construction='mp001_p_mp_tent_leento03x'
 PropertyConfig.MaxFoundationSlope=.65
+
+-- Native prop catalogue (existing placement loader rejects unavailable models).
+-- Old item IDs remain unchanged; model geometry should be rechecked in-game.
+PropertyConfig.Furniture.property_counter.model='p_countertravel01x'
+PropertyConfig.Furniture.property_counter.name='Service counter / bar'
+PropertyConfig.Furniture.property_dining_table.model='p_table_saloon01x'
+PropertyConfig.Furniture.property_dining_table.name='Saloon dining table'

@@ -94,14 +94,16 @@ function R.venueAt(s,p,c)
   end
  end
 end
+function R.isDiningTable(item)return item=='property_dining_table' or item=='property_round_table' or item=='property_picnic_table'end
 function R.hospitalityLayout(s,c,fid)
  local counter=s.furniture and s.furniture[fid];if not counter or counter.item~='property_counter'then return nil end
  local bid=R.venueAt(s,counter,c);local b=bid and s.buildings[bid]
- if not b then return {seats=0,tables=0,entertainment=0,multiplier=1,chairs={}}end
+ local settings=s.venues and s.venues[fid]or {}
+ if not b then return {seats=0,tables=0,entertainment=0,multiplier=1,chairs={},open=settings.open~=false}end
  local tables,chairs,decor,entertainment,kitchen={},{},{},{},0
  for id,f in pairs(s.furniture or {})do
   if R.venueAt(s,f,c)==bid then
-   if f.item=='property_dining_table' or f.item=='property_round_table' or f.item=='property_picnic_table'then tables[#tables+1]={id=id,f=f}
+   if R.isDiningTable(f.item)then tables[#tables+1]={id=id,f=f}
    elseif f.item=='property_saloon_chair' or f.item=='property_chair'then chairs[#chairs+1]={id=id,f=f}
    elseif f.item=='property_piano' or f.item=='property_card_table'then entertainment[f.item]=true
    elseif f.item=='property_station_stove' or f.item=='property_station_oven'then kitchen=kitchen+1
@@ -120,5 +122,5 @@ function R.hospitalityLayout(s,c,fid)
  local function count(t)local n=0;for _ in pairs(t)do n=n+1 end;return n end
  local ent,dec=count(entertainment),count(decor)
  local mult=math.max(.6,math.min(1.4,.65+math.min(16,#seats)*.025+math.min(2,kitchen)*.055+ent*.06+dec*.025))
- return {building=bid,center={x=b.x,y=b.y,z=b.z,heading=b.heading},seats=#seats,tables=#tables,kitchen=kitchen,entertainment=ent,decor=dec,multiplier=mult,chairs=seats}
+ return {building=bid,center={x=b.x,y=b.y,z=b.z,heading=b.heading},entrance=settings.entrance,open=settings.open~=false,seats=#seats,tables=#tables,kitchen=kitchen,entertainment=ent,decor=dec,multiplier=mult,chairs=seats}
 end

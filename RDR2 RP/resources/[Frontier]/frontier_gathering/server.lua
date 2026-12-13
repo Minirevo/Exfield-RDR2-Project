@@ -421,3 +421,8 @@ exports('JobsGatheringBusy',function(character)
  for src in pairs(busy) do if busy[src] and cid(src)==character then return true end end
  return false
 end)
+
+exports('IsPropertyClearModel',function(model)
+ if GetInvokingResource()~='frontier_property' or type(model)~='number' then return false end
+ return modelKinds[model&0xffffffff]=='logging'
+end)

@@ -814,7 +814,7 @@ fixtureView=function(src,sid,id)
    for item,row in pairs(listed)do if not quantities[item]then available[#available+1]={item=item,name=label(item),quantity=0,price=row.price}end end
    table.sort(available,function(a,b)return a.name<b.name end)
    if GetResourceState('frontier_market')=='started' then
-    local ok,result=pcall(function()return exports.frontier_market:CounterMarketStatus(id,listed)end);if ok then market=result or {}end
+    local ok,result=pcall(function()return exports.frontier_market:CounterMarketStatus(id,quantities)end);if ok then market=result or {}end
    end
    if f.kind=='counter'then
     local ok,rows=pcall(Q,[[SELECT item_id,quantity,amount,state,issue,UNIX_TIMESTAMP(created_at) AS created FROM frontier_market_specialty WHERE fixture_id=? AND mode='counter' ORDER BY created_at DESC LIMIT 25]],{id})
@@ -962,7 +962,7 @@ fixtureAction=function(src,who,a,d)
   local ok,e=inv:BusinessMoveStock(row.fixture_id,row.id,who,row.item_id,tonumber(row.quantity),'claim');requireThat(ok,e)
   U("UPDATE fb_retail SET state='complete' WHERE id=?",{row.id});return true
  end
- if not ({fixtureSetup=true,fixtureStock=true,fixturePrice=true,fixtureMenu=true,fixtureBuy=true,fixtureRemove=true})[a] then return false end
+ if not ({fixtureSetup=true,fixtureStock=true,fixturePrice=true,fixtureMenu=true,fixtureBuy=true,fixtureRemove=true,fixtureOpen=true})[a] then return false end
  local session=sessions[src];requireThat(session and session.fixture,'Open fixture first')
  local id,sid=session.fixture,session.property;local p=fixturePosition(sid,id);requireThat(p and near(src,p,C.storageDistance),'Approach fixture')
  local f=fixture(id)
@@ -994,8 +994,12 @@ fixtureAction=function(src,who,a,d)
   requireThat(commerceReady and f and validFixture(f) and f.kind=='counter' and fixtureRight(f,who,'retail') and str(d.item,48) and str(d.title,60) and type(d.description)=='string' and #d.description<=180,'Denied')
   requireThat(S('SELECT item_id FROM fb_prices WHERE fixture_id=? AND item_id=?',{id,d.item}),'Set a price first')
   U('INSERT INTO fb_counter_menu(fixture_id,item_id,title,description) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE title=VALUES(title),description=VALUES(description)',{id,d.item,d.title,d.description})
+ elseif a=='fixtureOpen' then
+  requireThat(f and validFixture(f) and f.kind=='counter' and fixtureRight(f,who,'retail') and type(d.open)=='boolean','Denied')
+  requireThat(exports.frontier_property:SetHospitalityOpen(src,sid,id,d.open),'Venue settings unavailable; retry shortly')
  elseif a=='fixtureBuy' then
   requireThat(f and validFixture(f) and f.kind=='counter' and integer(d.quantity,1,1000),'Invalid purchase')
+  local layout=exports.frontier_property:HospitalityLayout(sid,id);requireThat(not layout or layout.open~=false,'This establishment is closed')
   if type(d.item)=='string' and d.item:match('^farm_') and not d.item:match('^farm_seed_') then local l=S('SELECT category FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=? AND active=1',{f.owner_type,f.owner_id,'agriculture'});requireThat(l~=nil,'Agriculture license required') end
   if hospitalityAlcohol[d.item] then requireThat(S('SELECT category FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=? AND active=1',{f.owner_type,f.owner_id,'alcohol'}),'Alcohol license required') end
    local r=S('SELECT * FROM fb_prices WHERE fixture_id=? AND item_id=?',{id,d.item});requireThat(r and (stock(f)[d.item] or 0)>=d.quantity,'Stock unavailable')
@@ -1438,7 +1442,7 @@ exports('MarketSpecialtySeller',function(id,category,fid,item)
  local f=fixture(fid)
  if not f or f.owner_type~='company' or f.owner_id~=id or f.kind~=(category=='commodity' and 'counter' or 'storage') then return nil end
  local p=validFixture(f);if not p then return nil end
- local layout;if category=='commodity' and type(item)=='string' and item:match('^saloon_')then local ok,v=pcall(function()return exports.frontier_property:HospitalityLayout(f.property_id,f.id)end);if ok then layout=v end end
+ local layout;if category=='commodity' then local ok,v=pcall(function()return exports.frontier_property:HospitalityLayout(f.property_id,f.id)end);if ok then layout=v end end
  return {bank=account(b),name=b.name,x=p.x,y=p.y,z=p.z,layout=layout}
 end)
 
@@ -1500,4 +1504,20 @@ end)
 
 AddEventHandler('frontier:performance:collect',function(token)
  TriggerEvent('frontier:state:work',token,GetCurrentResourceName(),{['Business mutation active']=busy and 1 or 0,['License accounts active']=licenseActive})
+end)
+
+exports('HospitalityCounterAvailable',function(sid,fid)
+ if GetInvokingResource()~='frontier_property' or not ready then return false end
+ local f=fixture(fid);if not f or f.property_id~=sid or f.kind~='counter' or not validFixture(f)then return false end
+ local layout=exports.frontier_property:HospitalityLayout(sid,fid);return layout and layout.open~=false and layout.building~=nil or false
+end)
+exports('MarketCounterVisit',function(fid,companyId,saleId,item)
+ if GetInvokingResource()~='frontier_market' or not ready or type(saleId)~='string' or type(item)~='string' or not item:match('^saloon_')then return end
+ local f=fixture(fid)
+ if not f or f.owner_type~='company' or f.owner_id~=companyId or f.kind~='counter' or not validFixture(f)then return end
+ local layout=exports.frontier_property:HospitalityLayout(f.property_id,f.id)
+ if not layout or layout.open==false or not layout.entrance or layout.seats<1 then return end
+ for _,p in pairs(core:GetPlayers())do
+  if near(p.source,layout.entrance,70)then TriggerClientEvent('frontier_property:customerVisit',p.source,{id=saleId,item=item,venue=fid,entrance=layout.entrance,chairs=layout.chairs})end
+ end
 end)

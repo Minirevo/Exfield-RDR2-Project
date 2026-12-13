@@ -3,6 +3,52 @@ function request(src,action,d)
     local id=cid(src)
     if not id or type(d)~='table' then return end
     local s=settlement(d.sid); local b=s and type(d.bid)=='string' and s.buildings[d.bid] or nil
+    if action=='clearVegetation' or action=='restoreVegetation' then
+        local plot=plotAt(src,id);local pos=position(src)
+        if not plot or not owner(plot,id) or plot.listing or not pos then return notice(src,'Clear vegetation on your own settlement only.')end
+        plot.cleared=plot.cleared or {}
+        if action=='restoreVegetation'then
+            local best,dist
+            for key,v in pairs(plot.cleared)do local n=R.distance(pos,v);if n<=8 and (not dist or n<dist)then best,dist=key,n end end
+            if not best then return notice(src,'No cleared tree within 8m.')end
+            plot.cleared[best]=nil;save();return notice(src,'Vegetation restored.')
+        end
+        local model=tonumber(d.model)
+        if not R.point(d) or not model or model%1~=0 or model<=0 or model>4294967295 or not R.near(pos,d,12) or R.distance(plot,d)+1>plot.radius then return notice(src,'Tree must be within your property and nearby.')end
+        local ok,allowedModel=pcall(function()return exports.frontier_gathering:IsPropertyClearModel(model)end)
+        if not ok or not allowedModel then return notice(src,'Only supported tree models can be cleared.')end
+        local count=0
+        for _,v in pairs(plot.cleared)do count=count+1;if v.model==model and R.near(v,d,1.3)then return notice(src,'Tree already cleared.')end end
+        if count>=200 then return notice(src,'Land clearing limit reached (200). Restore unused entries first.')end
+        plot.cleared[uuid()]={x=d.x,y=d.y,z=d.z,model=model};save();return notice(src,'Tree cleared permanently from your plot.')
+    end
+    if action=='hospitalityEntrance'then
+        local plot=plotAt(src,id);local pos=position(src)
+        if not plot or not pos or not owner(plot,id) or plot.listing then return notice(src,'Only the property owner can set an entrance.')end
+        local best,dist
+        for fid,v in pairs(plot.furniture or {})do if v.item=='property_counter' then
+          local l=R.hospitalityLayout(plot,C,fid);local n=R.distance(pos,v)
+          if l and l.building and n<=25 and (not dist or n<dist)then best,dist=fid,n end
+        end end
+        if not best then return notice(src,'Place a sales counter inside a completed building first.')end
+        plot.venues=plot.venues or {};plot.venues[best]=plot.venues[best] or {};plot.venues[best].entrance={x=pos.x,y=pos.y,z=pos.z,heading=0};save()
+        return notice(src,'Customer entrance saved. Keep the route to tables clear.')
+    end
+    if action=='hospitalityOrder'then
+        local tableItem=s and s.furniture and s.furniture[d.bid]
+        if not s or s.status~='active' or s.listing or not tableItem or not close(src,tableItem,4) or not R.isDiningTable(tableItem.item) then return end
+        local bid=R.venueAt(s,tableItem,C);if not bid then return notice(src,'Dining tables must be inside a completed venue.')end
+        local counter,dist
+        for fid,v in pairs(s.furniture or {})do
+         if v.item=='property_counter' and R.venueAt(s,v,C)==bid and close(src,v,18)then
+          local n=R.distance(tableItem,v)
+          local ok,registered=pcall(function()return exports.frontier_business:HospitalityCounterAvailable(s.id,fid)end)
+          if ok and registered and (not dist or n<dist)then counter,dist=fid,n end
+         end
+        end
+        if counter then TriggerEvent('frontier_business:fixture',src,s.id,counter)else notice(src,'No open service counter for this dining table.')end
+        return
+    end
     if action=='market' then view(src,'market'); return end
     if action=='shop' then
         if GetResourceState('frontier_shops')=='started' then return notice(src,'Use /shop at the general store.') end

@@ -176,7 +176,7 @@ function history(p,b){intro(p,'Activity log','Company actions, storage movements
 function orders(p){intro(p,'Paid purchases','Retail purchases are delivered automatically. Only paid purchases requiring recovery appear here. Collect at the counter, or at the registry if it has closed.');let s=panel(p,'Awaiting collection');for(const v of vals(state.orders)){let r=row(s,v.quantity+' × '+v.item_id,money(v.price));submit(r,'Collect','claimRetail',{id:v.id})}if(!vals(state.orders).length)empty(s,'No purchases awaiting collection.')}
 function inbox(p){intro(p,'Invitations','Employment invitations and shareholder offers.');let s=panel(p,'Employment');for(const v of vals(state.invites)){let r=row(s,'Employment offer',money(v.wage)+' every 10 minutes');submit(r,'Accept','accept',{id:v.id})}if(!vals(state.invites).length)empty(s,'No employment invitations.');s=panel(p,'Share offers');for(const v of vals(state.offers)){let d=decode(v.payload),r=row(s,(Number(d.units)/100)+'% ownership',money(d.amount));submit(r,'Accept','vote',{company:v.company_id,id:v.id})}if(!vals(state.offers).length)empty(s,'No share offers.');if(state.employed)submit(panel(p,'Current employment'),'Resign','resign',{}, {cls:'danger'})}
 function registry(p){intro(p,'Government registry','Register companies at the registry office; purchase licenses at a bank.');let s=panel(p,'Company registration');if(!state.office){hint(s,'You must be within the registry office interaction radius.');return}let n=field(s,'Company name'),d=field(s,'Description');submit(s,'Register company','register',()=>({name:n.value,description:d.value}));button(actions(s),'Personal licenses',()=>{companyId='';tab='licenses';render()})}
-const counterReasons={no_market_product:'Not an NPC market product',license_or_grant:'Missing company licence or property retail rights',agriculture_license:'Agriculture licence required',alcohol_license:'Alcohol licence required',invalid_region_or_price:'Invalid region or price',price_high:'Price above NPC valuation',daily_limit:'Regional daily demand reached',recent_purchase:'Regional purchase cooldown',stock_not_eligible:'Item cannot be sold to NPCs',out_of_stock:'Out of stock',wallet_unavailable:'NPC wallet unavailable',no_demand:'No available demand',purchase_pending:'Purchase processing',write_failed:'Could not create purchase',market_error:'Market error — see server console',awaiting_scan:'Waiting for next market scan'};
+const counterReasons={no_market_product:'Not an NPC market product',license_or_grant:'Missing company licence or property retail rights',agriculture_license:'Agriculture licence required',alcohol_license:'Alcohol licence required',invalid_region_or_price:'Invalid region or price',price_high:'Price above NPC valuation',daily_limit:'Regional daily demand reached',recent_purchase:'Regional purchase cooldown',stock_not_eligible:'Item cannot be sold to NPCs',out_of_stock:'Out of stock',wallet_unavailable:'NPC wallet unavailable',no_demand:'No available demand',purchase_pending:'Purchase processing',write_failed:'Could not create purchase',market_error:'Market error — see server console',venue_closed:'Establishment closed',awaiting_scan:'Waiting for next market scan'};
 function renderFixture(p,f,nav,ctx){
  el('strong',f.registered?.name||f.kind,ctx);
  const tabsList=[['shop',f.layout?.seats>0?'Food & drinks':f.kind==='counter'?'Shop':'Storage'],['manage','Menu & stock'],['sales','Sales & finances']];
@@ -187,7 +187,8 @@ function renderFixture(p,f,nav,ctx){
  if(fixtureTab==='shop'){
   let s=panel(p,f.kind==='counter'?'Food, drinks & products':'Stock access');
   if(f.access)submit(s,'Open stock inventory','fixtureStock',{});
-  for(const v of vals(f.products)){let r=row(s,v.title||v.name||v.item,(v.description?v.description+' · ':'')+v.quantity+' available · '+money(v.price)),q=field(r,'Quantity','number','1');submit(r,'Order','fixtureBuy',()=>({item:v.item,quantity:number(q)}),{disabled:Number(v.quantity)<=0})}
+  if(f.layout?.open===false)hint(s,'This establishment is closed.');
+  for(const v of vals(f.products)){let r=row(s,v.title||v.name||v.item,(v.description?v.description+' · ':'')+v.quantity+' available · '+money(v.price)),q=field(r,'Quantity','number','1');submit(r,'Order','fixtureBuy',()=>({item:v.item,quantity:number(q)}),{disabled:Number(v.quantity)<=0||f.layout?.open===false})}
   if(f.kind==='counter'&&!vals(f.products).length)empty(s,'No products available. The owner must add stock and prices.');return
  }
  if(!f.manage&&!f.access){empty(p,'Management permission required.');return}
@@ -196,12 +197,13 @@ function renderFixture(p,f,nav,ctx){
   row(s,'NPC revenue',money(v.npcRevenue));row(s,'Player revenue',money(v.playerRevenue));row(s,'Total revenue',money(Number(v.npcRevenue||0)+Number(v.playerRevenue||0)));row(s,'Units sold',String(Number(v.npcUnits||0)+Number(v.playerUnits||0)));
   hint(s,'Gross revenue only. Material costs and company wages are tracked separately in the business ledger.');
   if(!v.npcEligible)hint(s,'Personal counters are player-only. Register a company-owned counter for automatic NPC customers.');
-  if(f.layout){const l=panel(p,'Venue layout');row(l,'Functional seats',String(f.layout.seats||0));row(l,'Tables',String(f.layout.tables||0));row(l,'Entertainment',String(f.layout.entertainment||0));row(l,'Layout demand multiplier',Number(f.layout.multiplier||1).toFixed(2)+'×')}
+  if(f.layout){const l=panel(p,'Venue layout');if(f.manage)submit(l,f.layout.open===false?'Open establishment':'Close establishment','fixtureOpen',{open:f.layout.open===false});hint(l,f.layout.entrance?'Customer entrance configured.':'Set an entrance by standing outside the venue and using /propertyentrance.');row(l,'Functional seats',String(f.layout.seats||0));row(l,'Tables',String(f.layout.tables||0));row(l,'Entertainment',String(f.layout.entertainment||0));row(l,'Layout demand multiplier',Number(f.layout.multiplier||1).toFixed(2)+'×')}
   const h=panel(p,'Recent purchases');
   for(const v of vals(f.history))row(h,v.customer+' · '+v.quantity+' × '+(vals(f.products).find(x=>x.item===v.item_id)?.name||v.item_id),money(v.amount)+' · '+v.state+(v.issue?' · '+v.issue:''));
   if(!vals(f.history).length)empty(h,'No purchases recorded yet.');return
  }
  const s=panel(p,'Stock and menu');
+ if(f.manage&&f.layout)submit(s,f.layout.open===false?'Open establishment':'Close establishment','fixtureOpen',{open:f.layout.open===false});
  if(f.access)submit(s,'Open stock inventory','fixtureStock',{});
  if(f.manage&&f.kind==='counter'){
   if(f.registered.owner_type!=='company')hint(s,'NPCs only purchase from company-owned counters. Personal counters support player purchases.');

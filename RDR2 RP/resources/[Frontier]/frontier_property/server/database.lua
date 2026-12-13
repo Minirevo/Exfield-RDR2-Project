@@ -19,6 +19,8 @@ local function canonical(v)
 end
 local specs={
  {'fp_settlements',{'id','name','x','y','z','radius','primary_owner','status','map_public'},1},
+ {'fp_land_clears',{'id','settlement_id','model','x','y','z'},1},
+ {'fp_venue_settings',{'counter_id','settlement_id','settings_json'},1},
  {'fp_owners',{'settlement_id','character_id'},2},
  {'fp_permissions',{'settlement_id','character_id','rights_json'},2},
  {'fp_camps',{'settlement_id','storage_id'},1},
@@ -47,6 +49,8 @@ local function project(S)
     for sid,s in pairs(S.settlements) do
         put('fp_settlements',sid,sid,s.name,s.x,s.y,s.z,s.radius,s.primary,s.status,s.map and 1 or 0)
         put('fp_camps',sid,sid,'property_'..sid)
+        for id,v in pairs(s.cleared or {})do put('fp_land_clears',id,id,sid,v.model,v.x,v.y,v.z)end
+        for id,v in pairs(s.venues or {})do if s.furniture[id] then put('fp_venue_settings',id,id,sid,encode(v))end end
         put('fp_taxes',sid,sid,s.debt,s.nextTax,nullable(s.overdue))
         for id in pairs(s.owners) do put('fp_owners',key(sid,id),sid,id) end
         for id,r in pairs(s.members) do put('fp_permissions',key(sid,id),sid,id,canonical(r)) end
@@ -74,13 +78,21 @@ local function project(S)
     for id,v in pairs(S.visits) do put('fp_visits',id,id,v.sid,v.bid,v.x,v.y,v.z) end
     return result
 end
+local extraReady=false
 function D.load()
+    if not extraReady then
+     MySQL.query.await([[CREATE TABLE IF NOT EXISTS fp_land_clears(id CHAR(32) PRIMARY KEY,settlement_id CHAR(32) NOT NULL,model BIGINT UNSIGNED NOT NULL,x DOUBLE NOT NULL,y DOUBLE NOT NULL,z DOUBLE NOT NULL,INDEX(settlement_id)) ENGINE=InnoDB]])
+     MySQL.query.await([[CREATE TABLE IF NOT EXISTS fp_venue_settings(counter_id CHAR(32) PRIMARY KEY,settlement_id CHAR(32) NOT NULL,settings_json LONGTEXT NOT NULL,INDEX(settlement_id)) ENGINE=InnoDB]])
+     extraReady=true
+    end
     local meta=assert(MySQL.single.await('SELECT revision,next_bucket FROM fp_meta WHERE id=1'),'Apply relational property migration')
     local S={settlements={},jobs={},visits={},nextBucket=num(meta.next_bucket)}
     local buildings={}
     for _,r in ipairs(rows('fp_settlements')) do
         S.settlements[r.id]={id=r.id,name=r.name,x=num(r.x),y=num(r.y),z=num(r.z),radius=num(r.radius),primary=r.primary_owner,status=r.status,map=flag(r.map_public),owners={},members={},buildings={},furniture={}}
     end
+    for _,r in ipairs(rows('fp_land_clears'))do local s=S.settlements[r.settlement_id];if s then s.cleared=s.cleared or {};s.cleared[r.id]={x=num(r.x),y=num(r.y),z=num(r.z),model=num(r.model)}end end
+    for _,r in ipairs(rows('fp_venue_settings'))do local s=S.settlements[r.settlement_id];if s then s.venues=s.venues or {};s.venues[r.counter_id]=decode(r.settings_json)end end
     for _,r in ipairs(rows('fp_owners')) do S.settlements[r.settlement_id].owners[r.character_id]=true end
     for _,r in ipairs(rows('fp_permissions')) do S.settlements[r.settlement_id].members[r.character_id]=decode(r.rights_json) end
     for _,r in ipairs(rows('fp_taxes')) do local s=S.settlements[r.settlement_id];s.debt=num(r.debt);s.nextTax=num(r.next_tax);s.overdue=num(r.overdue) end

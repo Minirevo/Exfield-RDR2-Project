@@ -306,7 +306,7 @@ local function everyday(now)
    local wallet=populationWallet(reg)
    if not wallet then return status(o,'wallet_unavailable')end
    local rating=customerRating(o.company,now)
-   local layout=info.layout or {};local quality=math.max(.6,math.min(1.4,tonumber(layout.multiplier)or 1))
+   local layout=info.layout or {};if layout.open==false then return status(o,'venue_closed')end;local quality=math.max(.6,math.min(1.4,tonumber(layout.multiplier)or 1))
    local batch=math.max(1,math.floor(policy.maxBatch*(.75+rating/200)*quality))
    local quantity=math.min(n,batch,cap-tonumber(used.used),math.floor(availableMoney(wallet)/price))
    if quantity<1 then return status(o,'no_demand')end
@@ -339,7 +339,9 @@ local function recover()
    local ok,e=E:MarketSpecialtyPayment(o.id,o.state)
    if ok then
     if o.state=='pay' then mark(o.id,'pay',o.mode=='commission' and 'commission' or 'goods')
-    elseif o.state=='settle' then mark(o.id,'settle','done')
+    elseif o.state=='settle' then
+     local changed=mark(o.id,'settle','done')
+     if changed==1 and o.mode=='counter'then pcall(function()B:MarketCounterVisit(o.fixture_id,o.company,o.id,o.item_id)end)end
     else mark(o.id,'refund','failed',o.issue or 'Refunded') end
    elseif o.state=='pay' and e=='insufficient_funds' then mark(o.id,'pay','failed','NPC funds exhausted before reservation; relist')
    else note(o,e or 'Payment pending') end
@@ -356,7 +358,7 @@ function MarketSpecialty.step(now,admin)
    local rows=need(Scan([[SELECT * FROM frontier_market_specialty WHERE state='open' ORDER BY (id<=?),id LIMIT ?]],{cursor,P.specialtyMatchBatch}),'Listings unavailable')
    for _,o in ipairs(rows) do cursor=o.id;tryMatch(o) end
    -- Retain existing player commissions, but do not generate simulated NPC boards.
-   everyday(now)
+   if MarketSimple then everyday(now)end
    -- Bound each pass; deterministic scheduling, no random missed scans.
    nextMatch=os.time()+math.max(30,C.specialty.pollSeconds)
   end
