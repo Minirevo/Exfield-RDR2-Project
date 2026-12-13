@@ -547,7 +547,7 @@ MySQL.ready(function()
      if NetworkGetEntityOwner(m.ped)==src and R.deathConfirmed(m,GetGameTimer(),hp) then
       store(src,nil,true,'confirmed death')
      else
-      if not m.department and hp and hp>0 and GetEntityRoutingBucket(m.ped)==0 then
+      if not m.department and ((hp and hp>0) or R.recentAlive(m,GetGameTimer())) and GetEntityRoutingBucket(m.ped)==0 then
        local p=GetEntityCoords(m.ped);local action,zone
        m.impound,action,zone=FrontierImpound.observe(m.impound,p,GetEntitySpeed(m.ped),FrontierImpound.attended(p,nearbyPlayers),os.time())
        if action then

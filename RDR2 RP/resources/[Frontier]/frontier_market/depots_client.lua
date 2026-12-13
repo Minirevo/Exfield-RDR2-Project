@@ -36,6 +36,10 @@ RegisterNetEvent('frontier_market:depotList',function(rows)
 end)
 local function dist(p,d)return (p.x-d.x)^2+(p.y-d.y)^2+(p.z-d.z)^2 end
 local function spawn(d)
+ if GetResourceState('frontier_shops')=='started' then
+  local ok,shared=pcall(function()return exports.frontier_shops:SharesClerkAt(d.x,d.y,d.z)end)
+  if ok and shared then remove(d.id);attempts[d.id]=nil;return end
+ end
  if peds[d.id] and DoesEntityExist(peds[d.id]) then return end
  if attempts[d.id] and GetGameTimer()-attempts[d.id]<15000 then return end
  attempts[d.id]=GetGameTimer()

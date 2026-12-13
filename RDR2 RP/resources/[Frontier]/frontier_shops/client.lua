@@ -148,3 +148,12 @@ AddEventHandler('onClientResourceStop',function(r)
  for id in pairs(peds) do remove(id) end
  for _,b in pairs(markers) do if DoesBlipExist(b) then RemoveBlip(b) end end
 end)
+
+-- Nearby wholesale counters may share this existing clerk, but keep their own interaction.
+exports('SharesClerkAt',function(x,y,z)
+ if GetInvokingResource()~='frontier_market' then return false end
+ for _,site in pairs(C.sites)do local n=site.npc
+  if n and (x-n.x)^2+(y-n.y)^2<1.65^2 and math.abs(z-n.z)<1.6 then return true end
+ end
+ return false
+end)

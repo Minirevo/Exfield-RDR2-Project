@@ -4,6 +4,8 @@ local Q,U,S=MySQL.query.await,MySQL.update.await,MySQL.single.await
 local Scan=FrontierState and FrontierState.scan or Q
 local Snapshot=FrontierState and FrontierState.snapshot or Q
 local ready,busy=false,false
+local licenseLocks,licenseActive={},0
+local function businessBusy() return busy or licenseActive>0 end
 local workplaceReady=false
 local commerceReady=false
 local companyDuty={}
@@ -350,7 +352,7 @@ exports('CompanyWorkView',function(src)
 end)
 exports('CompanyDuty',function(src,on)
  if GetInvokingResource()~='frontier_jobs' or not ready or not workplaceReady then return false,'Workplace employment unavailable' end
- if busy then return false,'Business busy; retry' end
+ if businessBusy() then return false,'Business busy; retry' end
  local who=cid(src);local e=who and employee(who);local b=e and company(e.company_id)
  if not who then return false,'Character unavailable' end
  if not on then companyDuty[who]=nil;return true,'Company duty ended.' end
@@ -441,8 +443,8 @@ local function commerceStats(b)
  ) sales GROUP BY item_id ORDER BY units DESC LIMIT 5]],{b.id,now()-604800,b.id})
  return {credits=r and r.credits or 0,debits=r and r.debits or 0,best=best or {}}
 end
-local function handle(src,a,d,bankAccess)
- local who=cid(src);requireThat(who,'Load a character')
+local function handle(src,a,d,bankAccess,expectedWho)
+ local who=cid(src);requireThat(who and (not expectedWho or who==expectedWho),'Load a character')
  if fixtureAction and fixtureAction(src,who,a,d) then return end
  if a=='trade' then return tradeAction(src,who,d) end
  local b=company(d.company)
@@ -464,8 +466,17 @@ local function handle(src,a,d,bankAccess)
   requireThat(d.company==nil or d.company=='' or b~=nil,'Company unavailable')
   if b then requireThat(allowed(b,who,'licenses'),'Denied') end
   local typ,id,from=b and 'company' or 'character',b and b.id or who,b and account(b) or bank(who)
-  requireThat(from,'Bank unavailable');local balanceOK,balance=eco:GetAccountBalance(from);requireThat(balanceOK,'Bank unavailable');requireThat(tonumber(balance.balance_minor)>=l.fee,('Insufficient funds: licence costs %.2f USD; bank balance %.2f USD'):format(l.fee/100,tonumber(balance.balance_minor)/100));local old=S('SELECT * FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=?',{typ,id,d.category});requireThat(not old or ((old.active==false or tonumber(old.active)==0) and tonumber(old.debt)==0),'Already licensed or outstanding tax')
-  local key=job('license',{company=b and b.id,actor=who,ownerType=typ,owner=id,category=d.category,from=from,amount=l.fee});local pending=S('SELECT * FROM fb_jobs WHERE id=?',{key});if pending then process(pending)end
+  requireThat(from,'Bank unavailable')
+  local pendingForAccount=S([[SELECT id FROM fb_jobs WHERE
+   JSON_UNQUOTE(JSON_EXTRACT(payload,'$.actor'))=?
+   OR JSON_UNQUOTE(JSON_EXTRACT(payload,'$.company'))=?
+   OR JSON_UNQUOTE(JSON_EXTRACT(payload,'$.owner'))=?
+   OR JSON_UNQUOTE(JSON_EXTRACT(payload,'$.from'))=?
+   OR JSON_UNQUOTE(JSON_EXTRACT(payload,'$.to'))=?
+   OR JSON_UNQUOTE(JSON_EXTRACT(payload,'$.bank'))=? LIMIT 1]],{who,b and b.id or '',id,tostring(from),tostring(from),tostring(from)})
+  requireThat(not pendingForAccount,'A financial transaction for this account is pending. Refresh before retrying.')
+  local balanceOK,balance=eco:GetAccountBalance(from);requireThat(balanceOK,'Bank unavailable');requireThat(tonumber(balance.balance_minor)>=l.fee,('Insufficient funds: licence costs %.2f USD; bank balance %.2f USD'):format(l.fee/100,tonumber(balance.balance_minor)/100));local old=S('SELECT * FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=?',{typ,id,d.category});requireThat(not old or ((old.active==false or tonumber(old.active)==0) and tonumber(old.debt)==0),'Already licensed or outstanding tax')
+  requireThat(cid(src)==who,'Character changed; retry');local key=job('license',{company=b and b.id,actor=who,ownerType=typ,owner=id,category=d.category,from=from,amount=l.fee});local pending=S('SELECT * FROM fb_jobs WHERE id=?',{key});if pending then process(pending)end
   local fresh=S('SELECT active FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=?',{typ,id,d.category});requireThat(fresh and (fresh.active==true or tonumber(fresh.active)==1),'Licence not yet issued; check bank funds or refresh');return 'Licence purchased and activated.'
  elseif a=='hideReceipt' then if b then requireThat(allowed(b,who,'logs'),'Denied');U("UPDATE fb_receipts SET hidden=1 WHERE id=? AND owner_type='company' AND owner_id=?",{d.id,b.id}) else U("UPDATE fb_receipts SET hidden=1 WHERE id=? AND owner_type='character' AND owner_id=?",{d.id,who}) end;return
  elseif a=='grant' then
@@ -563,7 +574,7 @@ local function view(src)
  TriggerClientEvent('frontier_business:view',src,{commerceReady=commerceReady,character=who,invoices=invoiceRows('character',who),plots=exports.frontier_property:GetOwnedPlots(who),companies=list,invites=invites,orders=Q("SELECT * FROM fb_retail WHERE buyer=? AND state='paid'",{who}),offers=offers,office=office(src)==true,licenses=C.licenses,permissions=C.permissions,personal=Q("SELECT * FROM fb_licenses WHERE owner_type='character' AND owner_id=?",{who}),receipts=Q("SELECT * FROM fb_receipts WHERE owner_type='character' AND owner_id=? AND hidden=0 ORDER BY created DESC LIMIT 100",{who})})
 end
 local function run(fn,src)
- if not ready or busy then if src then tell(src,'Business busy, retry shortly.') end;return end
+ if not ready or businessBusy() then if src then tell(src,'Business busy, retry shortly.') end;return end
  busy=true;local ok,e=pcall(fn);busy=false;if not ok then print('[frontier_business] '..tostring(e));if src then tell(src,tostring(e)) end end
 end
 RegisterNetEvent('frontier_business:open',function() local src=source;sessions[src]=nil;specialtyWanted[src]=nil;sectionWanted[src]=nil;run(function() view(src) end,src) end)
@@ -576,7 +587,7 @@ end)
 RegisterNetEvent('frontier_business:action',function(a,d,request)
  local src=source
  if type(a)~='string' or #a>40 or type(d)~='table' or type(request)~='number' or request%1~=0 or request<1 or request>2147483647 then return end
- if not ready or busy then actionResult(src,request,a,false,'Business is busy. Please try again.');return end
+ if not ready or businessBusy() then actionResult(src,request,a,false,'Business is busy. Please try again.');return end
  busy=true
  local ok,message=pcall(function()
   if a=='ledgerSection' then
@@ -714,10 +725,11 @@ MySQL.ready(function()
  workplaceReady=pcall(function() S('SELECT rank_id FROM fb_workplace_policies LIMIT 1');S('SELECT facility_id FROM fb_workplace_names LIMIT 1');S('SELECT id FROM fb_production_orders LIMIT 1');S('SELECT company_order_id FROM frontier_production_station_jobs LIMIT 1') end)
  if not workplaceReady then print('[frontier_business] Apply 005_workplaces.sql; employee farm access disabled until migration') end
  CreateThread(function()
-  local maintenance=0
+  local maintenance,cursorCreated,cursorId=0,0,''
   while true do Wait(5000);run(function()
-   local j=(Scan('SELECT * FROM fb_jobs ORDER BY created,id LIMIT 1') or {})[1]
-   if j then process(j);return end
+   local j=(Scan('SELECT * FROM fb_jobs WHERE created>? OR (created=? AND id>?) ORDER BY created,id LIMIT 1',{cursorCreated,cursorCreated,cursorId},10) or {})[1]
+   if j then cursorCreated,cursorId=tonumber(j.created) or 0,j.id;process(j);return end
+   if cursorId~='' then cursorCreated,cursorId=0,'';return end
    local sale=(Scan("SELECT * FROM fb_retail WHERE state IN ('reserve','payment','return') AND retry_at<=UNIX_TIMESTAMP() ORDER BY retry_at,created,id LIMIT 1",nil,60) or {})[1]
    if sale then
     local ok,e=pcall(retailStep,sale)
@@ -870,7 +882,7 @@ exports('GetChestHeader',function(src,storage)
 end)
 exports('LinkChest',function(src,storage,target,revision)
  if GetInvokingResource()~='frontier_inventory' then return false,'forbidden' end
- if not ready or busy then return false,'busy' end
+ if not ready or businessBusy() then return false,'busy' end
  if type(storage)~='string' or not storage:match('^business_[a-f0-9]+$') or type(target)~='string' or #target~=32 or not target:match('^[a-f0-9]+$') or not integer(revision,0,4294967294) then return false,'invalid_request' end
  busy=true
  local success,ok,err=pcall(function()
@@ -1412,7 +1424,7 @@ exports('BankCompanies',function(who)
 end)
 
 exports('AdminLicense',function(src,target,expected,category,on,companyId)
- if GetInvokingResource()~='frontier_admin' or not IsPlayerAceAllowed(src,'frontier.admin.testing') or not ready or busy or type(on)~='boolean' or not C.licenses[category] then return false,'Permission or registry unavailable' end
+ if GetInvokingResource()~='frontier_admin' or not IsPlayerAceAllowed(src,'frontier.admin.testing') or not ready or businessBusy() or type(on)~='boolean' or not C.licenses[category] then return false,'Permission or registry unavailable' end
  if core:GetPlayerCharacterId(target)~=expected then return false,'Character changed' end
  local kind,id='character',expected
  if type(companyId)=='string' and companyId~='' then
@@ -1446,11 +1458,15 @@ end)
 exports('BankPurchaseLicense',function(src,companyId,category)
  if GetInvokingResource()~='frontier_bank' or not ready or busy then return false,'License registry busy; retry shortly.' end
  if type(companyId)~='string' or #companyId>64 or type(category)~='string' or not C.licenses[category] then return false,'Invalid license selection.' end
- busy=true
- local ok,msg=pcall(function()
-  requireThat(not S('SELECT id FROM fb_jobs LIMIT 1'),'A financial transaction is pending. Refresh before retrying.')
-  return handle(src,'license',{company=companyId,category=category},true)
- end)
- busy=false
+ local who=cid(src);if not who then return false,'Load a character' end
+ local scope=companyId~='' and ('company:'..companyId) or ('character:'..who)
+ if licenseLocks[scope] or busy then return false,'License account busy; retry shortly.' end
+ licenseLocks[scope]=true;licenseActive=licenseActive+1
+ local ok,msg=pcall(handle,src,'license',{company=companyId,category=category},true,who)
+ licenseLocks[scope]=nil;licenseActive=licenseActive-1
  return ok,tostring(msg or 'License registry unavailable')
+end)
+
+AddEventHandler('frontier:performance:collect',function(token)
+ TriggerEvent('frontier:state:work',token,GetCurrentResourceName(),{['Business mutation active']=busy and 1 or 0,['License accounts active']=licenseActive})
 end)

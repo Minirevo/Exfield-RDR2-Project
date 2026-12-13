@@ -752,7 +752,7 @@ MySQL.ready(function()
     for dept,acc in pairs(accounts)do
      if not FrontierState.memo('scalar','SELECT id FROM fs_payments WHERE id=?',{'fund:initial:'..dept}) then payment('fund:initial:'..dept,'fund',dept,'',0,acc,C.initialFunding)end
      local key='fund:'..dept..':'..hour
-     if funds(dept)<C.treasuryCap and not V('SELECT id FROM fs_payments WHERE id=?',{key}) then payment(key,'fund',dept,'',0,acc,math.min(C.hourlyFunding,C.treasuryCap-funds(dept)))end
+     local balance=funds(dept);if balance<C.treasuryCap and not V('SELECT id FROM fs_payments WHERE id=?',{key}) then payment(key,'fund',dept,'',0,acc,math.min(C.hourlyFunding,C.treasuryCap-balance))end
     end
    end
    for src,d in pairs(duty)do
