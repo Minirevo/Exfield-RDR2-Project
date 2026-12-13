@@ -5,6 +5,7 @@ local constructionWork=nil
 local world={claims={},objects={},markers={}}
 local interior,preview,inside,focused=nil,nil,nil,false
 local pendingMenu,menuSequence=nil,0
+local venueEdit,venueLabels=nil,{}
 local function notice(msg) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Property',tostring(msg)) else TriggerEvent('chat:addMessage',{args={'Frontier Property',msg}}) end end
 local function close()
     pendingMenu=nil
@@ -12,6 +13,20 @@ local function close()
     SendNUIMessage({type='close'})
 end
 local function action(a,d) TriggerServerEvent(E..'action',a,d or {}) end
+local function releaseVenueEdit(send)
+ venueEdit=nil;venueLabels={}
+ if GetResourceState('frontier_interaction')=='started'then pcall(function()exports.frontier_interaction:Exclusive(false)end)end
+ if send then action('venueEnd')end
+end
+RegisterNetEvent(E..'venueEdit',function(d)
+ if source~=65535 then return end
+ if not d then releaseVenueEdit(false);return end
+ if type(d)~='table' or not R.point(d.center) or type(d.sid)~='string' or type(d.fid)~='string'then return end
+ local first=not venueEdit
+ d.links=d.links or {};d.occupied=d.occupied or {};d.untilAt=GetGameTimer()+math.min(900,tonumber(d.seconds)or 900)*1000
+ venueEdit=d
+ if first then notice('Link furniture: look at a nearby object and press G. /propertyentrance sets the entrance; /propertyfinish exits. Changes save immediately.')end
+end)
 local function atShop(pos,s)
     if GetResourceState('frontier_shops')=='started' then return false end
     return (pos.x-s.x)^2+(pos.y-s.y)^2<=C.ShopDistance^2 and math.abs(pos.z-s.z)<=C.ShopHeightTolerance
@@ -179,6 +194,10 @@ local function nearest()
 end
 local function interact(target)
     if focused or preview or IsNuiFocused() then return end
+    if venueEdit then
+        if type(target)=='table' and target.venueLink and type(target.fid)=='string' then action('venueToggle',{fid=target.fid})end
+        return
+    end
     if interior then action('interior'); return end
     local d=target or nearest()
     if d then
@@ -191,13 +210,43 @@ local function interact(target)
 end
 RegisterCommand('propertymenu',function()interact()end,false)
 AddEventHandler('frontier_interaction:property',function(d)
+    if venueEdit then interact(d);return end
     if type(d)=='table' and d.shop then action('shop') else interact(d) end
 end)
 local promptNames={hospitalityOrder={'Dining table','Order food & drinks','shop'},socialTable={'Card table','Play social games','object'},transportStable={'Private stable','Manage horses and wagons','horse'},camp={'Settlement ledger','Manage land and construction','camp'},chest={'Camp storage','Open settlement chest','storage'},storageFixture={'Storage chest','Open inventory','storage'},fixture={'Sales counter','Browse goods','shop'},farmManage={'Farm facility','Manage crops or animals','farm'},production={'Production station','Craft and manage orders','production'},wagonBench={'Wagon bench','Wagon construction','wagon'},site={'Construction site','Deliver materials and build','site'}}
+local function venueTargets(pos)
+ local list,labels={},{};local v=venueEdit
+ if not v then return list end
+ for _,o in pairs(objects)do
+  local d=o.data;local p=o.actual or vector3(d.x,d.y,d.z)
+  if d.sid==v.sid and d.furnitureItem and R.linkable(d.furnitureItem,C)then
+   local distance=#(pos-p)
+   if distance<=12 then
+    local linked=v.links[d.key]==true;local available=R.near(v.center,d,v.radius or 40)and not v.occupied[d.key]
+    local state=linked and available and 'Linked' or linked and 'Inactive' or available and 'Unlinked' or 'Unavailable'
+    local color=state=='Linked' and {93,210,126} or state=='Unlinked' and {238,207,90} or {242,116,100}
+    local name=d.label or C.Furniture[d.furnitureItem].name
+    labels[#labels+1]={handle=o.handle,p=p,name=name,state=state,color=color,dist=distance}
+    if distance<=4 then
+     list[#list+1]={id='venue:'..d.key,x=p.x,y=p.y,z=p.z,range=4,label=name,detail=linked and 'G · Unlink furniture' or available and 'G · Link furniture' or 'Unavailable · range or other venue',event='frontier_interaction:property',data={venueLink=true,fid=d.key},priority=1,icon='object'}
+    end
+   end
+  end
+ end
+ table.sort(labels,function(a,b)return a.dist<b.dist end)
+ while #labels>10 do labels[#labels]=nil end
+ venueLabels=labels
+ return list
+end
 CreateThread(function()
  while true do
   local list={}
-  if not focused and not pendingMenu and not preview and not IsNuiFocused() then
+  if venueEdit and (not LocalPlayer.state.IsInSession or GetGameTimer()>venueEdit.untilAt or IsPedDeadOrDying(PlayerPedId(),true))then releaseVenueEdit(true)end
+  if venueEdit and not focused and not pendingMenu and not preview and not IsNuiFocused() then
+   local pos=GetEntityCoords(PlayerPedId())
+   if not R.near(pos,venueEdit.center,(venueEdit.radius or 40)+5)then releaseVenueEdit(true);notice('Left establishment linking area.')
+   else list=venueTargets(pos)end
+  elseif not venueEdit and not focused and not pendingMenu and not preview and not IsNuiFocused() then
    local pos=GetEntityCoords(PlayerPedId())
    if interior then list[1]={id='interior',x=pos.x,y=pos.y,z=pos.z,range=3,label='Building interior',detail='Manage or exit',event='frontier_interaction:property',data={action='interior'},icon='camp'}
    else
@@ -211,6 +260,7 @@ CreateThread(function()
    end
   end
   exports.frontier_interaction:Block(preview~=nil or constructionWork~=nil)
+  exports.frontier_interaction:Exclusive(venueEdit~=nil)
   exports.frontier_interaction:Publish(list);Wait(150)
  end
 end)
@@ -219,6 +269,25 @@ local function hint(msg)
     SetTextScale(0.32,0.32); SetTextColor(255,255,255,255); SetTextCentre(true)
     DisplayText(str,0.5,0.88)
 end
+-- Color-coded screen labels use the existing placed object, not a second
+-- collision object. If screen projection is unavailable the G prompt remains.
+CreateThread(function()
+ while true do
+  if venueEdit and not IsNuiFocused() and not IsPauseMenuActive()then
+   hint('LINK FURNITURE · G toggle · /propertyentrance · /propertyfinish')
+   if type(GetScreenCoordFromWorldCoord)=='function'then
+    for _,v in ipairs(venueLabels)do if DoesEntityExist(v.handle)then
+     local ok,visible,x,y=pcall(GetScreenCoordFromWorldCoord,v.p.x,v.p.y,v.p.z+1.05)
+     if ok and (visible==true or visible==1)and type(x)=='number'and type(y)=='number'then
+      SetTextScale(.24,.24);SetTextColor(v.color[1],v.color[2],v.color[3],240);SetTextCentre(true)
+      DisplayText(CreateVarString(10,'LITERAL_STRING',v.state..' · '..v.name),x,y)
+     end
+    end end
+   end
+   Wait(0)
+  else Wait(200)end
+ end
+end)
 local retry={}
 CreateThread(function()
     while true do
@@ -236,7 +305,7 @@ CreateThread(function()
                     SetEntityCollision(o.handle,true,true)
                 end
             end
-            if d then o.data.action=d.action;o.data.interaction=d.interaction;o.data.label=d.label end
+            if d then o.data.action=d.action;o.data.interaction=d.interaction;o.data.label=d.label;o.data.furnitureItem=d.furnitureItem end
             if not d or not DoesEntityExist(o.handle) or d.model~=o.data.model or d.x~=o.data.x or d.y~=o.data.y or d.z~=o.data.z or d.heading~=o.data.heading then remove(o.handle); objects[key]=nil end
         end
         for key,d in pairs(wanted) do
@@ -494,7 +563,9 @@ RegisterCommand('propertyclear',function()
  notice('Aim at the trunk of a supported tree and try again.')
 end,false)
 RegisterCommand('propertyrestore',function()if not IsNuiFocused()then action('restoreVegetation')end end,false)
-RegisterCommand('propertyentrance',function()if not IsNuiFocused()then action('hospitalityEntrance')end end,false)
+RegisterCommand('propertyentrance',function()if not IsNuiFocused()then if not venueEdit then return notice('Open your registered counter > Establishment > Link furniture first.')end;action('hospitalityEntrance')end end,false)
+RegisterCommand('propertyentrace',function()ExecuteCommand('propertyentrance')end,false)
+RegisterCommand('propertyfinish',function()if venueEdit then releaseVenueEdit(true);notice('Furniture links saved. Return to your service counter.')end end,false)
 -- Visits visualize a real settled sale. No client events can generate money
 -- or remove stock. Cap local actors and clean them on leave or restart.
 local customers,visitsSeen={},{}
@@ -551,4 +622,4 @@ CreateThread(function()
   Wait(2000)
  end
 end)
-AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then applyClears({});for id in pairs(customers)do removeCustomer(id)end end end)
+AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then releaseVenueEdit(false);applyClears({});for id in pairs(customers)do removeCustomer(id)end end end)

@@ -179,13 +179,30 @@ function registry(p){intro(p,'Government registry','Register companies at the re
 const counterReasons={no_market_product:'Not an NPC market product',license_or_grant:'Missing company licence or property retail rights',agriculture_license:'Agriculture licence required',alcohol_license:'Alcohol licence required',invalid_region_or_price:'Invalid region or price',price_high:'Price above NPC valuation',daily_limit:'Regional daily demand reached',recent_purchase:'Regional purchase cooldown',stock_not_eligible:'Item cannot be sold to NPCs',out_of_stock:'Out of stock',wallet_unavailable:'NPC wallet unavailable',no_demand:'No available demand',purchase_pending:'Purchase processing',write_failed:'Could not create purchase',market_error:'Market error — see server console',venue_closed:'Establishment closed',awaiting_scan:'Waiting for next market scan'};
 function renderFixture(p,f,nav,ctx){
  el('strong',f.registered?.name||f.kind,ctx);
- const tabsList=[['shop',f.layout?.seats>0?'Food & drinks':f.kind==='counter'?'Shop':'Storage'],['manage','Menu & stock'],['sales','Sales & finances']];
+ const hospitality=f.layout?.kind==='saloon'||f.layout?.kind==='restaurant';
+ const tabsList=[['shop',hospitality?'Food & drinks':f.kind==='counter'?'Shop':'Storage']];
+ if(!f.tableOrder){tabsList.push(['manage','Menu & stock'],['sales','Sales & finances']);if(f.canLink)tabsList.push(['venue','Establishment']);}
+ if(!tabsList.some(([k])=>k===fixtureTab))fixtureTab='shop';
  for(const [k,t]of tabsList)button(nav,t,()=>{fixtureTab=k;render()},{cls:fixtureTab===k?'active':''});
  button(nav,'Business ledger',()=>post('management'));
- intro(p,f.registered?.name||'Unregistered '+f.kind,f.layout?.seats>0?'Hospitality · seated service':'Physical property furniture · '+f.kind);
+ intro(p,f.registered?.name||'Unregistered '+f.kind,f.tableOrder?'Order from your dining table':hospitality?'Hospitality · linked furniture':'Physical property furniture · '+f.kind);
  if(!f.registered){let s=panel(p,'Open your business');hint(s,'1. Name the counter. 2. Choose a company with retail rights. 3. Add stock. 4. Set menu prices.');if(!f.setup){hint(s,'The property owner must register this furniture first.');return}let n=field(s,'Business / counter name'),co=select(s,'Stock ownership',[['','Personal — player sales only'],...vals(f.companies).map(b=>[b.id,b.name])]);submit(s,'Register','fixtureSetup',()=>({name:n.value,company:co.value}));return}
+ if(fixtureTab==='venue'&&f.canLink){
+  const l=f.layout||{},s=panel(p,'Establishment setup');
+  const type=select(s,'Establishment type',[['store','General store'],['saloon','Saloon'],['restaurant','Restaurant']],l.configured?l.kind:'saloon');
+  submit(s,'Save establishment type','fixtureType',()=>({kind:type.value}));
+  hint(s,'No building or room detection is required. Furniture can be inside or outside, on the same property and within 40 m of this counter.');
+  submit(s,'Link furniture in world','fixtureLink',{});
+  hint(s,'Walk up to furniture and press G to link or unlink. Stand at your desired entrance and use /propertyentrance. Finish with /propertyfinish.');
+  row(s,'Customer entrance',l.entrance?'Configured':'Not set');
+  row(s,'Linked furniture',String(l.active||0)+' active / '+String(l.linked||0)+' linked');
+  row(s,'Functional seats',String(l.seats||0));row(s,'Dining tables',String(l.tables||0));row(s,'Kitchen stations',String(l.kitchen||0));row(s,'Storage chests',String(l.storage||0));row(s,'Entertainment types',String(l.entertainment||0));
+  hint(s,'Seats count only beside dining tables. Links identify venue furniture; storage and production permissions stay separate.');
+  const h=panel(p,'Linked furniture');for(const v of vals(l.links)){const r=row(h,v.name,v.active?'Active':'Inactive · out of range');submit(r,'Unlink','fixtureUnlink',{fid:v.id})}if(!vals(l.links).length)empty(h,'No furniture linked yet.');return
+ }
  if(fixtureTab==='shop'){
   let s=panel(p,f.kind==='counter'?'Food, drinks & products':'Stock access');
+  if(f.canLink&&!f.layout?.configured)hint(s,'To set up a saloon or restaurant, open the Establishment tab.');
   if(f.access)submit(s,'Open stock inventory','fixtureStock',{});
   if(f.layout?.open===false)hint(s,'This establishment is closed.');
   for(const v of vals(f.products)){let r=row(s,v.title||v.name||v.item,(v.description?v.description+' · ':'')+v.quantity+' available · '+money(v.price)),q=field(r,'Quantity','number','1');submit(r,'Order','fixtureBuy',()=>({item:v.item,quantity:number(q)}),{disabled:Number(v.quantity)<=0||f.layout?.open===false})}
@@ -197,7 +214,7 @@ function renderFixture(p,f,nav,ctx){
   row(s,'NPC revenue',money(v.npcRevenue));row(s,'Player revenue',money(v.playerRevenue));row(s,'Total revenue',money(Number(v.npcRevenue||0)+Number(v.playerRevenue||0)));row(s,'Units sold',String(Number(v.npcUnits||0)+Number(v.playerUnits||0)));
   hint(s,'Gross revenue only. Material costs and company wages are tracked separately in the business ledger.');
   if(!v.npcEligible)hint(s,'Personal counters are player-only. Register a company-owned counter for automatic NPC customers.');
-  if(f.layout){const l=panel(p,'Venue layout');if(f.manage)submit(l,f.layout.open===false?'Open establishment':'Close establishment','fixtureOpen',{open:f.layout.open===false});hint(l,f.layout.entrance?'Customer entrance configured.':'Set an entrance by standing outside the venue and using /propertyentrance.');row(l,'Functional seats',String(f.layout.seats||0));row(l,'Tables',String(f.layout.tables||0));row(l,'Entertainment',String(f.layout.entertainment||0));row(l,'Layout demand multiplier',Number(f.layout.multiplier||1).toFixed(2)+'×')}
+  if(f.layout){const l=panel(p,'Venue layout');if(f.manage)submit(l,f.layout.open===false?'Open establishment':'Close establishment','fixtureOpen',{open:f.layout.open===false});hint(l,f.layout.entrance?'Customer entrance configured.':'Open Establishment > Link furniture, then stand at the entrance and use /propertyentrance.');row(l,'Functional seats',String(f.layout.seats||0));row(l,'Tables',String(f.layout.tables||0));row(l,'Entertainment',String(f.layout.entertainment||0));row(l,'Layout demand multiplier',Number(f.layout.multiplier||1).toFixed(2)+'×')}
   const h=panel(p,'Recent purchases');
   for(const v of vals(f.history))row(h,v.customer+' · '+v.quantity+' × '+(vals(f.products).find(x=>x.item===v.item_id)?.name||v.item_id),money(v.amount)+' · '+v.state+(v.issue?' · '+v.issue:''));
   if(!vals(f.history).length)empty(h,'No purchases recorded yet.');return
