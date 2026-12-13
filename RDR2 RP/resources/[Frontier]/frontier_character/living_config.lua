@@ -1,9 +1,11 @@
 FrontierLiving={
+ -- Postal service shares the National Bank clerk instead of spawning a
+ -- second NPC. These are the existing bank interaction coordinates.
  desks={
- valentine={name='Valentine Post Office',x=-306.7,y=775.0,z=116.7,h=18.69},
- blackwater={name='Blackwater Post Office',x=-810.9,y=-1277.0,z=43.68,h=176.86},
- saintdenis={name='Saint Denis Post Office',x=2646.0,y=-1291.3,z=52.29,h=30.64},
- rhodes={name='Rhodes Post Office',x=1295.8,y=-1302.5,z=77.04,h=327.08}},
+ valentine={name='Valentine Post Office',x=-308.02,y=773.82,z=116.7},
+ blackwater={name='Blackwater Post Office',x=-813.18,y=-1277.60,z=43.68},
+ saintdenis={name='Saint Denis Post Office',x=2644.08,y=-1292.21,z=52.29},
+ rhodes={name='Rhodes Post Office',x=1294.14,y=-1303.06,z=77.04}},
  saloons={
  valentine={name='Valentine Saloon',x=-313.8,y=805.1,z=118.98},
  rhodes={name='Rhodes Saloon',x=1341.2,y=-1374.9,z=80.5},

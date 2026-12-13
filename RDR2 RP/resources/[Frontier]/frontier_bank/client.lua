@@ -61,7 +61,7 @@ CreateThread(function()
   for id,b in pairs(C.branches)do
    local dist=(p.x-b.x)^2+(p.y-b.y)^2+(p.z-b.z)^2
    if npcs[id] and not DoesEntityExist(npcs[id]) then npcs[id]=nil;reacting[id]=nil end
-   if dist<3600 and not npcs[id] then
+   if LocalPlayer.state.IsInSession and dist<3600 and not npcs[id] then
     local h=joaat('S_M_M_BankClerk_01');RequestModel(h,false)
     local deadline=GetGameTimer()+3000
     while not HasModelLoaded(h) and GetGameTimer()<deadline do Wait(50)end
@@ -70,7 +70,7 @@ CreateThread(function()
      if ok and ped and DoesEntityExist(ped) then npcs[id]=ped;pcall(SetEntityAsMissionEntity,ped,true,true);pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true);SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true);exports.frontier_lib:GroundStaticPed(ped,n[1],n[2],n[3]);FreezeEntityPosition(ped,true)end
      SetModelAsNoLongerNeeded(h)
     end
-   elseif dist>6400 and npcs[id] then DeleteEntity(npcs[id]);npcs[id]=nil;reacting[id]=nil end
+   elseif (dist>6400 or not LocalPlayer.state.IsInSession) and npcs[id] then DeleteEntity(npcs[id]);npcs[id]=nil;reacting[id]=nil end
   end
   Wait(1500)
  end

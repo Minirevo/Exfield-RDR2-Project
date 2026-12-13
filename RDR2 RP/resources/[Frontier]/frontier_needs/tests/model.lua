@@ -72,3 +72,8 @@ for _,fuel in ipairs({'hunger','thirst'}) do
  s=full();s.energy=500;s[fuel]=0;s=M.step(s,'idle',false,false);assert(s.energy==500)
 end
 print('Needs model: sprint, recovery fuel, basal decay, exhaustion, starvation, low-energy recovery and gameplay pacing tests passed')
+
+local drunk=full();drunk.alcohol=800;local x=M.step(drunk,'idle',false,false);assert(x.alcohol==796 and x.locked and x.stamina<=988)
+for i=1,250 do x=M.step(x,'idle',false,x.locked)end
+assert(x.alcohol==0 and not x.locked)
+print('Alcohol decay and sprint lock passed')

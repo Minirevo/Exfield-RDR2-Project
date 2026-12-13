@@ -155,7 +155,9 @@ end)
 
 CreateThread(function()
     while true do
-        TriggerServerEvent(E .. 'world')
+        if LocalPlayer.state.IsInSession==true and not active and not awaiting then
+            TriggerServerEvent(E .. 'world')
+        end
         Wait(Config.GroundUpdateMs)
     end
 end)

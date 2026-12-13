@@ -2,6 +2,7 @@ local core = exports.frontier_core
 local Config = InventoryConfig
 local events = 'frontier_inventory:'
 local views, last, worldLast, inFlight = {}, {}, {}, {}
+local worldInFlight={}
 local selectedBelt={}
 local equipped,selectTool -- forward declarations; shared by snapshots and quick slots
 
@@ -250,18 +251,21 @@ RegisterNetEvent(events .. 'request', function(ticket, seq, action, payload)
 end)
 
 RegisterNetEvent(events .. 'world', function()
-    local source = tonumber(source)
-    if not source then return end
-    admit(source, worldLast, function()
-        local id, position = Inventory.Session(source)
-        if not id then
-            TriggerClientEvent(events .. 'world', source, {})
-            return false, position
-        end
-        local ok, drops = Inventory.NearbyDrops(position)
-        if ok and Inventory.Session(source) == id then TriggerClientEvent(events .. 'world', source, drops) end
-        return ok, drops
-    end, math.max(Config.RequestIntervalMs, Config.GroundUpdateMs - 250))
+    local src=tonumber(source)
+    if not src or worldInFlight[src] then return end
+    local now=GetGameTimer()
+    if worldLast[src] and now-worldLast[src]<math.max(Config.RequestIntervalMs,Config.GroundUpdateMs-250) then return end
+    worldLast[src]=now;worldInFlight[src]=true
+    -- Read-only, memory-backed projection must not contend with inventory
+    -- mutations or prevent a player moving items while a world poll runs.
+    local ok,err=pcall(function()
+        local id,pos=Inventory.Session(src)
+        if not id then TriggerClientEvent(events..'world',src,{});return end
+        local found,drops=Inventory.NearbyDrops(pos)
+        if found and Inventory.Session(src)==id then TriggerClientEvent(events..'world',src,drops) end
+    end)
+    worldInFlight[src]=nil
+    if not ok then Inventory.Log('WARN','Ground inventory projection failed',{errorType=type(err)}) end
 end)
 
 RegisterNetEvent(events .. 'pickup', function(drop)

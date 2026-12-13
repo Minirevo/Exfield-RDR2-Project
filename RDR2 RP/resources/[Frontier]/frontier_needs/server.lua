@@ -47,7 +47,7 @@ local function session(src,id)
  return r
 end
 local function values(row)
- return {hunger=tonumber(row.hunger),thirst=tonumber(row.thirst),energy=tonumber(row.energy),stamina=tonumber(row.stamina)}
+ return {hunger=tonumber(row.hunger),thirst=tonumber(row.thirst),energy=tonumber(row.energy),stamina=tonumber(row.stamina),alcohol=tonumber(row.alcohol) or 0}
 end
 RegisterNetEvent('frontier_needs:request',function(sequence,activity)
  local src=source
@@ -187,8 +187,6 @@ local function tick(p)
  local locked=r.locked
  if old.stamina==0 then locked=true elseif locked==nil then locked=old.stamina<C.resumeSprint end
  local next=M.step(old,activity,phase==0,locked)
- next.alcohol=math.max(0,(row.alcohol or 0)-(C.alcoholDecay or 4))
- if next.alcohol>=C.alcoholSprint then next.locked=true;next.stamina=math.max(0,next.stamina-12) end
  if cid(src)~=id or runtime[src]~=r then return end
  states[id]=next
  if cid(src)~=id or runtime[src]~=r or currentPed(src)~=ped then return end

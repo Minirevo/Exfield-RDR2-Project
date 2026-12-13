@@ -3,6 +3,7 @@
 local C=FrontierLiving
 local core,eco=exports.frontier_core,exports.frontier_economy
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
+local Scan=FrontierState and FrontierState.scan or Q
 local function cid(src)return core:GetPlayerCharacterId(src)end
 local function check(ok,msg)if not ok then error(msg,0)end;return ok end
 local function started(r)return GetResourceState(r)=='started'end
@@ -122,7 +123,7 @@ MySQL.ready(function()
   while true do
    Wait(15000)
    local ok,err=pcall(function()
-    for _,m in ipairs(Q("SELECT id,sender,recipient,deliver_at FROM frontier_post WHERE state='pending' ORDER BY created LIMIT 10"))do finish(m)end
+    for _,m in ipairs(Scan("SELECT id,sender,recipient,deliver_at FROM frontier_post WHERE state='pending' ORDER BY created LIMIT 10",nil,60))do finish(m)end
     for _,m in ipairs(Q("SELECT id,recipient,kind FROM frontier_post WHERE state='sent' AND announced=0 AND deliver_at<=? ORDER BY deliver_at LIMIT 20",{os.time()}))do
      if U('UPDATE frontier_post SET announced=1 WHERE id=? AND announced=0',{m.id})==1 then notifyCharacter(m.recipient,m.kind=='telegram' and 'A telegram has arrived.' or 'A letter is ready for collection.') end
     end

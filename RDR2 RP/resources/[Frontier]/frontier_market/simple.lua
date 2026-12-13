@@ -147,12 +147,12 @@ function M.snapshot()
    local a=region.items[p.item] or {shadowStock=0,target=0,demand=0,production=0,unmet=0,offers=0,requests=0}
    local _,demand=M.factors(p.merchant,p.item)
    a.shadowStock=a.shadowStock+n;a.target=a.target+p.cap;a.demand=a.demand+p.rate*demand
-   a.price=M.price(p.merchant,p.item,C.products[p.item].base,n);a.reference=a.price
+   a.priceSum=(a.priceSum or 0)+M.price(p.merchant,p.item,C.products[p.item].base,n);a.priceCount=(a.priceCount or 0)+1
    a.shortage=math.max(0,a.target-a.shadowStock);a.availability=math.min(100,a.shadowStock/math.max(1,a.target)*100)
    region.items[p.item]=a
   end
  end
- for _,r in pairs(v.regions)do local n=0;for _,a in pairs(r.items)do r.availability=r.availability+a.availability;n=n+1 end;r.availability=r.availability/math.max(1,n) end
+ for _,r in pairs(v.regions)do local n=0;for _,a in pairs(r.items)do a.price=math.floor(a.priceSum/math.max(1,a.priceCount)+.5);a.reference=a.price;a.priceSum=nil;a.priceCount=nil;r.availability=r.availability+a.availability;n=n+1 end;r.availability=r.availability/math.max(1,n) end
  return v
 end
 function M.overview()return stats end

@@ -198,7 +198,7 @@ CreateThread(function()
   Wait(1500)
   if GetResourceState('frontier_interaction')=='started' and playing()then
    local targets={}
-   for id,p in pairs(FrontierLiving.desks)do targets[#targets+1]={id='post_'..id,label=p.name,detail='Letters & telegrams',event=E..'postalDesk',x=p.x,y=p.y,z=p.z,range=4,icon='document'}end
+   for id,p in pairs(FrontierLiving.desks)do targets[#targets+1]={id='post_'..id,label=p.name,detail='Bank clerk · letters & telegrams',event=E..'postalDesk',x=p.x,y=p.y,z=p.z,range=4,icon='document'}end
    for id,p in pairs(FrontierLiving.tables)do targets[#targets+1]={id='saloon_'..id,label=p.name,detail='Social games',event=E..'socialDesk',data={kind=p.kind},x=p.x,y=p.y,z=p.z,range=1.5,icon='shop'}end
    exports.frontier_interaction:Publish(targets)
   end
@@ -219,35 +219,3 @@ RegisterNetEvent(E..'socialResult',function(n,ok,result)
  p.cb({ok=ok,result=result})
 end)
 
--- Separate local postal clerks, streamed only near the bank, no server entities.
-local clerks={}
-local function removeClerk(id)
- local p=clerks[id];if p and DoesEntityExist(p)then DeleteEntity(p)end;clerks[id]=nil
-end
-CreateThread(function()
- while true do
-  local pos=GetEntityCoords(PlayerPedId())
-  for id,d in pairs(FrontierLiving.desks)do
-   local dist=(pos.x-d.x)^2+(pos.y-d.y)^2+(pos.z-d.z)^2
-   if clerks[id] and not DoesEntityExist(clerks[id])then clerks[id]=nil end
-   if playing() and dist<900 and not clerks[id] then
-    local h=joaat('S_M_M_BankClerk_01');RequestModel(h,false)
-    local deadline=GetGameTimer()+2500
-    while not HasModelLoaded(h)and GetGameTimer()<deadline do Wait(50)end
-    if HasModelLoaded(h)then
-     local ok,p=pcall(CreatePed,h,d.x,d.y,d.z,d.h,false,false,false,false)
-     if ok and p and p~=0 and DoesEntityExist(p)then
-      clerks[id]=p;SetEntityAsMissionEntity(p,true,true)
-      pcall(Citizen.InvokeNative,0x283978A15512B2FE,p,true)
-      SetEntityInvincible(p,true);SetBlockingOfNonTemporaryEvents(p,true)
-      pcall(function()exports.frontier_lib:GroundStaticPed(p,d.x,d.y,d.z)end)
-      FreezeEntityPosition(p,true)
-     end
-     SetModelAsNoLongerNeeded(h)
-    end
-   elseif (not playing() or dist>1600)and clerks[id]then removeClerk(id)end
-  end
-  Wait(2000)
- end
-end)
-AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then for id in pairs(clerks)do removeClerk(id)end end end)

@@ -42,7 +42,9 @@ function M.step(old,activity,basal,locked)
  end
  local cap=M.capacity(e,t)
  if s<=0 then locked=true elseif locked and s>=C.resumeSprint then locked=false end
- return {hunger=h,thirst=t,energy=e,stamina=s,capacity=cap,locked=locked==true}
+ local alcohol=math.max(0,clamp(old.alcohol or 0)-(C.alcoholDecay or 4))
+ if alcohol>=(C.alcoholSprint or 600)then locked=true;s=math.max(0,s-12)end
+ return {hunger=h,thirst=t,energy=e,stamina=s,capacity=cap,locked=locked==true,alcohol=alcohol}
 end
 function M.damage(hunger,thirst)
  return (hunger==0 and C.starvePct or 0)+(thirst==0 and C.dehydratePct or 0)
