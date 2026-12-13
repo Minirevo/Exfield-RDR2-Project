@@ -4,6 +4,8 @@ json={encode=copy,decode=copy}
 local legacy={chips={legacy=30},house=4980,solo={legacy={stake=20}}}
 local db,cash,receipts,events,threads,clock,serial,writes={},{a=1000,b=1000},{},{},{},0,0,0
 local result,uncertain
+local api={};local caller='frontier_property'
+GetInvokingResource=function()return caller end
 source=1
 GetGameTimer=function()return clock end
 GetResourceState=function()return 'stopped'end
@@ -13,14 +15,14 @@ CreateThread=function(f)threads[#threads+1]=f end
 Wait=function()coroutine.yield()end
 TriggerClientEvent=function(_,_,_,ok,v)result={ok,v}end
 FrontierLiving={saloons={},near=function()return 'test',{name='Test saloon'}end}
-exports={frontier_core={GetPlayerCharacterId=function(_,src)return src==1 and 'a' or 'b'end,GetPlayer=function(_,src)return {name='Player'..src}end},frontier_economy={SocialExchange=function(_,key)
+exports=setmetatable({frontier_core={GetPlayerCharacterId=function(_,src)return src==1 and 'a' or 'b'end,GetPlayer=function(_,src)return {name='Player'..src}end},frontier_economy={SocialExchange=function(_,key)
  if receipts[key]then return true end
  local p=db['exchange:'..key];assert(p and p.key==key)
  if p.kind=='buy'then if cash[p.owner]<p.amount then return false,'insufficient_funds'end;cash[p.owner]=cash[p.owner]-p.amount else cash[p.owner]=cash[p.owner]+p.amount end
  receipts[key]=true
  if uncertain==p.owner then uncertain=nil;return false,'database_error'end
  return true
-end}}
+end}},{__call=function(_,name,fn)api[name]=fn end})
 MySQL={ready=function(f)f()end,
  query={await=function(q)
   if q:find('SELECT part_key')then local rows={};for k,v in pairs(db)do rows[#rows+1]={part_key=k,payload=copy(v)}end;return rows end
@@ -63,3 +65,12 @@ for i=1,5 do clock=clock+v.range.wait;v=act(1,{op='rangeHit',token=v.range.token
 assert(v.range.done and v.range.hits==5 and v.range.accuracy==100 and v.range.score>300 and writes==before)
 act(1,{op='rangeStart',difficulty='easy',paid=true},false)
 print('Social migration, isolated pending exchange, cash conservation, restart refund, and zero-write practice passed')
+
+-- NPC-only rounds conserve chips and cannot be replayed after restart.
+local funds=db.house+bal('a');caller='frontier_property'
+assert(api.NpcVenueRound('a','venue','table'))
+assert(db.house+bal('a')==funds and db['npcround:a'].paid==2)
+assert(not api.NpcVenueRound('a','othervenue','other'))
+dofile('social_server.lua');assert(not api.NpcVenueRound('a','venue','table'))
+caller='other';assert(not api.NpcVenueRound('a','venue','table'))
+print('NPC gambling commission conservation, restart cooldown and caller check passed')

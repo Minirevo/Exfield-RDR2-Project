@@ -32,3 +32,9 @@ assert(R.setVenueLink(s,c,'second','t',true));assert(R.diningCounter(s,c,'t')=='
 R.removeVenueFurniture(s,'t');s.furniture.t=nil;assert(not s.venues.second.links.t)
 R.removeVenueFurniture(s,'c');s.furniture.c=nil;assert(not R.linkOwner(s,'a'))
 print('Construction pacing, terrain limits, explicit outdoor links, exclusive ownership, range, seating and removal passed')
+
+local venue={x=0,y=0,z=0,radius=100,furniture={counter={item='property_counter',x=0,y=0,z=0},game={item='property_card_table',x=5,y=0,z=0},a={item='property_chair',x=4,y=0,z=0},b={item='property_chair',x=6,y=0,z=0}},venues={counter={kind='saloon',links={game=true,a=true,b=true}}}}
+local rating=R.hospitalityLayout(venue,c,'counter');assert(rating.gambling and #rating.gameSeats==2 and #rating.gamingTables==1)
+venue.venues.counter.gambling=false;assert(not R.hospitalityLayout(venue,c,'counter').gambling)
+venue.venues.counter.kind='store';assert(R.hospitalityLayout(venue,c,'counter').priceFactor==1)
+print('Gambling seat geometry, venue switch and retail price neutrality passed')

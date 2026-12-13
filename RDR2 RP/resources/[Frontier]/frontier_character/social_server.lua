@@ -8,10 +8,11 @@ local function now()return os.time()end
 local house,pending,ready,busy=5000,{},false,false
 local persisted,exchanging,retryAt={},{},{}
 local tournaments={}
+local npcRounds={}
 local function balance(id)return chips[id] or 0 end
 local function credit(id,n)chips[id]=balance(id)+n end
-local function state()return {chips=chips,house=house,pending=pending,solo=solo,tables=tables,membership=membership,races=races,range=range,tournaments=tournaments}end
-local function restore(s)chips=s.chips or {};house=s.house or 0;pending=s.pending or {};if pending.key then pending={[pending.owner]=pending}end;solo=s.solo or {};tables=s.tables or {};membership=s.membership or {};races=s.races or {};range=s.range or {};tournaments=s.tournaments or {} end
+local function state()return {chips=chips,house=house,pending=pending,solo=solo,tables=tables,membership=membership,races=races,range=range,tournaments=tournaments,npcRounds=npcRounds}end
+local function restore(s)chips=s.chips or {};house=s.house or 0;pending=s.pending or {};if pending.key then pending={[pending.owner]=pending}end;solo=s.solo or {};tables=s.tables or {};membership=s.membership or {};races=s.races or {};range=s.range or {};tournaments=s.tournaments or {};npcRounds=s.npcRounds or {} end
 local function save()
  local nextParts=P.project(state())
  local delta=P.delta(persisted,nextParts)
@@ -344,4 +345,26 @@ end)
 AddEventHandler('frontier:performance:collect',function(token)
  local function count(t)local n=0;for _ in pairs(t)do n=n+1 end;return n end
  TriggerEvent('frontier:state:work',token,GetCurrentResourceName(),{['Chip exchanges pending']=count(pending),['Exchange calls active']=count(exchanging),['Social durable commit active']=busy and 1 or 0,['Social storage ready']=ready,['Open social tables']=count(tables)})
+end)
+
+-- NPC-only simulated rounds. This is a fixed 5% commission on two 20-chip
+-- virtual stakes, taken from the existing finite house reserve. The owner
+-- limit persists across restarts and applies across all of their venues.
+-- No player event or client-provided stake is accepted.
+exports('NpcVenueRound',function(owner,venueId,tableId)
+ if GetInvokingResource()~='frontier_property' or type(owner)~='string' or #owner>100 or type(venueId)~='string' or type(tableId)~='string'then return false,'Denied' end
+ local t=now();local day=math.floor(t/86400);local slot=math.floor(t/300)
+ return transact(function()
+  check(not tables['plot_'..tableId] or tables['plot_'..tableId].state=='done','Player table occupied')
+  local previous=npcRounds[owner]
+  local used=previous and previous.day==day and previous.paid or 0
+  check(not previous or previous.slot<slot,'NPC round cooldown')
+  check(used+2<=20,'NPC daily budget reached')
+  check(house>=102,'House reserve low')
+  house=house-2;credit(owner,2)
+  npcRounds[owner]={day=day,slot=slot,paid=used+2}
+  -- Retain bounded historical budget records, but never drop today's entries.
+  for id,v in pairs(npcRounds)do if v.day<day-2 then npcRounds[id]=nil end end
+  return {slot=slot,commission=2,game='dice',rolls={math.random(2,12),math.random(2,12)}}
+ end)
 end)

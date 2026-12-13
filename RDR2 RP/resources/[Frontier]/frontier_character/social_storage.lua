@@ -16,6 +16,7 @@ local function sortedStakes(players,stake)
 end
 function P.project(s)
  local parts={version=1,house=amount(s.house)}
+ for id,v in pairs(s.npcRounds or {})do parts['npcround:'..identity(id)]={day=amount(v.day),slot=amount(v.slot),paid=amount(v.paid)}end
  for id,n in pairs(s.chips or {})do if n~=0 then parts['wallet:'..identity(id)]=amount(n)end end
  for id,p in pairs(s.pending or {})do
   assert(p.owner==id and (p.kind=='buy'or p.kind=='sell'),'Invalid exchange intent')
@@ -51,10 +52,12 @@ function P.delta(before,after)
 end
 function P.recover(parts)
  assert(parts.version==1,'Unknown social storage version')
- local out={house=amount(parts.house),chips={},pending={}}
+ local out={house=amount(parts.house),chips={},pending={},npcRounds={}}
  for key,value in pairs(parts)do
   local id=key:match('^wallet:(.+)$')
   if id then out.chips[identity(id)]=amount(value)
+  elseif key:match('^npcround:')then
+   local owner=identity(key:sub(10));assert(type(value)=='table' and amount(value.paid)<=20,'Invalid NPC budget');out.npcRounds[owner]={day=amount(value.day),slot=amount(value.slot),paid=value.paid}
   elseif key:match('^exchange:')then
    assert(type(value)=='table' and key=='exchange:'..identity(value.key) and (value.kind=='buy'or value.kind=='sell'),'Invalid stored exchange')
    local owner=identity(value.owner);assert(not out.pending[owner] and amount(value.amount)>0,'Duplicate or empty exchange')

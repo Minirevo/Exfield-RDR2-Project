@@ -39,3 +39,8 @@ wall=wall+60;price=30;opened=false;MarketSpecialty.step(wall,false)
 assert(queued==1 and api.CounterMarketStatus('counter',{bread=true}).bread.code=='venue_closed')
 assert(not MarketSpecialty.overview().issue)
 print('V4 missing population wallet, small stock, price ceiling and closed venue checks passed')
+
+local R=MarketSpecialtyRules;local product={base=100};local policy={pricePremium=1.15}
+assert(R.counterCeiling(product,nil,policy,{kind='saloon',priceFactor=1.3})>R.counterCeiling(product,nil,policy,{kind='saloon',priceFactor=.9}))
+assert(R.counterCeiling(product,nil,policy,{kind='store',priceFactor=1.3})==R.counterCeiling(product,nil,policy,nil))
+print('Venue quality price ceiling and ordinary store neutrality passed')

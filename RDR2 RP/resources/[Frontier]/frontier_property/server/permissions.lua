@@ -289,3 +289,52 @@ exports('HospitalityVisitCount',function(fid)
  if GetInvokingResource()~='frontier_business'then return 0 end
  local n=0;for _,v in pairs(venueVisits)do if v.venue==fid and v.untilAt>os.time()then n=n+1 end end;return n
 end)
+
+-- Only simulate when a player is nearby. Two linked chairs at the same card
+-- table are required. Economic settlement happens once in the social ledger.
+local nextGambling={}
+CreateThread(function()
+ while true do
+  Wait(30000)
+  if ready and not busy and not next(S.jobs) and GetResourceState('frontier_business')=='started' and GetResourceState('frontier_character')=='started'then
+   local ok,err=pcall(function()
+    local nearby={};for _,p in pairs(core:GetPlayers())do local pos=position(p.source);if pos and pos.bucket==0 then nearby[#nearby+1]=pos end end
+    local now=os.time();local budget=2
+    for sid,s in pairs(S.settlements)do
+     if budget<=0 then break end
+     if s.status=='active' and not s.listing then
+      local owner,count=nil,0;for who in pairs(s.owners or {})do owner=who;count=count+1 end
+      if count==1 then for fid,v in pairs(s.venues or {})do
+       if budget<=0 then break end
+       if (nextGambling[fid]or 0)<=now and R.venueKind(s,fid)~='store' and v.open~=false and s.furniture[fid] and R.point(v.entrance)then
+        local closePlayer=false;for _,p in ipairs(nearby)do if R.near(p,v.entrance,70)then closePlayer=true;break end end
+        if closePlayer then
+         local l=R.hospitalityLayout(s,C,fid)
+         if l and l.gambling and l.entrance then
+          local byTable={};local pair
+          for _,chair in ipairs(l.gameSeats)do
+           local t=byTable[chair.table]or {};byTable[chair.table]=t;t[#t+1]=chair
+           if #t==2 then pair=t;break end
+          end
+          if pair then
+           budget=budget-1;nextGambling[fid]=now+300
+           if exports.frontier_business:VenueGamblingRegistered(sid,fid)then
+            local paid,result=exports.frontier_character:NpcVenueRound(owner,fid,pair[1].table)
+            if paid then
+             local visitId='gambling:'..fid..':'..tostring(result.slot)
+             for n,seat in ipairs(pair)do addVisit(sid,fid,visitId..':'..n,'gambling','gambling',seat)end
+            end
+           end
+          end
+         end
+        end
+       end
+      end end
+     end
+    end
+    for fid,t in pairs(nextGambling)do if now-t>86400 then nextGambling[fid]=nil end end
+   end)
+   if not ok then print('[frontier_property/gambling] '..tostring(err))end
+  end
+ end
+end)

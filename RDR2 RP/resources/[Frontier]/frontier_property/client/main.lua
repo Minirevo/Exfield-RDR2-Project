@@ -566,60 +566,94 @@ RegisterCommand('propertyrestore',function()if not IsNuiFocused()then action('re
 RegisterCommand('propertyentrance',function()if not IsNuiFocused()then if not venueEdit then return notice('Open your registered counter > Establishment > Link furniture first.')end;action('hospitalityEntrance')end end,false)
 RegisterCommand('propertyentrace',function()ExecuteCommand('propertyentrance')end,false)
 RegisterCommand('propertyfinish',function()if venueEdit then releaseVenueEdit(true);notice('Furniture links saved. Return to your service counter.')end end,false)
--- Visits visualize a real settled sale. No client events can generate money
--- or remove stock. Cap local actors and clean them on leave or restart.
+-- Short-lived server visits are replayed in the regular property snapshot.
+-- Local actors are cosmetic and cannot initiate purchases or chip payouts.
 local customers,visitsSeen={},{}
+local visitStats={received=0,spawned=0,arrived=0,fallback=0,failed=0,last='No visit received'}
+local function report(reason,failed)
+ visitStats.last=reason;if failed then visitStats.failed=visitStats.failed+1 end
+end
 local function removeCustomer(id)
  local a=customers[id];if a and a.ped and DoesEntityExist(a.ped)then DeleteEntity(a.ped)end;customers[id]=nil
 end
 local function nearPoint(pos,p,r)return (pos.x-p.x)^2+(pos.y-p.y)^2+(pos.z-p.z)^2<=r*r end
-RegisterNetEvent(E..'customerVisit',function(d)
- if source~=65535 or not LocalPlayer.state.IsInSession or type(d)~='table' or type(d.id)~='string' or visitsSeen[d.id] or not R.point(d.entrance) or type(d.chairs)~='table'then return end
- visitsSeen[d.id]=GetGameTimer()+180000
+local function walk(ped,target,ms)
+ return pcall(Citizen.InvokeNative,0x15D3A79D4E44B913,ped,target.x+0.0,target.y+0.0,target.z+0.0,1.0,ms,.85,0,(target.heading or 0)+0.0)
+end
+local function customerVisit(d)
+ if not LocalPlayer.state.IsInSession or type(d)~='table' or type(d.id)~='string' or visitsSeen[d.id] or not R.point(d.entrance) or type(d.chairs)~='table'then return end
  local pos=GetEntityCoords(PlayerPedId());if not nearPoint(pos,d.entrance,70)then return end
  local count,venueCount,occupied=0,0,{}
  for _,a in pairs(customers)do count=count+1;if a.venue==d.venue then venueCount=venueCount+1;occupied[a.seat]=true end end
- if count>=8 or venueCount>=3 then return end
+ if count>=8 or venueCount>=4 then return end
  local chair
- for _,c in ipairs(d.chairs)do if R.point(c) and not occupied[c.id] and not nearPoint(pos,c,1)then chair=c;break end end
+ for _,c in ipairs(d.chairs)do if R.point(c) and not occupied[c.id] and not nearPoint(pos,c,.85)then chair=c;break end end
  if not chair then return end
+ visitsSeen[d.id]=GetGameTimer()+180000;visitStats.received=visitStats.received+1
  local a={venue=d.venue,seat=chair.id,entrance=d.entrance,expires=GetGameTimer()+95000};customers[d.id]=a
  CreateThread(function()
   local ok,err=pcall(function()
-   local h=model('A_F_M_VALTOWNFOLK_01')or model('S_M_M_UNIBUTCHERS_01');if not h or customers[d.id]~=a then return end
+   -- Use known town pedestrians already supported by RedM, with a fallback.
+   local h=model('A_F_M_VALTOWNFOLK_01')or model('S_M_M_VALCOWPOKE_01')or model('S_M_M_UNIBUTCHERS_01')
+   if not h then report('No valid patron model',true);return end
+   if customers[d.id]~=a then SetModelAsNoLongerNeeded(h);return end
+   -- The saved entrance is a player-confirmed walkable position. Do not
+   -- abort just because a custom interior has no terrain-height result.
    local ground=groundAt(d.entrance.x,d.entrance.y,d.entrance.z)
-   if not ground then SetModelAsNoLongerNeeded(h);return end
-   local ped=CreatePed(h,d.entrance.x,d.entrance.y,ground,0.0,false,false,false,false)
-   SetModelAsNoLongerNeeded(h);if not ped or ped==0 or not DoesEntityExist(ped)then return end
-   a.ped=ped;SetEntityAsMissionEntity(ped,true,true);pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
-   SetBlockingOfNonTemporaryEvents(ped,true);pcall(SetEntityInvincible,ped,true)
-   pcall(Citizen.InvokeNative,0x15D3A79D4E44B913,ped,chair.x,chair.y,chair.z,1.0,20000,.7,0,chair.heading or 0)
-   local deadline=GetGameTimer()+22000;local arrived=false
+   local z=ground and math.abs(ground-d.entrance.z)<.8 and ground or d.entrance.z
+   local ped=CreatePed(h,d.entrance.x+0.0,d.entrance.y+0.0,z+0.0,(d.entrance.heading or 0)+0.0,false,false,false,false)
+   SetModelAsNoLongerNeeded(h)
+   if not ped or ped==0 or not DoesEntityExist(ped)then report('CreatePed failed',true);return end
+   a.ped=ped;visitStats.spawned=visitStats.spawned+1;report('Patron spawned')
+   SetEntityAsMissionEntity(ped,true,true);pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
+   pcall(SetEntityVisible,ped,true);pcall(SetEntityAlpha,ped,255,false);pcall(SetBlockingOfNonTemporaryEvents,ped,true);pcall(SetEntityInvincible,ped,true)
+   walk(ped,chair,18000)
+   local deadline=GetGameTimer()+18000;local arrived=false
    while customers[d.id]==a and DoesEntityExist(ped) and GetGameTimer()<deadline do
-    if nearPoint(GetEntityCoords(ped),chair,1.35)then arrived=true;break end;Wait(400)
+    if nearPoint(GetEntityCoords(ped),chair,1.5)then arrived=true;break end;Wait(400)
    end
-   if not arrived or customers[d.id]~=a then return end
-   local scenario=joaat(d.item and d.item:match('saloon_') and 'PROP_HUMAN_SEAT_CHAIR_TABLE_DRINKING' or 'GENERIC_SEAT_CHAIR_SCENARIO')
-   pcall(Citizen.InvokeNative,0x4D1F61FC34AF3CD1,ped,scenario,chair.x,chair.y,chair.z,(chair.heading or 0)+180,30000,true,false,false,false,false)
-   local sitUntil=GetGameTimer()+30000
+   if customers[d.id]~=a or not DoesEntityExist(ped)then return end
+   if arrived then visitStats.arrived=visitStats.arrived+1;report('Patron reached service point')
+   else
+    -- Custom streamed buildings often lack usable navmesh. Retain the
+    -- visible patron at the entrance rather than deleting it invisibly.
+    -- No teleport through walls: owner sees the failed route in diagnostics.
+    visitStats.fallback=visitStats.fallback+1;report('Path blocked; patron remains near entrance')
+    ClearPedTasks(ped)
+   end
+   if arrived and not chair.standing then
+    ClearPedTasks(ped)
+    local scenario=joaat('PROP_HUMAN_SEAT_CHAIR_GENERIC')
+    -- RDR3 native takes a scenario hash and 12 parameters.
+    pcall(Citizen.InvokeNative,0x4D1F61FC34AF3CD1,ped,scenario,chair.x+0.0,chair.y+0.0,chair.z+0.0,(chair.heading or 0)+180.0,40000,true,true,0,0.0,false)
+   elseif arrived then ClearPedTasks(ped)end
+   local sitUntil=GetGameTimer()+40000
    while customers[d.id]==a and DoesEntityExist(ped) and GetGameTimer()<sitUntil do Wait(500)end
-   if customers[d.id]~=a then return end
-   ClearPedTasks(ped);pcall(Citizen.InvokeNative,0x15D3A79D4E44B913,ped,d.entrance.x,d.entrance.y,d.entrance.z,1.0,12000,1.0,0,0.0)
+   if customers[d.id]~=a or not DoesEntityExist(ped)then return end
+   ClearPedTasks(ped);walk(ped,d.entrance,12000)
    local leave=GetGameTimer()+14000
    while customers[d.id]==a and DoesEntityExist(ped) and GetGameTimer()<leave do
     if nearPoint(GetEntityCoords(ped),d.entrance,1.5)then break end;Wait(400)
    end
   end)
-  if not ok then print('[frontier_property/customer] '..tostring(err))end
+  if not ok then report('Native error: '..tostring(err),true);print('[frontier_property/customer] '..tostring(err))end
   if customers[d.id]==a then removeCustomer(d.id)end
  end)
-end)
+end
+RegisterNetEvent(E..'customerVisit',function(d)if source==65535 then customerVisit(d)end end)
 CreateThread(function()
  while true do
   local pos=GetEntityCoords(PlayerPedId());local now=GetGameTimer()
   for id,a in pairs(customers)do if not LocalPlayer.state.IsInSession or not nearPoint(pos,a.entrance,95) or a.expires<now then removeCustomer(id)end end
   for id,untilAt in pairs(visitsSeen)do if now>=untilAt then visitsSeen[id]=nil end end
-  Wait(2000)
+  if LocalPlayer.state.IsInSession and not interior then for _,d in pairs(world.customers or {})do customerVisit(d)end end
+  Wait(750)
  end
 end)
+RegisterCommand('propertycustomers',function()
+ local active=0;for _ in pairs(customers)do active=active+1 end
+ local queued=0;for _ in pairs(world.customers or {})do queued=queued+1 end
+ print(('[frontier_property/customer] queued=%d active=%d received=%d spawned=%d arrived=%d blocked=%d failed=%d last=%s'):format(queued,active,visitStats.received,visitStats.spawned,visitStats.arrived,visitStats.fallback,visitStats.failed,visitStats.last))
+ notice(('Customers: %d active · %d nearby visits · %s (details in F8)'):format(active,queued,visitStats.last))
+end,false)
 AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then releaseVenueEdit(false);applyClears({});for id in pairs(customers)do removeCustomer(id)end end end)
