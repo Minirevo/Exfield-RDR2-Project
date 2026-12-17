@@ -34,7 +34,7 @@ AddEventHandler('onClientResourceStop',function(r)providers[r]=nil;blocks[r]=nil
 local function hidden()
  if IsNuiFocused() or IsPauseMenuActive() or IsPedDeadOrDying(PlayerPedId(),true) then return true end
  -- G must not open unrelated prompts while driving or riding in a wagon.
- if IsPedInAnyVehicle(PlayerPedId(),false) then return true end
+ local inVehicle=IsPedInAnyVehicle(PlayerPedId(),false);if inVehicle==true or inVehicle==1 then return true end
  local now=GetGameTimer()
  for r,t in pairs(blocks)do if now<t then return true else blocks[r]=nil end end
  return false

@@ -15,7 +15,7 @@ jobs:
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
           find frontier_property frontier_production frontier_needs frontier_farming frontier_gathering frontier_skills frontier_events frontier_ui frontier_interaction frontier_character frontier_hud frontier_wheel frontier_admin frontier_bank frontier_business frontier_economy frontier_horses frontier_inventory frontier_jobs frontier_lib frontier_logistics frontier_market frontier_medical frontier_outlaw frontier_sheriff frontier_shops frontier_trade -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
-          for f in frontier_ui/locale.js frontier_ui/return.js frontier_bank/html/app.js frontier_character/html/app.js frontier_character/html/wiki.js frontier_character/html/living.js frontier_character/html/social.js frontier_wheel/html/app.js frontier_horses/html/app.js frontier_admin/html/app.js frontier_trade/html/app.js frontier_business/html/app.js frontier_logistics/html/app.js frontier_medical/html/app.js frontier_medical/html/hospital.js frontier_sheriff/html/app.js frontier_inventory/html/app.js frontier_property/html/app.js; do node --check "$f"; done
+          for f in frontier_ui/locale.js frontier_ui/return.js frontier_bank/html/app.js frontier_character/html/app.js frontier_character/html/wiki.js frontier_character/html/living.js frontier_character/html/social.js frontier_wheel/html/app.js frontier_horses/html/app.js frontier_admin/html/app.js frontier_trade/html/app.js frontier_business/html/app.js frontier_logistics/html/app.js frontier_medical/html/app.js frontier_medical/html/hospital.js frontier_sheriff/html/app.js frontier_inventory/html/app.js frontier_property/html/app.js frontier_production/html/stations.js frontier_jobs/html/app.js; do node --check "$f"; done
       - name: Regression tests
         run: |
           cd 'RDR2 RP/resources/[Frontier]'
@@ -45,13 +45,13 @@ jobs:
               dest=root / p.relative_to('RDR2 RP')
               dest.parent.mkdir(parents=True,exist_ok=True)
               shutil.copy2(p,dest)
-          (root/'README_FIRST.md').write_text("Frontier 0.9.2 Hospitality Update - cumulative overlay (Commerce & Professions baseline 0757c04).\nStop the server; back up files and database; extract into the server root; restart. No additional SQL or server.cfg change. New NPC gambling budget records use the existing social persistence table.\nRegistered saloon > Establishment: rating, price tolerance, gambling, linked seats and entrance. NPC gambling requires a linked card table and two nearby linked chairs; finite reserve, 2 chips commission per NPC-only round, 20 chips per sole owner per UTC day. /propertycustomers in F8 shows queued visits, spawning and path failures. Client-local actors and custom interior scenarios still require live testing.\n")
+          (root/'README_FIRST.md').write_text("Frontier 0.9.2 Gameplay, Localization & Bugfix Update - cumulative overlay (Commerce & Professions baseline 0757c04).\nStop server, back up database and resources, extract into server root and restart. No manual SQL or server.cfg change expected. Includes VORP character client fixes.\nMinimum nickname 3 characters; faster essentials stock, regional plants, credit savings, courier pay, Rhodes claim boundary, law responses and clothing restoration. German labels expanded; multiplayer saloon table refresh and clearer dice/poker. F8: frontieruireset releases stuck UI focus. Registered water access points are still required; authorized admin can add /farmwatersite name. Native NPC placement, clothing, death response, localization coverage and multiplayer must be tested in game.\n")
           (root/'BUILD.txt').write_text(subprocess.check_output(['git','rev-parse','HEAD'],text=True))
           (root/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.relative_to(root).as_posix()+'\n' for p in sorted(root.rglob('*')) if p.is_file()))
           PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Frontier_0_9_2_Hospitality_Update
+          name: Frontier_0_9_2_Gameplay_Bugfix_Update
           path: release-usability/
           if-no-files-found: error

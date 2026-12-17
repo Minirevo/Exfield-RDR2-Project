@@ -4,21 +4,21 @@ local function call(name,...)
  return pcall(fn,...)
 end
 local function floorAt(p,x,y,z)
- local ok,handle=call('StartShapeTestLosProbe',x,y,z+1.45,x,y,z-1.6,17,p,7)
- if not ok then ok,handle=call('StartShapeTestRay',x,y,z+1.45,x,y,z-1.6,17,p,7)end
+ local ok,handle=call('StartShapeTestLosProbe',x,y,z+.35,x,y,z-1.6,17,p,7)
+ if not ok then ok,handle=call('StartShapeTestRay',x,y,z+.35,x,y,z-1.6,17,p,7)end
  if ok and handle and handle~=0 then
   for i=1,20 do
    local ran,state,hit,point,normal=call('GetShapeTestResult',handle)
    if not ran or state==0 then break end
    if state==2 then
-    if yes(hit) and point and normal and normal.z>.65 and math.abs(point.z-z)<=1.4 then return point.z end
+    if yes(hit) and point and normal and normal.z>.65 and point.z<=z+.28 and z-point.z<=1.4 then return point.z end
     break
    end
    Wait(25)
   end
  end
- local got,found,h=call('GetGroundZFor_3dCoord',x,y,z+1.5,false)
- if got and yes(found) and type(h)=='number' and math.abs(h-z)<=1.15 then return h end
+ local got,found,h=call('GetGroundZFor_3dCoord',x,y,z+.35,false)
+ if got and yes(found) and type(h)=='number' and h<=z+.28 and z-h<=1.15 then return h end
 end
 local managed={}
 local minimum=1.65
