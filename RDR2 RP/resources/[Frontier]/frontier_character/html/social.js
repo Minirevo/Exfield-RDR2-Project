@@ -98,7 +98,7 @@ function render(root,d,h){
   if(t.joined)btn(controls,L('Leave table','Tisch verlassen'),()=>act({op:'leave'}));
   btn(controls,L('Refresh table','Tisch aktualisieren'),()=>refreshTable());
  }
- async function refreshTable(){if(busy||generation!==session)return;busy=true;try{const res=await h.post('socialAction',{op:'snapshot'});if(generation===session&&res.ok&&JSON.stringify([res.result.table,res.result.result,res.result.chips,res.result.venue])!==JSON.stringify([d.table,d.result,d.chips,d.venue])){h.update(res.result);return}}catch{}finally{busy=false}if(generation===session)poll=setTimeout(refreshTable,2000)}
+ async function refreshTable(){if(generation!==session)return;if(busy){poll=setTimeout(refreshTable,1000);return}busy=true;try{const res=await h.post('socialAction',{op:'snapshot'});if(generation===session&&res.ok&&JSON.stringify([res.result.table,res.result.result,res.result.chips,res.result.venue])!==JSON.stringify([d.table,d.result,d.chips,d.venue])){h.update(res.result);return}}catch{}finally{busy=false}if(generation===session)poll=setTimeout(refreshTable,2000)}
  if(tab==='dice'||tab==='poker')poll=setTimeout(refreshTable,2000);
  function showArena(q){
   if(arena&&lastToken===q.token){if((q.window||0)<=0)auto=setTimeout(()=>h.select('social'),450);return;}
