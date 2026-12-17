@@ -212,7 +212,7 @@ local function buildInputPrompt(context)
         nickname = {
             inputType = "input",
             inputFieldType = "text",
-            pattern = T.Inputs.inputlang
+            pattern = T.Inputs.inputlang:gsub("{5,20}", "{3,20}")
         },
         name = {
             inputType = "input",

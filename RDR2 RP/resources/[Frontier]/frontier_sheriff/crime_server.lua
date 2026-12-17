@@ -16,6 +16,7 @@ local function loadDecay(who,p)
 end
 local localSpent={}
 local crimeQueue,violenceSeen,damageProof,violenceRate,assetWatch={}, {}, {}, {}, {}
+local deathQueue,npcMounts={},{};local nextMountSurvey=0
 local lawModels={};for _,name in ipairs(C.lawModels)do lawModels[R.hash(joaat(name))]=true end
 local E='frontier_sheriff:crime:'
 local humanModels={};for _,name in ipairs(C.humanModels)do humanModels[R.hash(joaat(name))]=true end
@@ -109,6 +110,7 @@ local function record(id,who,offence,dept,model,description,p,witness,knownName,
  patrolSeen=patrolSeen or (SheriffNpcLaw and SheriffNpcLaw.near(p) and (not actor or not A.officer(actor)))
  if patrolSeen then witness='officer';description='Patrol witnessed the offence. '..description end
  local n=override or R.patrolPoints(old and old.points,offence,patrolSeen);local stars,bounty=R.level(n)
+ if old and tonumber(old.stars)==0 then bounty=math.max(bounty,tonumber(old.bounty)or 0)end
  local case=old and old.case_id or A.uid();local dispatch=A.uid()
  local identified=knownName~=nil or old and (old.identified==true or tonumber(old.identified)==1)
  local name=knownName or (identified and old.suspect_name) or ''
@@ -140,7 +142,7 @@ function M.gun(src)
 end
 function M.npcBook(src,dept,seconds,voluntary)
  local who=A.cid(src);if not who or not A.npcCustody or not A.npcAlive(src) or A.officer(src) or A.restrained(src) then return false end
- local p=current(who);if not p or (not voluntary and tonumber(p.stars)~=3) or not SheriffConfig.stations[dept] then return false end
+ local p=current(who);if not p or (not voluntary and (tonumber(p.stars)<2 or tonumber(p.stars)>3)) or not SheriffConfig.stations[dept] then return false end
  local now=os.time();local c={case_id=p.case_id,officer='npc_patrol',department=dept,status='jailed',remaining=seconds,expires=0,suspect=who}
  local rows=closeRows(p.case_id,'served')
  rows[#rows+1]=sql('UPDATE fs_crime_profiles SET identified=1,suspect_name=? WHERE case_id=?',{A.name(src),p.case_id})
@@ -416,6 +418,10 @@ local function violence(src,rows)
     elseif not v.player and C.localFallback and (humanModels[model] or lawModels[model]) and R.ambientPopulation(v.population) then
      local _,d=region(q);eligible=d<=C.violenceTownRange
     end
+    if eligible and not v.dead then
+     local hp=exists(ped) and native(GetEntityHealth,ped);local maxhp=exists(ped) and native(GetEntityMaxHealth,ped)
+     eligible=R.reportableInjury(v.dead,v.intent,verified,hp,maxhp,v.loss)
+    end
     if eligible then
      local key=who..':'..(exists(ped) and ('net:'..net..':'..ped) or ('local:'..R.localKey(model,q)))
      local old=violenceSeen[key]
@@ -438,6 +444,24 @@ local function violence(src,rows)
  end
 end
 local function assetTick(now)
+ -- Record actual NPC-ridden mounts, not every unregistered/wild horse.
+ if now>=nextMountSurvey then
+  nextMountSurvey=now+5
+  local players=playerPeds();local count=0
+  for e,v in pairs(npcMounts)do if v.untilAt<=now or not exists(e) or GetEntityModel(e)~=v.model then npcMounts[e]=nil else count=count+1 end end
+  if next(players) and type(GetAllPeds)=='function' and type(GetMount)=='function'then
+   for _,p in ipairs(GetAllPeds()or {})do
+    if count>=128 then break end
+    if not players[p] and humanModels[R.hash(native(GetEntityModel,p))]then
+     local e=native(GetMount,p)
+     if exists(e) and GetEntityRoutingBucket(e)==0 then
+      if not npcMounts[e]then count=count+1 end
+      npcMounts[e]={model=GetEntityModel(e),untilAt=now+1800}
+     end
+    end
+   end
+  end
+ end
  -- Existing active player list; query asset ownership only after a sustained,
  -- server-confirmed mount/driver session. No new world simulation or per-frame SQL.
  local live={}
@@ -459,7 +483,8 @@ local function assetTick(now)
      local ok,denied,label=pcall(function()return exports[resource]:CrimeUnauthorizedUse(src,entity)end)
      if ok and type(denied)=='boolean' then
       old.checked=true
-      if denied==true then enqueue(src,kind=='horse' and 'horse_theft' or 'wagon_theft','Unauthorized use of registered '..kind..': '..tostring(label or ''),here,false)end
+      local observed=kind=='horse' and label=='unregistered' and npcMounts[entity]
+      if denied==true or observed then enqueue(src,kind=='horse' and 'horse_theft' or 'wagon_theft',observed and 'Unauthorized use of an NPC-ridden horse.' or 'Unauthorized use of registered '..kind..': '..tostring(label or ''),here,false)end
      end
     end
    end
@@ -529,6 +554,20 @@ end
 function M.officeAction(src,action)return officeAction(src,action)end
 function M.personal(src)local p=current(A.cid(src));return p and {stars=tonumber(p.stars),bounty=tonumber(p.bounty),surrender=R.surrenderSeconds(tonumber(p.stars))} or nil end
 function M.tick(now)
+ for who,life in pairs(deathQueue)do
+  local p=profile(who)
+  if p and tonumber(p.stars)>0 then
+   if tonumber(p.bounty)>0 then
+    tx({sql("UPDATE fs_crime_profiles SET stars=0,points=0,expires=0,updated=? WHERE case_id=? AND state='active'",{now,p.case_id}),sql("UPDATE fs_dispatch d JOIN fs_crime_reports r ON r.dispatch_id=d.id SET d.status='closed' WHERE r.case_id=?",{p.case_id}),sql('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{p.case_id,'registry','Confirmed death: active pursuit ended; outstanding bounty retained.',now}),sql('DELETE FROM fs_crime_inbox WHERE suspect_id=?',{who})})
+    for i=#crimeQueue,1,-1 do if crimeQueue[i].who==who then table.remove(crimeQueue,i)end end
+    for id,o in pairs(observations)do if o.a.who==who then observations[id]=nil end end
+    local src=A.online(who);if src then clear(src);sync(src,profile(who));if SheriffNpcLaw then SheriffNpcLaw.stop(src)end end
+   else clearWanted(who,'Confirmed death: pursuit ended.')end
+  else
+   for i=#crimeQueue,1,-1 do if crimeQueue[i].who==who then table.remove(crimeQueue,i)end end
+  end
+  deathQueue[who]=nil
+ end
  for i=1,math.min(12,#crimeQueue)do local j=crimeQueue[1];record(j.id,j.who,j.offence,j.department,j.model,j.description,j.p,'incident',j.known,j.patrol);table.remove(crimeQueue,1)end
  assetTick(now)
  if now>=nextInbox then nextInbox=now+10
@@ -549,6 +588,9 @@ function M.tick(now)
 end
 function M.install(adapter)
  A=adapter
+ AddEventHandler('frontier:confirmedDeath',function(src,who,life)
+  if GetInvokingResource()=='frontier_medical' and A.cid(src)==who then deathQueue[who]=life or true end
+ end)
  if type(RegisterCommand)=='function' then
   local function admin(src)return src==0 or IsPlayerAceAllowed(src,SheriffConfig.adminAce)end
   RegisterCommand('clearwanted',function(src,args)if admin(src)then A.run(src,function()local t=tonumber(args[1]) or src;clearWanted(check(A.cid(t),'Target required'),'Admin cleared wanted record');send(src,'Wanted cleared.')end)end end,false)

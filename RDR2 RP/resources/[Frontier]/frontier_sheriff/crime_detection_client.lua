@@ -5,7 +5,8 @@ local models,law={},{}
 for _,name in ipairs(C.humanModels)do models[R.hash(joaat(name))]=true end
 for _,name in ipairs(C.lawModels)do law[R.hash(joaat(name))]=true end
 local seen,pending,witnessHandles={}, {}, {}
-local activeUntil,nextFlush,nextScan=0,0,0
+local activeUntil,nextFlush,nextScan,intentUntil=0,0,0,0
+local healthSeen={}
 local sequence=0
 local function truth(v)return v==true or v==1 end
 local function native(fn,...)
@@ -40,6 +41,11 @@ local function observe(p,me,pool,eventHit)
  if not player and not models[model] and not law[model] then return end
  local q=GetEntityCoords(p);if #(q-GetEntityCoords(me))>C.violenceRange then return end
  local dead=truth(IsEntityDead(p)) or truth(IsPedDeadOrDying(p,true))
+ local hp=native(GetEntityHealth,p);local maxhp=native(GetEntityMaxHealth,p);local prior=healthSeen[p]
+ healthSeen[p]=hp
+ local loss=type(prior)=='number' and type(hp)=='number' and math.max(0,prior-hp) or 0
+ local intentional=GetGameTimer()<=intentUntil or truth(native(IsPedShooting,me))
+ if not R.reportableInjury(dead,intentional,false,hp,maxhp,loss)then return end
  local source=dead and native(GetPedSourceOfDeath,p) or native(GetPedSourceOfDamage,p)
  local damaged=truth(native(HasEntityBeenDamagedByEntity,p,me,true,true))
  if not eventHit and source~=me and not damaged then return end
@@ -53,7 +59,7 @@ local function observe(p,me,pool,eventHit)
  -- Only queue new actual observations; retain a corpse until despawn.
  sequence=sequence%2147483646+1
  seen[p]={model=model,state=progress,at=GetGameTimer()}
- pending[#pending+1]={token=sequence,net=net(p),model=model,population=native(GetEntityPopulationType,p),p=point(p),dead=dead==true,player=player==true,witness=w}
+ pending[#pending+1]={token=sequence,net=net(p),model=model,population=native(GetEntityPopulationType,p),p=point(p),dead=dead==true,player=player==true,intent=intentional,loss=loss,witness=w}
  witnessHandles[sequence]={ped=dead and handle or p,at=GetGameTimer()}
 end
 AddEventHandler('gameEventTriggered',function(name,args)
@@ -64,12 +70,14 @@ end)
 CreateThread(function()
  while true do
   local now=GetGameTimer();local me=PlayerPedId()
-  if not LocalPlayer.state.IsInSession then seen={};pending={};witnessHandles={};activeUntil=0;Wait(500)
+  if not LocalPlayer.state.IsInSession then seen={};pending={};witnessHandles={};healthSeen={};activeUntil=0;intentUntil=0;Wait(500)
   else
-   if truth(native(IsPedShooting,me)) or truth(native(IsPedInMeleeCombat,me)) or IsControlPressed(0,0x07CE1E61) or IsDisabledControlPressed(0,0x07CE1E61) then activeUntil=now+10000 end
+   if truth(native(IsPedShooting,me)) or IsControlPressed(0,0x07CE1E61) or IsDisabledControlPressed(0,0x07CE1E61) then intentUntil=now+1800;activeUntil=now+10000 end
+   if truth(native(IsPedInMeleeCombat,me)) then activeUntil=now+10000 end
    if now<=activeUntil and now>=nextScan then
     nextScan=now+300;local pool=GetGamePool('CPed')
     for _,p in ipairs(pool)do observe(p,me,pool,false)end
+    for p in pairs(healthSeen)do if not DoesEntityExist(p)then healthSeen[p]=nil end end
     for p,v in pairs(seen)do if not DoesEntityExist(p) or GetEntityModel(p)==0 or (v.state=='dead' and not IsEntityDead(p) and not IsPedDeadOrDying(p,true)) then seen[p]=nil end end
    end
    if #pending>0 and now>=nextFlush then

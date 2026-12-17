@@ -87,6 +87,7 @@ local function publish(src,id,s,rev)
  if r.down and not r.dead then local d=downSince[src];if not d or d.id~=id or d.life~=s.life then downSince[src]={id=id,life=s.life,at=os.time()} end else downSince[src]=nil end
  r.symptoms=M.symptoms(s,os.time())
  cache[src]={id=id,state=s,revision=rev,publishedAt=GetGameTimer()}
+ if s.dead and (not previous or previous.id~=id or previous.state.life~=s.life or not previous.state.dead) and type(TriggerEvent)=='function' then TriggerEvent('frontier:confirmedDeath',src,id,s.life)end
  TriggerClientEvent(E..'state',src,r)
  if dispatchPublish then
   local ok,err=pcall(dispatchPublish,src,id,s)

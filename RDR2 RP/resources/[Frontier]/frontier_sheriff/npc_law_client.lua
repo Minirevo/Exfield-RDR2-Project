@@ -74,11 +74,11 @@ RegisterNetEvent(E..'task',function(d)
  if not alive then return end
  local a=controlled[d.id]
  if not a or a.ped~=p then a={ped=p,net=d.net};controlled[d.id]=a end
- local changed=a.mode~=d.mode;a.mode=d.mode
+ local changed=a.mode~=d.mode or a.target~=d.target;a.mode=d.mode;a.target=d.target
  if changed then native(ClearPedTasks,p)end
  native(SetPedKeepTask,p,true);native(SetPedDropsWeaponsWhenDead,p,false)
  if d.mode=='patrol' then
-  native(SetBlockingOfNonTemporaryEvents,p,true)
+  native(SetPedAsEnemy,p,false);native(SetBlockingOfNonTemporaryEvents,p,true)
   if changed or GetGameTimer()-(a.patrolAt or 0)>=24000 then
    a.patrolAt=GetGameTimer();local q=d.point
    if q then native(Citizen.InvokeNative,0xE054346CA3A0F315,p,q.x+0.0,q.y+0.0,q.z+0.0,35.0,2.0,2.0,0)end
@@ -92,7 +92,10 @@ RegisterNetEvent(E..'task',function(d)
   native(SetPedFleeAttributes,p,0,false);native(SetPedCombatAttributes,p,5,true);native(SetPedCombatAttributes,p,46,true)
   local player=GetPlayerFromServerId(d.target or -1)
   local target=player~=-1 and GetPlayerPed(player) or 0
-  if exists(target)then native(Citizen.InvokeNative,0xF166E48407BAC484,p,target,0,16)else walk(p,d.point)end
+  if exists(target)then
+   native(SetPedAsEnemy,p,true)
+   if type(TaskCombatPed)=='function'then native(TaskCombatPed,p,target,0,16)else native(Citizen.InvokeNative,0xF166E48407BAC484,p,target,0,16)end
+  else walk(p,d.point)end
  end
 end)
 local function clear(id)
@@ -141,7 +144,7 @@ CreateThread(function()
     end
    end
    for id,b in pairs(blips)do if not live[id] or not entity(live[id].net)then native(RemoveBlip,b);blips[id]=nil end end
-   if not disabled and status and tonumber(status.stars)>=3 then look()end
+   if not disabled and status and tonumber(status.stars)>=2 then look()end
   else status=nil;for id,b in pairs(blips)do native(RemoveBlip,b);blips[id]=nil end end
   Wait(4000)
  end

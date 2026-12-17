@@ -103,7 +103,7 @@ end
 
 function R.npcResponse(stars)
  stars=tonumber(stars) or 0
- if stars>=5 then return 3,'lethal' elseif stars>=4 then return 2,'lethal' elseif stars>=3 then return 1,'capture' end
+ if stars>=5 then return 3,'lethal' elseif stars>=4 then return 2,'lethal' elseif stars>=2 then return 1,'capture' end
  return 0,nil
 end
 function R.patrolPoints(old,offence,witnessed)
@@ -121,4 +121,10 @@ function R.decayEligible(stars,origin,region,populated,pursued,capable)
 end
 function R.surrenderSeconds(stars)
  return ({60,90,150,240,360})[stars]
+end
+
+function R.reportableInjury(dead,intent,verified,hp,maxhp,loss)
+ if dead then return true end
+ local deficit=type(hp)=='number' and type(maxhp)=='number' and maxhp>0 and maxhp-hp or 0
+ return (intent==true or verified==true) and (deficit>=5 or (tonumber(loss)or 0)>=5) or deficit>=20 and (tonumber(loss)or 0)>=15
 end

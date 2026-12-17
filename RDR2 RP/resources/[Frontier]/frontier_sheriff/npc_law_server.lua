@@ -79,8 +79,8 @@ local function task(a,mode,target,force)
  if not exists(a.ped) or a.deadAt then return end
  local owner=native(NetworkGetEntityOwner,a.ped);if not owner or owner<=0 then return end
  local now=GetGameTimer()
- if force or owner~=a.owner or a.mode~=mode or now-(a.lastTask or 0)>=C.taskMs then
-  a.owner=owner;a.mode=mode;a.lastTask=now
+ if force or owner~=a.owner or a.mode~=mode or a.taskTarget~=target or now-(a.lastTask or 0)>=C.taskMs then
+  a.owner=owner;a.mode=mode;a.taskTarget=target;a.lastTask=now
   TriggerClientEvent(E..'task',owner,{id=a.id,net=a.net,mode=mode,target=target,point=target and A.pos(target) or a.patrolPoint or a.anchor})
  end
 end
@@ -101,7 +101,7 @@ local function register(src,id,net)
  if mode then task(a,mode,a.target,true)end
 end
 local function sighted(src,town)
- if stars(src)<3 or not town or A.officer(src) or A.restrained(src) or not A.alive(src) then return end
+ if stars(src)<2 or not town or A.officer(src) or A.restrained(src) or not A.alive(src) then return end
  local now=GetGameTimer();local g=groups[src]
  if g and g.who==A.cid(src) then g.lastSeen=now;return end
  if now<(cooldown[src] or 0)then return end
@@ -110,7 +110,7 @@ local function sighted(src,town)
 end
 local function sightEvidence(src,w)
  local q=A.pos(src);local town=city(q)
- if not town or stars(src)<3 or type(w)~='table' or w.visible~=true or not R.ambientPopulation(w.population) or not civilians[R.hash(w.model)]then return end
+ if not town or stars(src)<2 or type(w)~='table' or w.visible~=true or not R.ambientPopulation(w.population) or not civilians[R.hash(w.model)]then return end
  local v=R.xyz(w.p);local net=w.net
  if not v or dist(v,q)>C.civilianRange or type(net)~='number' or net%1~=0 or net<0 or net>65535 then return end
  local ped=net>0 and NetworkGetEntityFromNetworkId(net) or 0
@@ -153,7 +153,20 @@ local function tick(now)
     if active then a.emptyAt=nil
     else a.emptyAt=a.emptyAt or now end
     if a.emptyAt and now-a.emptyAt>=C.leaveGrace then remove(a,false,false)
-    elseif activeActor(a,now) then task(a,'patrol',nil)end
+    elseif activeActor(a,now) then
+     local best,bestDist,mode
+     for src,v in pairs(players)do
+      local n=stars(src);local d=dist(pos(a.ped),v.p)
+      if v.town==town and n>=2 and not A.officer(src) and not A.restrained(src) and A.alive(src) and d<=C.witnessRange and (not bestDist or d<bestDist)then best,bestDist,mode=src,d,n>=4 and 'lethal' or 'capture' end
+     end
+     if best then
+      task(a,mode,best)
+      if mode=='capture' and bestDist<=C.captureReach then
+       if a.captureTarget~=best then a.captureTarget=best;a.captureAt=now end
+       if now-(a.captureAt or now)>=C.captureMs then A.run(best,function()if A.alive(best) and not A.restrained(best) and stars(best)>=2 and stars(best)<=3 and dist(pos(a.ped),A.pos(best))<=C.captureReach then SheriffCrime.npcBook(best,town,C.sentenceSeconds)end end)end
+      else a.captureTarget=nil;a.captureAt=nil end
+     else a.captureTarget=nil;a.captureAt=nil;task(a,'patrol',nil)end
+    end
    elseif active and now>=(slot.retryAt or 0) then
     -- Use the nearby player's stream region, rather than spawn every patrol
     -- on the far side of the city. Distinct slots choose distinct spawn leases.
@@ -164,7 +177,7 @@ local function tick(now)
  end
  for src,v in pairs(players)do
   if v.town and not A.officer(src) and not A.restrained(src) and A.alive(src) and N.near(v.p) then
-   if stars(src)>=3 then sighted(src,v.town)
+   if stars(src)>=2 then sighted(src,v.town)
    elseif stars(src)==0 and now>=(gunRate[src] or 0)then
     gunRate[src]=now+5000
     local ok,armed=pcall(function()return exports.frontier_inventory:HasIntimidationWeapon(src)end)
@@ -185,7 +198,7 @@ local function tick(now)
        if not g.captureAt or dist(g.capturePos,v.p)>3.5 then g.captureAt=now;g.capturePos=v.p end
        if now-g.captureAt>=C.captureMs then
         A.run(src,function()
-         if groups[src]==g and stars(src)==3 and not A.restrained(src) and A.alive(src) and not a.deadAt and dist(pos(a.ped),A.pos(src))<=C.captureReach then
+         if groups[src]==g and stars(src)>=2 and stars(src)<=3 and not A.restrained(src) and A.alive(src) and not a.deadAt and dist(pos(a.ped),A.pos(src))<=C.captureReach then
           if SheriffCrime.npcBook(src,g.town,C.sentenceSeconds)then groupEnd(src)end
          end
         end)

@@ -11,10 +11,11 @@ assert(M.reserve('a','m',{{id='bread',quantity=20}}));assert(M.stock('m').bread=
 M.resolve('a','failed');assert(M.stock('m').bread==100)
 assert(not M.reserve('b','m',{{id='bread',quantity=101}}))
 for i=1,10 do clock=clock+300;M.step()end
-assert(M.stock('m').bread==0)
-assert(M.price('m','bread',100)==130)
-for i=1,12 do clock=clock+300;M.step()end
-assert(M.stock('m').bread>0)
+assert(M.stock('m').bread==100,'basic stock replenishes in ten minutes once low')
+for i=1,9 do clock=clock+300;M.step()end
+assert(M.stock('m').bread==10)
+assert(M.price('m','bread',100)==120)
+clock=clock+300;M.step();assert(M.stock('m').bread==100)
 assert(sqlCalls==1,'market simulation must not access SQL')
 M.initialize();assert(M.stock('m').bread==100)
 MarketConfig.exportBuyers={m={items={bread={cap=100,rate=10}}}}

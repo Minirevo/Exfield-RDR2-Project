@@ -790,7 +790,7 @@ exports('CrimeUnauthorizedUse',function(src,entity)
    return not allowed(src,h),h.name
   end
  end
- return false
+ return false,'unregistered'
 end)
 
 exports('ImpoundDraftWagon',function(wid,yard,point,heading)

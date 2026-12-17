@@ -202,7 +202,7 @@ local function desired()
    if b.kind=='field' and #(pos-vector3(b.x,b.y,b.z))<V.distance then
     fields[#fields+1]={v=v,distance=#(pos-vector3(b.x,b.y,b.z))}
    end
-   if b.kind~='field' and C.species[b.kind] and #(pos-vector3(b.x,b.y,b.z))<V.distance then pens[#pens+1]=b end
+   if (b.kind=='livestock' or b.kind=='chicken' or C.species[b.kind]~=nil) and #(pos-vector3(b.x,b.y,b.z))<V.distance then pens[#pens+1]=b end
    if v.species and not (pendingSlaughter and pendingSlaughter.facility==b.id) then
     local c=C.species[v.species];local limit=v.species=='chicken' and ({small=3,medium=5,large=8})[b.size] or 8
     local count=math.min(limit or 3,v.female+v.male+v.young)
