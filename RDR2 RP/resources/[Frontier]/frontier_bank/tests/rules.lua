@@ -9,3 +9,5 @@ local final,remaining=R.status({state='active',days=7,started=1000,total=total,i
 assert(final=='overdue' and remaining==1)
 assert(select(2,R.credit(0,0))==0.6 and select(2,R.credit(1,0))==1 and select(2,R.credit(2,1))==0)
 print('Bank amount, account number, repayment and credit rules passed')
+
+assert(select(2,R.credit(0,0,5000,10000))==1 and select(2,R.credit(0,0,2500,10000))==.85 and select(2,R.credit(0,1,10000,10000))==0)

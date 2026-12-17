@@ -139,16 +139,26 @@ exports('ConfigureTransportStable',function(src,id,mode,value)
 end)
 
 -- Read-only public table lookup. No property management permissions granted.
-exports('NearbySocialTable',function(src)
+exports('NearbySocialTable',function(src,preferred)
  if GetInvokingResource()~='frontier_character' or not ready then return nil end
  local pos=position(src);if not pos or pos.bucket~=0 or not cid(src) then return nil end
+ local best,dist
  for _,s in pairs(S.settlements)do
   if s.status=='active' and not (s.listing and s.listing.active) and R.distance(pos,s)<=s.radius+5 then
    for fid,f in pairs(s.furniture or {})do
-    if f.item=='property_card_table' and close(src,f,5)then local linked=R.linkOwner(s,fid);local l=linked and R.hospitalityLayout(s,C,linked);if linked and (not l or not l.open or not l.gambling or not R.activeLink(s,C,linked,fid))then return nil end;local owner,count=nil,0;for who in pairs(s.owners or {})do owner=who;count=count+1 end;return {id=fid,name=(s.name or 'Settlement')..' · Card table',owner=count==1 and owner or nil}end
+    if f.item=='property_card_table' and close(src,f,5)then
+     local linked=R.linkOwner(s,fid);local l=linked and R.hospitalityLayout(s,C,linked)
+     if not linked or (l and l.open and l.gambling and R.activeLink(s,C,linked,fid))then
+      local owner,count=nil,0;for who in pairs(s.owners or {})do owner=who;count=count+1 end
+      local entry={id=fid,name=(s.name or 'Settlement')..' · Card table',owner=count==1 and owner or nil}
+      if fid==preferred then return entry end
+      local d=R.distance(pos,f);if not best or d<dist or d==dist and tostring(fid)<tostring(best.id)then best,dist=entry,d end
+     end
+    end
    end
   end
  end
+ return best
 end)
 
 exports('HospitalityLayout',function(sid,fid)

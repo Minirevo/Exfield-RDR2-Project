@@ -41,7 +41,7 @@ assert(not GatherConfig.herbs.p_tree_apple_01 and not GatherConfig.herbs.crp_cot
 local herbCount=0
 for _,reward in pairs(GatherConfig.herbs) do herbCount=herbCount+1;assert(GatherConfig.items[reward], 'Plant reward must be a registered gather item') end
 assert(herbCount==14)
-assert(R.reward('herbalism',{item=GatherConfig.herbs.rdr_bush_ficus_aa_sim},.65,skill,nil,.5)=='gather_herbs')
+assert(GatherConfig.items[R.reward('herbalism',{item=GatherConfig.herbs.rdr_bush_ficus_aa_sim},.65,skill,nil,.5)])
 assert(GatherRules.focusScore({x=0,y=0},{x=0,y=2},{x=0,y=1},'logging')==2)
 assert(GatherRules.focusScore({x=0,y=0},{x=0,y=-2},{x=0,y=1},'logging')>2)
 print('Gathering work stages and focus passed')

@@ -32,3 +32,8 @@ end)
 AddEventHandler('frontier_ui:languageChanged',function(value)
  if value=='de' or value=='en' then SendNUIMessage({type='frontierLanguage',language=value})end
 end)
+
+-- Manual recovery for a stuck NUI. No server-side transaction is cancelled.
+AddEventHandler('frontier_ui:forceClose',function()
+ activeToken=nil;SendNUIMessage({type='frontierEmergencyClose'})
+end)

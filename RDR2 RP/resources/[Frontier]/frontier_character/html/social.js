@@ -3,10 +3,10 @@ const L=(en,de)=>window.FrontierLocale?.language==='en'?en:de;
 const array=v=>Array.isArray(v)?v:Object.values(v||{});
 const names={cashier:['Cashier','Kasse'],blackjack:['Blackjack','Blackjack'],dice:['Dice','Würfel'],poker:['Poker','Poker'],race:['Horse betting','Pferdewetten'],target:['Target competition','Zielwettbewerb']};
 const ranks={11:'J',12:'Q',13:'K',14:'A'},suits=['♣','♦','♥','♠'],faces=['','⚀','⚁','⚂','⚃','⚄','⚅'];
-let tab='cashier',busy=false,choice=new Set(),timer,auto,arena,lastToken,stake=5,challenge=false,drawnResult='';
-function close(){clearTimeout(timer);clearTimeout(auto);if(arena)arena.remove();arena=null;lastToken=null;challenge=false}
+let tab='cashier',busy=false,choice=new Set(),timer,auto,arena,lastToken,stake=5,challenge=false,drawnResult='',poll,session=0;
+function close(){session++;clearTimeout(poll);clearTimeout(timer);clearTimeout(auto);if(arena)arena.remove();arena=null;lastToken=null;challenge=false}
 function render(root,d,h){
- clearTimeout(auto);root.replaceChildren();root.classList.add('saloon-root');
+ clearTimeout(auto);clearTimeout(poll);const generation=++session;root.replaceChildren();root.classList.add('saloon-root');
  const make=(tag,p,text,cls)=>h.create(tag,p,text,cls);
  const btn=(p,label,fn,disabled=false,cls='saloon-button')=>{const b=make('button',p,label,cls);b.type='button';b.disabled=disabled;b.onclick=fn;return b};
  const heading=make('div',root,undefined,'saloon-heading');
@@ -30,6 +30,7 @@ function render(root,d,h){
  }
  function cards(p,hand,click){const list=make('div',p,undefined,'saloon-cards');for(const [i,c]of array(hand).entries()){const e=btn(list,(ranks[c.rank]||c.rank)+suits[c.suit-1],()=>click?.(i,e),!click,'saloon-card'+((c.suit===2||c.suit===3)?' red':'')+(choice.has(i+1)?' chosen':''));e.dataset.noTranslate='1'}return list}
  function dice(p,values){const row=make('div',p,undefined,'saloon-dice');for(const v of values){const el=make('span',row,faces[v]||'⚄','die');el.setAttribute('aria-label',String(v));el.dataset.noTranslate='1'}}
+ const pokerRank=v=>L(...([['High card','Höchste Karte'],['One pair','Ein Paar'],['Two pair','Zwei Paare'],['Three of a kind','Drilling'],['Straight','Straße'],['Flush','Flush'],['Full house','Full House'],['Four of a kind','Vierling'],['Straight flush','Straight Flush']][v]||['—','—']));
  const outcome=v=>({win:L('WIN','GEWONNEN'),lose:L('LOSS','VERLOREN'),draw:L('DRAW','UNENTSCHIEDEN')})[v]||'';
  if(tab==='cashier'){
   make('h3',panel,L('Chip exchange','Chipwechsel'));make('p',panel,L('100 chips = $1.00. Universal balance. Frontier game currency only.','100 Chips = $1,00. Überall gültig. Nur Frontier-Spielgeld.'));
@@ -50,15 +51,16 @@ function render(root,d,h){
   if(!s||s.done)btn(tools,L('Deal cards','Karten geben'),()=>act({op:'blackjack',stake:n()}));else{btn(tools,L('Hit','Ziehen'),()=>act({op:'hit'}));btn(tools,L('Stand','Halten'),()=>act({op:'stand'}))}
  }else if(tab==='dice'){
   make('h3',panel,L('Dice against the house','Würfel gegen das Haus'));
-  const r=d.result?.kind==='dice'?d.result:null;
+  const r=d.result?.kind==='dice'&&d.result?.mode==='npc'?d.result:null;
+  make('p',panel,L('Two dice each. Higher total wins twice the stake; equal totals return the stake.','Je zwei Würfel. Die höhere Summe gewinnt den doppelten Einsatz; bei Gleichstand erhältst du den Einsatz zurück.'));
   const grid=make('div',panel,undefined,'dice-match');
-  const player=make('div',grid,undefined,'dice-player');make('small',player,L('YOU','DU'));dice(player,array(r?.yourDice).length?array(r.yourDice):[1,6]);make('strong',player,r?.you??'—');
+  const player=make('div',grid,undefined,'dice-player');make('small',player,L('YOU','DU'));dice(player,array(r?.yourDice));make('strong',player,r?.you??'—');
   const versus=make('div',grid,'VS','dice-versus');
-  const dealer=make('div',grid,undefined,'dice-player');make('small',dealer,L('HOUSE','HAUS'));dice(dealer,array(r?.houseDice).length?array(r.houseDice):[3,4]);make('strong',dealer,r?.npc??'—');
+  const dealer=make('div',grid,undefined,'dice-player');make('small',dealer,L('HOUSE','HAUS'));dice(dealer,array(r?.houseDice));make('strong',dealer,r?.npc??'—');
   if(r)make('div',panel,outcome(r.outcome),'saloon-outcome');
-  btn(tools,L('Roll dice','Würfeln'),()=>{for(const el of panel.querySelectorAll('.die'))el.classList.add('rolling');setTimeout(()=>act({op:'diceNPC',stake:n()}),420)});
+  btn(tools,L('Roll dice','Würfeln'),()=>act({op:'diceNPC',stake:n()}),busy||!!d.table?.joined);
   multiplayer(panel,tools,'dice');
- }else if(tab==='poker'){make('h3',panel,L('Five-card draw poker','Five-Card-Draw-Poker'));multiplayer(panel,tools,'poker')}
+ }else if(tab==='poker'){make('h3',panel,L('Five-card draw poker','Five-Card-Draw-Poker'));make('p',panel,L('2–4 players. Everyone pays the same stake. The host deals five cards; exchange up to three or keep all five. The best hand wins the pot, minus 5% commission.','2–4 Spieler. Jeder zahlt denselben Einsatz. Der Gastgeber teilt fünf Karten aus. Tausche bis zu drei oder behalte alle fünf. Die beste Hand gewinnt den Topf abzüglich 5 % Provision.'));multiplayer(panel,tools,'poker')}
  else if(tab==='race'){
   const r=d.race;
   make('h3',panel,L('Virtual horse races','Virtuelle Pferderennen'));
@@ -84,17 +86,20 @@ function render(root,d,h){
  function multiplayer(p,controls,kind){
   const t=d.table;const sub=make('section',p,undefined,'saloon-multi');
   make('h3',sub,L('Multiplayer table','Mehrspielertisch'));
-  if(!t){btn(sub,L('Host table','Tisch eröffnen'),()=>act({op:'createTable',kind,stake:n()}));return}
+  if(!t){make('p',sub,L('Create a lobby or wait for another player to host.','Eröffne eine Runde oder warte auf einen Gastgeber.'));btn(sub,L('Host table','Tisch eröffnen'),()=>act({op:'createTable',kind,stake:n()}));return}
   if(t.kind!==kind){make('p',sub,L('Another game is active at this venue.','An diesem Ort läuft ein anderes Spiel.'));return}
+  make('p',sub,t.state==='lobby'?L('Waiting for players · host starts at two or more','Warte auf Spieler · Gastgeber startet ab zwei Teilnehmern'):t.state==='draw'?L('Choose cards, then confirm. Waiting for all players.','Karten auswählen, dann bestätigen. Warte auf alle Spieler.'):L('Round finished · leave to start a new round.','Runde beendet · verlassen, um eine neue Runde zu starten.'));
   make('div',sub,L('POT','TOPF')+' · '+t.pot,'felt-label');
   const people=make('div',sub,undefined,'saloon-seats');
-  for(const p of array(t.people)){const seat=make('div',people,undefined,'saloon-seat');make('b',seat,p.name).dataset.noTranslate='1';make('small',seat,p.winner?L('Winner','Gewinner'):p.ready?L('Ready','Bereit'):p.folded?L('Folded','Ausgestiegen'):p.host?L('Host','Gastgeber'):'');if(p.roll!=null)make('strong',seat,p.roll);if(p.hand)cards(seat,p.hand)}
+  for(const p of array(t.people)){const seat=make('div',people,undefined,'saloon-seat');make('b',seat,p.name).dataset.noTranslate='1';make('small',seat,p.winner?L('Winner','Gewinner'):p.ready?L('Ready','Bereit'):p.folded?L('Folded','Ausgestiegen'):p.host?L('Host','Gastgeber'):'');if(p.roll!=null){dice(seat,array(p.dice));make('strong',seat,p.roll)}if(p.hand){cards(seat,p.hand);make('small',seat,pokerRank(p.rank))}}
   if(t.state==='lobby'&&!t.joined)btn(controls,L('Join table','Tisch beitreten'),()=>act({op:'join'}));
   if(t.state==='lobby'&&t.host)btn(controls,L('Start game','Spiel starten'),()=>act({op:'startTable'}),array(t.people).length<2);
-  if(t.state==='draw'&&t.joined&&t.hand){make('p',sub,L('Select up to 3 cards to exchange.','Bis zu 3 Karten zum Tauschen wählen.'));cards(sub,t.hand,t.drawn?null:(i,b)=>{if(choice.has(i+1))choice.delete(i+1);else if(choice.size<3)choice.add(i+1);b.classList.toggle('chosen',choice.has(i+1))});if(!t.drawn)btn(controls,L('Confirm draw','Tausch bestätigen'),()=>act({op:'draw',indices:[...choice]}))}
+  if(t.state==='draw'&&t.joined&&t.hand){make('p',sub,L('Select up to 3 cards to exchange.','Bis zu 3 Karten zum Tauschen wählen.'));make('p',sub,L('Your hand: ','Deine Hand: ')+pokerRank(t.rank));cards(sub,t.hand,t.drawn?null:(i,b)=>{if(choice.has(i+1))choice.delete(i+1);else if(choice.size<3)choice.add(i+1);b.classList.toggle('chosen',choice.has(i+1))});if(!t.drawn)btn(controls,L('Confirm draw','Tausch bestätigen'),()=>act({op:'draw',indices:[...choice]}))}
   if(t.joined)btn(controls,L('Leave table','Tisch verlassen'),()=>act({op:'leave'}));
-  btn(controls,L('Refresh table','Tisch aktualisieren'),()=>h.select('social'));
+  btn(controls,L('Refresh table','Tisch aktualisieren'),()=>refreshTable());
  }
+ async function refreshTable(){if(busy||generation!==session)return;busy=true;try{const res=await h.post('socialAction',{op:'snapshot'});if(generation===session&&res.ok&&JSON.stringify([res.result.table,res.result.result,res.result.chips,res.result.venue])!==JSON.stringify([d.table,d.result,d.chips,d.venue])){h.update(res.result);return}}catch{}finally{busy=false}if(generation===session)poll=setTimeout(refreshTable,2000)}
+ if(tab==='dice'||tab==='poker')poll=setTimeout(refreshTable,2000);
  function showArena(q){
   if(arena&&lastToken===q.token){if((q.window||0)<=0)auto=setTimeout(()=>h.select('social'),450);return;}
   if(arena)arena.remove();clearTimeout(timer);lastToken=q.token;
