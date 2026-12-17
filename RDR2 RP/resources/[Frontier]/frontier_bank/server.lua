@@ -89,7 +89,9 @@ local function submit(src,owner,kind,debit,credit,amount,ref,reason,extra,id)
 end
 local function credit(owner)
  local r=S("SELECT COALESCE(SUM(state='paid' AND late=0),0) AS good,COALESCE(SUM(state='active' AND late=1),0) AS bad FROM fbank_loans WHERE owner_type=? AND owner_id=?",{owner.type,owner.id})
- return R.credit(tonumber(r.good),tonumber(r.bad))
+ local ok,balance=eco:GetAccountBalance(owner.bank)
+ local t=C.loans[owner.type=='character' and 'personal' or 'commercial']
+ return R.credit(tonumber(r.good),tonumber(r.bad),ok and balance and balance.balance_minor or 0,t.max)
 end
 local function loanView(owner)
  local rows=Q('SELECT * FROM fbank_loans WHERE owner_type=? AND owner_id=? ORDER BY created DESC LIMIT 25',{owner.type,owner.id})

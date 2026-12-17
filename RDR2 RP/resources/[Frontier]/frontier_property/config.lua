@@ -26,7 +26,7 @@ PropertyConfig = {
     Kit={id='settlement_kit',name='Settlement kit',grams=15000,price=25000},
     Camp={fire='p_campfiredirt01x',tent='mp001_p_mp_tent_leento03x',chest='p_chest01x',site='p_cs_woodpile01x'},
     Towns={
-        {name='Valentine',x=-280,y=805,r=180},{name='Rhodes',x=1290,y=-1300,r=220},
+        {name='Valentine',x=-280,y=805,r=180},{name='Rhodes',x=1290,y=-1300,r=150,clearance=40},
         {name='Saint Denis',x=2690,y=-1250,r=550},{name='Blackwater',x=-875,y=-1330,r=240},
         {name='Strawberry',x=-1790,y=-390,r=170},{name='Annesburg',x=2930,y=1280,r=190},
         {name='Van Horn',x=2960,y=530,r=150},{name='Tumbleweed',x=-5515,y=-2940,r=160},

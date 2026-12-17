@@ -121,6 +121,8 @@ function R.herbOptions(node)
  local preferred=node.item or 'gather_herbs'
  local x,y=tonumber(node.x) or 0,tonumber(node.y) or 0
  local regional=x<-2500 and y<-1200 and 'gather_cactus' or y>1200 and 'gather_roots' or x>1700 and y<0 and 'gather_aromatics' or 'gather_berries'
+ -- Generic bushes use the regional plant pool instead of weighting herbs twice.
+ if preferred=='gather_herbs' then preferred=regional end
  return {preferred,'gather_herbs',regional,'gather_roots'}
 end
 function R.herbReward(node,skill,roll)

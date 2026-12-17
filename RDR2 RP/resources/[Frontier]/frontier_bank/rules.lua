@@ -19,9 +19,11 @@ function R.status(loan,now)
  local due=math.min(tonumber(loan.total),days*tonumber(loan.installment))
  return tonumber(loan.paid)<due and 'overdue' or 'active',math.max(0,due-tonumber(loan.paid))
 end
-function R.credit(paid,late)
+function R.credit(paid,late,savings,maxLoan)
  if late>0 then return 'Restricted',0 end
- if paid>=3 then return 'Established',1 end
- if paid>=1 then return 'Reliable',1 end
+ local coverage=math.max(0,tonumber(savings) or 0)/math.max(1,tonumber(maxLoan) or 10000)
+ if paid>=3 or coverage>=1 then return 'Established',1 end
+ if paid>=1 or coverage>=.5 then return 'Reliable',1 end
+ if coverage>=.25 then return 'Saver',.85 end
  return 'New customer',0.6
 end

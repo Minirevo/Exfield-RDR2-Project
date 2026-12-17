@@ -116,7 +116,7 @@ function R.courierOffers(pos,last,seed,level)
    if via.id~=target.p.id and routeDist(origin,via)+routeDist(via,target.p)<target.d*1.6 then stops={via,target.p};distance=routeDist(origin,via)+routeDist(via,target.p)end
   end
   local urgent=i==2 and (seed or 0)%3==0
-  local bonus=math.min(1500,math.max(150,math.floor((distance/6+100*#stops+(urgent and 150 or 0))*(1+math.min(100,math.max(0,tonumber(level) or 0))*.002))))
+  local bonus=math.min(3000,math.max(150,math.floor((distance/3+100*#stops+(urgent and 150 or 0))*(1+math.min(100,math.max(0,tonumber(level) or 0))*.002))))
   out[#out+1]={cargo=({'Sealed correspondence','Supply parcels','Registered packages'})[i],origin=origin,stops=stops,destination=stops[1],distance=math.floor(distance),bonus=bonus,kind=i==1 and 'Local parcels' or i==2 and (urgent and 'Priority dispatch' or 'Regional supplies') or (#stops>1 and 'Multi-stop parcels' or 'Long-distance dispatch'),urgent=urgent}
  end
  return out

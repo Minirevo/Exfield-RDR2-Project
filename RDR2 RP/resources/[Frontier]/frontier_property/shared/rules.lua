@@ -7,7 +7,7 @@ function R.near(a,b,d) return R.distance(a,b)^2+(a.z-b.z)^2<=d*d end
 function R.claim(p,r,claims,ignore,c)
     if not R.point(p) or r<c.InitialRadius or r>c.MaxRadius then return false,'Invalid territory' end
     for _,group in ipairs({c.Towns,c.ExtraExclusions}) do
-        for _,z in ipairs(group) do if R.distance(p,z)<=r+z.r+c.TownClearance then return false,'Protected area: '..(z.name or 'restricted') end end
+        for _,z in ipairs(group) do if R.distance(p,z)<=r+z.r+(z.clearance or c.TownClearance) then return false,'Protected area: '..(z.name or 'restricted') end end
     end
     for id,s in pairs(claims) do if id~=ignore and s.status~='abandoned' and R.distance(p,s)<=r+s.radius then return false,'Territory overlaps another settlement' end end
     return true

@@ -44,6 +44,7 @@ function M.initialize()
   local r=C.regions[C.merchants[p.merchant].region]
   local demand=MarketRetailRules.demand(r.population,C.products[i].demand)
   local cap=math.max(40,math.min(250,d.target or demand*20))
+  if i=='water' or i=='bread' then cap=math.max(cap,80)end
   add(p.merchant,i,cap,math.max(1,math.ceil(demand/3)))
   products[key(p.merchant,i)].quantity=math.floor(cap*.60)
  end end
@@ -129,7 +130,8 @@ function M.step()
  local events=eventState()
  for _,p in pairs(products)do
   local _,demand,supply=factors(p.merchant,p.item,events,now)
-  if not p.buyerOnly and p.lowSince and now-p.lowSince>=delay/supply then adjust(p,math.max(1,math.floor(p.cap*math.min(1,supply))),now)
+  local restockDelay=(p.item=='water' or p.item=='bread') and 600 or delay
+   if not p.buyerOnly and p.lowSince and now-p.lowSince>=restockDelay/supply then adjust(p,math.max(1,math.floor(p.cap*math.min(1,supply))),now)
   elseif p.rate>0 then
    -- Carry fractional consumption so low-volume goods still respond to events.
    local n=p.rate*demand+(p.fraction or 0);p.fraction=n-math.floor(n)
