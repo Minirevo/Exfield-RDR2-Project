@@ -93,7 +93,7 @@ local function settleTable(t)
  t.state='done';t.winners=winners;t.untilAt=now()+45
  for id,p in pairs(t.players)do
   local won=false;for _,w in ipairs(winners)do if w==id then won=true end end
-  results[id]={kind=t.kind,outcome=won and 'win' or #winners==0 and 'draw' or 'lose'}
+  results[id]={kind=t.kind,mode='multiplayer',site=t.site,outcome=won and 'win' or #winners==0 and 'draw' or 'lose'}
  end
 end
 local function finishIfReady(t)
@@ -113,7 +113,7 @@ end
 local function startTable(t)
  local n=0;for _ in pairs(t.players)do n=n+1 end;check(n>=2,'At least two players required.')
  for id,p in pairs(t.players)do check(live(p.src,id,t.site),'A player left the table.')end
- if t.kind=='dice'then for _,p in pairs(t.players)do p.roll=math.random(1,6)+math.random(1,6)end;settleTable(t);return end
+ if t.kind=='dice'then for _,p in pairs(t.players)do p.dice={math.random(1,6),math.random(1,6)};p.roll=p.dice[1]+p.dice[2]end;settleTable(t);return end
  t.deck=R.deck();t.state='draw';t.untilAt=now()+45
  for _,p in pairs(t.players)do p.hand=R.deal(t.deck,5);p.drawn=false end
 end
@@ -131,7 +131,7 @@ local function finishRace(t)
  else for id,b in pairs(t.bets)do credit(id,b.amount)end end
 end
 function C.social(src,id)
- local site,name=venue(src);local out={venue=site,name=name,chips=balance(id),cashReady=ready and not pending[id],exchangePending=pending[id]~=nil,now=now(),result=results[id],leaders=leaders[site]or {}}
+ local site,name=venue(src);local out={venue=site,name=name,chips=balance(id),cashReady=ready and not pending[id],exchangePending=pending[id]~=nil,now=now(),result=results[id] and results[id].site==site and results[id] or nil,leaders=leaders[site]or {}}
  if not site then return out end
  local s=solo[id];if s and s.site==site then
   out.blackjack={hand=s.hand,dealer=s.done and s.dealer or {s.dealer[1]},value=R.blackjack(s.hand),done=s.done,outcome=s.outcome,stake=s.stake}
@@ -139,8 +139,9 @@ function C.social(src,id)
  local t=tables[site]
  if t then
   local me=t.players[id];local people={}
-  for k,p in pairs(t.players)do people[#people+1]={name=p.name,ready=p.drawn,host=k==t.host,me=k==id,folded=p.folded,roll=t.state=='done' and p.roll or nil,hand=t.state=='done' and not p.folded and p.hand or nil,winner=t.state=='done' and (function()for _,w in ipairs(t.winners or {})do if w==k then return true end end;return false end)()or nil}end
-  out.table={kind=t.kind,state=t.state,stake=t.stake,pot=t.pot,people=people,joined=me~=nil and not me.folded,host=t.host==id,hand=me and not me.folded and me.hand or nil,drawn=me and me.drawn,ends=t.untilAt}
+  for k,p in pairs(t.players)do people[#people+1]={name=p.name,ready=p.drawn,host=k==t.host,me=k==id,folded=p.folded,roll=t.state=='done' and p.roll or nil,dice=t.state=='done' and p.dice or nil,rank=t.state=='done' and not p.folded and p.hand and R.poker(p.hand)[1] or nil,hand=t.state=='done' and not p.folded and p.hand or nil,winner=t.state=='done' and (function()for _,w in ipairs(t.winners or {})do if w==k then return true end end;return false end)()or nil}end
+  table.sort(people,function(a,b)if a.host~=b.host then return a.host end;return a.name<b.name end)
+  out.table={kind=t.kind,state=t.state,stake=t.stake,pot=t.pot,people=people,joined=me~=nil and not me.folded,host=t.host==id,hand=me and not me.folded and me.hand or nil,drawn=me and me.drawn,rank=me and me.hand and R.poker(me.hand)[1] or nil,ends=t.untilAt}
  end
  local race=raceFor(site);out.race={names=raceNames,ends=race.ends,winner=race.winner,pot=race.pot,bet=race.bets[id]}
  local trial=range[id];if trial and trial.site==site then local c=({easy={5,.065},normal={7,.047},hard={10,.034},expert={10,.025}})[trial.difficulty] or {7,.047};out.range={round=trial.round,count=c[1],radius=c[2],x=trial.x,y=trial.y,token=trial.token,score=trial.score,hits=trial.hits,accuracy=trial.hits>0 and math.floor(100*trial.accuracy/trial.hits)or 0,misses=trial.misses,npcs=trial.npcs,wait=math.max(0,trial.start-GetGameTimer()),window=math.max(0,trial.ends-GetGameTimer()),done=trial.done,difficulty=trial.difficulty,paid=trial.tournament~=nil}end
@@ -199,8 +200,9 @@ local function action(src,id,d,site,owner)
   if op=='hit'then s.hand[#s.hand+1]=table.remove(s.deck);if R.blackjack(s.hand)>=21 then blackjackFinish(id,s)end
   else blackjackFinish(id,s)end
  elseif op=='diceNPC'then
+  check(not membership[id] and (not s or s.done),'Finish your current game first.')
   check(R.validStake(d.stake) and house>=d.stake,'House reserve too low.');local n=stake(id,d.stake);local a,b,c,e=math.random(1,6),math.random(1,6),math.random(1,6),math.random(1,6);local you,npc=a+b,c+e
-  if you>npc then house=house-n;credit(id,n*2)elseif you==npc then credit(id,n)else local fee=owner and math.floor(n*.10)or 0;house=house+n-fee;if fee>0 then credit(owner,fee)end end;results[id]={kind='dice',outcome=you>npc and 'win' or you==npc and 'draw' or 'lose',you=you,npc=npc,yourDice={a,b},houseDice={c,e}}
+  if you>npc then house=house-n;credit(id,n*2)elseif you==npc then credit(id,n)else local fee=owner and math.floor(n*.10)or 0;house=house+n-fee;if fee>0 then credit(owner,fee)end end;results[id]={kind='dice',mode='npc',site=site,outcome=you>npc and 'win' or you==npc and 'draw' or 'lose',you=you,npc=npc,yourDice={a,b},houseDice={c,e}}
  elseif op=='createTable'then
   check(not membership[id] and (not s or s.done),'Finish your current game first.')
   check(not tables[site] and (d.kind=='poker'or d.kind=='dice'),'Table unavailable.')
@@ -256,6 +258,10 @@ end
 RegisterNetEvent(E..'socialAction',function(seq,d)
  local src=source;local id=cid(src);if not id or type(seq)~='number'or type(d)~='table'then return end
  local t=GetGameTimer();if last[src] and t-last[src]<180 then TriggerClientEvent(E..'socialResult',src,seq,false,'Slow down.');return end;last[src]=t
+ if d.op=='snapshot' then
+  if ready and not busy then TriggerClientEvent(E..'socialResult',src,seq,true,C.social(src,id))else TriggerClientEvent(E..'socialResult',src,seq,false,'Social desk busy or unavailable.')end
+  return
+ end
  local ok,result=transact(function()
   local site,name,owner=venue(src);check(site,'Visit a saloon or card table.')
   action(src,id,d,site,owner)
