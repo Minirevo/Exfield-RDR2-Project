@@ -17,7 +17,7 @@ function choose(next){if(!busy){tab=next;licenseConfirm='';render()}}
 function company(){return rows(data.companies).find(b=>b.id===data.company)}
 function accounts(p){
  heading(p,'Account overview','Your registered account is accessible at every branch. Account balances are never held in a separate currency system.');
- const m=el('div',undefined,p,'metrics');metric(m,data.company?'Business account':'Personal account',money(data.bank),data.number);metric(m,'Cash on hand',money(data.cash),'Personal cash');metric(m,'Credit standing',data.credit,'Based on repayment history');
+ const m=el('div',undefined,p,'metrics');metric(m,data.company?'Business account':'Personal account',money(data.bank),data.number);metric(m,'Cash on hand',money(data.cash),'Personal cash');metric(m,'Credit standing',data.credit,'Savings and repayment history');
  const c=company();if(data.branch&&(!c||c.status==='active')){
   const g=el('div',undefined,p,'grid');for(const [op,title,desc] of [['deposit','Deposit cash','Move cash into this bank account.'],['withdraw','Withdraw cash','Receive bank funds as personal cash.']]){const a=card(g,title,desc),amount=field(a,'Amount ($)','','number');amount.min='.01';amount.step='.01';button(a,title,()=>send(op,{amount:amount.value}),!!c&&!c[op],'primary')}
  }else if(!data.branch)empty(p,'Read-only ledger. Visit a bank branch to move money.')
@@ -39,6 +39,14 @@ function loans(p){
  heading(p,'Loans & credit','Fixed-interest loans with daily repayment milestones. Early repayment has no additional fee.');
  const t=data.loanTypes[data.company?'commercial':'personal'],lmt=Math.floor(t.max*data.creditFactor);
  const m=el('div',undefined,p,'metrics');metric(m,'Credit standing',data.credit);metric(m,'Current borrowing limit',money(lmt));metric(m,'Term interest',t.rate+'%',t.days+' real days');
+ const q=data.creditProgress;
+ if(q){
+  const de=window.FrontierLocale?.language!=='en',L=(en,ger)=>de?ger:en;
+  const labels={Restricted:L('Restricted','Eingeschränkt'),'New customer':L('New customer','Neukunde'),Saver:L('Saver','Sparer'),Reliable:L('Reliable','Zuverlässig'),Established:L('Established','Etabliert')};
+  const info=card(p,L('Improve your credit standing','Bonität verbessern'),L('Savings and timely repayments both count. Overdue installments block new loans until caught up.','Ersparnisse und pünktliche Rückzahlungen zählen. Überfällige Raten sperren neue Kredite bis zum Ausgleich.'));
+  el('p',L('On-time loans repaid: ','Pünktlich getilgte Kredite: ')+q.good+' · '+L('Overdue loans: ','Überfällige Kredite: ')+q.bad,info);
+  el('p',labels.Saver+': '+money(q.saver)+' · '+labels.Reliable+': '+money(q.reliable)+' / '+L('1 on-time loan','1 pünktlicher Kredit')+' · '+labels.Established+': '+money(q.established)+' / '+L('3 on-time loans','3 pünktliche Kredite'),info,'muted');
+ }
  const existing=rows(data.loans).some(l=>['active','funding'].includes(l.state));
  if(data.branch&&!existing&&lmt>0&&(!data.company||company()?.borrow)){
   const a=card(p,t.label,'Automatically approved within your current credit limit.');const n=field(a,'Principal ($)','','number');n.min='1';n.max=String(lmt/100);n.step='.01';const purpose=field(a,'Purpose','','textarea');purpose.maxLength=255;const preview=el('p','Enter the principal to see total repayment.',a,'muted');

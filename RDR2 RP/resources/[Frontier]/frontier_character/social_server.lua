@@ -8,8 +8,11 @@ local function now()return os.time()end
 local house,pending,ready,busy=5000,{},false,false
 local persisted,exchanging,retryAt={},{},{}
 local tournaments={}
+local roundSerial=0
+local function roundId()roundSerial=roundSerial+1;return tostring(now())..':'..tostring(GetGameTimer())..':'..tostring(roundSerial)..':'..tostring(math.random(100000,999999))end
 local npcRounds={}
 local gamingLedger={}
+local visitRecorded={}
 local function balance(id)return chips[id] or 0 end
 local function credit(id,n)chips[id]=balance(id)+n end
 local function state()return {chips=chips,house=house,pending=pending,solo=solo,tables=tables,membership=membership,races=races,range=range,tournaments=tournaments,npcRounds=npcRounds,gamingLedger=gamingLedger}end
@@ -76,6 +79,7 @@ local function venue(src)
   if ok and v then return 'plot_'..v.id,v.name,v.owner end
  end
  local id,p=C.near(src,C.saloons);if id then return 'town_'..id,p.name end
+ local _,tablePoint=C.near(src,C.tables,1.6);if tablePoint then return 'town_'..tablePoint.town,C.saloons[tablePoint.town].name end
 end
 local function playerName(src)local p=core:GetPlayer(src);return p and p.name or 'Player'end
 local function live(src,id,site)local at=venue(src);return cid(src)==id and at==site end
@@ -96,9 +100,11 @@ local function settleTable(t)
    if c>0 then top=score;winners={id}elseif c==0 then winners[#winners+1]=id end
   end
  end
- if #winners==0 then for id in pairs(t.players)do credit(id,t.stake)end
+ t.payouts={}
+ if #winners==0 then for id in pairs(t.players)do credit(id,t.stake);t.payouts[id]=t.stake end
  else
-  for id,n in pairs(R.split(commission(t.pot,t.owner,t.site),winners))do credit(id,n)end
+  t.payouts=R.split(commission(t.pot,t.owner,t.site),winners)
+  for id,n in pairs(t.payouts)do credit(id,n)end
  end
  t.state='done';t.winners=winners;t.untilAt=now()+45
  for id,p in pairs(t.players)do
@@ -111,12 +117,12 @@ local function finishIfReady(t)
  for _,p in pairs(t.players)do if not p.folded and not p.drawn then return end end
  settleTable(t)
 end
-local function removeMember(id,t,refund)
+local function removeMember(id,t,refund,deferSettlement)
  local p=t.players[id];if not p then return end
  if refund then credit(id,t.stake);t.pot=t.pot-t.stake;t.players[id]=nil
  else p.folded=true;p.drawn=true end
- membership[id]=nil
- if t.state=='draw'then finishIfReady(t)end
+ if membership[id]==t.site then membership[id]=nil end
+ if t.state=='draw' and not deferSettlement then finishIfReady(t)end
  if t.host==id then for k,v in pairs(t.players)do if not v.folded then t.host=k;break end end end
  if t.state=='lobby' and not next(t.players)then tables[t.site]=nil end
 end
@@ -143,16 +149,18 @@ end
 function C.social(src,id)
  local site,name=venue(src);local out={venue=site,name=name,chips=balance(id),cashReady=ready and not pending[id],exchangePending=pending[id]~=nil,now=now(),result=results[id] and results[id].site==site and results[id] or nil,leaders=leaders[site]or {}}
  if not site then return out end
- if FrontierQuestRecord then FrontierQuestRecord(id,'saloon_visit') end
+ if FrontierQuestRecord and (not visitRecorded[id] or now()-visitRecorded[id]>=60) then
+  visitRecorded[id]=now();FrontierQuestRecord(id,'saloon_visit')
+ end
  local s=solo[id];if s and s.site==site then
   out.blackjack={hand=s.hand,dealer=s.done and s.dealer or {s.dealer[1]},value=R.blackjack(s.hand),done=s.done,outcome=s.outcome,stake=s.stake}
  end
  local t=tables[site]
  if t then
   local me=t.players[id];local people={}
-  for k,p in pairs(t.players)do people[#people+1]={name=p.name,ready=p.drawn,host=k==t.host,me=k==id,folded=p.folded,roll=t.state=='done' and p.roll or nil,dice=t.state=='done' and p.dice or nil,rank=t.state=='done' and not p.folded and p.hand and R.poker(p.hand)[1] or nil,hand=t.state=='done' and not p.folded and p.hand or nil,winner=t.state=='done' and (function()for _,w in ipairs(t.winners or {})do if w==k then return true end end;return false end)()or nil}end
-  table.sort(people,function(a,b)if a.host~=b.host then return a.host end;return a.name<b.name end)
-  out.table={kind=t.kind,state=t.state,stake=t.stake,pot=t.pot,people=people,joined=me~=nil and not me.folded,host=t.host==id,hand=me and not me.folded and me.hand or nil,drawn=me and me.drawn,rank=me and me.hand and R.poker(me.hand)[1] or nil,ends=t.untilAt}
+  for k,p in pairs(t.players)do people[#people+1]={slot=p.slot or 0,name=p.name,ready=p.drawn,host=k==t.host,me=k==id,folded=p.folded,roll=t.state=='done' and p.roll or nil,dice=t.state=='done' and p.dice or nil,rank=t.state=='done' and not p.folded and p.hand and R.poker(p.hand)[1] or nil,hand=t.state=='done' and not p.folded and p.hand or nil,winner=t.state=='done' and (function()for _,w in ipairs(t.winners or {})do if w==k then return true end end;return false end)()or nil}end
+  table.sort(people,function(a,b)if a.host~=b.host then return a.host end;if a.name~=b.name then return a.name<b.name end;return a.slot<b.slot end)
+  out.table={id=t.id,kind=t.kind,state=t.state,stake=t.stake,pot=t.pot,people=people,joined=me~=nil and not me.folded,host=t.host==id,payout=t.state=='done' and t.payouts and t.payouts[id] or nil,hand=me and not me.folded and me.hand or nil,drawn=me and me.drawn,rank=me and me.hand and R.poker(me.hand)[1] or nil,ends=t.untilAt}
  end
  local race=raceFor(site);out.race={names=raceNames,ends=race.ends,winner=race.winner,pot=race.pot,bet=race.bets[id]}
  local trial=range[id];if trial and trial.site==site then local c=({easy={5,.065},normal={7,.047},hard={10,.034},expert={10,.025}})[trial.difficulty] or {7,.047};out.range={round=trial.round,count=c[1],radius=c[2],x=trial.x,y=trial.y,token=trial.token,score=trial.score,hits=trial.hits,accuracy=trial.hits>0 and math.floor(100*trial.accuracy/trial.hits)or 0,misses=trial.misses,npcs=trial.npcs,wait=math.max(0,trial.start-GetGameTimer()),window=math.max(0,trial.ends-GetGameTimer()),done=trial.done,difficulty=trial.difficulty,paid=trial.tournament~=nil}end
@@ -192,6 +200,11 @@ local function finishTournament(v)
 end
 local function action(src,id,d,site,owner)
  local op=d.op
+ if op=='join' or op=='startTable' or op=='draw' or op=='leave' then
+  local current=check(tables[site],'Table unavailable.')
+  check(type(d.round)=='string' and d.round==current.id,'Round changed. Refresh the table.')
+  if op~='leave' then check(now()<current.untilAt,'Round expired. Refresh the table.')end
+ end
  local s=solo[id]
  if op=='buyChips' or op=='sellChips'then
   check(not pending[id],'An exchange is still pending.')
@@ -217,19 +230,19 @@ local function action(src,id,d,site,owner)
  elseif op=='createTable'then
   check(not membership[id] and (not s or s.done),'Finish your current game first.')
   check(not tables[site] and (d.kind=='poker'or d.kind=='dice'),'Table unavailable.')
-  local n=stake(id,d.stake);tables[site]={site=site,owner=owner,kind=d.kind,state='lobby',stake=n,pot=n,host=id,players={[id]={name=playerName(src),src=src}},untilAt=now()+120};membership[id]=site
+  local n=stake(id,d.stake);tables[site]={id=roundId(),site=site,owner=owner,kind=d.kind,state='lobby',stake=n,pot=n,host=id,players={[id]={name=playerName(src),src=src,slot=1}},nextSlot=1,untilAt=now()+120};membership[id]=site
  elseif op=='join'then
   local t=check(tables[site],'Table unavailable.')
   check(t.state=='lobby' and not membership[id] and (not s or s.done),'Table unavailable.')
   local n=0;for _ in pairs(t.players)do n=n+1 end;check(n<4,'Table is full.')
-  stake(id,t.stake);t.pot=t.pot+t.stake;t.players[id]={name=playerName(src),src=src};membership[id]=site
+  stake(id,t.stake);t.pot=t.pot+t.stake;t.nextSlot=(t.nextSlot or 1)+1;t.players[id]={name=playerName(src),src=src,slot=t.nextSlot};membership[id]=site
  elseif op=='startTable'then local t=check(tables[site],'Table unavailable.');check(t.host==id and t.state=='lobby','Only the host can start.');startTable(t)
  elseif op=='draw'then
   local t=check(tables[site],'Table unavailable.');local p=t.players[id]
-  check(t.state=='draw' and p and not p.drawn and not p.folded and R.validDraw(d.indices),'Invalid draw.')
+  check(membership[id]==site and t.state=='draw' and p and not p.drawn and not p.folded and R.validDraw(d.indices),'Invalid draw.')
   for _,i in ipairs(d.indices)do p.hand[i]=table.remove(t.deck)end;p.drawn=true;finishIfReady(t)
  elseif op=='leave'then
-  local t=check(tables[site],'Table unavailable.');check(t.players[id],'Not at this table.')
+  local t=check(tables[site],'Table unavailable.');check(membership[id]==site and t.players[id] and not t.players[id].folded,'Not at this table.')
   if t.state=='done'then membership[id]=nil;t.players[id]=nil;if not next(t.players)then tables[site]=nil end
   else removeMember(id,t,t.state=='lobby')end
  elseif op=='bet'then
@@ -286,7 +299,7 @@ RegisterNetEvent(E..'socialAction',function(seq,d)
  if cid(src)==id then TriggerClientEvent(E..'socialResult',src,seq,ok,result)end
  if ok and d.op=='rangeStart' and d.paid~=true and FrontierQuestRecord then FrontierQuestRecord(id,'range_practice') end
 end)
-AddEventHandler('playerDropped',function()last[source]=nil end)
+AddEventHandler('playerDropped',function()last[source]=nil;local id=cid(source);if id then visitRecorded[id]=nil end end)
 MySQL.ready(function()
  local ok,err=pcall(function()
   MySQL.query.await([[CREATE TABLE IF NOT EXISTS frontier_social_state(id TINYINT PRIMARY KEY,payload LONGTEXT NOT NULL) ENGINE=InnoDB]])
@@ -316,6 +329,7 @@ CreateThread(function()
   if ready and not busy then
   local dirty=false
   local t=now()
+  for id,at in pairs(visitRecorded)do if t-at>=120 then visitRecorded[id]=nil end end
   -- Only persist when timers actually mutate a round.
   local due=false
   for _,v in pairs(solo)do if v.untilAt<=t then due=true;break end end
@@ -328,10 +342,11 @@ CreateThread(function()
   for site,v in pairs(tables)do
    if v.state~='done'then
     local absent={};for id,p in pairs(v.players)do if not p.folded and not live(p.src,id,site)then absent[#absent+1]=id end end
-    for _,id in ipairs(absent)do removeMember(id,v,v.state=='lobby')end
+    for _,id in ipairs(absent)do removeMember(id,v,v.state=='lobby',true)end
+    if #absent>0 then finishIfReady(v)end
    end
    if tables[site]==v and v.untilAt<=t then
-    if v.state=='lobby'then for id in pairs(v.players)do credit(id,v.stake);membership[id]=nil end;tables[site]=nil
+    if v.state=='lobby'then for id in pairs(v.players)do credit(id,v.stake);if membership[id]==site then membership[id]=nil end end;tables[site]=nil
     elseif v.state=='draw'then for _,p in pairs(v.players)do p.drawn=true end;settleTable(v)
     else for id in pairs(v.players)do if membership[id]==site then membership[id]=nil end end;tables[site]=nil end
    end

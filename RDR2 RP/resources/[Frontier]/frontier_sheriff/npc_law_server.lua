@@ -150,9 +150,16 @@ local function tick(now)
   for i=1,c.count do
    local slot=slots[i] or {};slots[i]=slot;local a=slot.actor
    if a then
-    if active then a.emptyAt=nil
-    else a.emptyAt=a.emptyAt or now end
-    if a.emptyAt and now-a.emptyAt>=C.leaveGrace then remove(a,false,false)
+    if active then
+     a.emptyAt=nil
+     local close=false
+     local q=pos(a.ped)
+     if not q then close=true else
+      for _,v in pairs(players)do if v.town==town and dist(q,v.p)<=110 then close=true;break end end
+     end
+     if close then a.remoteAt=nil else a.remoteAt=a.remoteAt or now end
+    else a.emptyAt=a.emptyAt or now;a.remoteAt=nil end
+    if a.emptyAt and now-a.emptyAt>=C.leaveGrace or a.remoteAt and now-a.remoteAt>=25000 then remove(a,false,false)
     elseif activeActor(a,now) then
      local best,bestDist,mode
      for src,v in pairs(players)do
@@ -189,6 +196,10 @@ local function tick(now)
   local v=players[src];local n,mode=R.npcResponse(stars(src))
   if not v or v.who~=g.who or n==0 or A.officer(src) or A.restrained(src) or not A.alive(src) or now-g.started>=C.pursuitMs or dist(v.p,g.origin)>300 then groupEnd(src)
   else
+   for i,slot in pairs(g.slots)do
+    if i>n then if slot.actor then remove(slot.actor,false,false)end;g.slots[i]=nil end
+   end
+   if mode~='capture' then g.captureAt=nil;g.capturePos=nil end
    for i=1,n do
     local slot=g.slots[i] or {};g.slots[i]=slot;local a=slot.actor
     if a then

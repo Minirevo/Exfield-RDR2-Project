@@ -88,10 +88,13 @@ local function submit(src,owner,kind,debit,credit,amount,ref,reason,extra,id)
  return ok,status
 end
 local function credit(owner)
- local r=S("SELECT COALESCE(SUM(state='paid' AND late=0),0) AS good,COALESCE(SUM(state='active' AND late=1),0) AS bad FROM fbank_loans WHERE owner_type=? AND owner_id=?",{owner.type,owner.id})
+ local r=S("SELECT COALESCE(SUM(state='paid' AND late=0),0) AS good,COALESCE(SUM(state='active' AND paid<LEAST(total,FLOOR(GREATEST(0,CAST(? AS SIGNED)-CAST(started AS SIGNED))/86400)*installment)),0) AS bad FROM fbank_loans WHERE owner_type=? AND owner_id=?",{os.time(),owner.type,owner.id})
  local ok,balance=eco:GetAccountBalance(owner.bank)
  local t=C.loans[owner.type=='character' and 'personal' or 'commercial']
- return R.credit(tonumber(r.good),tonumber(r.bad),ok and balance and balance.balance_minor or 0,t.max)
+ local good,bad=tonumber(r.good)or 0,tonumber(r.bad)or 0
+ local savings=ok and balance and tonumber(balance.balance_minor) or 0
+ local rating,factor=R.credit(good,bad,savings,t.max)
+ return rating,factor,{good=good,bad=bad,savings=savings,saver=math.ceil(t.max*.25),reliable=math.ceil(t.max*.5),established=t.max}
 end
 local function loanView(owner)
  local rows=Q('SELECT * FROM fbank_loans WHERE owner_type=? AND owner_id=? ORDER BY created DESC LIMIT 25',{owner.type,owner.id})
@@ -107,9 +110,9 @@ local function sendView(src,branch,company)
  local history={};for _,h in ipairs(hist)do history[#history+1]={date=h.created_at,kind=h.kind,direction=h.entry_type,amount=h.amount_minor,balance=h.balance_after,reason=h.reason}end
  local companies=biz:BankCompanies(who)
  for _,b in ipairs(companies)do b.number=R.number(b.account)end
- local rating,factor=credit(owner)
+ local rating,factor,progress=credit(owner)
  local v={ticket=uid(),actor=who,branch=branch,company=company or ''};views[src]=v
- local data={ticket=v.ticket,branch=branch,branchName=branch and C.branches[branch].name or 'Account ledger',name=owner.name,company=v.company,companies=companies,number=R.number(owner.bank),cash=a.cash.balance_minor,bank=bank.balance_minor,history=history,loans=loanView(owner),loanTypes=C.loans,credit=rating,creditFactor=factor,boxTypes=C.boxes,now=os.time()}
+ local data={ticket=v.ticket,branch=branch,branchName=branch and C.branches[branch].name or 'Account ledger',name=owner.name,company=v.company,companies=companies,number=R.number(owner.bank),cash=a.cash.balance_minor,bank=bank.balance_minor,history=history,loans=loanView(owner),loanTypes=C.loans,credit=rating,creditFactor=factor,creditProgress=progress,boxTypes=C.boxes,now=os.time()}
  data.payments=Q('SELECT kind,amount,state,receipt,created FROM fbank_payments WHERE actor=? ORDER BY created DESC LIMIT 20',{who})
  data.licenseRegistry=biz:BankLicenseView(src)
  data.boxes=Q('SELECT id,branch,tier,paid_until,state,payment_id FROM fbank_boxes WHERE character_id=? ORDER BY branch',{who})

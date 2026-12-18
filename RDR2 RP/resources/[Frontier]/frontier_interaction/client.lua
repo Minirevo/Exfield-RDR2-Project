@@ -47,7 +47,7 @@ local function display()
  SendNUIMessage({type='prompt',target=t and {label=t.label,detail=t.detail,icon=t.icon,count=#ranked,key=C.keyLabel} or false})
 end
 local function choose()
- if hidden() then ranked={};selected=nil;display();return end
+ if hidden() then ranked={};selected=nil;pinned=nil;display();return end
  local now=GetGameTimer();local all={}
  if exclusive and now>=exclusive.expires then exclusive=nil end
  for resource,p in pairs(providers)do
@@ -77,7 +77,8 @@ local function cycle(step)
  selected=ranked[(index-1+step)%#ranked+1];pinned=selected.target.key;display()
 end
 local function interact()
- if hidden() or GetGameTimer()-lastInput<C.cooldownMs or not selected then return end
+ if hidden() or GetGameTimer()-lastInput<C.cooldownMs then return end
+ choose();if not selected then return end
  local t
  for _,provider in pairs(providers)do
   if GetGameTimer()<provider.expires then
@@ -100,7 +101,7 @@ CreateThread(function()
  while true do
   if selected and not hidden() then
    DisableControlAction(0,C.key,true)
-   if IsDisabledControlJustPressed(0,C.key) then interact() end
+   if IsDisabledControlJustPressed(0,C.key) or IsControlJustPressed(0,C.key) then interact() end
    if C.mouseCycle and #ranked>1 and (type(IsPlayerFreeAiming)~='function' or not IsPlayerFreeAiming(PlayerId())) then
     DisableControlAction(0,C.cycleNext,true);DisableControlAction(0,C.cyclePrevious,true)
     if IsDisabledControlJustPressed(0,C.cycleNext) then cycle(1)

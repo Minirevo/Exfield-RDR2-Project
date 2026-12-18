@@ -47,7 +47,11 @@ function R.split(pot,winners)
 end
 function R.validDraw(indices)
  if type(indices)~='table' or #indices>3 then return false end
- local seen={};for _,i in ipairs(indices)do if type(i)~='number' or i%1~=0 or i<1 or i>5 or seen[i] then return false end;seen[i]=true end
+ local seen,n={},0;for k,i in pairs(indices)do
+  if type(k)~='number' or k%1~=0 or k<1 or k>#indices or type(i)~='number' or i%1~=0 or i<1 or i>5 or seen[i] then return false end
+  n=n+1;seen[i]=true
+ end
+ if n~=#indices then return false end
  return true
 end
 function R.validStake(n)return type(n)=='number' and n%1==0 and n>=1 and n<=25 end

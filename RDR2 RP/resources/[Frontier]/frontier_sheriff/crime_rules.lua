@@ -126,5 +126,9 @@ end
 function R.reportableInjury(dead,intent,verified,hp,maxhp,loss)
  if dead then return true end
  local deficit=type(hp)=='number' and type(maxhp)=='number' and maxhp>0 and maxhp-hp or 0
- return (intent==true or verified==true) and (deficit>=5 or (tonumber(loss)or 0)>=5) or deficit>=20 and (tonumber(loss)or 0)>=15
+ if intent~=true and verified~=true then return false end
+ -- Known zero health loss is not a new injury. When no prior sample is
+ -- available, require attack attribution and a meaningful current deficit.
+ if type(loss)=='number' then return loss==loss and loss>=5 end
+ return deficit>=5
 end

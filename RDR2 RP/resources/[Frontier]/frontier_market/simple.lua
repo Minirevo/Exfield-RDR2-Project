@@ -5,7 +5,8 @@ MarketSimple={}
 local M,C=MarketSimple,MarketConfig
 local products,byMerchant,orders={},{},{}
 local interval,delay=300,3600
-local nextTick=0
+local nextTick,nextEssentials=0,0
+local essentials={}
 local stats={tasks=0,auctions=0,failed=0,lastMs=0,queueDue=0,mode='session-stock'}
 local function key(m,i)return m..':'..i end
 -- The existing event registry is authoritative; no SQL or new stock journals.
@@ -39,14 +40,15 @@ local function adjust(p,n,now)
  if p.quantity<=math.floor(p.cap/4)then p.lowSince=p.lowSince or now else p.lowSince=nil end
 end
 function M.initialize()
- products={};byMerchant={};orders={}
+ products={};byMerchant={};orders={};essentials={};nextEssentials=0
  for _,p in pairs(C.pilot)do for i,d in pairs(p.items)do
   local r=C.regions[C.merchants[p.merchant].region]
   local demand=MarketRetailRules.demand(r.population,C.products[i].demand)
   local cap=math.max(40,math.min(250,d.target or demand*20))
   if i=='water' or i=='bread' then cap=math.max(cap,80)end
   add(p.merchant,i,cap,math.max(1,math.ceil(demand/3)))
-  products[key(p.merchant,i)].quantity=math.floor(cap*.60)
+  local item=products[key(p.merchant,i)];item.quantity=math.floor(cap*.60)
+  if i=='water' or i=='bread' then essentials[key(p.merchant,i)]=item end
  end end
  for m,p in pairs(C.primary)do for i,d in pairs(p.items)do add(m,i,d.cap,d.rate or 1)end end
  for m,p in pairs(C.exportBuyers or {})do for i,d in pairs(p.items)do
@@ -125,12 +127,22 @@ function M.sale(id,m,lines)
  end
 end
 function M.step()
- local now=os.time();if now<nextTick then return end
+ local now=os.time()
+ if now>=nextEssentials then
+  nextEssentials=now+60;local events=eventState()
+  for k,p in pairs(essentials)do
+   if products[k]==p and p.lowSince then
+    local _,_,supply=factors(p.merchant,p.item,events,now)
+    if now-p.lowSince>=120/supply then adjust(p,math.max(p.quantity,math.floor(p.cap*.60)),now)end
+   end
+  end
+ end
+ if now<nextTick then return end
  local started=GetGameTimer();nextTick=now+interval
  local events=eventState()
  for _,p in pairs(products)do
   local _,demand,supply=factors(p.merchant,p.item,events,now)
-  local restockDelay=(p.item=='water' or p.item=='bread') and 600 or delay
+  local restockDelay=delay
    if not p.buyerOnly and p.lowSince and now-p.lowSince>=restockDelay/supply then adjust(p,math.max(1,math.floor(p.cap*math.min(1,supply))),now)
   elseif p.rate>0 then
    -- Carry fractional consumption so low-volume goods still respond to events.

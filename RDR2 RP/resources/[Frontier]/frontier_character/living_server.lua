@@ -7,11 +7,11 @@ local Scan=FrontierState and FrontierState.scan or Q
 local function cid(src)return core:GetPlayerCharacterId(src)end
 local function check(ok,msg)if not ok then error(msg,0)end;return ok end
 local function started(r)return GetResourceState(r)=='started'end
-local function near(src,sites)
+local function near(src,sites,reach)
  if GetPlayerRoutingBucket(src)~=0 then return end
  local ped=GetPlayerPed(src);if ped==0 or not DoesEntityExist(ped)then return end
  local p=GetEntityCoords(ped)
- for id,s in pairs(sites)do if (p.x-s.x)^2+(p.y-s.y)^2+(p.z-s.z)^2<=C.reach^2 then return id,s end end
+ for id,s in pairs(sites)do if (p.x-s.x)^2+(p.y-s.y)^2+(p.z-s.z)^2<=(reach or C.reach)^2 then return id,s end end
 end
 FrontierLiving.near=near
 function FrontierLiving.journal(src,id)

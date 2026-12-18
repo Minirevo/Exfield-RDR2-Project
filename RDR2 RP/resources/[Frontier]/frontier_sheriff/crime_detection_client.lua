@@ -43,8 +43,8 @@ local function observe(p,me,pool,eventHit)
  local dead=truth(IsEntityDead(p)) or truth(IsPedDeadOrDying(p,true))
  local hp=native(GetEntityHealth,p);local maxhp=native(GetEntityMaxHealth,p);local prior=healthSeen[p]
  healthSeen[p]=hp
- local loss=type(prior)=='number' and type(hp)=='number' and math.max(0,prior-hp) or 0
- local intentional=GetGameTimer()<=intentUntil or truth(native(IsPedShooting,me))
+ local loss=type(prior)=='number' and type(hp)=='number' and math.max(0,prior-hp) or nil
+ local intentional=GetGameTimer()<=intentUntil or truth(native(IsPedShooting,me)) or eventHit and truth(native(IsPedInMeleeCombat,me))
  if not R.reportableInjury(dead,intentional,false,hp,maxhp,loss)then return end
  local source=dead and native(GetPedSourceOfDeath,p) or native(GetPedSourceOfDamage,p)
  local damaged=truth(native(HasEntityBeenDamagedByEntity,p,me,true,true))
@@ -63,14 +63,14 @@ local function observe(p,me,pool,eventHit)
  witnessHandles[sequence]={ped=dead and handle or p,at=GetGameTimer()}
 end
 AddEventHandler('gameEventTriggered',function(name,args)
- if not LocalPlayer.state.IsInSession or type(name)~='string' or type(args)~='table' or name~='CEventNetworkEntityDamage' then return end
+ if not LocalPlayer.state.IsInSession or IsPedDeadOrDying(PlayerPedId(),true) or type(name)~='string' or type(args)~='table' or name~='CEventNetworkEntityDamage' then return end
  local me=PlayerPedId()
  if args[2]==me and type(args[1])=='number' then activeUntil=GetGameTimer()+10000;observe(args[1],me,GetGamePool('CPed'),true)end
 end)
 CreateThread(function()
  while true do
   local now=GetGameTimer();local me=PlayerPedId()
-  if not LocalPlayer.state.IsInSession then seen={};pending={};witnessHandles={};healthSeen={};activeUntil=0;intentUntil=0;Wait(500)
+  if not LocalPlayer.state.IsInSession or IsPedDeadOrDying(me,true) then seen={};pending={};witnessHandles={};healthSeen={};activeUntil=0;intentUntil=0;Wait(500)
   else
    if truth(native(IsPedShooting,me)) or IsControlPressed(0,0x07CE1E61) or IsDisabledControlPressed(0,0x07CE1E61) then intentUntil=now+1800;activeUntil=now+10000 end
    if truth(native(IsPedInMeleeCombat,me)) then activeUntil=now+10000 end
@@ -86,6 +86,30 @@ CreateThread(function()
    end
    for id,v in pairs(witnessHandles)do if now-v.at>15000 then witnessHandles[id]=nil end end
    Wait(now<=activeUntil and 75 or 200)
+  end
+ end
+end)
+local function mountOf(p)
+ return native(GetMount,p) or native(Citizen.InvokeNative,0xE7E11B8DCBED1058,p,Citizen.ResultAsInteger()) or 0
+end
+CreateThread(function()
+ while true do
+  Wait(2500)
+  local me=PlayerPedId()
+  if LocalPlayer.state.IsInSession and not IsPedDeadOrDying(me,true) then
+   local mount=mountOf(me);local current=mount~=0 and DoesEntityExist(mount) and net(mount) or 0
+   local rows={}
+   if current==0 then
+    local here=GetEntityCoords(me)
+    for _,p in ipairs(GetGamePool('CPed'))do
+     if #rows>=6 then break end
+     if civilian(p) and #(GetEntityCoords(p)-here)<=40 then
+      local e=mountOf(p)
+      if e~=0 and DoesEntityExist(e) and net(p)>0 and net(e)>0 then rows[#rows+1]={rider=net(p),mount=net(e),model=R.hash(GetEntityModel(p)),population=native(GetEntityPopulationType,p)}end
+     end
+    end
+   end
+   if current>0 or #rows>0 then TriggerServerEvent(E..'mountObservation',current,rows)end
   end
  end
 end)

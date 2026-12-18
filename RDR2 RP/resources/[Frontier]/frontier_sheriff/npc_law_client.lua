@@ -22,12 +22,19 @@ local function ground(q)
   Wait(100)
  until GetGameTimer()>=untilAt
 end
+local function clearSpawnPoint(q)
+ for _,a in pairs(pending)do if a.point and SheriffRules.distance(a.point,q)<4 then return false end end
+ for _,p in ipairs(GetGamePool('CPed'))do
+  if exists(p) and SheriffRules.distance(GetEntityCoords(p),q)<3.5 then return false end
+ end
+ return true
+end
 local function spawnPoint(d)
  local forward=GetEntityForwardVector(PlayerPedId());local base=math.atan(-forward.x,-forward.y)+math.random()*1.5
  for i=0,7 do
   local angle=base+i*math.pi/4;local distance=d.min+5+(i%3)*5
   local q={x=d.point.x+math.sin(angle)*distance,y=d.point.y+math.cos(angle)*distance,z=d.point.z}
-  local z=ground(q);if z then q.z=z;return q end
+  local z=ground(q);if z then q.z=z;if clearSpawnPoint(q)then return q end end
  end
 end
 RegisterNetEvent(E..'spawn',function(d)
@@ -35,7 +42,7 @@ RegisterNetEvent(E..'spawn',function(d)
  local a={};pending[d.id]=a
  CreateThread(function()
   local ok,why=pcall(function()
-   local q=spawnPoint(d);assert(q,'No loaded ground')
+   local q=spawnPoint(d);assert(q,'No clear loaded ground');a.point=q
    assert(pending[d.id]==a,'Cancelled')
    local hash=joaat(d.model);RequestModel(hash,false);local deadline=GetGameTimer()+5000
    while not HasModelLoaded(hash) and GetGameTimer()<deadline and pending[d.id]==a do Wait(50)end
@@ -78,13 +85,14 @@ RegisterNetEvent(E..'task',function(d)
  if changed then native(ClearPedTasks,p)end
  native(SetPedKeepTask,p,true);native(SetPedDropsWeaponsWhenDead,p,false)
  if d.mode=='patrol' then
+  if changed or a.armed then native(RemoveWeaponFromPed,p,joaat('WEAPON_REVOLVER_CATTLEMAN'),false,false);a.armed=false end
   native(SetPedAsEnemy,p,false);native(SetBlockingOfNonTemporaryEvents,p,true)
   if changed or GetGameTimer()-(a.patrolAt or 0)>=24000 then
    a.patrolAt=GetGameTimer();local q=d.point
    if q then native(Citizen.InvokeNative,0xE054346CA3A0F315,p,q.x+0.0,q.y+0.0,q.z+0.0,35.0,2.0,2.0,0)end
   end
  elseif d.mode=='capture' then
-  native(SetBlockingOfNonTemporaryEvents,p,true);native(RemoveWeaponFromPed,p,joaat('WEAPON_REVOLVER_CATTLEMAN'),false,false);a.armed=false
+  native(SetPedAsEnemy,p,false);native(SetBlockingOfNonTemporaryEvents,p,true);if changed or a.armed then native(RemoveWeaponFromPed,p,joaat('WEAPON_REVOLVER_CATTLEMAN'),false,false);a.armed=false end
   walk(p,d.point)
  elseif d.mode=='lethal' then
   native(SetBlockingOfNonTemporaryEvents,p,false)
@@ -94,7 +102,10 @@ RegisterNetEvent(E..'task',function(d)
   local target=player~=-1 and GetPlayerPed(player) or 0
   if exists(target)then
    native(SetPedAsEnemy,p,true)
-   if type(TaskCombatPed)=='function'then native(TaskCombatPed,p,target,0,16)else native(Citizen.InvokeNative,0xF166E48407BAC484,p,target,0,16)end
+   if changed or GetGameTimer()-(a.combatAt or 0)>=10000 then
+    a.combatAt=GetGameTimer()
+    if type(TaskCombatPed)=='function'then native(TaskCombatPed,p,target,0,16)else native(Citizen.InvokeNative,0xF166E48407BAC484,p,target,0,16)end
+   end
   else walk(p,d.point)end
  end
 end)

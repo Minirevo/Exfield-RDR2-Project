@@ -1,5 +1,15 @@
 -- Generated from the UI catalogue; display text only.
 FrontierLocaleDictionary={
+ ["Savings and repayment history"]="Ersparnisse und Rückzahlungshistorie",
+ ["Round changed. Refresh the table."]="Die Runde hat gewechselt. Aktualisiere den Tisch.",
+ ["Round expired. Refresh the table."]="Die Runde ist abgelaufen. Aktualisiere den Tisch.",
+ ["No active pursuit. Pay the outstanding bounty instead."]="Keine aktive Verfolgung. Begleiche stattdessen dein ausstehendes Kopfgeld.",
+ ["New customer"]="Neukunde",
+ ["Saver"]="Sparer",
+ ["Reliable"]="Zuverlässig",
+ ["Established"]="Etabliert",
+ ["Restricted"]="Eingeschränkt",
+
  ["Close"]="Schließen",
  ["Close ×"]="Schließen ×",
  ["ESC · Close"]="ESC · Schließen",
