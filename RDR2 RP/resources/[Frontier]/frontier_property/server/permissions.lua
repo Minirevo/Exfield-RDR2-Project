@@ -137,3 +137,248 @@ exports('ConfigureTransportStable',function(src,id,mode,value)
  end
  return false,'Property owner required'
 end)
+
+-- Read-only public table lookup. No property management permissions granted.
+exports('NearbySocialTable',function(src,preferred)
+ if GetInvokingResource()~='frontier_character' or not ready then return nil end
+ local pos=position(src);if not pos or pos.bucket~=0 or not cid(src) then return nil end
+ local best,dist
+ for _,s in pairs(S.settlements)do
+  if s.status=='active' and not (s.listing and s.listing.active) and R.distance(pos,s)<=s.radius+5 then
+   for fid,f in pairs(s.furniture or {})do
+    if f.item=='property_card_table' and close(src,f,5)then
+     local linked=R.linkOwner(s,fid);local l=linked and R.hospitalityLayout(s,C,linked)
+     if not linked or (l and l.open and l.gambling and R.activeLink(s,C,linked,fid))then
+      local owner,count=nil,0;for who in pairs(s.owners or {})do owner=who;count=count+1 end
+      local entry={id=fid,name=(s.name or 'Settlement')..' · Card table',owner=count==1 and owner or nil}
+      if fid==preferred then return entry end
+      local d=R.distance(pos,f);if not best or d<dist or d==dist and tostring(fid)<tostring(best.id)then best,dist=entry,d end
+     end
+    end
+   end
+  end
+ end
+ return best
+end)
+
+exports('HospitalityLayout',function(sid,fid)
+ if GetInvokingResource()~='frontier_business' or not ready then return nil end
+ local s=settlement(sid);if not s or s.status~='active' or s.listing then return nil end
+ return R.hospitalityLayout(s,C,fid)
+end)
+exports('SetHospitalityOpen',function(src,sid,fid,on)
+ if GetInvokingResource()~='frontier_business' or not ready or busy or next(S.jobs) or type(on)~='boolean' then return false end
+ local s=settlement(sid);local f=s and s.furniture[fid]
+ if not s or s.status~='active' or s.listing or not f or f.item~='property_counter' or not close(src,f,20)then return false end
+ busy=true
+ local ok,e=pcall(function()
+  s.venues=s.venues or {};s.venues[fid]=s.venues[fid] or {};s.venues[fid].open=on;if not on then for door in pairs(s.venues[fid].links or {})do local f=s.furniture[door];if f and C.Furniture[f.item].door then f.doorOpen=false end end end;save()
+ end)
+ if not ok then print('[frontier_property] Venue settings: '..tostring(e));if not pcall(load)then ready=false end end
+ busy=false;return ok
+end)
+
+-- Begin from an already-authorized registered counter. The property resource
+-- independently checks plot ownership, physical range and immutable IDs.
+local function venueOwner(src,sid,fid)
+ local s=settlement(sid);local f=s and s.furniture[fid];local who=cid(src)
+ if not s or not who or not owner(s,who) or s.listing or not f or f.item~='property_counter' then return nil end
+ return s,f,who
+end
+local function venueEditData(src,s,fid)
+ local v=s.venues[fid];local counter=s.furniture[fid];local occupied={}
+ for id,other in pairs(s.venues or {})do
+  if id~=fid and s.furniture[id] then for key,on in pairs(type(other.links)=='table' and other.links or {})do if on==true then occupied[key]=true end end end
+ end
+ TriggerClientEvent(E..'venueEdit',src,{sid=s.id,fid=fid,center={x=counter.x,y=counter.y,z=counter.z},radius=C.HospitalityRadius,links=v.links or {},occupied=occupied,entrance=v.entrance,kind=v.kind,seconds=900})
+end
+function endVenueEdit(src)
+ venueEdits[src]=nil;TriggerClientEvent(E..'venueEdit',src,false)
+end
+function currentVenueEdit(src)
+ local e=venueEdits[src]
+ if not e then return nil end
+ local s,f,who=venueOwner(src,e.sid,e.fid);local pos=position(src)
+ if not s or who~=e.actor or e.untilTime<os.time() or not pos or pos.bucket~=0 or R.distance(s,pos)>s.radius or not R.near(pos,f,C.HospitalityRadius+5)then endVenueEdit(src);return nil end
+ return e,s,f,who,pos
+end
+function venueEditAction(src,action,d)
+ if action=='venueEnd'then endVenueEdit(src);return true end
+ local e,s,f,who,pos=currentVenueEdit(src)
+ if not e then notice(src,'Open the registered counter and start Link furniture first.');return true end
+ -- Revalidate the registration and retail permission every mutation.
+ local ok,allowedCounter=pcall(function()return exports.frontier_business:CanConfigureVenue(src,s.id,e.fid)end)
+ if not ok or not allowedCounter then endVenueEdit(src);notice(src,'Counter registration or permission changed.');return true end
+ -- The business authorization can yield; revalidate session and position.
+ if venueEdits[src]~=e then return true end
+ local fresh,plot,counter,actor,newPos=currentVenueEdit(src)
+ if fresh~=e or actor~=who then return true end
+ pos=newPos
+ local v=s.venues[e.fid];if not v then endVenueEdit(src);return true end
+ if action=='hospitalityEntrance'then
+  if not R.linkRange(s,C,e.fid,pos)then notice(src,'Entrance must be on your plot within 40m of the counter.');return true end
+  v.entrance={x=pos.x,y=pos.y,z=pos.z,heading=GetEntityHeading(GetPlayerPed(src))}
+  save();notice(src,'Customer entrance saved.')
+ elseif action=='venueToggle'then
+  local target=type(d.fid)=='string' and s.furniture[d.fid]
+  if not target or not close(src,target,4) or not R.linkable(target.item,C)then notice(src,'Approach the furniture to link or unlink it.');return true end
+  local on=not (v.links and v.links[d.fid])
+  local changed,why=R.setVenueLink(s,C,e.fid,d.fid,on)
+  if not changed then notice(src,why);return true end
+  save();notice(src,(on and 'Linked: 'or 'Unlinked: ')..C.Furniture[target.item].name)
+ end
+ if venueEdits[src]==e then e.untilTime=os.time()+900;venueEditData(src,s,e.fid)end;return true
+end
+exports('ConfigureHospitality',function(src,sid,fid,mode,value)
+ if GetInvokingResource()~='frontier_business' or not ready or busy or next(S.jobs)then return false,'Property busy' end
+ local s,f,who=venueOwner(src,sid,fid)
+ if not s or not close(src,f,C.InteractionDistance+1)then return false,'Approach the counter as property owner' end
+ if mode~='type' and mode~='begin' and mode~='unlink' and mode~='reset' and mode~='gambling'then return false,'Invalid configuration' end
+ if (mode=='type' or mode=='begin' and value~=nil) and not R.venueType(value)then return false,'Invalid establishment type' end
+ if mode=='gambling' and type(value)~='boolean'then return false,'Invalid gambling setting'end
+ if mode=='unlink' and type(value)~='string'then return false,'Invalid furniture' end
+ busy=true
+ local ok,err=pcall(function()
+  s.venues=s.venues or {}
+  if mode=='reset'then s.venues[fid]=nil;save();return end
+  local v=s.venues[fid] or {};s.venues[fid]=v;v.links=type(v.links)=='table' and v.links or {}
+  if mode=='type'then v.kind=value
+  elseif mode=='gambling'then v.gambling=value
+  elseif mode=='unlink'then v.links[value]=nil
+  elseif mode=='begin'then v.kind=value or (R.venueType(v.kind) and v.kind or 'saloon') end
+  save()
+  if mode=='begin'then
+   venueEdits[src]={sid=sid,fid=fid,actor=who,untilTime=os.time()+900}
+   venueEditData(src,s,fid)
+  end
+ end)
+ if not ok then print('[frontier_property] Venue configuration: '..tostring(err));if not pcall(load)then ready=false end end
+ busy=false;return ok,ok and 'Saved' or 'Unable to save venue configuration'
+end)
+exports('ValidateHospitalityTable',function(src,sid,fid,tableId)
+ if GetInvokingResource()~='frontier_business' or not ready or type(tableId)~='string'then return false end
+ local s=settlement(sid);local f=s and s.furniture[tableId]
+ return cid(src)~=nil and s and s.status=='active' and not s.listing and f and close(src,f,4) and R.diningCounter(s,C,tableId)==fid or false
+end)
+
+-- Recent server-owned visits: streamed with the existing property snapshot.
+-- Never create a financial transaction from a client acknowledgement.
+venueVisits={}
+local gamblingSession={}
+local function addVisit(sid,fid,id,item,kind,seat)
+ local s=settlement(sid);local l=s and R.hospitalityLayout(s,C,fid)
+ if not s or s.status~='active' or s.listing or not l or not l.open or l.kind=='store' or not l.entrance then return false end
+ local t=os.time();local count,occupied=0,{}
+ for key,v in pairs(venueVisits)do if v.untilAt<=t then venueVisits[key]=nil elseif v.venue==fid then count=count+1;for _,p in ipairs(v.chairs or {})do occupied[p.id]=true end end end
+ if venueVisits[id]then local v=venueVisits[id];if v.kind=='waiting' and kind=='purchase'then v.kind='served';v.untilAt=t+35;return true end;return false end
+ if count>=4 then return false end
+ local spots={}
+ if seat then if occupied[seat.id]then return false end;spots[1]=seat else for _,p in ipairs(l.chairs)do if not occupied[p.id]then spots[1]=p;break end end end
+ -- No chair required to buy a drink: stand on the entrance-facing side of the counter.
+ if #spots==0 then
+  if occupied[fid..':bar']then return false end
+  local a,b=l.center,l.entrance;local dx,dy=b.x-a.x,b.y-a.y;local n=math.sqrt(dx*dx+dy*dy)
+  if n<.1 then dx,dy,n=1,0,1 end
+  spots[1]={id=fid..':bar',x=a.x+dx/n*1.6,y=a.y+dy/n*1.6,z=a.z,heading=(a.heading or 0)+180,standing=true}
+ end
+ venueVisits[id]={id=id,sid=sid,venue=fid,item=item,kind=kind,entrance=l.entrance,chairs=spots,untilAt=os.time()+(kind=='waiting' and 180 or 100)}
+ return true
+end
+exports('QueueHospitalityVisit',function(sid,fid,id,item,waiting)
+ if GetInvokingResource()~='frontier_business' or not ready or type(id)~='string' or #id>100 then return false end
+ return addVisit(sid,fid,id,item,waiting and 'waiting' or 'purchase')
+end)
+function nearbyVenueVisits(p)
+ local out={};local t=os.time()
+ for id,v in pairs(venueVisits)do
+  local s=settlement(v.sid);local f=s and s.furniture[v.venue];local settings=s and s.venues and s.venues[v.venue]
+  if v.untilAt<=t or not s or s.status~='active' or s.listing or not f or not settings or settings.open==false or R.venueKind(s,v.venue)=='store' then venueVisits[id]=nil
+  elseif R.near(p,v.entrance,70)and #out<12 then out[#out+1]=v end
+ end
+ return out
+end
+-- Local diagnostics for the owner: count queued visual visits, not sales.
+exports('HospitalityVisitCount',function(fid)
+ if GetInvokingResource()~='frontier_business'then return 0 end
+ local n=0;for _,v in pairs(venueVisits)do if v.venue==fid and v.untilAt>os.time()then n=n+1 end end;return n
+end)
+
+-- Only simulate when a player is nearby. Two linked chairs at the same card
+-- table are required. Economic settlement happens once in the social ledger.
+local nextGambling={}
+CreateThread(function()
+ while true do
+  Wait(30000)
+  if ready and not busy and not next(S.jobs) and GetResourceState('frontier_business')=='started' and GetResourceState('frontier_character')=='started'then
+   local ok,err=pcall(function()
+    local nearby={};for _,p in pairs(core:GetPlayers())do local pos=position(p.source);if pos and pos.bucket==0 then nearby[#nearby+1]=pos end end
+    local now=os.time();local budget=2
+    for sid,s in pairs(S.settlements)do
+     if budget<=0 then break end
+     if s.status=='active' and not s.listing then
+      local owner,count=nil,0;for who in pairs(s.owners or {})do owner=who;count=count+1 end
+      if count==1 then for fid,v in pairs(s.venues or {})do
+       if budget<=0 then break end
+       if (nextGambling[fid]or 0)<=now and R.venueKind(s,fid)~='store' and v.open~=false and s.furniture[fid] and R.point(v.entrance)then
+        local closePlayer=false;for _,p in ipairs(nearby)do if R.near(p,v.entrance,70)then closePlayer=true;break end end
+        if closePlayer then
+         local l=R.hospitalityLayout(s,C,fid)
+         if l and l.gambling and l.entrance then
+          local byTable,eligible={},{};local pair
+          for _,chair in ipairs(l.gameSeats)do
+           local t=byTable[chair.table]or {};byTable[chair.table]=t;if #t<2 then t[#t+1]=chair;if #t==2 then eligible[#eligible+1]=t end end
+          end
+          if #eligible>0 then table.sort(eligible,function(a,b)return a[1].table<b[1].table end);pair=eligible[math.floor(now/300)%#eligible+1]end
+          if pair then
+           budget=budget-1;nextGambling[fid]=now+300
+           if exports.frontier_business:VenueGamblingRegistered(sid,fid)then
+            local paid,result=exports.frontier_character:NpcVenueRound(owner,fid,pair[1].table)
+            if paid then
+             local g=gamblingSession[fid]or {rounds=0,chips=0};g.rounds=g.rounds+1;g.chips=g.chips+result.commission;gamblingSession[fid]=g
+             local visitId='gambling:'..fid..':'..tostring(result.slot)
+             for n,seat in ipairs(pair)do addVisit(sid,fid,visitId..':'..n,'gambling','gambling',seat)end
+            end
+           end
+          end
+         end
+        end
+       end
+      end end
+     end
+    end
+    for fid,t in pairs(nextGambling)do if now-t>86400 then nextGambling[fid]=nil end end
+   end)
+   if not ok then print('[frontier_property/gambling] '..tostring(err))end
+  end
+ end
+end)
+
+exports('HospitalityGamblingStats',function(fid)
+ if GetInvokingResource()~='frontier_business'then return nil end
+ return gamblingSession[fid]or {rounds=0,chips=0}
+end)
+
+exports('SetHospitalityServiceMode',function(src,sid,fid,mode)
+ if GetInvokingResource()~='frontier_business' or not ready or busy or next(S.jobs) or (mode~='manual' and mode~='automatic')then return false end
+ local s=settlement(sid);local f=s and s.furniture[fid];local v=s and s.venues and s.venues[fid]
+ if not v or not f or s.listing or s.status~='active' or R.venueKind(s,fid)=='store' or not close(src,f,6)then return false end
+ busy=true;local ok,e=pcall(function()v.serviceMode=mode;save()end);busy=false
+ if not ok then print('[frontier_property/service] '..tostring(e));if not pcall(load)then ready=false end end
+ return ok
+end)
+function doorAction(src,s,fid,mode)
+ local f=s and s.furniture and s.furniture[fid];local who=cid(src)
+ if not who or not s or s.status~='active' or s.listing or not f or not C.Furniture[f.item].door or not close(src,f,3.5)then return end
+ if mode=='doorLock' then
+  if not owner(s,who) then return notice(src,'Only the property owner may change door locks.')end
+  local linked=R.linkOwner(s,fid);if linked and R.activeLink(s,C,linked,fid) and R.venueKind(s,linked)~='store'then return notice(src,'Linked door access follows the establishment opening hours.')end
+  f.doorLocked=not f.doorLocked;if f.doorLocked then f.doorOpen=false end;save()
+  return notice(src,f.doorLocked and 'Door locked' or 'Door unlocked')
+ end
+ local staff=false;local linked=R.linkOwner(s,fid)
+ if linked and R.activeLink(s,C,linked,fid) and GetResourceState('frontier_business')=='started'then
+  local ok,result=pcall(function()return exports.frontier_business:HospitalityDoorAccess(s.id,linked,who)end);staff=ok and result
+ end
+ if not (R.doorPublic(s,C,fid) or owner(s,who) or s.members[who] or staff)then return notice(src,'Door locked')end
+ f.doorOpen=not f.doorOpen;save()
+end

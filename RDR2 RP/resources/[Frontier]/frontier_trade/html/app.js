@@ -45,7 +45,7 @@ function render() {
     const filter = byId('filter').value;
     const offers = byId('offers'), sales = byId('sales');
     offers.replaceChildren(); sales.replaceChildren();
-    const name = (id) => state.products[id] || id;
+    const name = (id) => state.products[id] || window.FrontierLocale?.item(id) || id;
     const market = byId('requests'), contracts = byId('contracts'), deliveries = byId('deliveries'), prices = byId('prices');
     market.replaceChildren(); contracts.replaceChildren(); deliveries.replaceChildren(); prices.replaceChildren();
     for (const row of rows(state.offers)) {
@@ -143,15 +143,15 @@ byId('propertyMarket').addEventListener('click',()=>nui('propertyMarket').catch(
 
 let tradePage='buy';
 const pages={
- buy:['Buy from depots','Select a commodity, compare available stock, then visit the supplier to buy.'],
- sell:['Sell & export','Find buyers for your goods. Export goods at the harbour, or bid on funded buyer requests.'],
+ buy:['Wholesale market','Choose a product. Compare suppliers and buyers, mark the outdoor freight yard, or select a location to see its price history.'],
+ sell:['Sell & export','Compare regional buyers, harbour exports and funded requests. Deliver to the selected counter.'],
  offers:['Player offers','Buy stock listed for sale by other traders. Collect purchased goods under Collections.'],
  bids:['Buyer requests','Bid on funded purchase orders. Winning a bid creates a delivery contract.'],
  create:['Post an order','Create a purchase request or offer your own goods for sale.'],
  contracts:['My contracts','Manage accepted delivery contracts and check outstanding quantities.'],
  collections:['Collections','Collect purchased goods and completed deliveries.'],
  prices:['Price history','Compare recorded wholesale purchase and buyer prices. Local market records are below.'],
- receipts:['Counter receipts','Your depot and harbour transactions, including pending settlements.']
+ receipts:['Counter receipts','Your regional, depot and harbour transactions, including pending settlements.']
 };
 function showTradePage(page){
  if(!pages[page])page='buy';tradePage=page;
@@ -166,19 +166,28 @@ function showTradePage(page){
  byId('exchangeResult').hidden=!['buy','sell'].includes(page);
  document.querySelector('.trade-pages').scrollTop=0;
 }
-for(const b of document.querySelectorAll('[data-trade]'))b.addEventListener('click',()=>showTradePage(b.dataset.trade));showTradePage(tradePage);
+for(const b of document.querySelectorAll('[data-trade]'))b.addEventListener('click',()=>{
+ const was=tradePage;showTradePage(b.dataset.trade);
+ if(state&&['buy','sell','prices'].includes(tradePage)){
+  if(was!=='sell'&&tradePage==='sell'&&!exchangeWagon&&state.exchange?.owned&&!state.exchange.owned[exchangeItem]){
+   exchangeItem=Object.keys(state.exchange.owned).find(id=>state.exchange.products?.[id]&&state.exchange.owned[id]>0)||exchangeItem;
+  }
+  renderExchange();
+ }
+});showTradePage(tradePage);
 
 const dollars=n=>'$'+(Number(n)/100).toFixed(2);
-let exchangeItem='',exchangeWagon='';
+let exchangeItem='',exchangeWagon='',historyMerchant='',historyName='';
+byId('resetHistory').onclick=()=>{historyMerchant='';historyName='';if(state)renderExchange()};
 function renderExchange(){
  const e=state.exchange,select=byId('exchangeProduct'),wagon=byId('exchangeWagon'),summary=byId('exchangeSummary'),buys=byId('exchangeBuys'),sells=byId('exchangeSells'),history=byId('exchangeHistory'),receipts=byId('exchangeReceipts');
  for(const n of [select,wagon,summary,buys,sells,history,receipts])n.replaceChildren();
  if(!e){record(summary,'Exchange not available.');return}
  const wagons=rows(e.wagons);if(!wagons.some(w=>w.id===exchangeWagon))exchangeWagon='';
  wagon.append(new Option('Personal satchel · personal bank','',false,!exchangeWagon));for(const w of wagons)wagon.append(new Option(w.name+' · '+w.ownerType+' bank',w.id,false,w.id===exchangeWagon));
- const products=Object.entries(e.products||{}).sort((a,b)=>a[1].name.localeCompare(b[1].name));
- if(!products.some(([id])=>id===exchangeItem))exchangeItem=products.find(([id])=>id==='bread')?.[0]||products[0]?.[0]||'';
- for(const [id,p] of products)select.append(new Option(p.name,id,false,id===exchangeItem));
+ const owned=e.owned||{},personal=!exchangeWagon;const products=Object.entries(e.products||{}).sort((a,b)=>(tradePage==='sell'&&personal?(Number(owned[b[0]]||0)>0)-(Number(owned[a[0]]||0)>0):0)||a[1].name.localeCompare(b[1].name));
+ if(!products.some(([id])=>id===exchangeItem))exchangeItem=(tradePage==='sell'&&personal?products.find(([id])=>Number(owned[id])>0)?.[0]:null)||products.find(([id])=>id==='bread')?.[0]||products[0]?.[0]||'';
+ for(const [id,p] of products)select.append(new Option(p.name+(personal&&e.owned&&tradePage==='sell'?' · '+Number(owned[id]||0)+' owned':''),id,false,id===exchangeItem));
  const offers=rows(e.offers).filter(o=>o.item===exchangeItem);
  const sources=offers.filter(o=>o.kind==='buy'||o.kind==='company_offer').sort((a,b)=>a.price-b.price);
  const buyers=[...offers.filter(o=>o.kind==='export'),...rows(e.requests).filter(o=>o.item===exchangeItem)].sort((a,b)=>b.price-a.price);
@@ -195,33 +204,35 @@ function renderExchange(){
  if(best&&bid)detail(summary,'About quoted prices','Indicative spread only; no reservation, travel costs or eligibility guaranteed.');
  if(!selected&&!e.licensed&&companies.length)detail(summary,'Company licence available','Licensed company: '+companies.join(', ')+'. Bring its stationary authorised company wagon to the depot, refresh and select it under Pay / load using. Company licences do not cover your personal satchel.');
  if(!e.businessReady)record(summary,'Business service unavailable; licences cannot be verified.');
- if(!licensed&&!companies.length&&e.businessReady)detail(summary,'How to obtain a licence','Check Personal → Personal licenses at the registry; refresh after the licence purchase is complete.');
+ if(!licensed&&!companies.length&&e.businessReady)summary.append(button('Open bank licences',()=>nui('licenseRegistry',{})));
  function line(parent,o){
-  const {controls:n,grid}=tradeEntry(parent,o.name,o.region+' · '+(o.kind==='export'?'Standing export offer':o.quantity+' units'),dollars(o.price)+' / unit');
-  if(o.point)n.append(button('Mark depot',()=>nui('exchangeWaypoint',o.point)));
+  const {controls:n,grid}=tradeEntry(parent,o.name,o.region+' · '+(o.kind==='export'?(o.regional?'Regional buyer · '+o.quantity+' units wanted':'Standing harbour export'):o.quantity+' units'),dollars(o.price)+' / unit');
+  n.append(button('Price trend',()=>{historyMerchant=o.merchant;historyName=o.name;byId('priceFold').open=true;renderExchange()}));if(o.point)n.append(button('Mark freight yard',()=>nui('exchangeWaypoint',o.point)));
   if(o.kind==='company_offer'){n.append(button('View player offers',()=>{byId('filter').value=exchangeItem;render();showTradePage('offers')}));detail(grid,'Company offer details','Reputation '+o.reputation+'/100. Purchase via player offers or Business.');return}
   if(o.kind==='buy'||o.kind==='export'){
    // Never hide purchase controls based on a cached licence result.
    // Actual permission is checked again on the server at checkout.
-   const qty=document.createElement('input');qty.type='number';qty.min='1';qty.max=String(o.kind==='export'?500:Math.max(1,Math.min(500,Number(o.quantity))));qty.value='1';qty.setAttribute('aria-label','Quantity');
+   const available=o.kind==='export'?Math.min(500,o.regional?Number(o.quantity):500,personal&&e.owned?Number(owned[o.item]||0):500,Math.floor(250000/Number(o.price))):Math.max(0,Math.min(500,Number(o.quantity),Math.floor(250000/Number(o.price))));
+   const qty=document.createElement('input');qty.type='number';qty.min='1';qty.max=String(Math.max(1,available));qty.value='1';qty.setAttribute('aria-label','Quantity');
    const total=document.createElement('span');const update=()=>{total.textContent=' '+dollars(Number(qty.value)*Number(o.price))};qty.oninput=update;update();
-   const purchase=button(o.kind==='buy'?'Buy at depot':'Export at harbour',()=>{
+   const purchase=button(o.kind==='buy'?'Buy at depot':o.regional?'Sell at regional counter':'Export at harbour',()=>{
     if(qty.reportValidity()){
      byId('exchangeResult').textContent='Submitting order — server will verify licence, location and stock.';
      submit('exchangeOrder',[o.kind,o.merchant,o.item,qty.value,String(o.price),...(exchangeWagon?[exchangeWagon]:[])]);
     }
    });
-   const unavailable=o.kind==='buy'&&Number(o.quantity)<1;
+   const unavailable=available<1;
    purchase.disabled=unavailable;qty.disabled=unavailable;
    n.append(qty,total,purchase);
-   if(unavailable)n.append(document.createTextNode(' · Out of stock'));
+   if(unavailable)n.append(document.createTextNode(o.kind==='export'?' · No eligible goods or demand':' · Out of stock'));
    else if(o.kind==='buy'&&!licensed)detail(grid,'Licence required','Commerce licence must be verified at checkout.');
    if(selected&&((o.kind==='buy'&&!selected.canBuy)||(o.kind==='export'&&!selected.canExport)))detail(grid,'Wagon permissions','Check whether the selected wagon is authorised for this transaction.');
   }else n.append(button('View buyer requests',()=>{byId('filter').value=exchangeItem;render();showTradePage('bids')}));
  }
  sources.forEach(o=>line(buys,o));buyers.forEach(o=>line(sells,o));
  if(!sources.length)record(buys,'No wholesale sources.');if(!buyers.length)record(sells,'No known buyers.');
- const points=rows(e.history).map(p=>({at:p.at,cycle:p.cycle,...p.items?.[exchangeItem]}));
+ byId('historyTitle').textContent='Price development · '+(historyName||'Market average');
+ const points=rows(e.history).map(p=>({at:p.at,...(historyMerchant?p.items?.[exchangeItem]?.places?.[historyMerchant]:p.items?.[exchangeItem])}));
  const vals=points.flatMap(p=>[p.ask,p.bid]).filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);
  if(vals.length){
   const NS='http://www.w3.org/2000/svg',s=document.createElementNS(NS,'svg');s.setAttribute('viewBox','0 0 580 150');s.setAttribute('class','exchange-chart');const lo=Math.max(0,Math.min(...vals)-1),hi=Math.max(lo+1,Math.max(...vals)+1);
@@ -232,12 +243,12 @@ function renderExchange(){
    let seg=[];const flush=()=>{if(seg.length>1)node('polyline',{points:seg.join(' '),fill:'none',stroke:color,'stroke-width':2});seg=[]};
    points.forEach((p,i)=>{if(p[key]==null){flush();return}seg.push(x(i)+','+y(p[key]));node('circle',{cx:x(i),cy:y(p[key]),r:2,fill:color})});flush()
   }
-  history.append(s);record(history,'Blue: cheapest available wholesale source · Gold: highest funded domestic/export bid · '+points.length+' recorded ticks (persisted)');
+  history.append(s);record(history,'Blue: purchase price · Gold: selling price · '+points.length+' recorded observations (current server session)');
  }else record(history,'Waiting for recorded prices.');
- for(const o of rows(e.orders))record(receipts,o.direction+' '+o.quantity+' × '+o.item_id+' | '+dollars(o.amount)+' | '+o.state+(o.receipt?' · receipt '+o.receipt:'')+(o.issue?' · '+o.issue:''));
+ for(const o of rows(e.orders))record(receipts,o.direction+' '+o.quantity+' × '+(window.FrontierLocale?.item(o.item_id)??o.item_id)+' | '+dollars(o.amount)+' | '+o.state+(o.receipt?' · receipt '+o.receipt:'')+(o.issue?' · '+o.issue:''));
  if(!receipts.children.length)record(receipts,'No counter transactions.');
 }
-byId('exchangeProduct').onchange=()=>{exchangeItem=byId('exchangeProduct').value;if(state)renderExchange()};
+byId('exchangeProduct').onchange=()=>{exchangeItem=byId('exchangeProduct').value;historyMerchant='';historyName='';if(state)renderExchange()};
 
 byId('exchangeWagon').onchange=()=>{exchangeWagon=byId('exchangeWagon').value;if(state)renderExchange()};
 for(const id of ['quantity','price'])byId(id).addEventListener('input',updateOrderTotal);updateOrderTotal();

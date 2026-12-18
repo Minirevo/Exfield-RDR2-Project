@@ -8,6 +8,7 @@ local sessions,locks,last={}, {}, {}
 local processing,characterLocks,funded={},{},{}
 local ready=false
 local salary={}
+local nextRescueRecovery=0
 local supplyIds={};for id in pairs(C.supplies) do supplyIds[#supplyIds+1]=id end;table.sort(supplyIds)
 local function query(method,sql,args) return A.db(method,sql,args) end
 local function scan(sql,args)
@@ -35,6 +36,7 @@ local function nearStation(src,id)
 end
 local function allowed(src,v)
  if not ready or A.legacy() or not A.capable(src) or A.cid(src)~=v.actor then return false end
+ if v.mode=='clinic' then return nearStation(src,v.station) end
  if v.mode=='station' then return A.medic(src) and nearStation(src,v.station) end
  if v.mode=='field' then return A.medic(src) and A.duty(src) end
  if v.mode=='police' then return isPolice(src) end
@@ -58,6 +60,29 @@ function H.capture(src,v,key,item,region,life)
  (request_key,patient,patient_name,doctor,doctor_name,life,hospital,region,treatment,label,price_minor,created_at)
  VALUES(?,?,?,?,?,?,?,?,?,?,?,?)]],{key,v.patient,patientName,v.actor,doctorName,life,station,region,item,fee.label,fee.price,os.time()})
  if n==nil then A.notify(src,'Treatment will continue, but the billing record could not be saved.') end
+end
+-- Use the existing invoice procedure and charge key, with a unique virtual
+-- responder identity per rescue so retries cannot group two rescue episodes.
+function H.rescueInvoice(job)
+ if not ready then return false end
+ local key='npc-rescue:'..job.id
+ local doctor='npc_rescue:'..job.id
+ local row=query('single','SELECT invoice_id FROM frontier_medical_charges WHERE request_key=?',{key})
+ if row and row.invoice_id then return true end
+ local patientName=job.patientName or (A.cid(job.src)==job.patient and name(job.src) or job.patient)
+ local now=os.time()
+ local n=query('update',[[INSERT IGNORE INTO frontier_medical_charges
+ (request_key,patient,patient_name,doctor,doctor_name,life,hospital,region,treatment,label,price_minor,created_at,eligible)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,TRUE)]],{key,job.patient,patientName,doctor,'NPC Emergency Medic',job.life,'field','unknown','npc_rescue','Emergency field rescue',FrontierMedicalConfig.rescue.fee,now})
+ if n==nil then return false end
+ local result=query('query','CALL frontier_medical_issue_invoice_v1(?,?,?,?,?,?)',{job.patient,doctor,job.life,'pending',now,now+C.invoiceDueSeconds})
+ local issued=result and result[1] and result[1][1]
+ if issued and issued.code=='ok' then
+  notice(job.patient,('Emergency rescue invoice MED-%s for %s received. Open /medicalbills.'):format(issued.invoice_id,money(issued.amount_minor)))
+  return true
+ end
+ local saved=query('single','SELECT invoice_id FROM frontier_medical_charges WHERE request_key=?',{key})
+ return saved and saved.invoice_id~=nil or false
 end
 function H.debt(id)
  local row=query('single',[[SELECT COUNT(*) AS count,COALESCE(SUM(amount_minor),0) AS total,
@@ -243,12 +268,28 @@ local function invoiceDetail(src,v,id)
   canPay=row.patient==v.actor and R.payable(row.status),canResolve=v.mode=='station' and A.duty(src) and row.doctor==v.actor and R.payable(row.status),canReport=v.mode=='station' and A.duty(src) and row.doctor==v.actor and row.status=='pending' and tonumber(row.due_at)<=os.time()})
 end
 local function view(src,v,search,before)
+ if v.mode=='clinic' then
+  if not allowed(src,v) then return end
+  TriggerClientEvent(E..'hospitalView',src,{ticket=v.ticket,mode='clinic',name='Outpatient clinic',clinic=A.clinicQuote(src,v.scanned)})
+  return
+ end
  if sessions[src]~=v or not allowed(src,v) then return end
  local rows,more={},false
  if v.mode~='field' then rows,more=invoiceRows(v,search,before) end
  local payload={ticket=v.ticket,mode=v.mode,station=v.station,name=v.mode=='station' and C.stations[v.station].name or v.mode=='field' and 'Medical field desk' or v.mode=='police' and 'Medical debt reports' or 'My medical invoices',invoices=rows,more=more}
  if v.mode=='station' then
   payload.duty=A.duty(src)==true;payload.supplies=C.supplies;payload.kits=C.kits;payload.owned={}
+  if A.manageMedics and A.manageMedics(src) then
+   payload.recruitment={};v.recruitment={}
+   for _,p in pairs(core:GetPlayers())do
+    local target=tonumber(p.source)
+    if target and target~=src and A.cid(target) and A.nearby(src,target) then
+     v.recruitment[target]=A.cid(target)
+     payload.recruitment[#payload.recruitment+1]={id=target,name=name(target),member=A.medic(target)==true,duty=A.duty(target)==true}
+    end
+   end
+   table.sort(payload.recruitment,function(a,b)return a.id<b.id end)
+  end
   payload.unbilled=query('query',[[SELECT MIN(request_key) AS charge_key,MIN(patient_name) AS patient_name,life,COUNT(*) AS count,SUM(price_minor) AS amount_minor,MIN(created_at) AS created_at
    FROM frontier_medical_charges WHERE doctor=? AND eligible=TRUE AND invoice_id IS NULL GROUP BY patient,life ORDER BY created_at DESC LIMIT 40]],{v.actor}) or {}
   local counted,owned=inv:GetItemCounts(src,supplyIds);if counted then payload.owned=owned end
@@ -292,11 +333,11 @@ function H.init(context)
  A=context
  RegisterNetEvent(E..'hospitalOpen',function(mode,station)
   local src=source
-  if mode~='station' and mode~='field' and mode~='patient' and mode~='police' then return end
+  if mode~='station' and mode~='field' and mode~='patient' and mode~='police' and mode~='clinic' then return end
   run(src,function()
    local v={actor=A.cid(src),mode=mode,station=type(station)=='string' and station or nil}
    if not ready then return A.notify(src,'Krankenhaus wird noch initialisiert.') end
-   if mode=='station' and not A.medic(src) then return A.notify(src,'Keine Sanitäterberechtigung (frontier.medical.medic).') end
+   if mode=='station' and not A.medic(src) then mode='clinic';v.mode='clinic' end
    if mode=='station' and not nearStation(src,v.station) then return A.notify(src,'Bitte näher an den Schalter treten.') end
    local able,why=A.capable(src)
    if not able then return A.notify(src,'Krankenhaus nicht verfügbar: '..tostring(why)) end
@@ -306,6 +347,7 @@ function H.init(context)
    v.ticket=query('scalar','SELECT UUID()')
    if not v.ticket or not allowed(src,v) then return end
    sessions[src]=v;view(src,v)
+ if v.mode=='station' or v.mode=='clinic' then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(v.actor,'hospital_visit')end)end end
   end)
  end)
  RegisterNetEvent(E..'hospitalClose',function(ticket)
@@ -316,8 +358,16 @@ function H.init(context)
   if not v or v.ticket~=ticket or not allowed(src,v) then return end
   run(src,function()
    if sessions[src]~=v or not allowed(src,v) then return end
+   if v.mode=='clinic' then
+    if action=='scan' or action=='clinicTreat' then local ok,msg=A.clinicAction(src,v,action,id,count);A.notify(src,msg) end
+    return view(src,v)
+   end
    if v.mode=='field' and not R.fieldAction(action) then return end
-   if action=='detail' then return invoiceDetail(src,v,id)
+   if (action=='recruitMedic' or action=='dismissMedic') and v.mode=='station' and A.manageMedics and A.manageMedics(src) then
+    local target=tonumber(id)
+    if not target or not v.recruitment or not v.recruitment[target] or v.recruitment[target]~=A.cid(target) then return A.notify(src,'Candidate changed. Refresh the personnel list.')end
+    local ok,msg=A.setMembership(src,target,action=='recruitMedic' and 'on' or 'off',true);A.notify(src,msg)
+   elseif action=='detail' then return invoiceDetail(src,v,id)
    elseif R.dutyAction(action) and v.mode=='station' then A.setDuty(src,R.dutyAction(action),v.station)
    elseif action=='acceptCall' and (v.mode=='station' or v.mode=='field') and A.duty(src) then A.acceptCall(src,id)
    elseif action=='releaseCall' and (v.mode=='station' or v.mode=='field') and A.duty(src) then A.releaseCall(src)
@@ -371,6 +421,15 @@ function H.init(context)
      for _,o in ipairs(scan("SELECT * FROM frontier_medical_supply_orders WHERE status='pending' ORDER BY created_at LIMIT 30") or {}) do
       -- Do not race the interactive request; retry durable debits only when its character has no request in progress.
       local src=online(o.doctor);if not src or not locks[src] then debitOrder(o) end
+     end
+     -- Recover rescue charges saved before a restart or invoice procedure failure.
+     if now>=nextRescueRecovery then
+      nextRescueRecovery=now+60
+      for _,row in ipairs(scan("SELECT patient,doctor,life FROM frontier_medical_charges WHERE treatment='npc_rescue' AND eligible=TRUE AND invoice_id IS NULL ORDER BY created_at LIMIT 8") or {})do
+      local result=query('query','CALL frontier_medical_issue_invoice_v1(?,?,?,?,?,?)',{row.patient,row.doctor,tonumber(row.life),'pending',now,now+C.invoiceDueSeconds})
+      local issued=result and result[1] and result[1][1]
+      if issued and issued.code=='ok' then notice(row.patient,('Emergency rescue invoice MED-%s for %s received. Open /medicalbills.'):format(issued.invoice_id,money(issued.amount_minor)))end
+      end
      end
      for _,row in ipairs(scan("SELECT * FROM frontier_medical_invoices WHERE status='paying' ORDER BY id LIMIT 30") or {}) do
       local src=online(row.patient);if not src or not locks[src] then payInvoice(row) end

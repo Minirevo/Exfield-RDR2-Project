@@ -1,7 +1,29 @@
 
 local depots,peds,blips,attempts={},{},{},{}
+local serviceMarkers=GetResourceKvpInt('frontierServiceMarkersHidden')~=1
+AddEventHandler('frontier_character:markerPreference',function(key,on)
+ if key~='wholesale' or type(on)~='boolean' then return end
+ serviceMarkers=on;SetResourceKvpInt('frontierServiceMarkersHidden',on and 0 or 1)
+end)
+
 local last=0
 local function remove(id)local p=peds[id];if p and DoesEntityExist(p) then DeleteEntity(p) end;peds[id]=nil end
+exports('ServiceLocations',function()
+ local out={}
+ for _,d in ipairs(depots)do out['depot_'..d.id]={name=d.name,category='Grosshandel',x=d.x,y=d.y,z=d.z}end
+ return out
+end)
+local function syncMarkers()
+ if not serviceMarkers then for id,b in pairs(blips)do pcall(RemoveBlip,b);blips[id]=nil end;return end
+ local seen={};for _,d in ipairs(depots)do seen[d.id]=true end
+ for id,b in pairs(blips)do if not seen[id]then pcall(RemoveBlip,b);blips[id]=nil end end
+ for _,d in ipairs(depots) do
+  if not blips[d.id] or not DoesBlipExist(blips[d.id]) then
+   local ok,b=pcall(BlipAddForCoords,1664425300,d.x+0.0,d.y+0.0,d.z+0.0)
+   if ok and b and b~=0 then blips[d.id]=b;pcall(SetBlipSprite,b,joaat('blip_shop_market_stall'),false);pcall(FrontierBlipName,b,d.name..' · Wholesale') end
+  end
+ end
+end
 RegisterNetEvent('frontier_market:depotList',function(rows)
  if source~=65535 or type(rows)~='table' then return end
  depots={};local seen={}
@@ -10,15 +32,14 @@ RegisterNetEvent('frontier_market:depotList',function(rows)
   local key=('%0.1f:%0.1f:%0.1f'):format(d.x,d.y,d.z)
   if seen[key] then seen[key].name=seen[key].name..' / '..d.name else seen[key]=d;depots[#depots+1]=d end
  end
- for _,d in ipairs(depots) do
-  if not blips[d.id] or not DoesBlipExist(blips[d.id]) then
-   local ok,b=pcall(BlipAddForCoords,1664425300,d.x+0.0,d.y+0.0,d.z+0.0)
-   if ok and b and b~=0 then blips[d.id]=b;pcall(SetBlipSprite,b,1475879922,false);pcall(SetBlipName,b,d.name..' · Wholesale') end
-  end
- end
+ syncMarkers()
 end)
 local function dist(p,d)return (p.x-d.x)^2+(p.y-d.y)^2+(p.z-d.z)^2 end
 local function spawn(d)
+ if GetResourceState('frontier_shops')=='started' then
+  local ok,shared=pcall(function()return exports.frontier_shops:SharesClerkAt(d.x,d.y,d.z)end)
+  if ok and shared then remove(d.id);attempts[d.id]=nil;return end
+ end
  if peds[d.id] and DoesEntityExist(peds[d.id]) then return end
  if attempts[d.id] and GetGameTimer()-attempts[d.id]<15000 then return end
  attempts[d.id]=GetGameTimer()
@@ -29,7 +50,7 @@ local function spawn(d)
   local p=CreatePed(h,d.x+0.0,d.y+0.0,d.z+0.0,0.0,false,false,false,false)
   if p and p~=0 then
    peds[d.id]=p;pcall(SetEntityAsMissionEntity,p,true,true);pcall(Citizen.InvokeNative,0x283978A15512B2FE,p,true)
-   pcall(PlaceEntityOnGroundProperly,p,true);pcall(SetEntityCanBeDamaged,p,false);pcall(SetEntityInvincible,p,true);pcall(SetBlockingOfNonTemporaryEvents,p,true);pcall(FreezeEntityPosition,p,true)
+   exports.frontier_lib:GroundStaticPed(p,d.x,d.y,d.z);pcall(SetEntityCanBeDamaged,p,false);pcall(SetEntityInvincible,p,true);pcall(SetBlockingOfNonTemporaryEvents,p,true);pcall(FreezeEntityPosition,p,true)
   end
  end
  SetModelAsNoLongerNeeded(h)
@@ -58,8 +79,8 @@ end)
 CreateThread(function()
  while true do
   if LocalPlayer.state.IsInSession then
-   local missing=#depots==0;for _,d in ipairs(depots)do if not blips[d.id] or not DoesBlipExist(blips[d.id]) then missing=true;break end end
-   if missing then TriggerServerEvent('frontier_market:depotList') end
+   local missing=#depots==0
+    if missing then TriggerServerEvent('frontier_market:depotList') else syncMarkers() end
    local p=GetEntityCoords(PlayerPedId())
    for _,d in ipairs(depots) do if dist(p,d)<1600 then pcall(spawn,d) else remove(d.id);attempts[d.id]=nil end end
   else for id in pairs(peds) do remove(id) end end

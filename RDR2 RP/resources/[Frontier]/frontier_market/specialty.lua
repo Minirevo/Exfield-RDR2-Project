@@ -26,7 +26,7 @@ local function jsonObject(s)
  local ok,d=pcall(json.decode,s);if ok and type(d)=='table' then return d end
 end
 local function say(src,msg)
- TriggerClientEvent('chat:addMessage',src,{color={235,209,163},args={'Specialty Market',tostring(msg)}})
+ FrontierChatTo(src,{color={235,209,163},args={'Specialty Market',tostring(msg)}})
 end
 local function need(v,msg)if not v then error(msg or 'Unavailable',0) end;return v end
 local function permission(src,company,stock)
@@ -40,8 +40,22 @@ local function amount(v)
  local n=tonumber(v);need(n and n%1==0 and n>=1 and n<=250000,'Enter price as whole cents (1–250000)')
  return n
 end
-local function seller(company,category,fixture)
- return B:MarketSpecialtySeller(company,category,fixture)
+local function seller(company,category,fixture,item)
+ return B:MarketSpecialtySeller(company,category,fixture,item)
+end
+-- V4 only funds real sales. Compatibility wallets must still exist so the
+-- immutable escrow intent has a valid region/payer foreign key.
+local wallets={}
+local function populationWallet(id)
+ local cached=wallets[id];if cached then return cached end
+ local row=S([[SELECT id,balance_minor FROM frontier_economy_accounts WHERE owner_type='market_population' AND owner_id=? AND account_type='bank' AND currency='USD']],{id})
+ if not row then local ok,v=E:ProvisionMarketWallet('market_population',id);if ok then row=v end end
+ if row then wallets[id]=row end;return row
+end
+local counterStatus={}
+local function status(o,code,extra)
+ local key=o.fixture_id..':'..o.item_id
+ local t=extra or {};t.code=code;t.at=os.time();counterStatus[key]=t
 end
 local function guarded(src,fn)
  if src==0 then return false,'Player required' end
@@ -159,7 +173,7 @@ local function tryMatch(o)
  if tonumber(o.amount)>price then return note(o,('NPC valuation $%.2f; asking price too high'):format(price/100)) end
  local used=need(usage(o),'Demand unavailable')
  if not R.available(o.category,tonumber(used.used),tonumber(used.identical),tonumber(used.spend),tonumber(o.amount),C.specialty.caps) then return note(o,'Regional daily demand or spending limit reached') end
- local wallet=S([[SELECT id,balance_minor FROM frontier_economy_accounts WHERE owner_type='market_population' AND owner_id=? AND account_type='bank' AND currency='USD']],{'specialty_'..o.region})
+ local wallet=populationWallet('specialty_'..o.region)
  if not wallet or availableMoney(wallet)<tonumber(o.amount) then return note(o,'NPC population budget insufficient') end
  U([[UPDATE frontier_market_specialty SET state='pay',buyer_bank=?,profile=?,matched_at=UTC_TIMESTAMP(),issue=NULL WHERE id=? AND state='open']],{wallet.id,profile,o.id})
 end
@@ -254,7 +268,21 @@ register('specialtyfulfillhorse',function(src,args)return guarded(src,function()
  submit(o,h.id,h.model,'',h.record,h.updated);say(src,'Horse commission submitted for settlement.')
 end)end,false)
 local counterCursor=''
+local counterReputation={}
+local function customerRating(company,now)
+ local v=counterReputation[company];if v and now<v.untilAt then return v.score end
+ local row=S([[SELECT COALESCE(SUM(state='done'),0) AS good,COALESCE(SUM(state='failed'),0) AS bad FROM frontier_market_specialty WHERE company=? AND mode='counter' AND matched_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY)]],{company})
+ local score=math.max(0,math.min(100,50+math.min(50,tonumber(row and row.good) or 0)-3*(tonumber(row and row.bad) or 0)))
+ counterReputation[company]={score=score,untilAt=now+300};return score
+end
+local hospitalityAlcohol={saloon_beer=true,saloon_whiskey=true,saloon_wine=true,saloon_brandy=true,saloon_rum=true}
 local function everyday(now)
+ local players=nil
+ local function playerNear(info)
+  if not players then players={};for _,p in pairs(exports.frontier_core:GetPlayers())do local ped=GetPlayerPed(p.source);if ped and ped~=0 and GetPlayerRoutingBucket(p.source)==0 then players[#players+1]=GetEntityCoords(ped)end end end
+  for _,p in ipairs(players)do if (p.x-info.x)^2+(p.y-info.y)^2+(p.z-info.z)^2<=70^2 then return true end end;return false
+ end
+ for key,v in pairs(counterStatus)do if now-v.at>3600 then counterStatus[key]=nil end end
  local policy=C.specialty.everyday
  local scan=FrontierState and FrontierState.scan or Q
  local rows=need(scan([[SELECT f.id AS fixture_id,f.owner_id AS company,p.item_id,p.price,CONCAT(f.id,':',p.item_id) AS cursor_key
@@ -263,41 +291,57 @@ local function everyday(now)
  ORDER BY (CONCAT(f.id,':',p.item_id)<=?),CONCAT(f.id,':',p.item_id) LIMIT ?]],{counterCursor,math.max(1,math.min(50,math.floor(tonumber(P.counterMatchBatch) or 12)))}),'Counter offers unavailable')
  for _,o in ipairs(rows) do
   counterCursor=o.cursor_key
-  if (MarketSimple or policy.items[o.item_id]) and C.products[o.item_id] then
-   local info=seller(o.company,'commodity',o.fixture_id)
-   if info and (not o.item_id:match('^farm_') or B:VerifyLicense('company',o.company,'agriculture')) then
-    local reg=region(info);local price=tonumber(o.price);local p=C.products[o.item_id];local h=C.harbour.items[o.item_id]
-    local ceiling=math.ceil(math.max(p.base,h and h.bid*1.12*1.65 or 0)*policy.pricePremium)
-    if price<=ceiling then
-     local used=need(S([[SELECT COALESCE(SUM(quantity),0) AS used,COALESCE(SUM(matched_at>DATE_SUB(UTC_TIMESTAMP(),INTERVAL ? SECOND)),0) AS recent
-     FROM frontier_market_specialty WHERE region=? AND category='commodity' AND item_id=? AND matched_at>=UTC_DATE() AND state IN ('pay','commission','goods','settle','done')]],{policy.interval,reg,o.item_id}),'Counter demand unavailable')
-     local cap=math.max(policy.minDaily,math.floor(C.regions[reg].population*policy.unitsPer100/100))
-     if tonumber(used.recent)==0 and tonumber(used.used)<cap then
-      local ok,n=I:MarketCounterStock(o.fixture_id,o.item_id)
-      local wallet=S([[SELECT id,balance_minor FROM frontier_economy_accounts WHERE owner_type='market_population' AND owner_id=? AND account_type='bank' AND currency='USD']],{reg})
-      if ok and wallet then
-       local quantity=math.min(n,policy.maxBatch,cap-tonumber(used.used),math.floor(availableMoney(wallet)/price))
-       if quantity>=policy.minBatch or quantity>0 and n<policy.minBatch then
-        local asset=need(V('SELECT SHA2(?,256)',{o.cursor_key}),'Counter ID unavailable')
-        if not S('SELECT id FROM frontier_market_specialty WHERE active_asset=?',{asset}) then
-         local id=need(V('SELECT LOWER(UUID())'),'ID unavailable')
-         U([[INSERT INTO frontier_market_specialty(id,company,seller_bank,region,category,asset_id,item_id,fixture_id,asset_snapshot,quantity,amount,buyer_bank,profile,mode,state,matched_at)
-         VALUES(?,?,?,?,'commodity',?,?,?,'{}',?,?,?,'everyday customer','counter','pay',UTC_TIMESTAMP())]],{id,o.company,info.bank,reg,asset,o.item_id,o.fixture_id,quantity,price*quantity,wallet.id})
-        end
-       end
-      end
-     end
-    end
-   end
+  local function match()
+   if not C.products[o.item_id] or (not MarketSimple and not policy.items[o.item_id])then return status(o,'no_market_product')end
+   local info=seller(o.company,'commodity',o.fixture_id,o.item_id)
+   if not info then return status(o,'license_or_grant')end
+   if o.item_id:match('^farm_') and not B:VerifyLicense('company',o.company,'agriculture')then return status(o,'agriculture_license')end
+   if hospitalityAlcohol[o.item_id] and not B:VerifyLicense('company',o.company,'alcohol')then return status(o,'alcohol_license')end
+   local reg=region(info);local price=tonumber(o.price);local p=C.products[o.item_id];local h=C.harbour.items[o.item_id]
+   if not C.regions[reg] or not price or price<1 then return status(o,'invalid_region_or_price')end
+   local ceiling=R.counterCeiling(p,h,policy,info.layout)
+   if info.layout and info.layout.open==false then return status(o,'venue_closed')end
+   if price>ceiling then return status(o,'price_high',{ceiling=ceiling,region=reg})end
+   local used=need(S([[SELECT COALESCE(SUM(quantity),0) AS used,COALESCE(SUM(matched_at>DATE_SUB(UTC_TIMESTAMP(),INTERVAL ? SECOND)),0) AS recent
+   FROM frontier_market_specialty WHERE region=? AND category='commodity' AND item_id=? AND matched_at>=UTC_DATE() AND state IN ('pay','commission','goods','settle','done')]],{policy.interval,reg,o.item_id}),'Counter demand unavailable')
+   local cap=math.max(policy.minDaily,math.floor(C.regions[reg].population*policy.unitsPer100/100))
+   if tonumber(used.used)>=cap then return status(o,'daily_limit',{ceiling=ceiling,region=reg})end
+   if tonumber(used.recent)>0 then return status(o,'recent_purchase',{ceiling=ceiling,region=reg})end
+   local ok,n=I:MarketCounterStock(o.fixture_id,o.item_id)
+   if not ok then return status(o,'stock_not_eligible')end
+   local layout=info.layout or {}
+   local manual=layout.kind and layout.kind~='store' and layout.serviceMode=='manual'
+   if manual then
+    if not layout.entrance or not playerNear(info) then return status(o,'service_offline')end
+    if not (o.item_id:match('^saloon_') or ({bread=true,water=true,cooked_meat=true,prod_meal=true,apple=true})[o.item_id])then return status(o,'service_food_only')end
+    local pending=tonumber(V("SELECT COUNT(*) FROM frontier_market_specialty WHERE fixture_id=? AND state='pay' AND profile='hospitality:waiting'",{o.fixture_id}))or 0
+    if pending>=math.min(4,math.max(1,layout.seats or 0)) then return status(o,'service_full')end
+   elseif n<1 then return status(o,'out_of_stock')end
+   local wallet=populationWallet(reg)
+   if not wallet then return status(o,'wallet_unavailable')end
+   local rating=customerRating(o.company,now)
+   local layout=info.layout or {};if layout.open==false then return status(o,'venue_closed')end;local quality=math.max(.6,math.min(1.4,tonumber(layout.multiplier)or 1))
+   local batch=math.max(1,math.floor(policy.maxBatch*(.75+rating/200)*quality))
+   local quantity=math.min(manual and 1 or n,batch,cap-tonumber(used.used),math.floor(availableMoney(wallet)/price))
+   if quantity<1 then return status(o,'no_demand')end
+   local asset=need(V('SELECT SHA2(?,256)',{o.cursor_key}),'Counter ID unavailable')
+   if S('SELECT id FROM frontier_market_specialty WHERE active_asset=?',{asset}) then return status(o,'purchase_pending')end
+   local id=need(V('SELECT LOWER(UUID())'),'ID unavailable')
+   local changed=U([[INSERT INTO frontier_market_specialty(id,company,seller_bank,region,category,asset_id,item_id,fixture_id,asset_snapshot,quantity,amount,buyer_bank,profile,mode,state,matched_at,deadline)
+   VALUES(?,?,?,?,'commodity',?,?,?,'{}',?,?,?,?,'counter','pay',UTC_TIMESTAMP(),IF(?='hospitality:waiting',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 180 SECOND),NULL))]],{id,o.company,info.bank,reg,asset,o.item_id,o.fixture_id,quantity,price*quantity,wallet.id,manual and 'hospitality:waiting' or 'everyday customer',manual and 'hospitality:waiting' or 'everyday customer'})
+   if changed==1 and manual then pcall(function()B:MarketCounterVisit(o.fixture_id,o.company,id,o.item_id,true)end)end
+   if changed==1 then status(o,'purchase_pending',{ceiling=ceiling,region=reg,quantity=quantity})else status(o,'write_failed')end
   end
+  local ok,e=pcall(match);if not ok then status(o,'market_error');print('[frontier_market/counter] '..tostring(e))end
  end
 end
 local recoveryCursor=''
 local Scan=FrontierState and FrontierState.scan or Q
 local Maintenance=FrontierState and FrontierState.maintenance or U
 local function recover()
+ Maintenance([[UPDATE frontier_market_specialty SET state='failed',issue='Customer left before service',completed_at=UTC_TIMESTAMP() WHERE state='pay' AND profile='hospitality:waiting' AND deadline<=UTC_TIMESTAMP()]])
  Maintenance([[UPDATE frontier_market_specialty SET state='refund',issue='Commission expired; NPC funds returning',reputation_delta=-5 WHERE state='commission' AND deadline<=UTC_TIMESTAMP()]])
- for _,o in ipairs(Scan([[SELECT * FROM frontier_market_specialty WHERE state IN ('pay','goods','settle','refund') ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch}) or {}) do
+ for _,o in ipairs(Scan([[SELECT * FROM frontier_market_specialty WHERE state IN ('pay','goods','settle','refund') AND NOT (state='pay' AND profile='hospitality:waiting') ORDER BY (id<=?),id LIMIT ?]],{recoveryCursor,P.recoveryBatch}) or {}) do
   recoveryCursor=o.id
   if o.state=='goods' then
    local ok,e
@@ -311,7 +355,12 @@ local function recover()
    local ok,e=E:MarketSpecialtyPayment(o.id,o.state)
    if ok then
     if o.state=='pay' then mark(o.id,'pay',o.mode=='commission' and 'commission' or 'goods')
-    elseif o.state=='settle' then mark(o.id,'settle','done')
+    elseif o.state=='settle' then
+     local changed=mark(o.id,'settle','done')
+     if changed==1 and o.mode=='counter'then
+      local sent,why=pcall(function()return B:MarketCounterVisit(o.fixture_id,o.company,o.id,o.item_id)end);if not sent then print('[frontier_market/customer] '..tostring(why))end
+      if o.profile=='hospitality:served' and GetResourceState('frontier_character')=='started'then local v=jsonObject(o.asset_snapshot);if v and type(v.servedBy)=='string'then pcall(function()exports.frontier_character:QuestProgress(v.servedBy,'hospitality_serve')end)end end
+     end
     else mark(o.id,'refund','failed',o.issue or 'Refunded') end
    elseif o.state=='pay' and e=='insufficient_funds' then mark(o.id,'pay','failed','NPC funds exhausted before reservation; relist')
    else note(o,e or 'Payment pending') end
@@ -328,8 +377,9 @@ function MarketSpecialty.step(now,admin)
    local rows=need(Scan([[SELECT * FROM frontier_market_specialty WHERE state='open' ORDER BY (id<=?),id LIMIT ?]],{cursor,P.specialtyMatchBatch}),'Listings unavailable')
    for _,o in ipairs(rows) do cursor=o.id;tryMatch(o) end
    -- Retain existing player commissions, but do not generate simulated NPC boards.
-   if MarketSimple and math.random()<.75 then everyday(now) end
-   nextMatch=os.time()+(MarketSimple and 180 or C.specialty.pollSeconds)
+   if MarketSimple then everyday(now)end
+   -- Bound each pass; deterministic scheduling, no random missed scans.
+   nextMatch=os.time()+math.max(30,C.specialty.pollSeconds)
   end
  end)
  busy=false
@@ -407,6 +457,19 @@ exports('MarketSpecialtyView',function(src,company)
   if (r.batch_id=='' or not seen[r.batch_id]) and authorized(r.category,'') then
    seen[r.batch_id]=true;out.board[#out.board+1]=r
   end
+ end
+ return out
+end)
+
+-- On-demand read-only information, no new polling or financial side effects.
+exports('CounterMarketStatus',function(fid,items,layout)
+ if GetInvokingResource()~='frontier_business' or type(fid)~='string' or type(items)~='table'then return {}end
+ local out={}
+ for item in pairs(items)do
+  local p=C.products[item];local h=C.harbour.items[item]
+  local cached=counterStatus[fid..':'..item]
+  out[item]={code=cached and cached.code or 'awaiting_scan',at=cached and cached.at or nil,
+   ceiling=p and R.counterCeiling(p,h,C.specialty.everyday,layout)or nil,reference=p and p.base or nil}
  end
  return out
 end)

@@ -41,9 +41,14 @@ local function fund(key)
    -- original amount and reserve cap still apply. New intents are gated in Market.
   end
  else
-  if tonumber(j.hour_epoch)~=0 then return false,'invalid_intent' end
-  if key~='market:seed:'..j.owner_id then
-   if key~='market:capital:v1:'..j.owner_id or not capitalV1[j.owner_id] or amount>capitalV1[j.owner_id] then return false,'invalid_intent' end
+  local hour=tonumber(j.hour_epoch)
+  if hour and hour%1==0 and hour>=1 and key=='market:procurement:'..j.owner_id..':'..math.floor(hour) then
+   if amount>2500 or cap>10000 then return false,'funding_limit' end
+  else
+   if hour~=0 then return false,'invalid_intent' end
+   if key~='market:seed:'..j.owner_id then
+    if key~='market:capital:v1:'..j.owner_id or not capitalV1[j.owner_id] or amount>capitalV1[j.owner_id] then return false,'invalid_intent' end
+   end
   end
  end
  -- If the ledger already committed, replay the identical request even when

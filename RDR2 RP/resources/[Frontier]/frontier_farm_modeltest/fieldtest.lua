@@ -145,7 +145,7 @@ local anchor
 local function note(message)
     print('[fieldtest] ' .. message)
 
-    TriggerEvent('chat:addMessage', {
+    FrontierChat({
         args = {'Field Test', message}
     })
 end

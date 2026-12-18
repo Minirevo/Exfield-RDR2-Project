@@ -127,7 +127,7 @@ local function context(p)
 end
 RegisterNetEvent(E..'notice',function(msg)
  if source~=65535 or type(msg)~='string' then return end
- log(msg);TriggerEvent('chat:addMessage',{args={'Damage Lab',msg}})
+ log(msg);FrontierChat({args={'Damage Lab',msg}})
 end)
 RegisterNetEvent(E..'start',function(id,mode,duration)
  if source~=65535 or type(id)~='string' or not L.validMode(mode) or duration~=L.durationMs then return end

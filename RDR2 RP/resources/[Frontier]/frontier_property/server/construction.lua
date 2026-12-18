@@ -98,6 +98,6 @@ RegisterNetEvent(E..'constructionStrike',function(seq,elapsed)
  local q=w.challenge;local observed=GetGameTimer()-q.started
  if elapsed<0 or elapsed>1600 or observed-elapsed< -25 or observed-elapsed>math.max(100,math.min(350,GetPlayerPing(src)+120)) then return end
  if q.attempted then return end;q.attempted=true
- if math.abs(elapsed/1600-q.target)<=.18 then w.hit=true;w.lastHit=GetGameTimer();TriggerClientEvent(E..'constructionResult',src,seq,true)
+ if math.abs(elapsed/1600-q.target)<=.26 then w.hit=true;w.lastHit=GetGameTimer();TriggerClientEvent(E..'constructionResult',src,seq,true)
  else TriggerClientEvent(E..'constructionResult',src,seq,false) end
 end)

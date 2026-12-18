@@ -3,11 +3,17 @@ local E='frontier_horses:'
 local opened,ticket=false,nil
 local mount,provisional=0,0
 local npcs,blips={},{}
+local serviceMarkers=GetResourceKvpInt('frontierServiceMarkersHidden')~=1
+AddEventHandler('frontier_character:markerPreference',function(key,on)
+ if key~='stables' or type(on)~='boolean' then return end
+ serviceMarkers=on;SetResourceKvpInt('frontierServiceMarkersHidden',on and 0 or 1)
+end)
+
 local previewSite,previewModels=nil,{}
 local openedLocation=nil
 local previewPed,previewCam,previewGeneration,previewHeading=0,nil,0,0
 local previewKey=nil
-local function notice(msg) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Stable',tostring(msg)) else TriggerEvent('chat:addMessage',{args={'Stable',tostring(msg)}}) end end
+local function notice(msg) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Stable',tostring(msg)) else FrontierChat({args={'Stable',tostring(msg)}}) end end
 local function clearPreview()
  previewGeneration=previewGeneration+1;previewKey=nil
  if previewPed~=0 and DoesEntityExist(previewPed) then DeletePed(previewPed) end
@@ -110,10 +116,10 @@ RegisterNetEvent(E..'close',function()if source==65535 then close()end end)
 RegisterNUICallback('close',function(_,cb)close();cb({ok=true})end)
 RegisterNUICallback('wagons',function(_,cb)if not opened then cb({ok=false});return end;close();cb({ok=true});SetTimeout(150,function()ExecuteCommand('freight')end)end)
 RegisterNUICallback('action',function(d,cb)if opened and ticket then TriggerServerEvent(E..'action',ticket,d.op,d.data or {});cb({ok=true})else cb({ok=false})end end)
-local horseSpawnToken
+local horseSpawnToken,mountToken,mountNet,serviceMount
 RegisterNetEvent(E..'spawn',function(d)
  if source~=65535 or type(d)~='table' or horseSpawnToken==d.token then return end
- horseSpawnToken=d.token
+ horseSpawnToken=d.token;serviceMount=d.service==true
  close()
  CreateThread(function()
   local h=joaat(d.model);RequestModel(h,false);local deadline=GetGameTimer()+7000
@@ -137,11 +143,28 @@ RegisterNetEvent(E..'spawn',function(d)
   local net=NetworkGetNetworkIdFromEntity(ped);SetModelAsNoLongerNeeded(h)
   if not net or net==0 then DeleteEntity(ped);provisional=0;TriggerServerEvent(E..'spawnFail',d.token);return end
   TriggerServerEvent(E..'spawnAck',d.token,net)
-  Wait(22000);if provisional==ped then if DoesEntityExist(ped) then DeleteEntity(ped)end;provisional=0 end
+  Wait(22000);if horseSpawnToken==d.token and provisional==ped then if DoesEntityExist(ped) then DeleteEntity(ped)end;provisional=0;TriggerServerEvent(E..'spawnFail',d.token) end
  end)
 end)
-RegisterNetEvent(E..'accepted',function(net)if source~=65535 then return end;mount=NetToPed(net);provisional=0;notice('Horse ready. /horsecall or /horsebags. Bring it to a stable to board.')end)
-RegisterNetEvent(E..'stored',function()if source~=65535 then return end;if provisional~=0 and DoesEntityExist(provisional) then DeleteEntity(provisional)end;provisional=0;mount=0 end)
+RegisterNetEvent(E..'accepted',function(net,token)
+ if source~=65535 or token~=horseSpawnToken then return end
+ mountNet=net;mountToken=token;mount=NetToPed(net);if mount==0 then mount=provisional end;provisional=0
+ notice(serviceMount and 'Department horse ready. /horsecall or /lawhorse return at your office.' or 'Horse ready. /horsecall or /horsebags. Bring it to a stable to board.')
+end)
+CreateThread(function()
+ while true do
+  Wait(mountToken and 1500 or 3000)
+  if mountToken and mountNet then
+   local p=NetToPed(mountNet)
+   if p~=0 and DoesEntityExist(p) and NetworkHasControlOfEntity(p) then
+    mount=p
+    local ok,h=pcall(GetEntityHealth,p);local valid,dead=pcall(IsEntityDead,p)
+    if ok and valid and type(h)=='number' and type(dead)=='boolean' then TriggerServerEvent(E..'healthSample',mountToken,mountNet,h,dead)end
+   end
+  end
+ end
+end)
+RegisterNetEvent(E..'stored',function()if source~=65535 then return end;if provisional~=0 and DoesEntityExist(provisional) then DeleteEntity(provisional)end;provisional=0;mount=0;mountToken=nil;mountNet=nil;horseSpawnToken=nil end)
 RegisterNetEvent(E..'follow',function(net)if source~=65535 then return end;local p=NetToPed(net);if p~=0 then pcall(Citizen.InvokeNative,0x6A071245EB0D1882,p,PlayerPedId(),-1,4.0,100.0,0,0)end end)
 AddEventHandler('frontier_interaction:horsebags',function()TriggerServerEvent(E..'bags')end)
 AddEventHandler('frontier_interaction:horsecare',function()TriggerServerEvent(E..'care')end)
@@ -166,10 +189,11 @@ CreateThread(function()
  while true do Wait(1500);local p=GetEntityCoords(PlayerPedId())
   if NetworkIsPlayerActive(PlayerId()) then
    for id,s in pairs(C.sites) do
-    if not blips[id] or not DoesBlipExist(blips[id]) then pcall(function()local b=BlipAddForCoords(1664425300,s.x,s.y,s.z);SetBlipSprite(b,joaat('blip_shop_horse'),false);SetBlipName(b,s.name);blips[id]=b end)end
+    if not serviceMarkers then if blips[id] then pcall(RemoveBlip,blips[id]);blips[id]=nil end
+    elseif not blips[id] or not DoesBlipExist(blips[id]) then pcall(function()local b=BlipAddForCoords(1664425300,s.x,s.y,s.z);SetBlipSprite(b,joaat('blip_shop_horse'),false);FrontierBlipName(b,s.name);blips[id]=b end)end
     if #(p-vector3(s.x,s.y,s.z))<45 and (not npcs[id] or not DoesEntityExist(npcs[id])) then
      local h=joaat('A_M_M_VALTOWNFOLK_01');RequestModel(h,false);local t=GetGameTimer()+3000;while not HasModelLoaded(h) and GetGameTimer()<t do Wait(50)end
-     if HasModelLoaded(h) then local n=s.npc;local ped=CreatePed(h,n[1],n[2],n[3],n[4],false,false,false,false);Wait(100);if DoesEntityExist(ped) then npcs[id]=ped;pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true);pcall(PlaceEntityOnGroundProperly,ped,true);if math.abs(GetEntityCoords(ped).z-n[3])>1.5 then pcall(SetEntityCoordsNoOffset,ped,n[1],n[2],n[3],false,false,false)end;SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true);FreezeEntityPosition(ped,true)end;SetModelAsNoLongerNeeded(h)end
+     if HasModelLoaded(h) then local n=s.npc;local ped=CreatePed(h,n[1],n[2],n[3],n[4],false,false,false,false);Wait(100);if DoesEntityExist(ped) then npcs[id]=ped;pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true);exports.frontier_lib:GroundStaticPed(ped,n[1],n[2],n[3]);SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true);FreezeEntityPosition(ped,true)end;SetModelAsNoLongerNeeded(h)end
     elseif npcs[id] and #(p-vector3(s.x,s.y,s.z))>60 then DeleteEntity(npcs[id]);npcs[id]=nil end
    end
   end

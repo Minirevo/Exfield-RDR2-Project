@@ -96,6 +96,7 @@ local function view(src,site)
  for _,h in ipairs(Q("SELECT * FROM frontier_horses WHERE status<>'dead' ORDER BY name,id")) do
   if allowed(src,h) then local d=rec(h);d.tags=d.tags or (C.market.profiles[d.breed] and C.market.profiles[d.breed].tags);d.breedName=C.breeds[d.breed] and C.breeds[d.breed].name or d.breed;d.id=h.id;d.name=h.name;d.model=h.model;d.appearance=C.appearance[h.model:lower()];d.ownerType=h.owner_type;d.ownerId=h.owner_id;d.stable=h.stable;d.status=h.status;d.assigned=assigned(h.id);d.pending=not not pending(h.id);list[#list+1]=d end
  end
+ for _,h in ipairs(list)do if h.ownerType=='character' and h.ownerId==who or (h.rental and h.rental.renter==who) then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(who,'horse_get')end)end;break end end
  local gear={};for id,d in pairs(C.equipment) do local ok,n=inv:GetItemCount(src,id);gear[id]={name=d.name,price=d.price,slot=d.slot,owned=ok and n or 0} end
  local listings,companies={},{}
  local ok,l=pcall(function() return exports.frontier_farming:PublicHorseListings(src) end)
@@ -113,6 +114,7 @@ local function view(src,site)
   end
  end
  local v={site=site,who=who,ticket=uuid(),offers=offers};views[src]=v
+ if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(who,'stable_visit')end)end
  TriggerClientEvent(E..'view',src,{ticket=v.ticket,site=site,sites=sites,private=location.private,work=location.work,manage=location.manage,public=location.public,capacity=location.horses,horses=list,breeds=offers,rentals=rentals,rentalHours=C.rentalHours,now=os.time(),gear=gear,listings=listings,companies=companies,cash=a.cash.balance_minor,carePrice=C.carePrice,healPrice=C.healPrice,transferPrice=C.transferPrice})
 end
 local function finishOrder(o)
@@ -163,6 +165,7 @@ local function finishOrder(o)
  end
  statements[#statements+1]={query="UPDATE frontier_horse_orders SET state='done' WHERE id=?",values={o.id}}
  check(MySQL.transaction.await(statements),'Stable transaction pending')
+ if o.kind=='buy' or o.kind=='rent' or o.kind=='rentPrivate' then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(o.actor,'horse_get')end)end end
  return true,'Completed'
 end
 local function order(src,id,kind,amount,payload)
@@ -198,31 +201,34 @@ local function equip(src,h,item)
  return order(src,id,'equip',0,{horse=h.id,record=d,stable=h.stable,basket=basket})
 end
 local function delete(ped) if ped and ped~=0 and DoesEntityExist(ped) then DeleteEntity(ped) end end
-local function store(src,site,dead)
+local function store(src,site,dead,reason)
  local m=active[src];if not m then return end
  local h=horse(m.id)
  if h then
   local d=rec(h)
-  if dead then d.health=0
-  elseif m.ped and DoesEntityExist(m.ped) then
-   local hp=GetEntityHealth(m.ped);if hp<=0 then dead=true;d.health=0 end
-  end
-  U('UPDATE frontier_horses SET status=?,stable=?,record=?,updated=? WHERE id=?',{'stored',site or h.stable,json.encode(d),os.time(),h.id})
+  if dead==true then d.health=0;if m.department then d.serviceInjuryUntil=os.time()+C.service.healSeconds end end
+  if m.department then site=h.stable end
+  if reason=='city impound' then d.impounded={at=os.time(),stable=site} end
+  local changed=U('UPDATE frontier_horses SET status=?,stable=?,record=?,updated=? WHERE id=?',{'stored',site or h.stable,json.encode(d),os.time(),h.id})
+  if reason=='city impound' and (not changed or changed<1) then return false end
  end
+ print(('[frontier_horses] Horse %s boarded: %s (injured=%s, clientHP=%s, serverHP=%s)'):format(m.id,reason or 'requested/cleanup',tostring(dead==true),tostring(m.lastHealth),tostring(m.lastServerHealth)))
  delete(m.ped);active[src]=nil;leases[src]=nil
  TriggerClientEvent(E..'stored',src)
+ return true
 end
-local function spawn(src,h)
+local function spawn(src,h,serviceDepartment)
  check(not active[src] and not leases[src],'Board your current horse first')
- check(h and h.status=='stored' and allowed(src,h) and not assigned(h.id) and not pending(h.id),'Horse unavailable')
+ check(h and h.status=='stored' and (serviceDepartment and h.owner_type=='department' and h.owner_id==serviceDepartment or not serviceDepartment and allowed(src,h)) and not assigned(h.id) and not pending(h.id),'Horse unavailable')
  local d=rec(h);check(not d.rental or d.rental.expires>os.time(),'Rental expired. Return the horse at a public stable.');check(R.ride(d),'An adult, healthy horse with a saddle is required')
+ d.impounded=nil
  local p=check(pos(src),'Cannot retrieve here')
  local _,sites=localStable(src);local home=sites[h.stable];if home and home.private then p=home.spawn end
  check(U("UPDATE frontier_horses SET status='out',record=?,updated=? WHERE id=? AND status='stored'",{json.encode(d),os.time(),h.id})==1,'Horse already in use')
  local token=uuid();local old={};for _,ped in ipairs(GetAllPeds()) do old[ped]=true end
  leases[src]={id=h.id,token=token,point={x=p.x+2,y=p.y,z=p.z+.2},model=h.model,untilTime=os.time()+C.spawnSeconds,old=old}
- active[src]={id=h.id,ped=0,actor=cid(src),last=os.time()}
- TriggerClientEvent(E..'spawn',src,{token=token,model=h.model,point=leases[src].point,horse=d})
+ active[src]={id=h.id,ped=0,actor=cid(src),last=os.time(),department=serviceDepartment}
+ TriggerClientEvent(E..'spawn',src,{token=token,model=h.model,point=leases[src].point,horse=d,service=serviceDepartment~=nil})
 end
 RegisterNetEvent(E..'spawnAck',function(token,net)
  local src=source;run(src,function()
@@ -231,12 +237,26 @@ RegisterNetEvent(E..'spawnAck',function(token,net)
   while (not ped or ped==0 or not DoesEntityExist(ped)) and GetGameTimer()<deadline do Wait(50);ped=NetworkGetEntityFromNetworkId(net) end
   check(ped and ped~=0 and DoesEntityExist(ped) and not l.old[ped] and GetEntityType(ped)==1 and NetworkGetEntityOwner(ped)==src,'Horse did not replicate')
   check(GetEntityModel(ped)==joaat(l.model) and GetEntityRoutingBucket(ped)==0 and R.distance(GetEntityCoords(ped),l.point)<12,'Horse validation failed')
-  active[src].ped=ped;leases[src]=nil
+  local m=active[src];m.ped=ped;m.net=net;m.token=token;m.acceptedAt=GetGameTimer();leases[src]=nil
   pcall(SetEntityOrphanMode,ped,2);Entity(ped).state:set('frontierHorse',l.id,true)
   local hh=horse(l.id);if hh then local d=rec(hh);Entity(ped).state:set('frontierHorseHud',{name=hh.name,health=d.health,care=d.care,training=d.training or 0},true) end
-  TriggerClientEvent(E..'accepted',src,net)
+  TriggerClientEvent(E..'accepted',src,net,token)
+ if m.actor==cid(src) then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(m.actor,'horse_spawn')end)end end
  end)
 end)
+-- Only the accepted entity's current network-owning character may report samples.
+-- This is telemetry, not an arbitrary client death or health mutation request.
+RegisterNetEvent(E..'healthSample',function(token,net,h,dead)
+ local src=source;local m=active[src]
+ if not m or m.token~=token or m.net~=net or m.actor~=cid(src) or not m.ped or m.ped==0 then return end
+ if not DoesEntityExist(m.ped) or NetworkGetEntityFromNetworkId(net)~=m.ped or NetworkGetEntityOwner(m.ped)~=src then return end
+ if Entity(m.ped).state.frontierHorse~=m.id then return end
+ R.healthSample(m,h,dead,GetGameTimer())
+end)
+local function serverHealth(p)
+ local ok,h=pcall(GetEntityHealth,p)
+ if ok and type(h)=='number' and h>=0 then return h end
+end
 RegisterNetEvent(E..'spawnFail',function(token) local src=source;run(src,function() if leases[src] and leases[src].token==token then store(src);tell(src,'Horse returned to its stable record; retry.') end end) end)
 RegisterNetEvent(E..'open',function()local src=source;run(src,function() view(src,check(localStable(src),'Approach a stable.')) end)end)
 RegisterNetEvent(E..'action',function(ticket,op,d)
@@ -246,7 +266,7 @@ RegisterNetEvent(E..'action',function(ticket,op,d)
   check(not location.private or (op~='buy' and op~='rent' and op~='buyRanch' and op~='gear' and op~='care' and op~='heal'),'NPC shop and services are only available at public stables')
   check(type(d)=='table','Invalid request')
   if op=='refresh' then return view(src,v.site) end
-  if op~='buyRanch' then check(not S('SELECT id FROM ff_public_horse_sales WHERE id=?',{ticket:gsub('-','')}),'This ticket already has a ranch purchase. Refresh.') end
+  if op~='buyRanch' then check(not S('SELECT id FROM ff_public_horse_sales WHERE id=?',{(ticket:gsub('-',''))}),'This ticket already has a ranch purchase. Refresh.') end
   if op=='buy' then
    check(not S('SELECT id FROM frontier_horse_orders WHERE id=?',{ticket}),'Order already submitted. Refresh.')
    local row=check(S("SELECT data FROM frontier_horse_stock WHERE id=? AND stable=? AND state='open'",{d.offer,v.site}),'Horse no longer available. Refresh.')
@@ -287,14 +307,14 @@ RegisterNetEvent(E..'action',function(ticket,op,d)
    local ok,why=order(src,ticket,'rent',amount,{horse=id,stable=v.site,model=b.model,name='Rental '..b.name,record=record});tell(src,ok and 'Rental ready. Retrieve it under My horses.' or why)
   elseif op=='buyRanch' then
    check(not S('SELECT id FROM frontier_horse_orders WHERE id=?',{ticket}),'This ticket already has an order. Refresh.')
-   local ok,e=exports.frontier_farming:BuyPublicHorse(src,d,v.site,ticket:gsub('-',''));tell(src,ok and 'Ranch horse purchased and boarded.' or e or 'Purchase pending. Refresh.')
+   local ok,e=exports.frontier_farming:BuyPublicHorse(src,d,v.site,(ticket:gsub('-','')));tell(src,ok and 'Ranch horse purchased and boarded.' or e or 'Purchase pending. Refresh.')
   elseif op=='gear' then
    local g=check(C.equipment[d.item],'Unknown equipment');local basket=json.encode({{id=d.item,quantity=1}})
    local ok,e=inv:ShopBasket(cid(src),ticket,'previewGrant',basket);check(ok,e)
    local done,why=order(src,ticket,'gear',g.price,{basket=basket});tell(src,done and 'Equipment in satchel.' or why)
   elseif op=='board' then
    local m=check(active[src],'No active horse');check(m.ped~=0 and DoesEntityExist(m.ped) and R.distance(GetEntityCoords(m.ped),location)<=C.storeReach,'Bring your horse to the stable.')
-   local h=check(horse(m.id),'Horse unavailable');local rr=rec(h);check(not rr.rental or (rr.rental.home and rr.rental.home==v.site) or (not rr.rental.home and not location.private),'Return the rental at its authorized stable');check(location.work or not location.private or rr.rental and rr.rental.home==v.site,'Stable access required');check(space(v.site,location,m.id),'Stable horse capacity reached');store(src,v.site);tell(src,'Horse boarded.')
+   local h=check(horse(m.id),'Horse unavailable');check(not m.department,'Return the department mount using /lawhorse return');local rr=rec(h);check(not rr.rental or (rr.rental.home and rr.rental.home==v.site) or (not rr.rental.home and not location.private),'Return the rental at its authorized stable');check(location.work or not location.private or rr.rental and rr.rental.home==v.site,'Stable access required');check(space(v.site,location,m.id),'Stable horse capacity reached');store(src,v.site);tell(src,'Horse boarded.')
   else
    local h=check(horse(d.id),'Unknown horse');check(allowed(src,h) and not pending(h.id),'Horse unavailable')
    local r=rec(h)
@@ -389,7 +409,7 @@ exports('ReturnRanch',function(src,facility,snapshot,capacity)
  if GetInvokingResource()~='frontier_farming' or not ready or busy then return false,'Horse system busy' end
  busy=true;local ok,e=pcall(function()
   local m=check(active[src],'Bring your active horse to the enclosure.')
-  check(not leases[src] and m.ped~=0 and DoesEntityExist(m.ped) and GetEntityHealth(m.ped)>0 and R.distance(pos(src),GetEntityCoords(m.ped))<=12,'Approach your horse')
+  check(not leases[src] and m.ped~=0 and DoesEntityExist(m.ped) and R.recentAlive(m,GetGameTimer()) and R.distance(pos(src),GetEntityCoords(m.ped))<=12,'Approach your horse')
   local h=check(horse(m.id),'Horse unavailable');check(allowed(src,h) and h.status=='out' and not assigned(h.id) and not pending(h.id),'Horse unavailable')
   local f=check(S('SELECT * FROM ff_facilities WHERE id=?',{facility}),'Invalid enclosure')
   check(f.owner_type==h.owner_type and f.owner_id==h.owner_id and f.kind=='livestock','Horse and enclosure must have the same owner')
@@ -475,6 +495,7 @@ RegisterCommand('stabledebug',function(src)
  if src~=0 and not IsPlayerAceAllowed(src,'frontier.horses.admin') then return end
  local detail=('ready=%s busy=%s stage=%s error=%s'):format(tostring(ready),tostring(busy),startupStage,tostring(startupError or 'none'))
  print('[frontier_horses] '..detail)
+ for player,m in pairs(active)do print(('[frontier_horses] player=%s horse=%s entity=%s net=%s live=%s clientHP=%s serverHP=%s deadSamples=%s missing=%s'):format(player,m.id,m.ped,tostring(m.net),tostring(m.live),tostring(m.lastHealth),tostring(m.lastServerHealth),tostring(m.deadSamples),tostring(m.missingAt~=nil)))end
  if src~=0 then tell(src,detail) end
 end,false)
 MySQL.ready(function()
@@ -514,14 +535,41 @@ MySQL.ready(function()
  CreateThread(function()
   while true do Wait(5000);if not busy then run(nil,function()
    for _,o in ipairs((FrontierState and FrontierState.scan or Q)("SELECT * FROM frontier_horse_orders WHERE state IN ('payment','apply','refund') ORDER BY created LIMIT 30")) do finishOrder(o) end
+   local nearbyPlayers=FrontierImpound.players()
    for src,m in pairs(active) do
     local l=leases[src]
-    if (l and l.untilTime<os.time()) or cid(src)~=m.actor or (m.ped~=0 and not DoesEntityExist(m.ped)) then store(src)
-    elseif m.ped~=0 and GetEntityHealth(m.ped)<=0 then store(src,nil,true)
-    elseif m.ped~=0 and os.time()-m.last>=60 then
+    if l and l.untilTime<os.time() then store(src,nil,false,'spawn lease timeout')
+    elseif cid(src)~=m.actor then store(src,nil,false,'character unloaded')
+    elseif m.department and (GetResourceState('frontier_sheriff')~='started' or not exports.frontier_sheriff:CanUseDepartmentHorse(src,m.department)) then store(src,nil,false,'department duty ended')
+    elseif m.ped~=0 and not DoesEntityExist(m.ped) then
+     m.missingAt=m.missingAt or GetGameTimer()
+     if GetGameTimer()-m.missingAt>=10000 then store(src,nil,false,'network entity lost') end
+    elseif m.ped~=0 then
+     m.missingAt=nil
+     local hp=serverHealth(m.ped);m.lastServerHealth=hp
+     if hp and hp>0 and R.recentAlive(m,GetGameTimer()) then m.serverBaseline=m.serverBaseline or hp end
+     if NetworkGetEntityOwner(m.ped)==src and R.deathConfirmed(m,GetGameTimer(),hp) then
+      store(src,nil,true,'confirmed death')
+     else
+      if not m.department and ((hp and hp>0) or R.recentAlive(m,GetGameTimer())) and GetEntityRoutingBucket(m.ped)==0 then
+       local p=GetEntityCoords(m.ped);local action,zone
+       m.impound,action,zone=FrontierImpound.observe(m.impound,p,GetEntitySpeed(m.ped),FrontierImpound.attended(p,nearbyPlayers),os.time())
+       if action then
+        local h=horse(m.id);local d=h and rec(h)
+        if not h or not d or d.rental or assigned(m.id) or pending(m.id) then m.impound=nil
+        else
+         local site,id=FrontierImpound.nearest(p,C.sites)
+         if action=='warn' then tell(src,'Your unattended horse will be impounded in 5 minutes. Recovery: '..site.name)
+         elseif not FrontierImpound.attended(p,FrontierImpound.players()) and GetEntitySpeed(m.ped)<=.35 and store(src,id,false,'city impound') then tell(src,'Your horse was impounded. Recover it at '..site.name..'.') end
+        end
+       end
+      else m.impound=nil end
+     if active[src]==m and os.time()-m.last>=60 then
      local h=horse(m.id);if h then local d=rec(h)
       if R.distance(pos(src),GetEntityCoords(m.ped))<4 and GetEntitySpeed(m.ped)>2 then d.training=math.min(100,(d.training or 0)+(d.gear.stirrups and 1.2 or 1));d.care=math.max(0,d.care-.2);save(h,d);Entity(m.ped).state:set('frontierHorseHud',{name=h.name,health=d.health,care=d.care,training=d.training or 0},true) end
      end;m.last=os.time()
+     end
+     end
     end
    end
   end) end end
@@ -678,9 +726,51 @@ exports('TransportPublicSite',function(src)
  if s then return {id=id,name=s.name,x=s.x,y=s.y,z=s.z,horseOnly=true} end
 end)
 
+-- Shared, persistent department horses use the same validated spawn lease and
+-- health lifecycle as civilian mounts, without granting private ownership.
+exports('DepartmentHorse',function(src,op,dept,station)
+ if GetInvokingResource()~='frontier_sheriff' or not ready or busy then return false,'Horse registry busy' end
+ if type(dept)~='string' or not dept:match('^[a-z_]+$') or #dept>24 or type(station)~='table' then return false,'Invalid department' end
+ if not exports.frontier_sheriff:CanUseDepartmentHorse(src,dept) then return false,'Department duty required' end
+ busy=true
+ local ok,msg=pcall(function()
+  local p=check(pos(src),'Position unavailable')
+  check(R.distance(p,station)<=25,'Approach your department on clear ground')
+  if op=='return' then
+   local m=check(active[src],'No active horse')
+   check(m.department==dept,'Not your department horse')
+   check(m.ped~=0 and DoesEntityExist(m.ped) and GetEntitySpeed(m.ped)<=1 and R.distance(p,GetEntityCoords(m.ped))<=5,'Bring your stopped mount beside you')
+   check(not exports.frontier_sheriff:HasDepartmentHorsePassenger(src),'Unload the prisoner first')
+   if GetResourceState('frontier_events')=='started' then check(not exports.frontier_events:HasMountedPrisoner(src),'Unload the event prisoner first') end
+   store(src,nil,false,'department returned');return 'Department horse boarded.'
+  end
+  check(op=='retrieve','Usage: /lawhorse [return]')
+  check(not active[src] and not leases[src],'Board your current horse first')
+  local rows=Q("SELECT * FROM frontier_horses WHERE owner_type='department' AND owner_id=? ORDER BY name,id",{dept})
+  check(rows,'Department horse registry unavailable')
+  local chosen
+  for _,row in ipairs(rows)do
+   if row.status=='stored' then
+    local d=rec(row)
+    if d.health<30 and tonumber(d.serviceInjuryUntil or math.huge)<=os.time() then d.health=100;d.care=100;d.serviceInjuryUntil=nil;save(row,d);row=horse(row.id);d=rec(row) end
+    if R.ride(d) then chosen=row;break end
+   end
+  end
+  if not chosen and #rows<C.service.perDepartment then
+   local breed=C.breeds[C.service.breed];local id=(uuid():gsub('-',''))
+   local name='Department Patrol '..(#rows+1)
+   local d={id=id,name=name,breed=C.service.breed,model=breed.model,sex='male',age=C.adultAge,years=5,genes=breed.genes,tags={'Patrol','Service'},health=100,care=100,training=10,gear={saddle='horse_saddle',stirrups='horse_stirrups'}}
+   check(U("INSERT INTO frontier_horses(id,owner_type,owner_id,stable,status,model,name,record,updated) VALUES(?,'department',?,?,'stored',?,?,?,?)",{id,dept,'law_'..dept,breed.model,name,json.encode(d),os.time()})==1,'Could not register department mount')
+   chosen=horse(id)
+  end
+  check(chosen,'All department horses are deployed or recovering (20 minutes after injury)')
+  spawn(src,chosen,dept);return 'Department patrol horse requested.'
+ end)
+ busy=false;return ok,tostring(msg)
+end)
 -- Sheriff may transport a restrained passenger only on the officer's own currently registered mount.
 exports('SheriffTransportHorse',function(src)
- if GetInvokingResource()~='frontier_sheriff' then return nil end
+ local caller=GetInvokingResource();if caller~='frontier_sheriff' and caller~='frontier_events' and caller~='frontier_medical' then return nil end
  local m=active[src]
  if not m or m.actor~=cid(src) or not m.ped or m.ped==0 or not DoesEntityExist(m.ped) then return nil end
  return m.ped
@@ -690,4 +780,37 @@ exports('SheriffRegisteredHorse',function(entity)
  if GetInvokingResource()~='frontier_sheriff' then return true end
  for _,m in pairs(active)do if m.ped==entity then return true end end
  return false
+end)
+
+-- Crime ownership check: server-confirmed mount, registered entity and actual
+-- character/company/rental authority. Network ownership is not legal ownership.
+exports('CrimeUnauthorizedUse',function(src,entity)
+ if GetInvokingResource()~='frontier_sheriff' or not ready or not cid(src) then return nil end
+ for holder,m in pairs(active)do
+  if m.ped==entity and DoesEntityExist(entity) then
+   if holder==src and m.actor==cid(src) then return false end
+   local h=horse(m.id);if not h then return nil end
+   if m.department and exports.frontier_sheriff:CanUseDepartmentHorse(src,m.department) then return false end
+   return not allowed(src,h),h.name
+  end
+ end
+ return false,'unregistered'
+end)
+
+exports('ImpoundDraftWagon',function(wid,yard,point,heading)
+ if GetInvokingResource()~='frontier_logistics' or not ready or busy or not C.sites[yard] then return false,'Horse registry unavailable' end
+ busy=true
+ local ok,why=pcall(function()
+  local w=check(S("SELECT * FROM fl_wagons WHERE id=? AND state='world'",{wid}),'Wagon unavailable')
+  check((w.owner_type=='character' or w.owner_type=='company') and (not w.rental_id or w.rental_id=='') and tonumber(w.stolen)==0,'Wagon excluded')
+  check(not V("SELECT id FROM fl_contracts WHERE wagon_id=? AND state IN ('pickup','in_transit','deliver','wreck','steal','pay','xp') LIMIT 1",{wid}),'Freight pending')
+  local tx={{query="UPDATE fl_wagons SET state='stored',x=?,y=?,z=?,heading=?,updated_at=?,stable_id=? WHERE id=? AND state='world'",values={point.x,point.y,point.z,heading,os.time(),yard,wid}}}
+  for _,row in ipairs(Q('SELECT horse_id FROM fl_harnesses WHERE wagon_id=? ORDER BY slot_no',{wid}))do
+   local h=check(horse(tostring(row.horse_id)),'Draft horse missing')
+   check(h.status=='stored' and h.owner_type==w.owner_type and h.owner_id==w.owner_id and not pending(h.id),'Draft horse unavailable')
+   tx[#tx+1]={query="UPDATE frontier_horses SET stable=? WHERE id=? AND status='stored'",values={yard,h.id}}
+  end
+  check(MySQL.transaction.await(tx),'Impound transaction failed')
+ end)
+ busy=false;return ok,ok and 'Wagon and draft team boarded' or tostring(why)
 end)

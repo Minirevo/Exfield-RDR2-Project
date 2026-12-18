@@ -79,6 +79,10 @@ recipe('pottery','kiln','ceramics','Fire pottery',{prod_raw_pottery=1,coal=1},'p
 recipe('glass','glass','glassmaking','Melt glass',{gather_sand=2,coal=1},'prod_glass',2,10,120)
 recipe('bottle','glass','glassmaking','Shape bottles',{prod_glass=1,coal=1},'prod_bottle',2,8,90)
 recipe('extract','apothecary','medicine','Prepare herbal extract',{gather_herbs=2,water=1},'prod_herbal_extract',1,6,60)
+recipe('root_extract','apothecary','medicine','Prepare medicinal root extract',{gather_roots=2,water=1},'prod_herbal_extract',1,6,60)
+recipe('aromatic_extract','apothecary','medicine','Prepare aromatic extract',{gather_aromatics=2,water=1},'prod_herbal_extract',1,6,60)
+recipe('berry_extract','apothecary','medicine','Prepare berry extract',{gather_berries=3,water=1},'prod_herbal_extract',1,6,60)
+recipe('cactus_extract','apothecary','medicine','Prepare desert fruit extract',{gather_cactus=2,water=1},'prod_herbal_extract',1,6,60)
 recipe('tonic','apothecary','medicine','Prepare tonic',{prod_herbal_extract=1,prod_bottle=1},'tonic',1,8,90)
 recipe('ring','jewellery','jewellery','Make gold ring',{prod_gold=1},'prod_gold_ring',1,10,180,true)
 
@@ -97,13 +101,74 @@ for _,p in ipairs(components) do
  C.recipes[p[1]].componentRounds=p[7]
 end
 -- Complexity determines the number of timed actions per batch, not the number of output units.
-local tiers={saw=1,handle=1,medical_splint=1,nails=1,smelt=2,copper=2,refine_gold_dust=2,refine_gold_flakes=2,refine_gold_nugget=2,refine_gold_ore=2,steel=2,horseshoe=2,tan_pelt=2,tan_hide=2,tan_farm_hide=2,leather_strap=1,leather_pouch=3,carpentry_chest=3,table=3,chair=2,cook=1,cook_farm=1,meal=2,preserve_fish=1,bake=2,mill=1,brick=2,shape=1,pottery=3,glass=2,bottle=2,extract=1,tonic=3,ring=4}
+recipe('saloon_stew','stove','cooking',"Beef stew",{farm_meat=1,farm_potato=1,water=1},'saloon_stew',2,8,120)
+C.recipes.saloon_stew.componentRounds=2
+recipe('saloon_steak','stove','cooking',"Steak dinner",{cooked_meat=1,farm_potato=1},'saloon_steak',1,8,120)
+C.recipes.saloon_steak.componentRounds=2
+recipe('saloon_eggs','stove','cooking',"Egg breakfast",{farm_egg=2,bread=1},'saloon_eggs',2,8,120)
+C.recipes.saloon_eggs.componentRounds=2
+recipe('saloon_sandwich','stove','cooking',"Meat sandwich",{bread=1,cooked_meat=1},'saloon_sandwich',2,8,120)
+C.recipes.saloon_sandwich.componentRounds=2
+recipe('saloon_soup','stove','cooking',"Vegetable soup",{farm_carrot=1,farm_potato=1,water=1},'saloon_soup',2,8,120)
+C.recipes.saloon_soup.componentRounds=2
+recipe('saloon_pie','oven','cooking',"Berry pie",{flour=1,gather_berries=2},'saloon_pie',2,8,120)
+C.recipes.saloon_pie.componentRounds=2
+recipe('saloon_fish','stove','cooking',"Fish dinner",{gather_fish=1,farm_potato=1},'saloon_fish',1,8,120)
+C.recipes.saloon_fish.componentRounds=2
+recipe('saloon_roast','oven','cooking',"Roast vegetables",{farm_carrot=1,farm_potato=1,farm_corn=1},'saloon_roast',2,8,120)
+C.recipes.saloon_roast.componentRounds=2
+recipe('saloon_tea','stove','cooking',"Herbal tea",{gather_herbs=1,water=1},'saloon_tea',2,8,120)
+C.recipes.saloon_tea.componentRounds=2
+recipe('saloon_juice','stove','cooking',"Berry juice",{gather_berries=2,water=1},'saloon_juice',2,8,120)
+C.recipes.saloon_juice.componentRounds=2
+recipe('saloon_milk','stove','cooking',"Glass of milk",{farm_milk=1},'saloon_milk',2,8,120)
+C.recipes.saloon_milk.componentRounds=2
+recipe('saloon_beer','stove','cooking',"Beer",{farm_wheat=2,water=1},'saloon_beer',2,8,120)
+C.recipes.saloon_beer.componentRounds=3
+recipe('saloon_whiskey','stove','cooking',"Whiskey",{farm_corn=3,prod_bottle=1},'saloon_whiskey',3,8,120)
+C.recipes.saloon_whiskey.componentRounds=3
+recipe('saloon_wine','stove','cooking',"Berry wine",{gather_berries=3,prod_bottle=1},'saloon_wine',3,8,120)
+C.recipes.saloon_wine.componentRounds=3
+recipe('saloon_brandy','stove','cooking',"Brandy",{apple=3,prod_bottle=1},'saloon_brandy',3,8,120)
+C.recipes.saloon_brandy.componentRounds=3
+recipe('saloon_chowder','stove','cooking','Corn chowder',{farm_corn=2,farm_milk=1,water=1},'saloon_chowder',2,8,130)
+C.recipes.saloon_chowder.componentRounds=2;C.recipes.saloon_chowder.hospitality=true;C.recipes.saloon_chowder.qteMode='hold'
+recipe('saloon_pancakes','grill','cooking','Berry pancakes',{flour=1,farm_egg=1,gather_berries=1},'saloon_pancakes',2,8,150)
+C.recipes.saloon_pancakes.componentRounds=3;C.recipes.saloon_pancakes.hospitality=true;C.recipes.saloon_pancakes.qteMode='rhythm'
+recipe('saloon_apple_tart','oven','cooking','Apple tart',{flour=1,apple=2,farm_egg=1},'saloon_apple_tart',2,8,150)
+C.recipes.saloon_apple_tart.componentRounds=3;C.recipes.saloon_apple_tart.hospitality=true;C.recipes.saloon_apple_tart.qteMode='hold'
+recipe('saloon_salad','prep','cooking','Garden salad',{farm_carrot=1,farm_broccoli=1},'saloon_salad',2,8,80)
+C.recipes.saloon_salad.componentRounds=2;C.recipes.saloon_salad.hospitality=true;C.recipes.saloon_salad.qteMode='sequence'
+recipe('saloon_grilled_corn','grill','cooking','Grilled corn',{farm_corn=2},'saloon_grilled_corn',2,8,100)
+C.recipes.saloon_grilled_corn.componentRounds=2;C.recipes.saloon_grilled_corn.hospitality=true;C.recipes.saloon_grilled_corn.qteMode='rhythm'
+recipe('saloon_breakfast_toast','prep','cooking','Breakfast toast',{bread=1,saloon_eggs=1,cooked_meat=1},'saloon_breakfast_toast',2,8,95)
+C.recipes.saloon_breakfast_toast.componentRounds=2;C.recipes.saloon_breakfast_toast.hospitality=true;C.recipes.saloon_breakfast_toast.qteMode='sequence'
+recipe('saloon_hot_milk','coffee','cooking','Hot milk',{farm_milk=1},'saloon_hot_milk',2,8,80)
+C.recipes.saloon_hot_milk.componentRounds=2;C.recipes.saloon_hot_milk.hospitality=true;C.recipes.saloon_hot_milk.qteMode='hold'
+recipe('saloon_apple_punch','bar','cooking','Apple punch',{apple=2,water=1},'saloon_apple_punch',2,8,90)
+C.recipes.saloon_apple_punch.componentRounds=2;C.recipes.saloon_apple_punch.hospitality=true;C.recipes.saloon_apple_punch.qteMode='precision'
+recipe('saloon_berry_spritzer','bar','cooking','Berry spritzer',{gather_berries=1,water=1},'saloon_berry_spritzer',2,8,85)
+C.recipes.saloon_berry_spritzer.componentRounds=2;C.recipes.saloon_berry_spritzer.hospitality=true;C.recipes.saloon_berry_spritzer.qteMode='precision'
+recipe('saloon_milk_coffee','coffee','cooking','Milk coffee',{hospitality_coffee_beans=1,farm_milk=1,water=1},'saloon_milk_coffee',2,8,120)
+C.recipes.saloon_milk_coffee.componentRounds=3;C.recipes.saloon_milk_coffee.hospitality=true;C.recipes.saloon_milk_coffee.qteMode='hold'
+recipe('saloon_coffee','coffee','cooking','Coffee',{hospitality_coffee_beans=1,water=1},'saloon_coffee',2,8,90)
+C.recipes.saloon_coffee.componentRounds=2;C.recipes.saloon_coffee.hospitality=true;C.recipes.saloon_coffee.qteMode='hold'
+recipe('saloon_rum','brewery','cooking','Rum',{hospitality_molasses=2,water=1,prod_bottle=1},'saloon_rum',2,8,240)
+C.recipes.saloon_rum.componentRounds=3;C.recipes.saloon_rum.hospitality=true;C.recipes.saloon_rum.qteMode='hold'
+for id,station in pairs({saloon_steak='grill',saloon_eggs='grill',saloon_fish='grill',saloon_sandwich='prep',saloon_tea='coffee',saloon_juice='bar',saloon_milk='bar',saloon_beer='brewery',saloon_whiskey='brewery',saloon_wine='brewery',saloon_brandy='brewery'})do
+ local r=C.recipes[id];local k=id..'_specialized';local copy={};for a,b in pairs(r)do copy[a]=b end
+ copy.id=k;copy.station=station;copy.npc=station=='brewery' and 240 or 90;copy.hospitality=true
+ copy.qteMode=({grill='rhythm',prep='sequence',coffee='hold',bar='precision',brewery='hold'})[station]
+ C.recipes[k]=copy
+end
+for id,r in pairs(C.recipes)do if id:match('^saloon_')then r.hospitality=true end end
+local tiers={root_extract=1,aromatic_extract=1,berry_extract=1,cactus_extract=1,saw=1,handle=1,medical_splint=1,nails=1,smelt=2,copper=2,refine_gold_dust=2,refine_gold_flakes=2,refine_gold_nugget=2,refine_gold_ore=2,steel=2,horseshoe=2,tan_pelt=2,tan_hide=2,tan_farm_hide=2,leather_strap=1,leather_pouch=3,carpentry_chest=3,table=3,chair=2,cook=1,cook_farm=1,meal=2,preserve_fish=1,bake=2,mill=1,brick=2,shape=1,pottery=3,glass=2,bottle=2,extract=1,tonic=3,ring=4}
 local toolTiers={crude=2,iron=3,steel=4,hardened=5}
 for id,r in pairs(C.recipes) do
  r.rounds=assert(r.material and toolTiers[r.material] or r.componentRounds or tiers[id],'Missing production tier: '..id)
  r.manual=r.rounds*C.roundMs/1000
  local kind=id:match('^tool_([^_]+)_');local labels={axe='Axes',pickaxe='Pickaxes',shovel='Shovels',pan='Gold pans',knife='Knives',rod='Fishing rods',sickle='Sickles'}
- r.category=labels[kind] or (id:match('^logistics_') and 'Wagon components' or (r.quality and 'Crafted goods' or 'Materials & supplies'))
+ r.category=r.hospitality and 'Hospitality' or labels[kind] or (id:match('^logistics_') and 'Wagon components' or (r.quality and 'Crafted goods' or 'Materials & supplies'))
  r.difficulty=({'Basic','Easy','Intermediate','Advanced','Expert'})[r.rounds]
 end
 
@@ -149,7 +214,13 @@ function R.materials(recipe,n)
  table.sort(out,function(a,b)return a.id<b.id end);return out
 end
 function R.outputs(recipe,n,level,mode,score,equipment,maker)
- if not recipe.quality then return {{id=recipe.output,count=recipe.quantity*n}} end
+ if not recipe.quality then
+  local count=recipe.quantity*n
+  if recipe.hospitality and mode=='manual' then
+   for batch=1,n do local performance=type(score)=='table' and (score[batch]or 0)or tonumber(score)or 0;if performance>=.85 then count=count+1 end end
+  end
+  return {{id=recipe.output,count=count}}
+ end
  local out={}
  for j=1,recipe.quantity*n do
   local performance=type(score)=='table' and (score[math.floor((j-1)/recipe.quantity)+1] or 0) or score
@@ -176,14 +247,20 @@ local stationModes={sawmill='rhythm',carpentry='rhythm',anvil='rhythm',mill='rhy
  tanning='sequence',leatherwork='sequence',pottery='hold',apothecary='sequence'}
 function R.qteMode(r)
  if not r or r.manualOnly or r.station=='gunsmith' then return 'precision' end
+ if r.qteMode then return r.qteMode end
  if r.id=='extract' then return 'hold' end
  if r.id=='shape' then return 'hold' end
  return stationModes[r.station] or 'precision'
 end
-function R.qteChallenges(r,targets,width,random)
+function R.qteChallenges(r,targets,width,random,mixed)
  random=random or math.random
- local mode=R.qteMode(r);local out={}
+ local primary=R.qteMode(r);local out={}
+ local rotation={precision='sequence',sequence='precision',hold='precision',rhythm='precision'}
+ local offset=mixed and random(0,2) or 0
+ if r and r.hospitality then mixed=false end
  for i,target in ipairs(targets)do
+  local mode=primary
+  if mixed and (i+offset)%3==2 then mode=rotation[primary] elseif mixed and (i+offset)%3==0 then mode=primary=='rhythm' and 'hold' or 'rhythm' end
   local q={mode=mode,target=target,width=width,keys={'SPACE'},positions={target}}
   if mode=='hold' then
    q.target=.35+target*.35;q.width=math.max(.15,width);q.positions={q.target}

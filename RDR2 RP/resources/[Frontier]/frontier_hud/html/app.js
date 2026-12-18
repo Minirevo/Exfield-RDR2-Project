@@ -19,13 +19,24 @@ function removeNotice(key){const n=notifications.get(key);if(!n)return;clearTime
 function notify(d){
  if(typeof d.message!=='string'||!d.message.trim())return;
  const title=String(d.title||'Frontier').slice(0,64),message=d.message.slice(0,280),key=title+'\n'+message;
- if(hud.hidden){while(pending.size>=3&&!pending.has(key))pending.delete(pending.keys().next().value);pending.set(key,d);return}
  if(notifications.has(key))return;
  while(notifications.size>=3)removeNotice(notifications.keys().next().value);
  const el=document.createElement('article'),seal=document.createElement('span'),heading=document.createElement('span'),body=document.createElement('span'),expiry=document.createElement('i');
- el.className='notice'+(d.kind==='warning'?' warn':'');seal.className='seal';seal.textContent=d.kind==='warning'?'!':'✦';heading.className='eyebrow';heading.textContent=title.toUpperCase();body.className='message';body.textContent=message;expiry.className='expiry';el.append(seal,heading,body,expiry);$('notices').append(el);
+ if(d.quest)el.dataset.noTranslate='1';el.className='notice'+(d.kind==='warning'?' warn':'');seal.className='seal';seal.textContent=d.kind==='warning'?'!':'✦';heading.className='eyebrow';heading.textContent=title.toUpperCase();body.className='message';body.textContent=message;expiry.className='expiry';el.append(seal,heading,body,expiry);$('notices').append(el);
  notifications.set(key,{el,timer:setTimeout(()=>removeNotice(key),5000)});
 }
+const qL=(en,de)=>window.FrontierLocale?.language==='en'?en:de;
+const qText=v=>Array.isArray(v)?qL(v[0],v[1]):'';
+let lastQuest=null;
+function quest(q){
+ lastQuest=q||null;const panel=$('quest');panel.hidden=!q;$('task').classList.toggle('quest-tracked',!!q);if(!q)return;
+ txt('quest-label',qL('TRACKED QUEST','VERFOLGTE QUEST'));txt('quest-title',(q.icon||'')+' '+qText(q.title));
+ txt('quest-step',qText(q.step));txt('quest-hint',qText(q.hint));$('quest-hint').hidden=!q.hint;
+ txt('quest-count',number(q.current)+' / '+number(q.total));txt('quest-shortcut','/quests');
+ $('quest-fill').style.width=(q.total>0?Math.min(100,Math.max(0,100*q.current/q.total)):0)+'%';
+ panel.classList.toggle('with-duty',!$('task').hidden);
+}
+window.addEventListener('frontierLocaleChanged',()=>quest(lastQuest));
 function task(t){
  $('task').hidden=!t;if(!t)return;
  txt('task-title',t.title);txt('task-detail',t.detail);const total=valid(t.total)&&t.total>0?t.total:null,current=number(t.current);
@@ -36,6 +47,7 @@ function weapon(w){
  txt('weapon-name',w.name);txt('loaded',number(w.loaded));txt('capacity','/ '+number(w.capacity));txt('quick',number(w.quick));txt('bag',number(w.bag));txt('reload',w.reloading?'RELOADING':'');
  $('native-reserve').hidden=!(valid(w.nativeReserve)&&w.nativeReserve>0);txt('native-reserve',number(w.nativeReserve)+' rounds ready to chamber');
 }
+function wanted(w){const panel=$('wanted');if(!panel)return;const n=Math.max(0,Math.min(5,Math.floor(Number(w?.stars)||0)));panel.hidden=n===0;if(!n)return;txt('wanted-stars','★'.repeat(n)+'☆'.repeat(5-n));txt('wanted-detail',n>=2?'BOUNTY '+money(w.bounty):'UNDER INVESTIGATION');panel.dataset.level=String(n)}
 function transport(t){
  const panel=$('transport');if(!panel)return;panel.hidden=!t;if(!t)return;
  txt('transport-kind',t.kind==='wagon'?'WAGON':'MOUNT');txt('transport-name',t.name);
@@ -43,10 +55,11 @@ function transport(t){
 }
 window.addEventListener('message',({data:d})=>{
  if(d?.type==='hide'){hud.hidden=true;return}
- if(d?.type==='reset'){hud.hidden=true;for(const k of notifications.keys())removeNotice(k);pending.clear();task(null);weapon(null);transport(null);return}
+ if(d?.type==='reset'){hud.hidden=true;for(const k of notifications.keys())removeNotice(k);pending.clear();task(null);quest(null);weapon(null);transport(null);wanted(null);return}
  if(d?.type==='notice'){notify(d);return}
+ if(d?.type==='questCompleted'){notify({quest:true,title:d.tip?qL('Quest guide','Questhilfe'):qL('Quest updated','Quest aktualisiert'),message:(d.tip?'◈ ':'✓ ')+qText(d.title)});return}
  if(d?.type!=='status')return;
- hud.hidden=false;flush();txt('cash',money(d.cash));txt('bank','Bank '+money(d.bank));task(d.task);weapon(d.weapon);transport(d.transport);
+ hud.hidden=false;flush();txt('cash',money(d.cash));txt('bank','Bank '+money(d.bank));task(d.task);quest(d.quest);weapon(d.weapon);transport(d.transport);wanted(d.wanted);
  for(const [key] of fields){const n=nodes[key],v=valid(d[key])?Math.max(0,Math.min(100,d[key])):null;n.stat.hidden=key==='health'&&d.medical;n.stat.classList.toggle('unknown',v===null);n.stat.classList.toggle('low',v!==null&&v<=20);n.value.textContent=v===null?'—':Math.round(v);n.fill.style.width=(v??0)+'%'}
 });
 async function ready(){try{const r=await fetch('https://'+GetParentResourceName()+'/ready',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error('ready');await r.json()}catch{setTimeout(ready,500)}}ready();

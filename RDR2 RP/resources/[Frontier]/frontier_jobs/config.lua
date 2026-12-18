@@ -1,6 +1,8 @@
 -- Coordinates are provisional: check each prompt and NPC on the test server.
 JobsConfig={
- boardSprite=1475879922,employerSprite=1475879922,productionSprite=1475879922,
+ boardSprite='blip_ambient_newspaper',employerSprite='blip_ambient_chore',productionSprite='blip_ambient_quartermaster',
+ productionSprites={carpentry='blip_ambient_chore',metallurgy='blip_shop_blacksmith',blacksmithing='blip_shop_blacksmith',cooking='blip_supplies_food',milling='blip_supplies_food',leatherworking='blip_shop_tailor',medicine='blip_shop_doctor',glassmaking='blip_ambient_quartermaster',ceramics='blip_ambient_quartermaster'},
+ employerSprites={timber='blip_ambient_chore',mine='blip_shop_blacksmith',quarry='blip_shop_blacksmith',prospect='blip_shop_blacksmith',butcher='blip_shop_butcher',fish='blip_shop_tackle',herbs='blip_shop_doctor'},
  boardReach=1.5,boardStream=35.0,
  boardProp='p_noticeboard01x', -- provisional asset, prompt still works if unavailable
  reach=2.0,employerReach=2.5,stream=85.0,spawnRetryMs=12000,fallbackPed='S_M_M_UNIBUTCHERS_01',duration=86400,postingDuration=604800,demandWindow=3600,defaultDemand=60,maxCompanyOpen=20,maxReward=100000,

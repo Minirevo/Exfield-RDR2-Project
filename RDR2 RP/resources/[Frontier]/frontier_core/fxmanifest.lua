@@ -18,6 +18,7 @@ shared_scripts {
     '@frontier_lib/shared/utils.lua',
 }
 
+server_script '@frontier_ui/server_chat.lua'
 server_scripts {
     '@oxmysql/lib/MySQL.lua', '@frontier_lib/server/state.lua',
     '@frontier_lib/server/logger.lua',
@@ -29,3 +30,5 @@ server_scripts {
     'server/status.lua',
     'server/init.lua',
 }
+
+dependency 'frontier_ui'

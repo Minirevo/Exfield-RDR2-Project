@@ -136,8 +136,9 @@ end
 
 function MarketCommercial.drainFreight()
  local scan=FrontierState and FrontierState.scan or Q
- local rows=scan([[SELECT q.merchant,q.delivery_id FROM frontier_market_delivery_queue q
+ local rows=scan([[SELECT q.merchant,q.delivery_id,d.quantity,r.item_id FROM frontier_market_delivery_queue q
  JOIN frontier_trade_deliveries d ON d.id=q.delivery_id
+ JOIN frontier_trade_contracts c ON c.id=d.contract_id JOIN frontier_trade_requests r ON r.id=c.request_id
  LEFT JOIN frontier_market_freight f ON f.delivery_id=q.delivery_id
  LEFT JOIN frontier_market_bulk_transit bt ON bt.delivery_id=q.delivery_id
  WHERE d.state='complete' AND d.claimed_at IS NULL AND f.id IS NULL AND bt.delivery_id IS NULL
@@ -145,7 +146,8 @@ function MarketCommercial.drainFreight()
  if not rows then return false end
  for _,r in ipairs(rows)do
   local ok,e=T:ClaimMarketDelivery(r.merchant,r.delivery_id)
-  if not ok then print('[frontier_market] Legacy delivery '..r.delivery_id..': '..tostring(e)) end
+  if not ok then print('[frontier_market] Legacy delivery '..r.delivery_id..': '..tostring(e))
+  elseif MarketSimple and r.item_id then MarketSimple.sale('procurement:'..r.delivery_id,r.merchant,{{id=r.item_id,quantity=tonumber(r.quantity)}})end
  end
  return true
 end

@@ -219,7 +219,7 @@ function showSlots(side, box) {
     const bySlot=new Map(rows(box.slots).map(item=>[Number(item.slot),item]));
     let slots=Array.from({length:box.capacity},(_,i)=>i+1);
     if(paged){
-        if(filter||cat)slots=slots.filter(slot=>{const item=bySlot.get(slot);return item&&(!filter||((item.name||'')+' '+(item.item||'')).toLowerCase().includes(filter))&&(!cat||item.category===cat)});
+        if(filter||cat)slots=slots.filter(slot=>{const item=bySlot.get(slot);return item&&(!filter||(window.FrontierLocale?.matches(item.name,filter)||window.FrontierLocale?.matches(item.item,filter)||((item.name||'')+' '+(item.item||'')).toLowerCase().includes(filter)))&&(!cat||item.category===cat)});
         const shape=pageShape(side),page=pageNav(side,slots.length,shape.size);
         list.style.gridTemplateColumns='repeat('+shape.cols+',minmax(0,1fr))';
         slots=slots.slice(page*shape.size,(page+1)*shape.size);
@@ -442,6 +442,17 @@ window.addEventListener('message', ({ data: event }) => {
         chestConfirm=null;
         clearDrag();suppressClick=false;data = canonical = selection = waiting = retry = null;hideContext();
         for (const side of labels) el(side + '-slots').replaceChildren();
+    } else if(event?.type==='sync'&&canonical&&!document.body.hidden){
+        // External changes can arrive while a drag or action is in flight.
+        // Never replace newer local revisions or interrupt a transfer.
+        if(waiting||retry||drag?.active)return;
+        if(event.kind==='storage'&&canonical.storage&&event.data&&Number(event.data.revision)>=Number(canonical.storage.revision)){
+            canonical={...canonical,storage:event.data};projectLayout();
+        }else if(event.kind==='snapshot'&&event.data?.characterId===canonical.characterId){
+            if(['player','belt','equipment','storage'].some(k=>canonical[k]&&(!event.data[k]||Number(event.data[k].revision)<Number(canonical[k].revision))))return;
+            installSnapshot(event.data);
+        }else return;
+        selection=null;hideContext();render();
     } else if(event?.type==='slow'&&waiting?.sequence===event.sequence){
         el('message').textContent=event.message;
     } else if (event?.type === 'result' && data && (waiting?.sequence===event.sequence||retry?.sequence===event.sequence)) {

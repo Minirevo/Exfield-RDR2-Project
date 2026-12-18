@@ -8,7 +8,7 @@ local weapons={
 }
 local active,ped,job=false,nil,nil
 local function log(s) print('[frontier_gunlab] '..s) end
-local function notice(s) TriggerEvent('chat:addMessage',{args={'Frontier Gun Lab',s}});log(s) end
+local function notice(s) FrontierChat({args={'Frontier Gun Lab',s}});log(s) end
 local function truth(v) return v==true or v==1 end
 local function held(p) return GetPedCurrentHeldWeapon(p) end
 local function clip(w)
@@ -200,7 +200,7 @@ RegisterCommand('frontierclearweapons', function()
 
     print('[Frontier] All native weapons and ammo cleared.')
 
-    TriggerEvent('chat:addMessage', {
+    FrontierChat({
         args = {
             'Frontier',
             'All native weapons and ammunition cleared.'

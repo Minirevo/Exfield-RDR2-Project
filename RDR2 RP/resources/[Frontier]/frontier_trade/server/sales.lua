@@ -24,7 +24,7 @@ local function procedure(action,id,offer,actor,bank,quantity)
 end
 
 local function tell(source,message)
-    if GetResourceState('frontier_hud')=='started' then TriggerClientEvent('frontier_hud:serverNotice',source,'Trade',tostring(message)) else TriggerClientEvent('chat:addMessage',source,{args={'Frontier Handel',message}}) end
+    if GetResourceState('frontier_hud')=='started' then TriggerClientEvent('frontier_hud:serverNotice',source,'Trade',tostring(message)) else FrontierChatTo(source,{args={'Frontier Handel',message}}) end
 end
 
 local function command(name,handler)

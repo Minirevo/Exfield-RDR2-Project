@@ -13,6 +13,7 @@ function view(src,kind,s,b)
     for key,t in pairs(C.Tools) do data.shop[#data.shop+1]={id=key,name=t.name,grams=t.grams,price=t.price} end
     for key,t in pairs(C.Furniture) do data.shop[#data.shop+1]={id=key,name=t.name,grams=t.grams,price=t.price} end
     if s then
+        if owner(s,id) then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'plot_claim')end)end;if next(s.buildings or {}) then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'plot_build')end)end end;if next(s.furniture or {}) then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'plot_furnish')end)end end end
         data.settlement=public(s); data.settlement.debt=s.debt; data.settlement.tax=R.tax(s,C)
         data.settlement.expansion=R.expansion(s,C); data.settlement.owner=owner(s,id)==true
         data.settlement.rights={}; for _,perm in ipairs(C.Permissions) do data.settlement.rights[perm]=allowed(s,id,perm)==true end

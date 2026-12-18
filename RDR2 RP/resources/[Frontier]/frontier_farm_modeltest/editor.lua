@@ -108,7 +108,7 @@ RegisterNetEvent(E..'build',function()
     if source~=65535 or busy then return end
     TriggerEvent(E..'editorOpen')
     local ok,err=pcall(function() if not anchor then anchor=getAnchor() end end)
-    if not ok then TriggerEvent('chat:addMessage',{args={'Farm builder',tostring(err)}});return end
+    if not ok then FrontierChat({args={'Farm builder',tostring(err)}});return end
     visible=true;SetNuiFocus(true,true);SendNUIMessage({type='buildOpen'});emit()
 end)
 AddEventHandler(E..'editorHide',function()

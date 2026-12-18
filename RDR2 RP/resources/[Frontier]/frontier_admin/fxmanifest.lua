@@ -9,6 +9,8 @@ version '2.0.0'
 
 shared_script 'config.lua'
 server_script 'server/main.lua'
+
+client_script '@frontier_ui/client_locale.lua'
 client_script 'client/main.lua'
 
 server_script 'server/menu.lua'
@@ -18,3 +20,7 @@ files {'html/index.html','html/style.css','html/app.js'}
 
 server_scripts {'server/testing_rules.lua','server/testing.lua'}
 client_script 'client/testing.lua'
+
+dependency 'frontier_ui'
+
+client_script '@frontier_ui/bridge.lua'

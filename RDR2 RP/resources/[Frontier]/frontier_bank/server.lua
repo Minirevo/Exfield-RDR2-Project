@@ -76,7 +76,7 @@ local function settle(id)
  elseif j.kind=='rent' then
   rows[#rows+1]={query="UPDATE fbank_boxes SET paid_until=IF(?='paid',GREATEST(paid_until,?)+?,paid_until),state=IF(?='paid','active',IF(paid_until>0,'active','pending')),payment_id=NULL WHERE id=? AND payment_id=?",values={state,now,C.week,state,j.reference_id,id}}
  end
- tx(rows);return ok,state
+ tx(rows);if ok and j.kind=='deposit' and j.owner_type=='character' then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(j.actor,'deposit')end)end end;return ok,state
 end
 local function queued(actor)
  return V("SELECT id FROM fbank_payments WHERE actor=? AND state='pending' LIMIT 1",{actor})
@@ -89,7 +89,9 @@ local function submit(src,owner,kind,debit,credit,amount,ref,reason,extra,id)
 end
 local function credit(owner)
  local r=S("SELECT COALESCE(SUM(state='paid' AND late=0),0) AS good,COALESCE(SUM(state='active' AND late=1),0) AS bad FROM fbank_loans WHERE owner_type=? AND owner_id=?",{owner.type,owner.id})
- return R.credit(tonumber(r.good),tonumber(r.bad))
+ local ok,balance=eco:GetAccountBalance(owner.bank)
+ local t=C.loans[owner.type=='character' and 'personal' or 'commercial']
+ return R.credit(tonumber(r.good),tonumber(r.bad),ok and balance and balance.balance_minor or 0,t.max)
 end
 local function loanView(owner)
  local rows=Q('SELECT * FROM fbank_loans WHERE owner_type=? AND owner_id=? ORDER BY created DESC LIMIT 25',{owner.type,owner.id})
@@ -109,8 +111,10 @@ local function sendView(src,branch,company)
  local v={ticket=uid(),actor=who,branch=branch,company=company or ''};views[src]=v
  local data={ticket=v.ticket,branch=branch,branchName=branch and C.branches[branch].name or 'Account ledger',name=owner.name,company=v.company,companies=companies,number=R.number(owner.bank),cash=a.cash.balance_minor,bank=bank.balance_minor,history=history,loans=loanView(owner),loanTypes=C.loans,credit=rating,creditFactor=factor,boxTypes=C.boxes,now=os.time()}
  data.payments=Q('SELECT kind,amount,state,receipt,created FROM fbank_payments WHERE actor=? ORDER BY created DESC LIMIT 20',{who})
+ data.licenseRegistry=biz:BankLicenseView(src)
  data.boxes=Q('SELECT id,branch,tier,paid_until,state,payment_id FROM fbank_boxes WHERE character_id=? ORDER BY branch',{who})
  TriggerClientEvent(E..'view',src,data)
+ if branch then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(who,'bank_visit')end)end end
 end
 exports('CanAccessBox',function(src,id)
  if not ready or type(id)~='string' or not id:match('^bankbox_[a-f0-9]+$') or #id~=40 then return false end
@@ -134,7 +138,9 @@ RegisterNetEvent(E..'action',function(ticket,req)
   if op=='account' then return sendView(src,branchAt(src),req.company)end
   check(v.branch and nearby(src,v.branch) and capable(src),'Visit a bank branch')
   check(not threatened(v.branch),'Bank clerk is frightened; service suspended.')
-  if op=='lookup' then local target=recipient(req.number);v.recipient=target;TriggerClientEvent(E..'recipient',src,target);return
+  if op=='purchaseLicense' then
+   local ok,msg=biz:BankPurchaseLicense(src,req.company,req.category);notify(src,msg);if ok then sendView(src,v.branch,v.company)end;return
+  elseif op=='lookup' then local target=recipient(req.number);v.recipient=target;TriggerClientEvent(E..'recipient',src,target);return
   elseif op=='deposit' or op=='withdraw' or op=='transfer' then
    local owner,a=account(src,v.company,op=='deposit' and 'deposit' or 'withdraw')
    local amount=check(R.amount(req.amount),'Invalid amount');check(amount<=C.maxTransfer,'Transaction limit exceeded')

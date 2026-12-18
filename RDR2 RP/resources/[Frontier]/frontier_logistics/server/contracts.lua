@@ -19,7 +19,8 @@ local function freightPoint(c,origin)
 end
 local function nearStock(src,w,c,origin)
  local p=freightPoint(c,origin)
- return p and w and w.state=='world' and L.near(src,p,C.InteractionDistance) and L.near(src,L.point(w),C.InteractionDistance) and L.dist(p,L.point(w))<=C.LoadDistance and L.stationary(w)
+ local reach=c.carrier_type=='employment' and C.EmploymentReach or C.InteractionDistance
+ return p and w and w.state=='world' and L.near(src,p,reach) and L.near(src,L.point(w),reach) and L.dist(p,L.point(w))<=C.LoadDistance and L.stationary(w)
 end
 local function reservePlan(src,origin,route,lines,key,revision)
  local ok,box=L.I:LogisticsRead('s_'..origin);L.check(ok,'Origin stock unavailable')
@@ -71,6 +72,7 @@ function L.acceptContract(src,w,id)
  else
   L.check(L.U("UPDATE fl_contracts SET state='pickup',carrier_type=?,carrier_id=?,carrier_bank=?,carrier_actor=?,wagon_id=?,deadline=? WHERE id=? AND state='open' AND deadline>?",{w.owner_type,w.owner_id,bank,L.cid(src),w.id,due,c.id,L.now()})==1,'Contract no longer available')
  end
+ if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(L.cid(src),'freight_accept')end)end
  L.broadcastWagon(w)
 end
 -- Opt-in dispatch for an existing licensed wagon. Does not fabricate orders, stock or a loan vehicle.
@@ -89,7 +91,7 @@ function L.dispatchNext(src,w)
  local at=L.point(w);L.check(at and L.stationary(w) and L.near(src,at,C.InteractionDistance),'Wagon moved; retry while stationary')
  for _,c in ipairs(L.R.dispatchRank(candidates,at,L.now()))do
   local got,f=L.I:LogisticsRead(L.freightRoute(c.id))
-  if got and b.weight+f.weight<=b.weightLimit and #b.slots+#f.slots<=b.capacity then
+  if got and (w.owner_type~='employment' or c.distance<=2500^2) and b.weight+f.weight<=b.weightLimit and #b.slots+#f.slots<=b.capacity then
    L.acceptContract(src,w,c.id)
    return 'Market freight assigned. Open Active deliveries to mark pickup.'
   end
@@ -100,13 +102,13 @@ function L.contractAction(src,w,id,a)
  local c=contract(id);L.check(c,'Contract unavailable')
  if a=='stealFreight' then
   L.check(w and c.wagon_id==w.id and c.state=='in_transit' and not L.right(src,w,'trade') and tonumber(w.locked)==0 and L.access(src,w,'retrieve') and not L.wagonBusy(w.id),'Unlocked loaded wagon required')
-  update(c,'steal','Freight stolen from wagon');return
+  update(c,'steal','Freight stolen from wagon');if GetResourceState('frontier_sheriff')=='started' then pcall(function()exports.frontier_sheriff:RecordVerifiedOffence(src,'theft','Stolen freight from a registered transport contract.')end)end;return
  end
  if a=='cancelContract' then
   L.check(authority(src,c.customer_type,c.customer_id,'trade') and c.state=='open','Only unaccepted contracts may be cancelled')
   update(c,'return');return
  end
- L.check(w and w.state=='world' and c.wagon_id==w.id and authority(src,c.carrier_type,c.carrier_id,'trade') and L.right(src,w,'trade') and L.near(src,L.point(w),C.InteractionDistance) and L.stationary(w) and not L.wagonBusy(w.id),'Approach your stationary carrier wagon')
+ L.check(w and w.state=='world' and c.wagon_id==w.id and authority(src,c.carrier_type,c.carrier_id,'trade') and L.right(src,w,'trade') and L.near(src,L.point(w),c.carrier_type=='employment' and C.EmploymentReach or C.InteractionDistance) and L.stationary(w) and not L.wagonBusy(w.id),'Approach your stationary carrier wagon')
  if a=='pickup' then
   L.check(c.state=='pickup' and tonumber(c.deadline)>L.now() and nearStock(src,w,c,true),'Approach origin with the assigned wagon before deadline')
   -- Cargo was frozen at order creation. Pickup associates the reserved hold with the physical wagon.
@@ -174,6 +176,7 @@ local function marketFreight(c,d)
  elseif c.state=='xp' then
   local ok,e=L.K:GrantXP(c.carrier_actor,'transportation',math.min(1000,math.max(10,math.floor(d.grams/10000))),c.id);L.check(ok,e)
   if c.carrier_type=='employment' then L.finishEmploymentFreight(c) else update(c,'complete') end
+ if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(c.carrier_actor,'freight_deliver')end)end
  elseif c.state=='steal' then
   local w=L.wagon(c.wagon_id);L.check(w and (w.state=='world' or w.state=='wreck_pending'),'Wagon unavailable')
   local ok,e=L.I:LogisticsMoveAll('lg:'..c.id..':steal',L.freightRoute(c.id),L.route(w.id));L.check(ok,e)
@@ -227,6 +230,7 @@ function L.contractTick()
    elseif c.state=='xp' then
     local granted,why=L.K:GrantXP(c.carrier_actor,'transportation',math.min(1000,math.max(10,math.floor(d.grams/10000))),c.id)
     L.check(granted,why);update(c,'complete')
+ if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(c.carrier_actor,'freight_deliver')end)end
    elseif c.state=='refund' then
     local paid,why=L.ECO:ReleaseTradeHold(c.id,c.customer_id,tonumber(c.customer_bank),tonumber(c.reward));L.check(paid,why)
     update(c,'cancelled',c.issue)

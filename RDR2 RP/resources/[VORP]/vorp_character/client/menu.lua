@@ -212,7 +212,7 @@ local function buildInputPrompt(context)
         nickname = {
             inputType = "input",
             inputFieldType = "text",
-            pattern = T.Inputs.inputlang
+            pattern = T.Inputs.inputlang:gsub("{5,20}", "{3,20}")
         },
         name = {
             inputType = "input",
@@ -2356,7 +2356,7 @@ function OpenFaceModificationMenu(table, comp, img, values)
 
     for key, value in pairs(Config.FaceFeatures[comp]) do
         elements[#elements + 1] = {
-            label = key .. opacity:format(T.MenuFacial.minmax),
+            label = FrontierText(key) .. opacity:format(T.MenuFacial.minmax),
             value = PlayerSkin[value.comp],
             type = "slider",
             min = -1.0,

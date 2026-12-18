@@ -98,7 +98,7 @@ function employment(p){
   if(a.state==='active')btn(b,'End duty & collect pay',()=>send('v2End'));
   else btn(b,'Refresh settlement',()=>send('refresh'));
   if(a.site)waypoint(b,a.site);
-  if(a.industrial&&a.state==='active'){btn(b,'Start continuous production',()=>post('industryStart').catch(()=>{$('status').textContent='Unable to start production.'}));el('p','Produce '+a.quantity+' × '+String(a.output||'goods').replace(/^(prod_|gather_)/,'').replace(/_/g,' ')+' per batch at the workplace. Company stock supplies materials.',x).className='meta';}
+  if(a.industrial&&a.state==='active'){btn(b,'Start continuous production',()=>post('industryStart').catch(()=>{$('status').textContent='Unable to start production.'}));el('p','Produce '+a.quantity+' × '+(window.FrontierLocale?.item(String(a.output||'goods'))??String(a.output||'goods'))+' per batch at the workplace. Company stock supplies materials.',x).className='meta';}
   if(a.farm&&a.state==='active'){btn(b,'Start farm work',()=>post('farmStart').catch(()=>{$('status').textContent='Unable to start farm work.'}));el('p','The foreman assigns changing field and livestock chores. Work at the farm location.',x).className='meta';}
   if(a.freight&&a.state==='active'){btn(b,'Company freight work',()=>post('freightStart').catch(()=>{$('status').textContent='Unable to open freight work.'}));el('p','Your employer provides the wagon and draft horses. No personal transport licence required.',x).className='meta';}
   if(a.kind==='permanent')el('p','Base wages '+cash(pay-Number(a.bonus||0))+' · Completion / demand bonuses '+cash(a.bonus)+' · Paid when you end duty',x).className='meta';
@@ -117,13 +117,13 @@ function employment(p){
    if(!temporary)el('p','Resignation fee: '+cash(c.fee)+(Number(c.fee)>0?' · decreases with verified work time; zero after 2 hours':' · no early termination charge')+(a?' · end duty first':''),x).className='meta';
    if(temporary&&a)el('p','End duty before cancelling this assignment.',x).className='meta';
   }else if(c.state==='resigning')el('p','Resignation payment pending. Refresh to check settlement.',x).className='meta';
-  if(c.industrial&&!temporary)el('p','Current batch bonus: up to '+cash(c.batchBonus)+' (completion and demand; timing affects payout).',x).className='meta';
+  if(c.industrial&&!temporary)el('p','Guaranteed completion pay plus timing/demand: up to '+cash(c.batchBonus)+' (at least 80% for a completed batch; subject to remaining shift budget).',x).className='meta';
   const more=el('details',undefined,x);more.open=openDemand.has(c.id);more.ontoggle=()=>{if(more.open)openDemand.add(c.id);else openDemand.delete(c.id)};
   el('summary',(c.farm||c.freight)?'Contract details':'Contract details & current demand',more);
   el('p','Reputation '+c.reputation+'/100'+(c.farm?' · Work grade ':' · Tool quality ')+c.quality+' · Lifetime cash '+cash(c.earned),more).className='meta';
   el('p',Math.floor(Number(c.work_seconds||0)/60)+' verified minutes',more).className='meta';
   const list=el('div',undefined,more);list.className='demand-list';
-  for(const [item,g] of Object.entries(c.demand||{}))el('p',item.replace(/_/g,' ')+' · stock '+g.stock+'/'+g.target+' · '+cash(g.bonus)+'/unit',list);
+  for(const [item,g] of Object.entries(c.demand||{}))el('p',(window.FrontierLocale?.item(item)??item.replace(/_/g,' '))+' · stock '+g.stock+'/'+g.target+' · '+cash(g.bonus)+'/unit',list);
  }
  if(!contracts.length&&!a){el('p','You are not employed yet. Visit an employer to sign a contract, then return here to enter duty from anywhere.',p);btn(actions(p),'Find an employer',()=>{tab='employers';render()})}
 }
@@ -187,7 +187,7 @@ function marketWork(p){
   const paid=recent.receipt&&Number(recent.paid_minor)>0;
   const status=paid?(recent.paid_to==='bank'?'Bank credit confirmed: ':'Cash payment confirmed: ')+cash(recent.paid_minor)+' · Receipt '+recent.receipt:recent.state==='rejected'?'Rejected — no payment':recent.state==='complete'?'Completed but payment not verified':'Awaiting '+(recent.state==='stock'?'stock verification':'payment');
   const detail=el('details',undefined,p);el('summary','Latest delivery — '+status,detail);
-  const latest=article(detail,'Latest market delivery',recent.quantity+' × '+recent.item_id+' — '+recent.employer,status);
+  const latest=article(detail,'Latest market delivery',recent.quantity+' × '+(window.FrontierLocale?.item(recent.item_id)??recent.item_id)+' — '+recent.employer,status);
   if(paid)el('p',(recent.paid_to==='bank'?'Bank':'Cash')+' balance after payment: '+cash(recent.balance_after),latest);
   if(error)el('p',error.stage+': '+error.reason,latest);
   if(!paid&&Number(recent.retry_seconds)>0&&['stock','payment'].includes(recent.state))el('p','Next retry in '+recent.retry_seconds+' seconds',latest);
@@ -221,7 +221,7 @@ function marketWork(p){
   el('summary','View '+g.items.length+' product '+(g.items.length===1?'order':'orders'),details);
   for(const item of g.items){
    const section=el('div',undefined,details);section.className='market-product';
-   const name=item.item.replace(/^farm_/,'').replace(/_/g,' ');
+   const name=window.FrontierLocale?.item(item.item)??item.item.replace(/^farm_/,'').replace(/_/g,' ');
    el('h3',name.charAt(0).toUpperCase()+name.slice(1),section);
    el('p',item.total+' units requested across '+item.rows.length+' '+(item.rows.length===1?'order':'orders')+' · '+cash(item.quote)+' per unit · '+item.owned+' in satchel',section).className='meta';
    const max=F.maxBatch(item),controls=el('div',undefined,section);controls.className='market-delivery';
@@ -241,7 +241,7 @@ function marketWork(p){
  for(const j of data.marketHistory||[]){
   const paid=j.receipt&&Number(j.paid_minor)>0,error=data.marketErrors?.[j.delivery_id];
   const state=paid?(j.paid_to==='bank'?'Bank credit confirmed':'Cash payment confirmed')+(j.claimed_at?' · Received':''):j.state==='complete'?'Completed · payment unverified':j.state==='stock'?'Stock verification':j.state==='payment'?'Payment pending':j.state;
-  const a=article(history,j.employer+' — '+j.quantity+' × '+j.item_id,state+' · '+(paid?cash(j.paid_minor)+(j.paid_to==='bank'?' credited to bank':' paid in cash'):cash(Number(j.quantity)*Number(j.unit_minor))+' expected')+(j.receipt?' · Receipt '+j.receipt:''),'Delivery '+j.delivery_id);
+  const a=article(history,j.employer+' — '+j.quantity+' × '+(window.FrontierLocale?.item(j.item_id)??j.item_id),state+' · '+(paid?cash(j.paid_minor)+(j.paid_to==='bank'?' credited to bank':' paid in cash'):cash(Number(j.quantity)*Number(j.unit_minor))+' expected')+(j.receipt?' · Receipt '+j.receipt:''),'Delivery '+j.delivery_id);
   if(error)el('p',error.stage+': '+error.reason,a);
  }
 }

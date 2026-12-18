@@ -22,6 +22,7 @@ regions.forEach(n=>{
  n.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(n.dataset.region);}});
 });
 function render(){if(!data)return;
+ document.querySelector('#switch-chart').textContent=data.self?'Nearby patient':'My chart';document.querySelector('#switch-chart').disabled=data.busy||(typeof operation!=='undefined'&&!!operation);
  document.querySelector('#patient').textContent=(data.self?'Self examination':data.npc?(data.patientName||'Incident patient'):'Patient #'+data.target)+' · '+data.status;
  document.querySelector('#region').textContent=labels[region];
  const visible=data.visible?.[region],w=data.wounds?.[region];
@@ -32,7 +33,7 @@ function render(){if(!data)return;
   const r=n.dataset.region,v=data.visible?.[r],selected=r===region;
   n.classList.toggle('selected',selected);n.classList.toggle('bleeding',!!v?.bleeding);n.classList.toggle('wounded',!!v?.wounded&&!v?.bleeding);
   const label=labels[r]+(v?' — '+v.description+(v.bleeding?', bleeding':''):'');
-  n.setAttribute('aria-label',label);n.setAttribute('aria-pressed',String(selected));n.querySelector('title').textContent=label;
+  n.setAttribute('aria-label',label);n.setAttribute('aria-pressed',String(selected));const title=n.querySelector('title');if(title)title.textContent=label;
  });
  document.querySelectorAll('[data-action]').forEach(b=>b.disabled=!!data.busy);
  document.querySelectorAll('[data-item]').forEach(b=>{
@@ -55,7 +56,7 @@ function render(){if(!data)return;
   document.querySelector('#findings').textContent=(data.findings?.[region]||['Perform a clinical assessment.']).join('\n');
   document.querySelector('#professional-hint').textContent=data.self&&!data.selfTest?'Professional procedures require another medic.':'Procedures consume supplies. Some require a surgical instrument kit.';
   const assessed=!!data.findings?.[region];
-  document.querySelector('#procedure-help').textContent=!assessed?'Perform a clinical assessment of this region in Assessment first.':Object.values(data.procedures?.[region]||{}).some(Boolean)?'Select an eligible procedure.':'No eligible professional procedure for this region.';
+  document.querySelector('#procedure-help').textContent=Object.values(data.procedures?.[region]||{}).some(Boolean)?'Choose your treatment. Incorrect sequencing can cause complications.':'No applicable professional procedure for this region.';
   document.querySelectorAll('[data-procedure]').forEach(b=>b.disabled=!!data.busy||!!operation||data.procedures?.[region]?.[b.dataset.procedure]!==true);
  }
  renderTabs();
@@ -135,7 +136,7 @@ press.onclick=()=>{
  post('operationPress',{key:operation.key,stage:operation.stage});
 };
 document.querySelectorAll('[data-procedure]').forEach(b=>b.onclick=()=>post('action',{action:'procedure',region,item:b.dataset.procedure}));
-document.querySelector('#close').onclick=()=>post('close');
+document.querySelector('#close').onclick=()=>post('close');document.querySelector('#switch-chart').onclick=()=>post('switchChart');
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!chart.hidden)post('close');else if(e.key===' '&&operation&&!e.repeat){e.preventDefault();press.click();}});
 document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>post('action',{action:b.dataset.action,region}));
 document.querySelectorAll('[data-item]').forEach(b=>b.onclick=()=>post('action',{action:'treat',region,item:b.dataset.item}));
@@ -161,3 +162,5 @@ window.addEventListener('message',({data:m})=>{
   n.textContent=m.active===true?m.message:'';
  }
 });
+
+(()=>{const el=id=>document.getElementById(id),root=el('down-screen');let info=null,dead=false,visible=false,received=0,lastAlert=0,confirmUntil=0;const action=(route)=>fetch('https://'+GetParentResourceName()+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{});function render(){if(!visible)return;el('down-title').textContent=dead?'Deceased':'Unconscious';el('down-status').textContent=dead?'This life has ended. Use the existing respawn screen.':info?.status||'Waiting for emergency dispatch';el('down-distance').textContent=dead?'—':Number.isFinite(info?.distance)?Math.round(info.distance)+' m':'Not located';el('down-response').textContent=dead?'Unavailable':info?.accepted?'Accepted':info?.available?'Medics on duty':'Awaiting NPC';el('down-call').textContent=info&&!dead?'Emergency #'+info.number+' · '+info.available+' player medic(s) available':'';el('down-actions').hidden=dead;const left=Math.max(0,(info?.remaining??300)-Math.floor((Date.now()-received)/1000));el('down-alert').disabled=dead||Date.now()-lastAlert<15000;el('down-giveup').disabled=dead||!info?.canGiveUp;el('down-giveup').textContent=left>0?'Give up in '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):info?.canGiveUp?(Date.now()<confirmUntil?'Confirm give up':'Give up'):'Treatment active';el('down-hint').textContent=dead?'Emergency rescue is only available before death.':info?.accepted?'A responder has accepted your call.':'Stay where you are. Help can be requested.'}el('down-alert').onclick=()=>{lastAlert=Date.now();action('downAlert');render()};el('down-giveup').onclick=()=>{if(Date.now()<confirmUntil){action('downGiveUp');confirmUntil=0}else confirmUntil=Date.now()+5000;render()};window.addEventListener('message',({data:m})=>{if(m?.type==='downScreen'){if(!visible&&m.active){info=null;received=Date.now();lastAlert=0;confirmUntil=0}visible=m.active===true;dead=m.dead===true;root.hidden=!visible;render()}if(m?.type==='downDetails'){info=m.data;received=Date.now();render()}});setInterval(render,500)})();

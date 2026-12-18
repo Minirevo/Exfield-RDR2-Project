@@ -11,16 +11,16 @@ ShopConfig={
   tumbleweed={name='Tumbleweed General Store',kind='general',x=-5485.7,y=-2938.08,z=-0.299,npc={x=-5485.7,y=-2938.08,z=-0.299,h=127.72,model='S_M_M_UNIBUTCHERS_01'},sprite=1475879922},
   stdenis={name='Saint Denis General Store',kind='general',x=2824.863,y=-1319.74,z=45.755,npc={x=2824.863,y=-1319.74,z=45.755,h=-39.61,model='U_M_M_NbxGeneralStoreOwner_01'},sprite=1475879922},
   vanhorn={name='Van Horn General Store',kind='general',x=3025.42,y=561.791,z=43.722,npc={x=3025.42,y=561.791,z=43.722,h=-99.2,model='U_M_M_NbxGeneralStoreOwner_01'},sprite=1475879922},
-  blackwaterfishing={name='Blackwater Bait Shop',kind='fishing',x=-756.069,y=-1360.76,z=43.724,npc={x=-756.069,y=-1360.76,z=43.724,h=-90.8,model='U_M_M_NbxGeneralStoreOwner_01'},sprite=3442726182},
-  wapiti={name='Wapiti Trading Post',kind='trading',x=449.7435,y=2216.437,z=245.3,npc={x=449.7435,y=2216.437,z=245.3,h=-73.78,model='cs_eagleflies'},sprite=1475879922},
+  blackwaterfishing={name='Blackwater Bait Shop',kind='fishing',x=-756.069,y=-1360.76,z=43.724,npc={x=-756.069,y=-1360.76,z=43.724,h=-90.8,model='U_M_M_NbxGeneralStoreOwner_01'},sprite=-852241114},
+  wapiti={name='Wapiti Trading Post',kind='trading',x=449.7435,y=2216.437,z=245.3,npc={x=449.7435,y=2216.437,z=245.3,h=-73.78,model='cs_eagleflies'},sprite=819673798},
   valentinegunstore={name='Valentine Gunsmith',kind='gunsmith',x=-280.4646,y=779.0331,z=119.254,npc={x=-280.4646,y=779.0331,z=119.254,h=2.82,model='S_M_M_UNIBUTCHERS_01'},sprite=joaat('blip_shop_gunsmith')},
   saintdgunstore={name='Saint Denis Gunsmith',kind='gunsmith',x=2716.73,y=-1285.27,z=49.63,npc={x=2717.75,y=-1286.62,z=49.64,h=44.58,model='S_M_M_UNIBUTCHERS_01'},sprite=joaat('blip_shop_gunsmith')},
   rhodesgunstore={name='Rhodes Gunsmith',kind='gunsmith',x=1323.04,y=-1321.56,z=77.889,npc={x=1322.95,y=-1323.21,z=77.89,h=350.17,model='S_M_M_UNIBUTCHERS_01'},sprite=joaat('blip_shop_gunsmith')},
   annesburggunstore={name='Annesburg Gunsmith',kind='gunsmith',x=2948.16,y=1318.79,z=44.82,npc={x=2948.16,y=1318.79,z=44.82,h=91.34,model='S_M_M_UNIBUTCHERS_01'},sprite=joaat('blip_shop_gunsmith')},
   tumbleweedgunstore={name='Tumbleweed Gunsmith',kind='gunsmith',x=-5506.42,y=-2964.27,z=-0.64,npc={x=-5505.97,y=-2963.91,z=-0.64,h=103.15,model='S_M_M_UNIBUTCHERS_01'},sprite=joaat('blip_shop_gunsmith')},
-  valentinebutcher={name='Valentine Butcher',kind='butcher',x=-335.7698,y=762.8827,z=116.5357,npc={x=-335.7698,y=762.8827,z=116.5357,h=97.418,model='u_m_m_sdtrapper_01'},sprite=-1406874050},
-  blackwaterbutcher={name='Blackwater Butcher',kind='butcher',x=-752.7546,y=-1288.8815,z=43.3985,npc={x=-752.7546,y=-1288.8815,z=43.3985,h=272.4592,model='u_m_m_sdtrapper_01'},sprite=-1406874050},
-  saintdenisbutcher={name='Saint Denis Butcher',kind='butcher',x=2821.2917,y=-1327.5411,z=46.5656,npc={x=2821.2917,y=-1327.5411,z=46.5656,h=132.457,model='u_m_m_sdtrapper_01'},sprite=-1406874050},
+  valentinebutcher={name='Valentine Butcher',kind='butcher',x=-335.7698,y=762.8827,z=116.5357,npc={x=-335.7698,y=762.8827,z=116.5357,h=97.418,model='u_m_m_sdtrapper_01'},sprite=-1665418949},
+  blackwaterbutcher={name='Blackwater Butcher',kind='butcher',x=-752.7546,y=-1288.8815,z=43.3985,npc={x=-752.7546,y=-1288.8815,z=43.3985,h=272.4592,model='u_m_m_sdtrapper_01'},sprite=-1665418949},
+  saintdenisbutcher={name='Saint Denis Butcher',kind='butcher',x=2821.2917,y=-1327.5411,z=46.5656,npc={x=2821.2917,y=-1327.5411,z=46.5656,h=132.457,model='u_m_m_sdtrapper_01'},sprite=-1665418949},
  },
  types={general='General store',gunsmith='Gunsmith',butcher='Butcher',fishing='Fishing supplies',trading='Trading post'},
  catalogs={general={},gunsmith={},butcher={},fishing={},trading={}}
@@ -66,8 +66,9 @@ item('trading','gather_pelt','Animal pelt','Animal goods',nil,20,'pelt')
 item('trading','gather_hide','Animal hide','Animal goods',nil,20,'pelt')
 item('trading','gather_herbs','Wild herbs','Foraged goods',nil,5,nil)
 item('trading','gather_berries','Wild berries','Foraged goods',nil,5,nil)
+local basicWeapons={weapon_cattleman=true,weapon_doubleaction=true,weapon_schofield=true,weapon_volcanic=true,weapon_carbine=true,weapon_lancaster=true,weapon_varmint=true,weapon_springfield=true,weapon_boltaction=true,weapon_sawedoff=true,weapon_doublebarrel=true,weapon_pump=true}
 for id,w in pairs(FrontierWeaponRules.models) do
- if not w.experimental or C.enableExperimentalBows then
+ if basicWeapons[id] or (w.category=='Bows' and C.enableExperimentalBows) then
   item('gunsmith',id,w.name,w.category,w.price,nil,w.icon)
   if w.category=='Bows' then item('trading',id,w.name,w.category,w.price,nil,w.icon) end
  end
@@ -89,3 +90,51 @@ for _,catalog in pairs(ShopConfig.catalogs) do
   if catalog[item] and catalog[item].buy then catalog[item].buy=math.max(catalog[item].buy,floor) end
  end
 end
+
+-- Provisional public saloon service points. Live-check counters and model placement.
+C.types.saloon='Saloon & restaurant';C.catalogs.saloon={}
+C.sites.valentine_saloon={name="Valentine Saloon",kind='saloon',x=-313.8,y=805.1,z=118.98,npc={x=-313.8,y=805.1,z=118.98,h=0,model='S_M_M_UNIBUTCHERS_01'},sprite=1475879922}
+C.sites.rhodes_saloon={name="Rhodes Saloon",kind='saloon',x=1341.2,y=-1374.9,z=80.5,npc={x=1341.2,y=-1374.9,z=80.5,h=0,model='S_M_M_UNIBUTCHERS_01'},sprite=1475879922}
+C.sites.blackwater_saloon={name="Blackwater Saloon",kind='saloon',x=-813.7,y=-1317.7,z=43.9,npc={x=-813.7,y=-1317.7,z=43.9,h=0,model='S_M_M_UNIBUTCHERS_01'},sprite=1475879922}
+C.sites.saintdenis_saloon={name="Saint Denis Saloon",kind='saloon',x=2635.1,y=-1225.5,z=53.4,npc={x=2635.1,y=-1225.5,z=53.4,h=0,model='S_M_M_UNIBUTCHERS_01'},sprite=1475879922}
+item('saloon','saloon_stew',"Beef stew","Meals",115,nil,nil)
+item('saloon','saloon_steak',"Steak dinner","Meals",145,nil,nil)
+item('saloon','saloon_eggs',"Egg breakfast","Meals",75,nil,nil)
+item('saloon','saloon_sandwich',"Meat sandwich","Meals",85,nil,nil)
+item('saloon','saloon_soup',"Vegetable soup","Meals",65,nil,nil)
+item('saloon','saloon_pie',"Berry pie","Meals",95,nil,nil)
+item('saloon','saloon_fish',"Fish dinner","Meals",110,nil,nil)
+item('saloon','saloon_roast',"Roast vegetables","Meals",70,nil,nil)
+item('saloon','saloon_tea',"Herbal tea","Drinks",40,nil,nil)
+item('saloon','saloon_juice',"Berry juice","Drinks",50,nil,nil)
+item('saloon','saloon_milk',"Glass of milk","Drinks",35,nil,nil)
+item('saloon','saloon_coffee',"Coffee","Drinks",55,nil,nil)
+item('saloon','saloon_beer',"Beer","Alcohol",65,nil,nil)
+item('saloon','saloon_whiskey',"Whiskey","Alcohol",110,nil,nil)
+item('saloon','saloon_wine',"Berry wine","Alcohol",85,nil,nil)
+item('saloon','saloon_brandy',"Brandy","Alcohol",125,nil,nil)
+item('saloon','saloon_rum',"Rum","Alcohol",120,nil,nil)
+
+item('saloon','saloon_chowder','Corn chowder','Meals',95,nil,nil)
+
+item('saloon','saloon_pancakes','Berry pancakes','Meals',105,nil,nil)
+
+item('saloon','saloon_apple_tart','Apple tart','Meals',95,nil,nil)
+
+item('saloon','saloon_salad','Garden salad','Meals',75,nil,nil)
+
+item('saloon','saloon_grilled_corn','Grilled corn','Meals',55,nil,nil)
+
+item('saloon','saloon_breakfast_toast','Breakfast toast','Meals',80,nil,nil)
+
+item('saloon','saloon_hot_milk','Hot milk','Drinks',45,nil,nil)
+
+item('saloon','saloon_apple_punch','Apple punch','Drinks',55,nil,nil)
+
+item('saloon','saloon_berry_spritzer','Berry spritzer','Drinks',60,nil,nil)
+
+item('saloon','saloon_milk_coffee','Milk coffee','Drinks',75,nil,nil)
+
+item('general','hospitality_coffee_beans','Coffee beans','Ingredients',22,nil,nil)
+
+item('general','hospitality_molasses','Molasses','Ingredients',30,nil,nil)

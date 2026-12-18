@@ -2,7 +2,7 @@ local C,M=FrontierNeedsConfig,FrontierNeedsModel
 local core=exports.frontier_core
 local ready=true
 local states,consumptions,labour={},{},{}
-local function fresh()return {hunger=1000,thirst=1000,energy=1000,stamina=1000,capacity=1000,locked=false}end
+local function fresh()return {hunger=1000,thirst=1000,energy=1000,stamina=1000,capacity=1000,locked=false,alcohol=0}end
 local cooldown,requests,knownDead={}, {}, {}
 local runtime={}
 local activityNames={idle=true,walk=true,jog=true,sprint=true,swim=true,mounted=true,unknown=true}
@@ -47,7 +47,7 @@ local function session(src,id)
  return r
 end
 local function values(row)
- return {hunger=tonumber(row.hunger),thirst=tonumber(row.thirst),energy=tonumber(row.energy),stamina=tonumber(row.stamina)}
+ return {hunger=tonumber(row.hunger),thirst=tonumber(row.thirst),energy=tonumber(row.energy),stamina=tonumber(row.stamina),alcohol=tonumber(row.alcohol) or 0}
 end
 RegisterNetEvent('frontier_needs:request',function(sequence,activity)
  local src=source
@@ -95,10 +95,24 @@ AddEventHandler('frontier:inventoryItemUsed',function(src,id,item,key)
  s.hunger=math.min(C.maximum,s.hunger+e.hunger)
  s.thirst=math.min(C.maximum,s.thirst+e.thirst)
  s.energy=math.min(C.maximum,s.energy+e.energy)
+ s.alcohol=math.min(C.maximum,(s.alcohol or 0)+(e.alcohol or 0))
  if cid(src)==id then TriggerClientEvent('frontier_needs:consumed',src,item) end
+ if e.kind=='food' then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'eat')end)end elseif e.kind=='drink' and (e.alcohol or 0)==0 then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'drink')end)end end
 end)
 AddEventHandler('frontier:inventoryUseReplay',function(src,id,key)
  local o=consumptions[key];if o and o.id==id and not o.applied then TriggerEvent('frontier:inventoryItemUsed',src,id,o.item,key) end
+end)
+-- Emergency nutrition is a game effect after the medic's actual item debit.
+exports('EmergencyNutrition',function(src,id,item,key)
+ if GetInvokingResource()~='frontier_medical' or cid(src)~=id or legacyRunning() or (item~='bread' and item~='water') or type(key)~='string' or not key:match('^medfood:') or #key>80 then return false end
+ if consumptions[key] then return false end
+ local p=currentPed(src);if not p or dead(p,src) then return false end
+ consumptions[key]={id=id,item=item,applied=true,at=GetGameTimer()}
+ local s=read(id);local e=C.effects[item]
+ if not e then return false end
+ s.hunger=math.min(C.maximum,s.hunger+math.min(250,e.hunger or 0))
+ s.thirst=math.min(C.maximum,s.thirst+math.min(250,e.thirst or 0))
+ return true
 end)
 -- Only trusted server resources decide labour type, cost and operation identity.
 local function labourCost(owner,kind,units)

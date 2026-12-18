@@ -128,7 +128,7 @@ AddEventHandler('onClientResourceStop',function(r) if r==GetCurrentResourceName(
 -- Independent assembly preview; does not modify the model browser or its candidates.
 local pen,penGeneration={},0
 local penOrigin,penHeading
-local function penNote(msg) TriggerEvent('chat:addMessage',{args={'Farm pen',msg}}) end
+local function penNote(msg) FrontierChat({args={'Farm pen',msg}}) end
 local function clearPen()
     penGeneration=penGeneration+1
     for _,h in ipairs(pen) do if DoesEntityExist(h) then SetEntityAsMissionEntity(h,true,true);DeleteEntity(h) end end

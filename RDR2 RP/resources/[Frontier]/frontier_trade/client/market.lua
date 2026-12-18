@@ -20,7 +20,7 @@ local function load(market)
         if focused then
             SendNUIMessage({ type = 'status', message = 'Der Markt antwortet gerade nicht.' })
         else
-            if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Trade',tostring('Kein Markt verfügbar. Ist dein Charakter geladen?')) else TriggerEvent('chat:addMessage', { args = { 'Frontier Handel', 'Kein Markt verfügbar. Ist dein Charakter geladen?' } }) end
+            if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Trade',tostring('Kein Markt verfügbar. Ist dein Charakter geladen?')) else FrontierChat({ args = { 'Frontier Handel', 'Kein Markt verfügbar. Ist dein Charakter geladen?' } }) end
         end
     end)
 end
@@ -67,6 +67,10 @@ AddEventHandler('onClientResourceStop', function(resource)
     if resource == GetCurrentResourceName() and focused then SetNuiFocus(false, false) end
 end)
 
+RegisterNUICallback('licenseRegistry',function(_,cb)
+ if not focused or GetResourceState('frontier_business')~='started' then cb({ok=false});return end
+ close();TriggerEvent('frontier_business:openLicenses');cb({ok=true})
+end)
 RegisterNUICallback('propertyMarket',function(_,cb)
     if not focused or GetResourceState('frontier_property')~='started' then cb({ok=false});return end
     close(); ExecuteCommand('propertymarket'); cb({ok=true})

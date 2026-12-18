@@ -1,4 +1,7 @@
 FrontierMedicalConfig={
+ -- Conservative effects: no animation clipsets, weapon stats or permanent speed changes.
+ effects={enabled=true,sprint=true,blockFireBothArms=false,weakBlood=650,severePain=700},
+ infection={enabled=true,checkTicks=12,dirtyChance=10,closedChance=28,progress=4},giveUpSeconds=300,tourniquetSafeTicks=36,
  tickMs=5000, max=1000, downBlood=350,wakeBlood=450,downPain=900,wakePain=700,
  bloodRecovery=3,bleedingScale=30,painRecovery=4,woundRecovery=2,bandageStrength=60,
  treatmentMs=5000,viewMs=120000,reach=3.0,tonicSeconds=180,tonicRelief=300,
@@ -16,10 +19,13 @@ FrontierMedicalConfig={
  -- Professional medicine: gameplay tuning, not real clinical values.
  medicAce='frontier.medical.medic',adminAce='frontier.medical.admin',
  dispatch={automatic=true,reminderMs=60000,markerMove=10},
+ rescue={enabled=true,noMedicMs=25000,unansweredMs=90000,retryMs=30000,maxActive=4,spawnMin=32,spawnMax=55,spawnTimeout=25000,travelTimeout=90000,treatMs=12000,reach=2.8,departMs=20000,departDistance=35,fee=800,model='U_M_M_VALDOCTOR_01'},
  operationSeconds=55,stageLeadMs=550,stagePingCapMs=150,shockDown=750,shockWake=450,
  equipment={stethoscope='Stethoscope',thermometer='Thermometer',surgical_kit='Surgical instrument kit'},
  procedures={
   resuscitate={label='Bewusstsein wiederherstellen',supply='saline_solution',stages=2,duration=2100,perfect=95,acceptable=190,xp=18},
+  tourniquet={label='Apply tourniquet',supply='medical_tourniquet',stages=1,duration=2100,perfect=100,acceptable=200,xp=6},
+  untourniquet={label='Remove tourniquet and dress wound',supply='bandage',stages=1,duration=2100,perfect=100,acceptable=200,xp=6},
   suture={label='Tiefe Wunde vernähen',supply='suture_kit',stages=2,duration=1800,perfect=85,acceptable=170,xp=18},
   extract={label='Fremdkörper entfernen',supply='surgical_supplies',instrument='surgical_kit',stages=3,duration=1600,perfect=65,acceptable=135,xp=28},
   haemostasis={label='Innere Blutung stillen',supply='surgical_supplies',instrument='surgical_kit',stages=3,duration=1650,perfect=70,acceptable=145,xp=32},

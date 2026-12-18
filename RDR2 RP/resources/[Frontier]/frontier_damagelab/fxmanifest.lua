@@ -6,4 +6,8 @@ description 'Frontier developer-only native damage interception laboratory'
 dependency 'vorp_core'
 shared_script 'rules.lua'
 server_script 'server.lua'
+
+client_script '@frontier_ui/client_locale.lua'
 client_scripts {'@vorp_core/client/dataview.lua','client.lua'}
+
+dependency 'frontier_ui'

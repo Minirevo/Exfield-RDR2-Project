@@ -1,21 +1,22 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Frontier Trade</title>
 <link rel="stylesheet" href="https://cfx-nui-frontier_ui/western.css"><link rel="stylesheet" href="https://cfx-nui-frontier_ui/player-ledgers.css"><link rel="stylesheet" href="style.css">
-<script defer src="https://cfx-nui-frontier_ui/time.js"></script><script defer src="app.js"></script><script defer src="https://cfx-nui-frontier_ui/return.js"></script></head>
+<script defer src="https://cfx-nui-frontier_ui/time.js"></script><script defer src="app.js"></script><script defer src="https://cfx-nui-frontier_ui/return.js"></script><script defer data-frontier-locale="1" src="https://cfx-nui-frontier_ui/locale.js"></script>
+</head>
 <body data-frontier-ui="trade" hidden><main>
 <header><div><small>FRONTIER · COMMERCIAL EXCHANGE</small><h1>Trade ledger</h1></div><div class="header-actions"><button id="refresh">Refresh</button><button id="close">Close ×</button></div></header>
 <div class="ledger-layout">
 <aside class="ledger-nav" id="tradeTabs" aria-label="Trade sections">
 <small>TRADE</small>
-<button type="button" data-trade="buy">Buy from depots</button>
-<button type="button" data-trade="sell">Sell &amp; export</button>
+<button type="button" data-trade="buy">Wholesale market</button>
+
 <button type="button" data-trade="offers">Player offers</button>
 <button type="button" data-trade="bids">Buyer requests</button>
 <button type="button" data-trade="create">Post an order</button>
 <small>MY RECORDS</small>
 <button type="button" data-trade="contracts">Contracts</button>
 <button type="button" data-trade="collections">Collections</button>
-<button type="button" data-trade="prices">Price history</button>
+
 <button type="button" data-trade="receipts">Receipts</button>
 <small>OTHER</small><button id="propertyMarket" type="button">Property market</button>
 </aside>
@@ -28,12 +29,12 @@
 </div>
 <div class="trade-pages">
 <form id="create" data-page="create"><h3>Order details</h3><div class="form-grid"><label>Product <select id="product"></select></label><label>Quantity <input id="quantity" type="number" min="1" max="1000" required></label><label>Price (cents per unit) <input id="price" type="number" min="1" max="10000" required></label><label>Bid duration (hours) <input id="bidHours" type="number" min="1" max="12" value="1" required></label></div><p id="orderTotal"></p><div class="header-actions"><button>Post purchase request</button><button id="sell" type="button">Post sale offer</button></div></form>
-<section data-page="buy"><div id="exchangeBuys"></div></section>
-<section data-page="sell"><div id="exchangeSells"></div></section>
+<section data-page="buy"><details id="priceFold"><summary id="historyTitle">Price development · market average</summary><button id="resetHistory" type="button">Market average</button><div id="exchangeHistory"></div></details><div class="exchange-columns"><div><h3>Buy from suppliers</h3><div id="exchangeBuys"></div></div><div><h3>Sell to buyers</h3><div id="exchangeSells"></div></div></div><details><summary>Local market price records</summary><div id="prices"></div></details></section>
+
 <section data-page="offers"><div id="offers"></div></section>
 <section data-page="bids"><div id="requests"></div></section>
 <section data-page="collections"><h3>Purchased goods</h3><div id="sales"></div><h3>Deliveries and payments</h3><div id="deliveries"></div></section>
 <section data-page="contracts"><div id="contracts"></div></section>
-<section data-page="prices"><h3>Wholesale price development</h3><div id="exchangeHistory"></div><details><summary>Local market price records</summary><div id="prices"></div></details></section>
+
 <section data-page="receipts"><div id="exchangeReceipts"></div></section>
 </div></div></div></main></body></html>

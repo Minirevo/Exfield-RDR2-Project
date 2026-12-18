@@ -346,3 +346,51 @@ Economy.Export('BankPayment',function(resource,id)
  else return false,'invalid_account' end
  return Economy.Apply('bank:journal',kind,a,b,tonumber(j.amount),{key='fbank:'..id,reason=j.reason,reference=j.reference_id})
 end)
+
+-- Narrow VORP compatibility: appearance purchases may only debit the calling
+-- player's own Frontier cash. No generic economy privileges are granted.
+exports('AppearancePayment',function(src,minor,checkOnly)
+ local caller=GetInvokingResource()
+ if caller~='vorp_character' and caller~='vorp_barbershop' then return false,'forbidden' end
+ if not Economy.PositiveInteger(minor,2000000) then return false,'invalid_amount' end
+ local ok,a=Economy.GetCharacterAccounts(src);if not ok then return false,a end
+ if checkOnly==true then return tonumber(a.cash.balance_minor)>=minor,'insufficient_funds' end
+ local got,id=Economy.Db('scalar','SELECT UUID()')
+ if not got or type(id)~='string' or not Economy.IsCurrentCharacter(src,a.characterId) then return false,'character_changed' end
+ return Economy.Apply('resource:'..caller,'debit',a.cash.id,0,minor,{key='appearance:'..id,reason=caller=='vorp_barbershop' and 'Barber service' or 'Appearance purchase'})
+end)
+
+-- Narrow postage adapter: only the ledger resource, immutable saved fee,
+-- sender's personal cash account, durable idempotency key.
+exports('PostagePayment',function(id)
+ if GetInvokingResource()~='frontier_character' or type(id)~='string' or #id~=36 then return false,'forbidden' end
+ local ok,rows=Economy.Db('query',[[SELECT p.sender,p.fee,p.kind,a.id AS account FROM frontier_post p JOIN frontier_economy_accounts a ON a.owner_type='character' AND a.owner_id=p.sender AND a.account_type='cash' AND a.currency='USD' WHERE p.id=? AND p.state='pending']],{id})
+ if not ok then return false,rows end
+ local p=rows and rows[1];if not p then return false,'unavailable'end
+ local amount=tonumber(p.fee)
+ if (p.kind=='letter' and amount~=10)or(p.kind=='telegram' and amount~=35)or(p.kind~='letter' and p.kind~='telegram')then return false,'invalid_amount'end
+ return Economy.Apply('post:journal','debit',tonumber(p.account),0,amount,{key='post:'..id,reason='Postage',reference=id})
+end)
+
+-- Narrow cash exchange against an immutable persisted social intent. 1 chip = 1 cent.
+exports('SocialExchange',function(key)
+ if GetInvokingResource()~='frontier_character' or type(key)~='string' or not key:match('^[a-fA-F0-9%-]+$') or #key~=36 then return false,'forbidden'end
+ local ok,row=Economy.Db('scalar','SELECT payload FROM frontier_social_parts WHERE part_key=?',{'exchange:'..key})
+ if not ok or not row then return false,'unavailable'end
+ local parsed,data=pcall(json.decode,row);local p=parsed and data
+ if not p or p.key~=key or type(p.owner)~='string' or not Economy.PositiveInteger(p.amount,10000) or (p.kind~='buy' and p.kind~='sell')then return false,'invalid_intent'end
+ local found,a=Economy.Db('single',[[SELECT id FROM frontier_economy_accounts WHERE owner_type='character' AND owner_id=? AND account_type='cash' AND currency='USD']],{p.owner})
+ if not found or not a then return false,'unavailable'end
+ local id=tonumber(a.id)
+ return Economy.Apply('social:exchange',p.kind=='buy' and 'debit' or 'credit',p.kind=='buy' and id or 0,p.kind=='sell' and id or 0,p.amount,{key='social:'..key,reason=p.kind=='buy' and 'Purchase saloon chips' or 'Redeem saloon chips',reference=p.owner})
+end)
+
+-- Narrow idempotent tutorial reward adapter; no general economy API access.
+exports('QuestReward',function(src,expected,group,amount)
+ if GetInvokingResource()~='frontier_character' or type(expected)~='string' or not expected:match('^[%w_%-]+$') or #expected>64 then return false,'forbidden' end
+ local rewards={start=100,jobs=125,gather=125,craft=150,farm=150,commerce=150,transport=100,freight=175,business=150,property=150,social=75,public=50,hospitality=125}
+ if type(group)~='string' or not rewards[group] or amount~=rewards[group] then return false,'invalid_reward' end
+ local ok,a=Economy.GetCharacterAccounts(src)
+ if not ok or a.characterId~=expected then return false,'character_changed' end
+ return Economy.Apply('resource:frontier_character','credit',0,a.cash.id,amount,{key='quest:v1:'..expected..':'..group,reason='Frontier journal reward',reference=group})
+end)

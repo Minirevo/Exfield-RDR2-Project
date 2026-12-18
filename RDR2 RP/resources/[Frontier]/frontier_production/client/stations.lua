@@ -4,7 +4,7 @@ local seq=0
 local previewRecipes,previewObject,previewCam,previewVersion={},nil,nil,0
 local previewRotation=0
 local previewAsset=nil
-local function tell(s)if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Production',tostring(s)) else TriggerEvent('chat:addMessage',{args={'Production',tostring(s)}}) end end
+local function tell(s)if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Production',tostring(s)) else FrontierChat({args={'Production',tostring(s)}}) end end
 local function ui(d)SendNUIMessage(d)end
 local function stopPreview()
  previewVersion=previewVersion+1
@@ -115,7 +115,7 @@ RegisterNUICallback('stationRequest',function(d,cb)
  SetTimeout(12000,function()if pending==request then pending=nil;ui({type='stationResult',seq=request.seq,ok=false,retry=true,message='No confirmation. Retry the same request.'}) end end)
  cb({ok=true,seq=seq})
 end)
-local scenarios={gunsmith='WORLD_HUMAN_CROUCH_INSPECT',sawmill='WORLD_HUMAN_HAMMER',carpentry='WORLD_HUMAN_HAMMER',smeltery='WORLD_HUMAN_HAMMER',forge='WORLD_HUMAN_HAMMER',anvil='WORLD_HUMAN_HAMMER',tanning='WORLD_HUMAN_CROUCH_INSPECT',leatherwork='WORLD_HUMAN_CROUCH_INSPECT',stove='WORLD_HUMAN_CROUCH_INSPECT',oven='WORLD_HUMAN_CROUCH_INSPECT',mill='WORLD_HUMAN_HAMMER',kiln='WORLD_HUMAN_HAMMER',pottery='WORLD_HUMAN_CROUCH_INSPECT',glass='WORLD_HUMAN_HAMMER',apothecary='WORLD_HUMAN_CROUCH_INSPECT',jewellery='WORLD_HUMAN_CROUCH_INSPECT'}
+local scenarios={gunsmith='WORLD_HUMAN_CROUCH_INSPECT',sawmill='WORLD_HUMAN_HAMMER',carpentry='WORLD_HUMAN_HAMMER',smeltery='WORLD_HUMAN_HAMMER',forge='WORLD_HUMAN_HAMMER',anvil='WORLD_HUMAN_HAMMER',tanning='WORLD_HUMAN_CROUCH_INSPECT',leatherwork='WORLD_HUMAN_CROUCH_INSPECT',prep='WORLD_HUMAN_CROUCH_INSPECT',grill='WORLD_HUMAN_CROUCH_INSPECT',coffee='WORLD_HUMAN_CROUCH_INSPECT',bar='WORLD_HUMAN_CROUCH_INSPECT',brewery='WORLD_HUMAN_CROUCH_INSPECT',stove='WORLD_HUMAN_CROUCH_INSPECT',oven='WORLD_HUMAN_CROUCH_INSPECT',mill='WORLD_HUMAN_HAMMER',kiln='WORLD_HUMAN_HAMMER',pottery='WORLD_HUMAN_CROUCH_INSPECT',glass='WORLD_HUMAN_HAMMER',apothecary='WORLD_HUMAN_CROUCH_INSPECT',jewellery='WORLD_HUMAN_CROUCH_INSPECT'}
 local function clear()
  if work then ClearPedTasksImmediately(PlayerPedId()) end
  work=nil;ui({type='stationEnd'})

@@ -1,15 +1,17 @@
 local _ENV=PropertyRuntime
 function world(src)
     local p=position(src); if not p or not cid(src) then return end
-    local data={claims={},objects={},markers={}}; local v=visits[src]
+    local data={claims={},objects={},markers={},cleared={}}; local v=visits[src]
     local function obj(key,model,x,y,z,h,action,sid,bid,ground)
         data.objects[#data.objects+1]={key=key,model=model,x=x,y=y,z=z,heading=h or 0,action=action,sid=sid,bid=bid,ground=ground==true}
     end
     if p.bucket==0 then
+        data.customers=nearbyVenueVisits(p)
         for sid,s in pairs(S.settlements) do if s.status=='active' then
             if s.map then data.markers[#data.markers+1]=public(s) end
             if R.distance(p,s)<=s.radius+C.StreamDistance then
                 data.claims[#data.claims+1]=public(s)
+                for id,v in pairs(s.cleared or {})do if R.distance(p,v)<=120 then data.cleared[id]=v end end
                 if R.distance(p,s)<=C.StreamDistance then
                     obj(sid..'fire',C.Camp.fire,s.x,s.y,s.z,0,'camp',sid,nil,true);data.objects[#data.objects].label=s.name
                     obj(sid..'tent',C.Camp.tent,s.x-3,s.y,s.z,0,nil,sid,nil,true)
@@ -25,9 +27,16 @@ function world(src)
                             if part.farmSign or (e.farm=='well' and n==1) then o.interaction=2.5;o.action='farmManage';o.label=e.label end
                             if e.transport and n==1 and (allowed(s,cid(src),'work') or (b.transport and b.transport.public)) then o.interaction=8;o.action='transportStable';o.label='Private stable' end
                         end end
-                    else obj(bid,C.Camp.site,b.x,b.y,b.z,b.heading,'site',sid,bid,true);data.objects[#data.objects].label=C.Exteriors[b.exterior].label..' · construction' end
+                    else
+                         obj(bid,C.Camp.construction,b.x,b.y,b.z,b.heading,'site',sid,bid,true)
+                         data.objects[#data.objects].label=C.Exteriors[b.exterior].label..' · construction'
+                         data.objects[#data.objects].interaction=5
+                         for n,offset in ipairs({{x=2.2,y=0},{x=-2.2,y=0},{x=0,y=-2.5}})do
+                          local q=R.transform(b,offset);obj(bid..':supplies:'..n,C.Camp.site,q.x,q.y,q.z,q.heading,nil,sid,bid,true)
+                         end
+                     end
                 end end
-                for fid,f in pairs(s.furniture or {}) do if R.distance(p,f)<=C.StreamDistance then obj(fid,C.Furniture[f.item].model,f.x,f.y,f.z,f.heading,f.item=='property_storage' and 'storageFixture' or f.item=='property_counter' and 'fixture' or C.Furniture[f.item].station and 'production' or f.item=='property_wagon_bench' and 'wagonBench' or nil,sid,fid,false);data.objects[#data.objects].label=C.Furniture[f.item].name end end
+                for fid,f in pairs(s.furniture or {}) do if R.distance(p,f)<=C.StreamDistance then obj(fid,C.Furniture[f.item].model,f.x,f.y,f.z,f.heading,f.item=='property_storage' and 'storageFixture' or f.item=='property_counter' and 'fixture' or C.Furniture[f.item].station and 'production' or f.item=='property_wagon_bench' and 'wagonBench' or f.item=='property_card_table' and 'socialTable' or R.isDiningTable(f.item) and 'hospitalityOrder' or nil,sid,fid,false);local o=data.objects[#data.objects];o.label=C.Furniture[f.item].name;o.furnitureItem=f.item;if C.Furniture[f.item].door then local q=R.doorTransform(f);o.x=q.x;o.y=q.y;o.z=q.z;o.heading=q.heading;o.action='doorToggle';o.interaction=3.5;o.doorLocked=not R.doorPublic(s,C,fid);o.doorOpen=f.doorOpen==true;o.label=C.Furniture[f.item].name end;if o.action=='hospitalityOrder' and not R.diningCounter(s,C,fid)then o.action=nil end;if o.action=='socialTable' then local linked=R.linkOwner(s,fid);local l=linked and R.hospitalityLayout(s,C,linked);if linked and (not l or not l.open or not l.gambling or not R.activeLink(s,C,linked,fid))then o.action=nil end end end end
             end
         end end
     elseif v and v.actor==cid(src) then

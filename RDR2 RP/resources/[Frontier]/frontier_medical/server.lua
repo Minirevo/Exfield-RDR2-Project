@@ -9,8 +9,10 @@ local reportCounter=0
 local D=FrontierMedicalDispatch
 local board=D.new()
 local H=FrontierHospital
+local N=FrontierMedicalRescue
 local dispatchPublish,dispatchClear,dispatchTick
 local testMedics,operations,patientLocks,testAt={},{},{},{}
+local downSince={}
 local finishOperation,beginOperation,sendStage
 local function ace(src,permission)
  if src<=0 then return false end
@@ -24,7 +26,8 @@ local function testing(src)
  return grant~=nil and id~=nil and grant.id==id and (grant.console==true or admin(src))
 end
 local function medic(src)
- return core:GetPlayerCharacterId(src)~=nil and (ace(src,C.medicAce) or testing(src))
+ local id=core:GetPlayerCharacterId(src)
+ return id~=nil and (ace(src,C.medicAce) or testing(src) or (type(GetResourceKvpInt)=='function' and GetResourceKvpInt('medic:member:'..id)==1))
 end
 local function selfTest(src,v) return src==v.target and testing(src) end
 local function db(method,sql,args)
@@ -81,8 +84,10 @@ local function publish(src,id,s,rev)
  local r=M.restrictions(s)
  r.life=s.life;r.token=q.token;r.seq=s.reportToken==q.token and (s.reportSeq or 0) or 0
  r.dead=s.dead==true;r.fatal=r.dead and not s.nativeSeen
+ if r.down and not r.dead then local d=downSince[src];if not d or d.id~=id or d.life~=s.life then downSince[src]={id=id,life=s.life,at=os.time()} end else downSince[src]=nil end
  r.symptoms=M.symptoms(s,os.time())
  cache[src]={id=id,state=s,revision=rev,publishedAt=GetGameTimer()}
+ if s.dead and (not previous or previous.id~=id or previous.state.life~=s.life or not previous.state.dead) and type(TriggerEvent)=='function' then TriggerEvent('frontier:confirmedDeath',src,id,s.life)end
  TriggerClientEvent(E..'state',src,r)
  if dispatchPublish then
   local ok,err=pcall(dispatchPublish,src,id,s)
@@ -116,6 +121,10 @@ end)
 exports('CanAct',function(src)
  local ok,r=capable(src);return ok,ok and nil or r
 end)
+exports('LawPatientAlive',function(src)
+ if GetInvokingResource()~='frontier_sheriff' then return false end
+ local v=cache[src];return ready and not legacy() and v~=nil and v.id==cid(src) and not v.state.dead and not death(src)
+end)
 -- One bounded, sequenced batch per 500ms; only the victim's own character.
 -- Apply the batch and its receipt in the same revision CAS, including retries.
 RegisterNetEvent(E..'damageBatch',function(token,seq,hits,drowning)
@@ -135,7 +144,7 @@ RegisterNetEvent(E..'damageBatch',function(token,seq,hits,drowning)
    local timestamp=os.time()
    local protected=adminGod(src,q.id)
    if not protected then
-    for _,hit in ipairs(hits) do if not s.dead then M.applyRaw(s,hit.region,hit.kind,hit.raw,timestamp) end end
+    for _,hit in ipairs(hits) do if not s.dead then M.applyRaw(s,hit.region,hit.kind,hit.raw,timestamp,hit.count) end end
     if drowning and not s.dead then M.drown(s,timestamp) end
    end
    s.reportToken=q.token;s.reportSeq=seq
@@ -219,6 +228,7 @@ local function validView(src,v)
  end
  return cid(v.target)==v.patient and nearby(src,v.target)
 end
+local nutritionAt={}
 local function snapshot(src,v)
  if not validView(src,v) then return end
  v.snapshotSeq=(v.snapshotSeq or 0)+1
@@ -243,9 +253,9 @@ local function snapshot(src,v)
   local examined=v.examined[r]==true
   if examined then wounds[r]=M.exam(s,r,now) end
   actions[r]={}
-  for item in pairs(C.items) do actions[r][item]=M.observedTreatment(s,item,r,now,examined,src==v.target) end
-  if licensed and v.profExam[r] then
-   findings[r]=M.professionalFindings(s,r);procedures[r]={}
+  for item in pairs(C.items) do actions[r][item]=licensed and M.eligible(s,item,r,now) or M.observedTreatment(s,item,r,now,examined,src==v.target) end
+  if licensed then
+   if v.profExam[r] then findings[r]=M.professionalFindings(s,r) end;procedures[r]={}
    for id in pairs(C.procedures) do procedures[r][id]=(src~=v.target or selfTest(src,v)) and M.procedureEligible(s,r,id,now) end
   end
  end
@@ -296,10 +306,24 @@ RegisterNetEvent(E..'action',function(ticket,action,region,item)
   v[action]=true;return snapshot(src,v)
  elseif action=='billing' or action=='issueBill' or action=='waiveCharges' then
   return H.chart(src,v,action)
+ elseif action=='emergencyFood' or action=='emergencyWater' then
+  if not medic(src) or board.duty[src]~=cid(src) or v.npc or src==v.target then return notify(src,'On-duty medic and another player required.') end
+  local patient=read(v.patient);if not patient or patient.dead or patient.down then return notify(src,'Patient must be conscious for oral nutrition.') end
+  if nutritionAt[v.patient] and os.time()-nutritionAt[v.patient]<30 then return notify(src,'Wait before giving more emergency nutrition.') end
+  local food=action=='emergencyFood' and 'bread' or 'water'
+  local key=FrontierState and FrontierState.uuid() or db('scalar','SELECT UUID()')
+  if not key or not validView(src,v) or working[src] then return end
+  key='medfood:'..key:gsub('-','');working[src]={view=v,key=key};nutritionAt[v.patient]=os.time()
+  local ok,why=inv:RemoveItem(src,food,1,nil,key)
+  if ok and cid(v.target)==v.patient and GetResourceState('frontier_needs')=='started' then
+   local applied=exports.frontier_needs:EmergencyNutrition(v.target,v.patient,food,key)
+   notify(src,applied and 'Emergency ration administered.' or 'Ration spent; patient nutrition unavailable.')
+  else notify(src,ok and 'Ration spent; patient unavailable.' or tostring(why or 'Missing ration.')) end
+  working[src]=nil;return snapshot(src,v)
  elseif action=='procedure' then return beginOperation(src,v,region,item)
  elseif action~='treat' or type(region)~='string' or not validRegion(region) or not C.items[item] then return end
  local s=read(v.patient)
- if not s or s.life~=v.life or not M.observedTreatment(s,item,region,os.time(),v.examined[region],src==v.target) then return notify(src,'No eligible observed injury for that treatment') end
+ if not s or s.life~=v.life or not (medic(src) and M.eligible(s,item,region,os.time()) or M.observedTreatment(s,item,region,os.time(),v.examined[region],src==v.target)) then return notify(src,'No eligible observed injury for that treatment') end
  local ok,has=inv:HasItem(src,item,1);if not ok or not has then return notify(src,'Missing '..C.items[item]) end
  local key=(FrontierState and FrontierState.uuid() or db('scalar','SELECT UUID()'));if not key or not validView(src,v) or working[src] then return end
  key='med:'..key:gsub('-','')
@@ -308,7 +332,7 @@ RegisterNetEvent(E..'action',function(ticket,action,region,item)
   if working[src]~=w then return end
   if not validView(src,v) then working[src]=nil;return notify(src,'Treatment interrupted') end
   local current=read(v.patient)
-  if not current or current.life~=v.life or not M.observedTreatment(current,item,region,os.time(),v.examined[region],src==v.target) or not validView(src,v) then working[src]=nil;snapshot(src,v);return end
+  if not current or current.life~=v.life or not (medic(src) and M.eligible(current,item,region,os.time()) or M.observedTreatment(current,item,region,os.time(),v.examined[region],src==v.target)) or not validView(src,v) then working[src]=nil;snapshot(src,v);return end
   -- Matches the inventory RemoveItem resource receipt exactly.
   local fp=json.encode({'change',false,v.actor,false,item,1,false})
   local queued=queue(v.patient,current,item,region,key,'resource:frontier_medical',fp)
@@ -376,7 +400,7 @@ sendStage=function(src,o)
 end
 beginOperation=function(src,v,r,id)
  local def=type(id)=='string' and C.procedures[id]
- if not def or not validRegion(r) or not medic(src) or not v.profExam[r] or (src==v.target and not selfTest(src,v)) then return notify(src,'Professional procedure unavailable.') end
+ if not def or not validRegion(r) or not medic(src) or (src==v.target and not selfTest(src,v)) then return notify(src,'Professional procedure unavailable.') end
  if working[src] or patientLocks[v.patient] then return notify(src,'A procedure is already in progress.') end
  -- Reserve the patient and actor before any yielding calls. Close/disconnect
  -- during setup cannot allow an unpaid challenge or a second operation.
@@ -532,6 +556,53 @@ local function responderReady(src)
  return board.duty[src]~=nil and board.duty[src]==cid(src) and v and GetGameTimer()-(v.publishedAt or 0)<C.stateTimeoutMs and medic(src) and capable(src)
 end
 exports('IsEventMedic',function(src)return responderReady(src)==true end)
+-- A single unconscious passenger per registered horse. Server validates identity and range.
+local transports={}
+local function distance(a,b)
+ if not a or not b then return math.huge end
+ return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2+(a.z-b.z)^2)
+end
+local function releaseTransport(target)
+ if transports[target] then transports[target]=nil;TriggerClientEvent(E..'transport',target,false) end
+end
+local function transportHorse(src)
+ if GetResourceState('frontier_horses')~='started' then return nil end
+ local ok,p=pcall(function()return exports.frontier_horses:SheriffTransportHorse(src)end)
+ return ok and p and p~=0 and DoesEntityExist(p) and p or nil
+end
+local function inCustody(src)
+ return GetResourceState('frontier_sheriff')=='started' and exports.frontier_sheriff:IsRestrained(src)
+end
+RegisterCommand('medictransport',function(src,args)
+ if src<=0 or not responderReady(src) then return end
+ local target=tonumber(args[2]);local op=args[1]
+ if not target or target%1~=0 or target==src then return notify(src,'Usage: /medictransport load|unload PLAYER_ID') end
+ local horse=transportHorse(src)
+ if not horse or GetEntitySpeed(horse)>1.0 or distance(position(src),GetEntityCoords(horse))>5 then return notify(src,'Stand beside your stopped registered horse.') end
+ if op=='unload' then
+  local t=transports[target];if t and t.medic==src and t.horse==horse then releaseTransport(target);return notify(src,'Patient unloaded.') end
+  return notify(src,'No matching passenger.')
+ end
+ local v=downPatient(target)
+ if op~='load' or not v or inCustody(target) or transports[target] or GetPlayerRoutingBucket(target)~=GetPlayerRoutingBucket(src) or distance(position(target),GetEntityCoords(horse))>5 then return notify(src,'An unconscious, unrestrained patient must be beside the horse.') end
+ for _,t in pairs(transports)do if t.horse==horse then return notify(src,'Horse already occupied.')end end
+ local net=NetworkGetNetworkIdFromEntity(horse);if not net or net==0 then return end
+ transports[target]={medic=src,medicId=cid(src),patient=v.id,life=v.state.life,horse=horse,net=net,bucket=GetPlayerRoutingBucket(src)}
+ TriggerClientEvent(E..'transport',target,net);notify(src,'Patient loaded. Use /medictransport unload '..target)
+end,false)
+CreateThread(function()
+ while true do
+  for target,t in pairs(transports)do
+   local v=downPatient(target)
+   if not v or v.id~=t.patient or v.state.life~=t.life or cid(t.medic)~=t.medicId or not responderReady(t.medic) or inCustody(target) or GetPlayerRoutingBucket(target)~=t.bucket or GetPlayerRoutingBucket(t.medic)~=t.bucket or transportHorse(t.medic)~=t.horse or NetworkGetEntityFromNetworkId(t.net)~=t.horse then releaseTransport(target) end
+  end
+  Wait(next(transports) and 1000 or 3000)
+ end
+end)
+AddEventHandler('playerDropped',function()
+ local src=tonumber(source) or source;for target,t in pairs(transports)do if target==src or t.medic==src then releaseTransport(target)end end
+end)
+AddEventHandler('onResourceStop',function(resource)if resource==GetCurrentResourceName() then for target in pairs(transports)do releaseTransport(target)end end end)
 -- Event patients share the existing chart, persistent physiology, receipt and QTE journals.
 local function eventKey(id,index)
  if type(id)~='string' or #id~=32 or not id:match('^[a-f0-9]+$') or type(index)~='number' or index%1~=0 or index<1 or index>4 then return end
@@ -623,6 +694,7 @@ local function announce(call,except)
 end
 local function closeCall(call,reason)
  if not D.close(board,call) then return end
+ N.close(call.source,call)
  if call.responder and cid(call.responder)==call.responderId then
   clearMarker(call.responder,call);notify(call.responder,('Emergency #%d closed: %s.'):format(call.number,reason))
  end
@@ -686,9 +758,66 @@ dispatchTick=function()
     if distance>=C.dispatch.markerMove^2 then call.pos=pos;if call.responder then marker(call.responder,call) end end
    end
    if not call.responder and GetGameTimer()-(call.lastNotice or 0)>=C.dispatch.reminderMs then announce(call) end
+   local nearest=nil;local available=0
+   for src in pairs(board.duty)do if src~=call.source and responderReady(src) and GetPlayerRoutingBucket(src)==call.bucket then
+    local d=distance(position(src),pos);available=available+1;if not nearest or d<nearest then nearest=d end
+   end end
+   local phase,range=N.status(call.source);local d=downSince[call.source]
+   local left=d and math.max(0,C.giveUpSeconds-(os.time()-d.at)) or C.giveUpSeconds
+   local assigned=call.responder and distance(position(call.responder),pos)
+   local function metres(x)return x and x<math.huge and math.floor(x+.5) or nil end
+   TriggerClientEvent(E..'downHud',call.source,{status=call.responder and 'Player medic responding' or phase=='treat' and 'NPC medic treating you' or phase and 'NPC medic responding' or 'Awaiting response',distance=metres(assigned or range or nearest),available=available,remaining=left,accepted=call.responder~=nil or phase~=nil,canGiveUp=left==0 and not call.responder and not N.treating(call.source) and not inCustody(call.source),number=call.number})
   end
  end
 end
+-- Real-time waiting period is server-owned, not a client health declaration.
+RegisterCommand('giveup',function(src)
+ if src<=0 then return end
+ local v=downPatient(src);local d=downSince[src]
+ if not v or not d or d.id~=v.id or d.life~=v.state.life then return notify(src,'You are not unconscious.') end
+ local remaining=C.giveUpSeconds-(os.time()-d.at)
+ if remaining>0 then return notify(src,('You may give up in %d seconds.'):format(remaining)) end
+ if patientLocks[v.id] then return notify(src,'A medic is treating you.') end
+ for actor,work in pairs(working)do if work.view and work.view.patient==v.id then return notify(src,'A medic is treating you.') end end
+ local call=board.calls[src];if call and call.responder or N.treating(src) then return notify(src,'A medic is responding to your emergency.') end
+ if GetResourceState('frontier_sheriff')=='started' and exports.frontier_sheriff:IsRestrained(src) then return notify(src,'You cannot give up while in custody.') end
+ local s,rev=read(v.id);if not s or s.life~=d.life or not s.down or s.dead then return end
+ s.dead=true;s.down=true;s.nativeSeen=false
+ if write(v.id,s,rev) then publish(src,v.id,s,rev+1) end
+end,false)
+-- Persistent character-specific public-service management. Chief physician
+-- is a single shared department role, appointed only by server admin.
+local function chief(id)return id and GetResourceKvpString('medic:chief')==id end
+local function manageMedics(src)return src==0 or admin(src) or chief(cid(src)) end
+local function setMembership(src,target,mode,localOnly)
+ if not manageMedics(src) or type(target)~='number' or target%1~=0 or target<=0 or (mode~='on' and mode~='off') then return false,'Medical management permission required.' end
+ local id=cid(target)
+ if not id then return false,'Character unavailable.' end
+ if localOnly and (src==target or not nearby(src,target)) then return false,'Stand beside the candidate at the hospital.' end
+ if mode=='off' then
+  if board.duty[target] then return false,'Candidate must end medical duty first.' end
+  if chief(id) then return false,'Administrator must remove chief physician appointment first.' end
+  if ace(target,C.medicAce) then return false,'Character has separate ACE medic access; change server permissions.' end
+ end
+ SetResourceKvpInt('medic:member:'..id,mode=='on' and 1 or 0)
+ notify(target,mode=='on' and 'Medical service membership granted.' or 'Medical service membership revoked.')
+ print(('[frontier_medical] membership %s %s by %s'):format(id,mode,src==0 and 'console' or tostring(cid(src))))
+ return true,mode=='on' and 'Character appointed as medic.' or 'Medical membership revoked.'
+end
+RegisterCommand('medicappoint',function(src,args)
+ if src~=0 and not admin(src) then return end
+ local ok,msg=setMembership(src,tonumber(args[1]),args[2] or 'on',false)
+ if src==0 then print(msg)else notify(src,msg)end
+end,false)
+RegisterCommand('medicchief',function(src,args)
+ if src~=0 and not admin(src) then return end
+ local target=tonumber(args[1]);local id=target and target%1==0 and target>0 and cid(target)
+ if args[1]=='clear' then DeleteResourceKvp('medic:chief');print('[frontier_medical] Chief physician appointment cleared.');return end
+ if not id then print('Usage: medicchief <online player ID>|clear');return end
+ SetResourceKvpInt('medic:member:'..id,1);SetResourceKvp('medic:chief',id)
+ notify(target,'Appointed Chief Physician. Manage nearby medical personnel at the hospital.')
+ print('[frontier_medical] Chief physician: '..id)
+end,false)
 RegisterCommand('mediccall',function(src,args)
  if src<=0 then return end
  local target=args[1] and tonumber(args[1]) or (not args[1] and src)
@@ -698,6 +827,7 @@ RegisterCommand('mediccall',function(src,args)
  if not v then return notify(src,'Only a living unconscious patient can request emergency help.') end
  local call,created=openCall(target,v)
  if not call then return notify(src,'Patient location unavailable.') end
+ if not created and not call.responder and not N.status(target) and GetGameTimer()-(call.lastNotice or 0)>=15000 then announce(call)end
  if target~=src or not created then notify(src,('Emergency #%d %s.'):format(call.number,created and 'sent' or 'already active')) end
 end,false)
 -- Service state is session-local, but issued equipment is durable.
@@ -787,6 +917,7 @@ local function acceptCall(src,id)
  if not v or not D.same(call,v.id,v.state.life,GetPlayerRoutingBucket(call.source)) then return notify(src,'Emergency no longer available.') end
  local ok,why=D.claim(board,call,src,cid(src),GetPlayerRoutingBucket(src))
  if not ok then return notify(src,why=='busy' and 'Release your current call first.' or 'Emergency already assigned or unavailable.') end
+ N.cancel(call.source,'Player medic accepted the call')
  local pos=position(call.source);if pos then call.pos=pos end
  marker(src,call);notify(src,('Emergency #%d accepted. Patient marked on your map. Use /medical %d when nearby.'):format(call.number,call.source))
  TriggerClientEvent(E..'dispatchPatient',call.source,true,'A medic has accepted your emergency call.')
@@ -803,6 +934,7 @@ local function releaseAssignedCall(src)
 end
 RegisterCommand('medicrelease',releaseAssignedCall,false)
 local function clear(src)
+ N.cancel(src,'Patient disconnected')
  gearRecovered[src]=nil;gearRetry[src]=nil
  dispatchClear(src);H.clear(src)
  local o=operations[src]
@@ -811,14 +943,109 @@ local function clear(src)
   -- identity or payment can be reused to finish it after reconnect.
   releaseOperation(src,o)
  end
- testMedics[src]=nil;testAt[src]=nil
+ testMedics[src]=nil;testAt[src]=nil;downSince[src]=nil
  cache[src]=nil;views[src]=nil;working[src]=nil;reports[src]=nil;lastOpen[src]=nil;lastAction[src]=nil
 end
 AddEventHandler('playerDropped',function() clear(tonumber(source) or source) end)
 AddEventHandler('frontier:playerUnloaded',function(p) clear(p.source) end)
-H.init({db=db,cid=cid,medic=medic,testing=testing,ace=ace,capable=capable,nearby=nearby,validView=validView,notify=notify,
+-- NPC outpatient care uses the same medical model as player treatment.
+local clinicFees={bandage=50,splint=150,tonic=75,suture=200,extract=250,haemostasis=350,repair=500,realign=250,disinfect=100,untourniquet=100,saline=150,morphine=200}
+local function clinicQuote(src,scanned)
+ local id=cid(src);local s=id and read(id)
+ if not s or s.dead then return nil end
+ local out={scanFee=100,scanned=scanned==true,lines={},findings={}}
+ if not scanned then return out end
+ M.normalize(s)
+ local now=os.time()
+ for _,r in ipairs(C.regions)do
+  local w=s.wounds[r]
+  if w then
+   local details=M.professionalFindings(s,r)
+   out.findings[#out.findings+1]={region=r,bleed=w.bleed or 0,bandages=w.bandages or 0,details=details}
+  end
+  for _,item in ipairs({'bandage','splint','tonic','suture','extract','haemostasis','repair','realign','disinfect','untourniquet','saline','morphine'})do
+   local systemic=item=='tonic' or item=='saline' or item=='morphine'
+   local basic=item=='bandage' or item=='splint' or item=='tonic'
+   if (not systemic or r=='chest') and (basic and M.eligible(s,item,r,now) or not basic and M.procedureEligible(s,r,item,now))then
+    local max=item=='bandage' and math.max(1,w.bandages or 1) or item=='extract' and ((w.projectile or 0)+(w.fragment or 0)) or 1
+    out.lines[#out.lines+1]={id=r..':'..item,region=r,item=item,max=max,price=clinicFees[item]}
+   end
+  end
+ end
+ return out
+end
+local function clinicAction(src,v,action,id,count)
+ local who=cid(src)
+ if who~=v.actor or patientLocks[who] then return false,'Patient is being treated or unavailable.' end
+ for _,w in pairs(working)do if w.view and w.view.patient==who then return false,'Patient already undergoing treatment.' end end
+ local quote=clinicQuote(src,v.scanned)
+ if not quote then return false,'Patient unavailable.' end
+ local line,amount
+ if action=='scan' and not v.scanned then amount=quote.scanFee
+ elseif action=='clinicTreat' and v.scanned then
+  count=tonumber(count)
+  for _,x in ipairs(quote.lines)do if x.id==id then line=x;break end end
+  if not line or not count or count%1~=0 or count<1 or count>line.max then return false,'Treatment changed. Review the current examination.' end
+  amount=line.price*count
+ else return false,'Invalid clinic request.' end
+ local lock={clinic=true};patientLocks[who]=lock
+ local ok,success,message=pcall(function()
+  local s=read(who);if not s or s.dead then return false,'Patient unavailable.' end
+  local life=s.life
+  local eco=exports.frontier_economy
+  local found,a=eco:GetCharacterAccounts(src)
+  if not found or cid(src)~=who then return false,'Bank unavailable.' end
+  local key=FrontierState and FrontierState.uuid() or db('scalar','SELECT UUID()')
+  if not key then return false,'Could not create receipt.' end
+  local paid,why=eco:DebitAccount(a.bank.id,amount,{key='clinic:'..key,reason='NPC outpatient care',reference=key})
+  if not paid then return false,'Payment failed: '..tostring(why) end
+  local current,rev=read(who)
+  local applied=0
+  if current and current.life==life and not current.dead and cid(src)==who then
+   if action=='scan' then v.scanned=true;applied=1
+   else
+    for i=1,count do
+     local basic=line.item=='bandage' or line.item=='splint' or line.item=='tonic'
+     local done=basic and M.treat(current,line.item,line.region,os.time()) or not basic and M.applyProcedure(current,line.region,line.item,'success',os.time())
+     if not done then break end;applied=applied+1
+    end
+    if applied>0 then if write(who,current,rev)then publish(src,who,current,rev+1)else applied=0 end end
+   end
+  end
+  local refund=action=='scan' and (applied==0 and amount or 0) or (count-applied)*line.price
+  if refund>0 then
+   local refunded,err=eco:CreditAccount(a.bank.id,refund,{key='clinic-refund:'..key,reason='Unused outpatient treatment',reference=key})
+   if not refunded then print('[clinic] Refund failed '..key..' '..tostring(err));return false,'Treatment changed; refund needs staff review. Receipt '..key end
+  end
+  print(('[clinic] player=%s operation=%s units=%s net=%s receipt=%s'):format(src,action,applied,amount-refund,key))
+  return applied>0,applied>0 and (action=='scan' and 'Detailed examination completed.' or ('Completed '..applied..' treatment(s).')) or 'No treatment performed; payment refunded.'
+ end)
+ if patientLocks[who]==lock then patientLocks[who]=nil end
+ if not ok then print('[clinic] '..tostring(success));return false,'Clinic request failed. Ask staff to check your receipt.' end
+ return success,message
+end
+H.init({clinicQuote=clinicQuote,clinicAction=clinicAction,db=db,cid=cid,medic=medic,testing=testing,ace=ace,capable=capable,nearby=nearby,validView=validView,notify=notify,
  duty=function(src) return board.duty[src]~=nil and board.duty[src]==cid(src) and medic(src) end,setDuty=setDuty,
- snapshot=snapshot,legacy=legacy,position=position,views=views,working=working,board=board,responderReady=responderReady,acceptCall=acceptCall,releaseCall=releaseAssignedCall})
+ snapshot=snapshot,legacy=legacy,position=position,views=views,working=working,board=board,responderReady=responderReady,acceptCall=acceptCall,releaseCall=releaseAssignedCall,manageMedics=manageMedics,setMembership=setMembership})
+N.init({
+ board=board,cid=cid,position=position,down=downPatient,ready=function()return ready and not legacy()end,
+ responderReady=responderReady,notify=notify,
+ busy=function(id)
+  if patientLocks[id] then return true end
+  for _,w in pairs(working)do if w.view and w.view.patient==id then return true end end
+  return false
+ end,
+ uid=function()local id=FrontierState and FrontierState.uuid() or db('scalar','SELECT UUID()');return id and id:gsub('-','')end,
+ treat=function(job)
+  local v=downPatient(job.src)
+  if not v or v.id~=job.patient or v.state.life~=job.life or board.calls[job.src]~=job.call or job.call.responder then return false end
+  local s,rev=read(v.id);if not s or s.life~=job.life or not s.down or s.dead then return false end
+  if not FrontierMedicalRescueRules.stabilize(s,os.time()) or not write(v.id,s,rev)then return false end
+  publish(job.src,v.id,s,rev+1)
+  return true
+ end,
+ bill=function(job)return H.rescueInvoice(job)end
+})
 MySQL.ready(function()
  while not ready do
   ready=H.schema()
@@ -844,4 +1071,25 @@ MySQL.ready(function()
   end
   Wait(C.tickMs)
  end
+end)
+
+exports('AdminMedicalAction',function(src,target,expected,action,region,kind,raw)
+ if GetInvokingResource()~='frontier_admin' or not IsPlayerAceAllowed(src,'frontier.admin.testing') or not ready or cid(target)~=expected then return false,'Permission or patient unavailable' end
+ if action=='membership' then
+  if not IsPlayerAceAllowed(src,C.adminAce)then return false,'Medical admin ACE required' end
+  return setMembership(src,target,kind,false)
+ end
+ if patientLocks[expected] then return false,'Patient undergoing treatment' end
+ for _,w in pairs(working)do if w.view and w.view.patient==expected then return false,'Patient undergoing treatment' end end
+ local s,rev=read(expected);if not s or s.dead then return false,'Living patient required' end
+ if action=='remove' then if not validRegion(region)then return false,'Invalid region' end;s.wounds[region]=nil
+ elseif action=='reset' then s.wounds={};s.blood=1000;s.pain=0;s.trauma=0;s.shock=0;s.oxygen=1000
+ elseif action=='add' then
+  raw=tonumber(raw);if not validRegion(region) or not raw or raw%1~=0 or raw<1 or raw>100 then return false,'Invalid wound amount or region' end
+  local basic=({penetrating=true,cut=true,blunt=true,burn=true,bite=true,fall=true})[kind]
+  if not (basic and M.injure(s,region,kind,raw,os.time()) or not basic and M.testInjury(s,region,kind,raw,os.time()))then return false,'Invalid wound preset' end
+ else return false,'Invalid action' end
+ M.updateDown(s,os.time())
+ if not write(expected,s,rev)then return false,'Patient changed; retry' end
+ publish(target,expected,s,rev+1);return true,'Patient updated'
 end)

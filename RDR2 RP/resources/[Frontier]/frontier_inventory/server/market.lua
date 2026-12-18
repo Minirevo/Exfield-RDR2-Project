@@ -238,6 +238,18 @@ exports('MarketExchangePosition',function(src)
  if GetResourceState('frontier_medical')=='started' and not exports.frontier_medical:CanAct(src) then return false,'restricted' end
  return true,{character=who,x=p.x,y=p.y,z=p.z,bucket=p.bucket}
 end)
+-- Personal satchel counts, filtered to transferable unmodified commodities.
+exports('MarketExchangeOwned',function(src)
+ if not caller() then return false,'forbidden' end
+ local who=Inventory.Session(src);if not who then return false,'character_unavailable' end
+ local ok,p=Inventory.Load('p_'..who);if not ok then return false,p end
+ local out={}
+ for _,s in pairs(p.slots)do
+  local d=Inventory.items[s.item]
+  if d and d.stackable and d.transfer and d.store and s.metadata==d.metadata and not Inventory.IsDepartmentSupply(s) then out[s.item]=(out[s.item] or 0)+s.quantity end
+ end
+ return true,out
+end)
 exports('MarketExchangeGoods',function(order)
  if not caller() or not uuid(order) then return false,'forbidden' end
  local ok,r=Inventory.Db('single',"SELECT * FROM frontier_market_exchange_orders WHERE id=? AND state='goods'",{order})
@@ -262,7 +274,7 @@ exports('MarketExchangeGoods',function(order)
  elseif r.owner_type~='character' or r.owner_id~=r.character_id then return false,'forbidden' end
  local player;ok,player=Inventory.Load(route);if not ok then return false,player end
  if r.direction=='export' then
-  if r.merchant~='saint_denis_harbour' then return false,'forbidden' end
+  if r.merchant~='saint_denis_harbour' and not ({regional_export_valentine=true,regional_export_blackwater=true,regional_export_strawberry=true,regional_export_rhodes=true,regional_export_annesburg=true,regional_export_vanhorn=true})[r.merchant] then return false,'forbidden' end
   return Inventory.Change({key=key,actor=actor,fingerprint=fp},player,false,r.item_id,n)
  end
  if r.direction~='buy' then return false,'invalid_request' end

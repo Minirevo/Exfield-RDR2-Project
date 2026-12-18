@@ -60,7 +60,7 @@ function R.reward(action,node,score,skill,tool,roll)
   if roll<.55*bonus then return 'gather_gold_dust',1 end
   return nil,0
  end
- if action=='herbalism' then return node.item or 'gather_herbs',count end
+ if action=='herbalism' then return R.herbReward(node,skill,roll),count end
  return 'gather_'..action,count
 end
 
@@ -115,4 +115,18 @@ end
 function R.sameTree(a,b)
  if not a or not b or tonumber(a.model)~=tonumber(b.model) then return false end
  return (a.x-b.x)^2+(a.y-b.y)^2+(a.z-b.z)^2<=.75^2
+end
+
+function R.herbOptions(node)
+ local preferred=node.item or 'gather_herbs'
+ local x,y=tonumber(node.x) or 0,tonumber(node.y) or 0
+ local regional=x<-2500 and y<-1200 and 'gather_cactus' or y>1200 and 'gather_roots' or x>1700 and y<0 and 'gather_aromatics' or 'gather_berries'
+ -- Generic bushes use the regional plant pool instead of weighting herbs twice.
+ if preferred=='gather_herbs' then preferred=regional end
+ return {preferred,'gather_herbs',regional,'gather_roots'}
+end
+function R.herbReward(node,skill,roll)
+ local items=R.herbOptions(node)
+ local rare=math.min(.18,.06*math.max(1,tonumber(skill.rare) or 1))
+ if roll<rare then return items[4] elseif roll<rare+.15 then return items[3] elseif roll<rare+.4 then return items[2] else return items[1]end
 end

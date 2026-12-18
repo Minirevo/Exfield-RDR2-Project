@@ -35,11 +35,12 @@ function render(){
 }
 function post(action,data={}){return fetch('https://'+GetParentResourceName()+'/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});}
 function showDocs(data){
- docs.hidden=false;document.querySelector('#docsTitle').textContent=data.mode==='profile'?'Character':'Documents';
+ docs.hidden=false;document.querySelector('#docsTitle').textContent=data.mode==='journal'?'Your journal':data.mode==='profile'?'Character':'Documents';recipient.parentElement.hidden=data.mode==='journal';
  document.querySelector('#holder').textContent=data.name||'';
  document.querySelector('#docsWarning').textContent=data.warning||'';
  document.querySelector('#docsNotice').textContent='';
  recipient.replaceChildren();list.replaceChildren();
+ if(data.mode==='journal'){const v=data.journal||{},money=x=>String.fromCharCode(36)+(Number(x||0)/100).toFixed(2);function card(title,body,page){const a=document.createElement('article'),h=document.createElement('h2'),p=document.createElement('p'),b=document.createElement('button');h.textContent=title;p.textContent=body;b.textContent='Open';b.onclick=()=>post('journalJump',{page});a.append(h,p,b);list.append(a)}const job=v.job;card('Employment',job?job.profession+' · '+job.employer+' · '+money(Math.floor(job.work_seconds*job.hourly/3600)+Number(job.bonus))+' earned':'No active shift','jobs');let route='No current delivery';try{const x=v.freight?JSON.parse(v.freight.payload):JSON.parse(v.delivery?.courier_route||'null');if(x)route=(x.origin?.name||'Pickup')+' → '+(x.destination?.name||x.stops?.[Number(v.delivery.courier_stop||1)-1]?.name||'Destination')+' · '+(v.freight?.state||v.delivery?.courier_phase||'')}catch(e){}card('Deliveries',route,'freight');card('Companies',(v.companies||[]).map(x=>x.name).join(' · ')||'None','business');card('Invoices',String(v.invoices||0)+' pending personal invoices','business');card('Properties',(v.plots||[]).map(x=>x.name).join(' · ')||'None','property');card('Legal status',v.wanted?'★'.repeat(Number(v.wanted.stars))+' · '+money(v.wanted.bounty)+' · '+v.wanted.department:'No wanted record','wanted');card('Medical bills','View treatment invoices','medical');card('Character record','Identification and licenses','profile');return}
  const targets=Array.isArray(data.targets)?data.targets:[];
  const placeholder=new Option(targets.length?'Select nearby player':'No nearby players','');recipient.append(placeholder);
  for(const t of targets)recipient.append(new Option(t.name+' (#'+t.id+')',String(t.id)));

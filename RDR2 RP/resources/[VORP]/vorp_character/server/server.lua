@@ -223,16 +223,51 @@ Core.Callback.Register("vorp_characters:getMaxCharacters", function(source, cb)
 	cb(#MaxCharacters)
 end)
 
+local appearanceBusy={}
+local function nearAppearanceShop(src)
+ local ped=GetPlayerPed(src);if ped==0 then return false end
+ local q=GetEntityCoords(ped)
+ for _,shop in pairs(ConfigShops.Locations)do
+  for _,v in pairs({shop.Prompt,shop.EditCharacter,shop.SpawnBack})do
+   local p=v and v.Position
+   if p and (p.x-q.x)^2+(p.y-q.y)^2+(p.z-q.z)^2<=20^2 then return true end
+  end
+ end
+ return false
+end
+local function appearancePayment(src,amount,checkOnly)
+ if type(amount)~='number' or amount~=amount or amount<=0 or amount>20000 or not nearAppearanceShop(src) or GetResourceState('frontier_economy')~='started' then return false end
+ if appearanceBusy[src] then return false end
+ appearanceBusy[src]=true
+ local ok,paid=pcall(function()return exports.frontier_economy:AppearancePayment(src,math.floor(amount*100+.5),checkOnly==true)end)
+ appearanceBusy[src]=nil
+ return ok and paid==true
+end
+local function componentMinimum(character,comps)
+ if type(comps)~='table' then return 0 end
+ local old=json.decode(character.comps or '{}') or {};local amount=0
+ for category,price in pairs(ConfigShops.Prices.clothing)do
+  local value=tonumber(comps[category])
+  if value and value~=0 and value~=-1 and value~=tonumber(old[category]) then
+   local cost=price.price
+   for _,extra in ipairs(price.extra or {})do if tonumber(extra.comp)==value then cost=extra.price;break end end
+   amount=amount+cost
+  end
+ end
+ return amount
+end
 Core.Callback.Register("vorp_character:callback:PayToShop", function(source, callback, arguments)
 	local user = Core.getUser(source)
 	if not user then
 		return callback(false)
 	end
 	local character = user.getUsedCharacter
-	local money = character.money
+	if type(arguments)~='table' then return callback(false) end
 	local amountToPay = tonumber(arguments.amount)
+	if not amountToPay or amountToPay~=amountToPay or amountToPay<=0 then return callback(false)end
+	amountToPay=math.max(amountToPay,componentMinimum(character,arguments.comps),10)
 
-	if money < amountToPay then
+	if not appearancePayment(source,amountToPay,false) then
 		SetTimeout(5000, function()
 			Core.NotifyRightTip(source, string.format(T.PayToShop.DontMoney, amountToPay), 6000)
 		end)
@@ -243,7 +278,6 @@ Core.Callback.Register("vorp_character:callback:PayToShop", function(source, cal
 		Core.NotifyRightTip(source, string.format(T.PayToShop.Youpaid, amountToPay), 6000)
 	end)
 
-	character.removeCurrency(0, amountToPay)
 
 	if arguments.skin then
 		character.updateSkin((json.encode(arguments.skin)))
@@ -268,17 +302,12 @@ Core.Callback.Register("vorp_character:callback:PayToShop", function(source, cal
 end)
 
 local function CanProcceed(user, source)
-	local character = user.getUsedCharacter
-	local money = ConfigShops.SecondChanceCurrency == 0 and character.money or ConfigShops.SecondChanceCurrency == 1 and character.gold or ConfigShops.SecondChanceCurrency == 2 and character.rol
-	local amountToPay = ConfigShops.SecondChancePrice
-	local moneyType = ConfigShops.SecondChanceCurrency == 0 and "money" or ConfigShops.SecondChanceCurrency == 1 and "gold" or ConfigShops.SecondChanceCurrency == 2 and "rol"
-
-	if money < amountToPay then
-		Core.NotifyRightTip(source, string.format(T.PayToShop.notenoughtMoney, moneyType, ConfigShops.SecondChancePrice), 6000)
-		return false
-	end
-
-	return true
+ local amountToPay=ConfigShops.SecondChancePrice
+ if ConfigShops.SecondChanceCurrency~=0 or not appearancePayment(source,amountToPay,true)then
+  Core.NotifyRightTip(source,string.format(T.PayToShop.notenoughtMoney,"Frontier cash",amountToPay),6000)
+  return false
+ end
+ return true
 end
 
 Core.Callback.Register("vorp_character:callback:CanPayForSecondChance", function(source, callback)
@@ -303,7 +332,7 @@ Core.Callback.Register("vorp_character:callback:PayForSecondChance", function(so
 	end
 	local character = user.getUsedCharacter
 
-	if not CanProcceed(user, source) then
+	if type(data)~='table' or ConfigShops.SecondChanceCurrency~=0 or not appearancePayment(source,ConfigShops.SecondChancePrice,false) then
 		return callback(false)
 	end
 
@@ -319,7 +348,6 @@ Core.Callback.Register("vorp_character:callback:PayForSecondChance", function(so
 		character.updateCompTints(json.encode(data.compTints))
 	end
 
-	character.removeCurrency(ConfigShops.SecondChanceCurrency, ConfigShops.SecondChancePrice)
 
 	return callback(true)
 end)

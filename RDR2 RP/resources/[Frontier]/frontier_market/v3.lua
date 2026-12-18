@@ -257,5 +257,5 @@ function MarketV3.overview()return stats end
 RegisterCommand('marketv3stats',function(src)
  if src~=0 and not IsPlayerAceAllowed(src,'frontier.trade.admin') then return end
  local s=json.encode(stats)
- if src==0 then print(s) else TriggerClientEvent('chat:addMessage',src,{args={'Economy V3',s}}) end
+ if src==0 then print(s) else FrontierChatTo(src,{args={'Economy V3',s}}) end
 end,false)

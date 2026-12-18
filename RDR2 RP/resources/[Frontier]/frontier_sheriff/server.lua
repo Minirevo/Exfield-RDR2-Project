@@ -4,11 +4,13 @@ local core,eco,inv=exports.frontier_core,exports.frontier_economy,exports.fronti
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
 local ready,busy=false,false
 local duty,views,custody,escort,accounts,reportAt={},{},{},{},{},{}
+local escapeWatch={}
 local loadouts,loadoutErrors={},{}
 local quick,identRequests,quickAt={}, {}, {}
 local fleet,spawnLeases,carried={},{},{}
 local T=C.transport
-local function dutyHint(src,on)if src and src>0 then TriggerClientEvent(E..'dutyHint',src,on==true)end end
+local ropeLeases,ropeRate={},{}
+local function dutyHint(src,on)if src and src>0 then if on~=true then ropeLeases[src]=nil;ropeRate[src]=nil end;TriggerClientEvent(E..'dutyHint',src,on==true)end end
 local function check(x,msg)if not x then error(msg or 'Denied',0)end;return x end
 local function uid()
  local id=FrontierState and FrontierState.uuid and FrontierState.uuid()
@@ -32,10 +34,45 @@ exports('IsLoadoutTransition',function(src)
  local who=cid(src);local j=who and loadouts[who];if not j then return false end
  return j.phase~='duty' or not officer(src)
 end)
-exports('CanUseServiceWeapon',function(src,dept)local d=officer(src);return d and d.department==dept and not restrained(src) or false end)
+local function access(dept,rank,item)
+ local def=C.supplies[item];if not def then return false end
+ if rank==4 then return true end
+ local v=GetResourceKvpInt('rankaccess:'..dept..':'..rank..':'..item)
+ if v==1 then return true elseif v==2 then return false end
+ return rank>=def.rank
+end
+exports('CanUseServiceWeapon',function(src,dept,item)local d=officer(src);return d and d.department==dept and not restrained(src) and (not item or access(dept,d.rank,item)) or false end)
 exports('IsOnDuty',function(src)local d=officer(src);return d~=nil,d and d.department end)
 exports('OnDutyCount',function()local n=0;for src in pairs(duty)do if officer(src) then n=n+1 end end;return n end)
 local function capable(src)return cid(src) and not restrained(src) and exports.frontier_medical:CanAct(src) end
+local function serviceAllowed(src,kind)
+ local d=officer(src)
+ return d and capable(src) and d.rank>=(kind=='horse' and C.service.horseRank or C.service.lassoRank) and d or nil
+end
+exports('CanUseDepartmentHorse',function(src,dept)
+ if GetInvokingResource()~='frontier_horses' then return false end
+ local d=officer(src);return d~=nil and d.department==dept and d.rank>=C.service.horseRank
+end)
+exports('HasDepartmentHorsePassenger',function(src)
+ if GetInvokingResource()~='frontier_horses' then return true end
+ for _,v in pairs(carried)do if v.officer==src and v.kind=='horse' then return true end end
+ return false
+end)
+exports('HasLassoLease',function(src)
+ if GetInvokingResource()~='frontier_events' then return false end
+ local d=serviceAllowed(src,'lasso');local l=ropeLeases[src]
+ return d~=nil and l~=nil and l.id==d.id and l.untilAt>=GetGameTimer()
+end)
+RegisterNetEvent(E..'lassoRequest',function(seq)
+ local src=source
+ if type(seq)~='number' or seq%1~=0 or seq<1 or seq>2147483646 then return end
+ local now=GetGameTimer();if ropeRate[src] and now-ropeRate[src]<600 then return end;ropeRate[src]=now
+ local ok,d=pcall(serviceAllowed,src,'lasso')
+ if not ready or not ok or not d then ropeLeases[src]=nil;TriggerClientEvent(E..'lassoGrant',src,seq,false);return end
+ ropeLeases[src]={id=d.id,untilAt=now+C.service.lassoLeaseMs}
+ TriggerClientEvent(E..'lassoGrant',src,seq,true)
+end)
+RegisterNetEvent(E..'lassoRelease',function()ropeLeases[source]=nil end)
 local function guard(src,action)
  local d=check(officer(src),'Enter duty at your department first')
  check(capable(src) and (not action or R.can(d.rank,action)),'Not authorized')
@@ -89,7 +126,7 @@ local function saveCustody(who,c)
  if c then
   U([[INSERT INTO fs_custody(suspect,case_id,officer,department,status,remaining,expires,updated) VALUES(?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE case_id=VALUES(case_id),officer=VALUES(officer),department=VALUES(department),status=VALUES(status),remaining=VALUES(remaining),expires=VALUES(expires),updated=VALUES(updated)]],{who,c.case_id,c.officer,c.department,c.status,c.remaining or 0,c.expires or 0,os.time()})
   c.suspect=who;custody[who]=c
- else U('DELETE FROM fs_custody WHERE suspect=?',{who});custody[who]=nil;escort[who]=nil;carried[who]=nil end
+ else U('DELETE FROM fs_custody WHERE suspect=?',{who});escapeWatch[who]=nil;custody[who]=nil;escort[who]=nil;carried[who]=nil end
 end
 
 local function entityPos(entity)
@@ -153,6 +190,16 @@ RegisterCommand('unloadprisoner',function(src,args)
   check(chosen,'Approach your stopped prisoner transport')
   transportAction(src,d,chosen.t,chosen.who,custody[chosen.who],'unload')
   notify(src,'Prisoner unloaded; cuffs remain in place.')
+ end)
+end,false)
+RegisterCommand('lawhorse',function(src,args)
+ if src<=0 then return end
+ run(src,function()
+  local d=guard(src);check(serviceAllowed(src,'horse'),'Your rank cannot use department horses')
+  check(GetResourceState('frontier_horses')=='started','Horse registry unavailable')
+  local op=args[1]=='return' and 'return' or not args[1] and 'retrieve'
+  check(op,'Usage: /lawhorse [return]')
+  local ok,msg=exports.frontier_horses:DepartmentHorse(src,op,d.department,C.stations[d.department]);check(ok,msg);notify(src,msg)
  end)
 end,false)
 RegisterNetEvent(E..'fleetRequest',function(op)
@@ -271,6 +318,7 @@ end
 local function stopDuty(src)
  local d=officer(src);if not d then duty[src]=nil;return end
  for _,v in pairs(carried)do check(v.officer~=src,'Unload all prisoners before clocking out')end
+ if GetResourceState('frontier_events')=='started' then check(not exports.frontier_events:HasMountedPrisoner(src),'Unload the event prisoner before clocking out') end
  prepareSwap(src,d.department)
  local j=loadouts[d.id]
  if not j then
@@ -291,6 +339,16 @@ local function localWorldDispatch(src,id)
  local ok,value=pcall(function()return exports.frontier_events:IsLawEventLocal(src,id)end)
  return ok and value==true
 end
+local function npcAlive(src)
+ if GetResourceState('frontier_medical')~='started' then return false end
+ local ok,v=pcall(function()return exports.frontier_medical:LawPatientAlive(src)end);return ok and v==true
+end
+local function npcCustody(src,c)
+ custody[c.suspect]=c;escort[c.suspect]=nil;carried[c.suspect]=nil;escapeWatch[c.suspect]=nil
+ sendCustody(src,c,C.jail);notify(src,'Arrested by NPC law enforcement. Sentence: '..math.floor(c.remaining/60)..' minutes.')
+end
+SheriffCrime.install({check=check,uid=uid,cid=cid,name=name,pos=pos,online=online,officer=officer,capable=capable,run=run,notify=notify,ready=function()return ready end,account=function(dept)return accounts[dept]end,transition=function(src)local j=loadouts[cid(src)];return j and (j.phase~='duty' or not officer(src))end,npcAlive=npcAlive,npcCustody=npcCustody,restrained=restrained})
+SheriffNpcLaw.init({cid=cid,pos=pos,officer=officer,restrained=restrained,alive=npcAlive,ready=function()return ready end,run=run,notify=notify})
 local function sendView(src,mode,site)
  local who=check(cid(src),'Character unavailable');local d=officer(src);local m=member(who)
  if mode=='office' then check(site and near(src,site),'Approach a sheriff office') end
@@ -299,21 +357,22 @@ local function sendView(src,mode,site)
  local former=not m and S('SELECT * FROM fs_members WHERE character_id=?',{who}) or nil
  local data={ticket=v.ticket,mode=mode,site=site,fleet=fleet[src]~=nil,loadoutPending=loadouts[who]~=nil and not d,loadoutError=loadoutErrors[who],loadoutPhase=loadouts[who] and loadouts[who].phase,former=former and former.department==site or false,name=site and C.stations[site].name or mode=='field' and 'Field operations' or 'Fines & wanted records',now=os.time(),member=m or false,duty=d or false,ranks=C.ranks,stations=C.stations}
  data.fines=Q('SELECT * FROM fs_fines WHERE suspect=? ORDER BY created DESC LIMIT 50',{who})
- data.wanted=Q("SELECT id,suspect_name,department,kind,reason,bounty,created FROM fs_warrants WHERE status='active' ORDER BY created DESC LIMIT 60")
+ data.wanted=Q("SELECT id,suspect_name,department,kind,reason,bounty,created FROM fs_warrants WHERE status='active' AND NOT EXISTS(SELECT 1 FROM fs_crime_profiles p WHERE p.case_id=fs_warrants.case_id) ORDER BY created DESC LIMIT 60")
+ data.personalWanted=mode=='office' and SheriffCrime.personal(src) or nil;data.crimeBoard=SheriffCrime.public(src,d and d.department or site);data.crimeOffences=SheriffCrimeConfig.offences
  if mode~='bills' and (d or m and mode=='office' and m.department==site) then
   local dept=d and d.department or m.department
-  data.department=dept;data.balance=funds(dept);data.ledger=Q("SELECT kind,character_id,amount,state,receipt,created FROM fs_payments WHERE department=? AND kind<>'salary' ORDER BY created DESC LIMIT 50",{dept});data.supplies=C.supplies;data.kits=C.kits
+  data.department=dept;data.balance=funds(dept);data.ledger=Q("SELECT kind,character_id,amount,state,receipt,created FROM fs_payments WHERE department=? AND kind<>'salary' ORDER BY created DESC LIMIT 50",{dept});data.supplies=C.supplies;data.kits=C.kits;data.access={};for item in pairs(C.supplies)do data.access[item]=access(dept,d and d.rank or tonumber(m.rank_no),item)end;if d and d.rank==4 then data.rankAccess={};for rank=1,3 do data.rankAccess[rank]={};for item in pairs(C.supplies)do data.rankAccess[rank][item]=access(dept,rank,item)end end end
   local ok,counts=inv:SheriffInventory('count',src,dept,'lawcount:'..uid());data.owned=ok and counts or {}
   data.orders=Q('SELECT * FROM fs_supply_orders WHERE officer=? ORDER BY created DESC LIMIT 20',{who})
   data.staff=Q('SELECT character_id,name,rank_no,active FROM fs_members WHERE department=? ORDER BY rank_no DESC,name',{dept})
   if d then
-   data.cases=Q("SELECT * FROM fs_cases ORDER BY created DESC LIMIT 80")
-   data.notes=Q("SELECT n.* FROM fs_notes n JOIN fs_cases c ON c.id=n.case_id WHERE c.status='open' ORDER BY n.id DESC LIMIT 100")
-   data.warrants=Q("SELECT * FROM fs_warrants ORDER BY created DESC LIMIT 80")
+   data.cases=Q("SELECT c.* FROM fs_cases c LEFT JOIN fs_crime_profiles p ON p.case_id=c.id WHERE p.case_id IS NULL OR p.department=? OR p.stars>=4 ORDER BY c.created DESC LIMIT 80",{d.department})
+   data.notes=Q("SELECT n.* FROM fs_notes n JOIN fs_cases c ON c.id=n.case_id LEFT JOIN fs_crime_profiles p ON p.case_id=c.id WHERE c.status='open' AND (p.case_id IS NULL OR p.department=? OR p.stars>=4) ORDER BY n.id DESC LIMIT 100",{d.department})
+   data.warrants=Q("SELECT w.* FROM fs_warrants w WHERE NOT EXISTS(SELECT 1 FROM fs_crime_profiles p WHERE p.case_id=w.case_id) ORDER BY w.created DESC LIMIT 80")
    data.evidence=Q("SELECT * FROM fs_evidence ORDER BY created DESC LIMIT 80")
    data.dispatch={}
    for _,call in ipairs(Q("SELECT * FROM fs_dispatch WHERE status IN ('open','assigned') ORDER BY created DESC LIMIT 100"))do
-    if call.reporter~='world_event' or localWorldDispatch(src,call.id) then data.dispatch[#data.dispatch+1]=call;if #data.dispatch>=50 then break end end
+    if (call.reporter~='world_event' or localWorldDispatch(src,call.id)) and (call.reporter~='crime_report' or SheriffCrime.dispatchVisible(call.id,d.department)) then data.dispatch[#data.dispatch+1]=call;if #data.dispatch>=50 then break end end
    end
    data.issuedFines=Q('SELECT * FROM fs_fines WHERE department=? ORDER BY created DESC LIMIT 60',{dept})
    data.custody=Q('SELECT * FROM fs_custody ORDER BY updated DESC LIMIT 60')
@@ -323,6 +382,7 @@ local function sendView(src,mode,site)
   end
  end
  TriggerClientEvent(E..'view',src,data)
+ if mode=='office' then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(who,'sheriff_visit')end)end end
 end
 local function supply(src,v,d,req)
  check(v.mode=='office' and near(src,d.department) and v.site==d.department,'Use your department armoury')
@@ -335,7 +395,7 @@ local function supply(src,v,d,req)
  if req.op=='retrieveGear' then local ok,why=inv:SheriffInventory('retrieve',src,d.department,'lawtake:'..uid(),m.locker_id);check(ok,why);return end
  check(not pending,'Collect the previous order first')
  local ok,owned=inv:SheriffInventory('count',src,d.department,'lawcount:'..uid());check(ok,'Inventory unavailable')
- local rows,total=R.plan(d.rank,req.kind,req.id,req.count,owned);check(rows and total>0,'Invalid equipment or already supplied')
+ local rows,total=R.plan(d.rank,req.kind,req.id,req.count,owned,function(item)return access(d.department,d.rank,item)end);check(rows and total>0,'Invalid equipment or already supplied')
  local spent=tonumber(V("SELECT COALESCE(SUM(amount),0) FROM fs_supply_orders WHERE officer=? AND state IN ('pending','paid','delivered') AND created>=?",{d.id,os.time()-3600})) or 0
  check(spent+total<=C.ranks[d.rank].limit,'Hourly procurement allowance reached')
  local id=uid()
@@ -389,7 +449,7 @@ local function custodyAction(src,d,op,req)
    check(not carried[who],'Unload the person from transport first')
    if R.held(c and c.status) and tonumber(c.expires)<=os.time() then saveCustody(who,nil);sendCustody(t,nil);c=nil end
    if op=='cuff' then
-    check(not c,'Character already in custody');local file=suspectCase(req.case,who);local ok,n=inv:SheriffInventory('countActive',src,d.department,'lawcount:'..uid());check(ok and (n.law_cuffs or 0)>0,'Department handcuffs required')
+    check(not c,'Character already in custody');local file=suspectCase(req.case,who);check(SheriffCrime.allowed(file.id,d.department),'Wanted report outside jurisdiction');local ok,n=inv:SheriffInventory('countActive',src,d.department,'lawcount:'..uid());check(ok and (n.law_cuffs or 0)>0,'Department handcuffs required')
     c={case_id=file.id,officer=d.id,department=d.department,status='cuffed',expires=os.time()+C.cuffSeconds,remaining=0};saveCustody(who,c);duty[t]=nil;quick[t]=nil;dutyHint(t,false);inv:SheriffInventory('reset',t,d.department,'lawreset:'..uid());sendCustody(t,c);TriggerClientEvent(E..'lawAnimation',src,'cuff',t);audit(d.id,d.department,'cuff',who,{case=file.id})
    elseif op=='uncuff' then check(c and R.held(c.status),'Not detained');saveCustody(who,nil);sendCustody(t,nil);TriggerClientEvent(E..'lawAnimation',src,'uncuff',t);audit(d.id,d.department,'uncuff',who)
    elseif op=='escort' then check(c and R.held(c.status),'Detain suspect first');if escort[who]==src then escort[who]=nil else for other,handler in pairs(escort)do check(handler~=src or other==who,'Release your current escort first')end;check(not escort[who],'Another officer is escorting this person');escort[who]=src end;sendCustody(t,c);audit(d.id,d.department,'escort',who)
@@ -404,7 +464,8 @@ local function custodyAction(src,d,op,req)
    else
     local office=station(src)
     check(R.can(d.rank,'jail') and c and c.status=='arrested' and office and near(t,office) and R.int(req.minutes,1,C.maxJailMinutes) and R.text(req.reason,255),'Bring detained suspect to a sheriff office; valid sentence required')
-    c.status='jailed';c.remaining=req.minutes*60;c.expires=0;c.officer=d.id;c.department=d.department;escort[who]=nil;saveCustody(who,c)
+    local booked={case_id=c.case_id,officer=d.id,department=d.department,status='jailed',remaining=req.minutes*60,expires=0}
+    SheriffCrime.book(src,d,who,booked);c=booked;escort[who]=nil;saveCustody(who,c)
     U("UPDATE fs_warrants SET status='served' WHERE case_id=? AND kind='arrest' AND status='active'",{c.case_id})
     U('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{c.case_id,d.id,'Sentence: '..req.minutes..' minutes. '..req.reason,os.time()})
     sendCustody(t,c,C.jail);audit(d.id,d.department,'jail',who,{minutes=req.minutes,case=c.case_id})
@@ -421,6 +482,7 @@ RegisterNetEvent(E..'action',function(ticket,req)
   check(v.mode~='field' or officer(src),'Off duty')
   local op=req.op
   if op=='refresh' then return sendView(src,v.mode,v.site) end
+  if op=='payWanted' or op=='surrenderWanted' then check(v.mode=='office','Approach an office');SheriffCrime.officeAction(src,op=='payWanted' and 'pay' or 'surrender');if op=='payWanted' then return sendView(src,v.mode,v.site)end;views[src]=nil;return end
   if op=='recoverLoadout' then
    check(v.mode=='office' and capable(src) and not officer(src),'Off-duty office visit required')
    local ok,why=recoverLoadout(src,v.actor)
@@ -448,7 +510,15 @@ RegisterNetEvent(E..'action',function(ticket,req)
   end
   check(v.mode~='bills','Field access required')
   local d=guard(src)
-  if op=='supply' or op=='collect' or op=='retrieveGear' then supply(src,v,d,req)
+  if op=='retrieveHorse' or op=='returnHorse' then
+   check(v.mode=='office' and v.site==d.department and officeArea(src,d.department),'Visit your assigned department')
+   check(serviceAllowed(src,'horse'),'Your rank cannot use department horses')
+   check(GetResourceState('frontier_horses')=='started','Horse registry unavailable')
+   local ok,msg=exports.frontier_horses:DepartmentHorse(src,op=='returnHorse' and 'return' or 'retrieve',d.department,C.stations[d.department]);check(ok,msg);notify(src,msg)
+  elseif op=='supply' or op=='collect' or op=='retrieveGear' then supply(src,v,d,req)
+  elseif op=='rankAccess' then
+   check(d.rank==4 and v.mode=='office' and v.site==d.department and R.int(req.rank,1,3) and type(req.item)=='string' and C.supplies[req.item] and type(req.allow)=='boolean','Sheriff permission required')
+   SetResourceKvpInt('rankaccess:'..d.department..':'..req.rank..':'..req.item,req.allow and 1 or 2);audit(d.id,d.department,'rank_access',req.item,{rank=req.rank,allow=req.allow})
   elseif op=='hire' or op=='dismiss' then
    check(R.can(d.rank,op) and v.mode=='office' and v.site==d.department,'Sheriff office required')
    if op=='hire' then
@@ -461,14 +531,15 @@ RegisterNetEvent(E..'action',function(ticket,req)
    check(R.text(req.title,120) and R.text(req.description,1000),'Title and case description required')
    local who,suspectName='','';if req.target then local t; t,who=target(src,req.target);suspectName=name(t)end
    local id=uid();U('INSERT INTO fs_cases(id,department,officer,suspect,suspect_name,title,description,created) VALUES(?,?,?,?,?,?,?,?)',{id,d.department,d.id,who,suspectName,req.title,req.description,os.time()});audit(d.id,d.department,'case',id)
-  elseif op=='assignSuspect' then local c=case(req.case);check(c.status=='open' and c.suspect=='','Case already has a suspect');local t,who=target(src,req.target);U("UPDATE fs_cases SET suspect=?,suspect_name=? WHERE id=? AND suspect=''",{who,name(t),c.id});audit(d.id,d.department,'assign_suspect',c.id,{suspect=who})
+  elseif op=='assignSuspect' then local c=case(req.case);check(c.status=='open' and c.suspect=='','Case already has a suspect');local t,who=target(src,req.target);if SheriffCrime.isAutomatic(c.id) then SheriffCrime.identify(src,d,c.id,t,who)else U("UPDATE fs_cases SET suspect=?,suspect_name=? WHERE id=? AND suspect=''",{who,name(t),c.id})end;audit(d.id,d.department,'assign_suspect',c.id,{suspect=who})
+  elseif op=='recordOffence' then SheriffCrime.manual(src,d,case(req.case),req.offence);audit(d.id,d.department,'crime_record',req.case,{offence=req.offence})
   elseif op=='note' then local c=case(req.case);check(R.text(req.description,1000),'Note required');U('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{c.id,d.id,req.description,os.time()})
-  elseif op=='closeCase' then local c=case(req.case);check(d.rank==4 and not V("SELECT id FROM fs_warrants WHERE case_id=? AND status='active' LIMIT 1",{c.id}) and not V("SELECT suspect FROM fs_custody WHERE case_id=? LIMIT 1",{c.id}),'Resolve warrants and custody first');U("UPDATE fs_cases SET status='closed' WHERE id=?",{c.id});audit(d.id,d.department,'close_case',c.id)
+  elseif op=='closeCase' then local c=case(req.case);if SheriffCrime.isAutomatic(c.id)then SheriffCrime.close(src,d,c.id);return sendView(src,v.mode,v.site)end;check(d.rank==4 and not V("SELECT id FROM fs_warrants WHERE case_id=? AND status='active' LIMIT 1",{c.id}) and not V("SELECT suspect FROM fs_custody WHERE case_id=? LIMIT 1",{c.id}),'Resolve warrants and custody first');U("UPDATE fs_cases SET status='closed' WHERE id=?",{c.id});audit(d.id,d.department,'close_case',c.id)
   elseif op=='warrant' then
    check(R.can(d.rank,'warrant'),'Sheriff required');local c=case(req.case);check(c.suspect~='' and c.status=='open' and R.text(req.reason,255) and (req.kind=='search' or req.kind=='arrest'),'Valid case and reason required')
-   check(not V("SELECT id FROM fs_warrants WHERE case_id=? AND kind=? AND status='active' LIMIT 1",{c.id,req.kind}),'Warrant already active')
+   check(not SheriffCrime.isAutomatic(c.id),'Wanted warrants are calculated from offences');check(not V("SELECT id FROM fs_warrants WHERE case_id=? AND kind=? AND status='active' LIMIT 1",{c.id,req.kind}),'Warrant already active')
    local id=uid();local bounty=R.int(req.bounty,0,5000) and req.bounty or 0;U('INSERT INTO fs_warrants(id,case_id,suspect,suspect_name,officer,department,kind,reason,bounty,created) VALUES(?,?,?,?,?,?,?,?,?,?)',{id,c.id,c.suspect,c.suspect_name,d.id,d.department,req.kind,req.reason,bounty,os.time()});audit(d.id,d.department,'warrant',id)
-  elseif op=='cancelWarrant' then check(d.rank==4,'Sheriff required');U("UPDATE fs_warrants SET status='cancelled' WHERE id=? AND status='active'",{req.id});audit(d.id,d.department,'cancel_warrant',req.id)
+  elseif op=='cancelWarrant' then check(d.rank==4 and not SheriffCrime.isAutomatic(req.id),'Sheriff required; wanted cases require resolution');U("UPDATE fs_warrants SET status='cancelled' WHERE id=? AND status='active'",{req.id});audit(d.id,d.department,'cancel_warrant',req.id)
   elseif op=='fine' then
    check(R.can(d.rank,'fine') and R.int(req.amount,1,C.fineMax) and R.text(req.reason,255),'Invalid fine or rank')
    local c=case(req.case);check(c.status=='open' and c.suspect~='' and c.suspect~=d.id,'Case suspect required')
@@ -488,7 +559,7 @@ RegisterNetEvent(E..'action',function(ticket,req)
    audit(d.id,d.department,'registry_lookup',req.id,{kind=req.kind});TriggerClientEvent(E..'registry',src,row or false);return
   elseif op=='dispatchAccept' or op=='dispatchMark' then
    local call=check(type(req.id)=='string' and S("SELECT * FROM fs_dispatch WHERE id=? AND status IN ('open','assigned')",{req.id}),'Dispatch no longer available')
-   check(call.status=='open' and op=='dispatchAccept' or call.responder==d.id,'Another officer has this dispatch')
+   check(call.status=='open' and op=='dispatchAccept' or call.responder==d.id,'Another officer has this dispatch');check(call.reporter~='crime_report' or SheriffCrime.dispatchVisible(call.id,d.department),'Report outside jurisdiction')
    if call.reporter=='world_event' then
     check(GetResourceState('frontier_events')=='started','World events unavailable')
     local called,ok,why=pcall(function()return exports.frontier_events:ClaimLawEvent(src,call.id)end)
@@ -527,7 +598,7 @@ local function quickView(src,v,records)
  local d=officer(src);local c=custody[v.who]
  local payload={ticket=v.ticket,revision=v.revision,target=v.target,identified=v.identified==true,identity=v.identified and name(v.target) or 'Unknown person',distance=R.distance(pos(src),pos(v.target)),rank=d.rank,status=c and c.status or 'free',escort=escort[v.who]==src,otherEscort=escort[v.who]~=nil and escort[v.who]~=src,transport=carried[v.who] and carried[v.who].kind or false,canUnload=carried[v.who] and (carried[v.who].officer==src or d.rank==4) or false,hasWagon=fleet[src]~=nil,atOffice=station(src)~=nil and near(v.target,station(src)) or false,case=c and c.case_id or false,fineMax=C.fineMax,maxJail=C.maxJailMinutes,idState=v.idState or ''}
  if v.identified and records then
-  payload.warrants=Q("SELECT kind,reason,department FROM fs_warrants WHERE suspect=? AND status='active' ORDER BY created DESC LIMIT 20",{v.who})
+  payload.warrants=Q("SELECT w.kind,w.reason,w.department FROM fs_warrants w LEFT JOIN fs_crime_profiles p ON p.case_id=w.case_id WHERE w.suspect=? AND w.status='active' AND (p.case_id IS NULL OR p.department=? OR p.stars>=4) ORDER BY w.created DESC LIMIT 20",{v.who,d.department});payload.crimeReports=SheriffCrime.public(src,d.department)
   payload.fines=tonumber(V("SELECT COALESCE(SUM(amount),0) FROM fs_fines WHERE suspect=? AND status IN ('pending','paying')",{v.who})) or 0
  end
  if quick[src]==v and quickValid(src,v)then TriggerClientEvent(E..'quickView',src,payload)end
@@ -556,6 +627,12 @@ RegisterNetEvent(E..'quickAction',function(ticket,req)
    local id=uid();identRequests[t]={id=id,officer=src,actor=v.actor,who=who,ticket=v.ticket,expires=os.time()+C.identificationSeconds}
    v.idState='Requested';TriggerClientEvent(E..'idRequest',t,id);notify(t,'An officer requests your identification. Use /showid or /refuseid.')
   elseif op=='warrants' then check(v.identified,'Request identification first');return quickView(src,v,true)
+  elseif op=='verifyDetained' then
+   check(d.rank>=2 and c and R.held(c.status) and station(src) and near(t,station(src)),'Deputy and detained suspect at an office required');v.identified=true;v.idState='Verified at booking';SheriffCrime.noteVerified(src,who);audit(d.id,d.department,'booking_identity',who);return quickView(src,v,true)
+  elseif op=='matchReport' then
+   check(v.identified,'Verify identity first');SheriffCrime.identify(src,d,req.case,t,who)
+   if c and R.held(c.status)then c.case_id=req.case;saveCustody(who,c);sendCustody(t,c)end
+   return quickView(src,v,true)
   elseif op=='warning' then
    check(R.text(req.reason,255),'Enter a warning reason')
    local id=c and c.case_id or fieldCase(src,d,t,who,'Field warning',req.reason)
@@ -568,7 +645,7 @@ RegisterNetEvent(E..'quickAction',function(ticket,req)
    check(not c,'Character already in custody');check(R.can(d.rank,'cuff'),'Not authorized')
    local ok,n=inv:SheriffInventory('countActive',src,d.department,'lawcount:'..uid());check(ok and (n.law_cuffs or 0)>0,'Department handcuffs required')
    local reason=req.reason or 'Temporary detention; investigation pending';check(R.text(reason,255),'Enter a valid reason')
-   local warrant=S("SELECT w.case_id FROM fs_warrants w JOIN fs_cases c ON c.id=w.case_id WHERE w.suspect=? AND w.kind='arrest' AND w.status='active' AND c.status='open' ORDER BY w.created DESC LIMIT 1",{who})
+   local warrant=S("SELECT w.case_id FROM fs_warrants w JOIN fs_cases c ON c.id=w.case_id LEFT JOIN fs_crime_profiles p ON p.case_id=c.id WHERE w.suspect=? AND w.kind='arrest' AND w.status='active' AND c.status='open' AND (p.case_id IS NULL OR p.department=? OR p.stars>=4) ORDER BY (p.case_id IS NOT NULL) DESC,w.created DESC LIMIT 1",{who,d.department})
    req.case=warrant and warrant.case_id or fieldCase(src,d,t,who,'Field detention',reason)
    if warrant then U('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{req.case,d.id,'Detention: '..reason,os.time()})end
    custodyAction(src,d,op,req)
@@ -587,7 +664,7 @@ local function respondID(src,accepted,id)
   local q=identRequests[src];check(q and q.expires>os.time() and q.who==cid(src) and (not id or id==q.id),'No active identification request')
   identRequests[src]=nil;TriggerClientEvent(E..'idClear',src)
   local v=quick[q.officer];check(v and v.ticket==q.ticket and v.target==src and v.actor==q.actor and quickValid(q.officer,v),'Officer no longer nearby')
-  v.identified=accepted==true;v.idState=accepted and 'Verified' or 'Refused'
+  v.identified=accepted==true;v.idState=accepted and 'Verified' or 'Refused';if accepted then SheriffCrime.noteVerified(q.officer,v.who)end
   local d=officer(q.officer);audit(d.id,d.department,'identification',v.who,{accepted=accepted==true})
   quickView(q.officer,v,accepted==true);notify(src,accepted and 'Identification shown.' or 'Identification refused.')
  end)
@@ -662,7 +739,7 @@ MySQL.ready(function()
    Q('SELECT id FROM fs_payments LIMIT 0');for _,c in ipairs(Q('SELECT * FROM fs_custody'))do custody[c.suspect]=c end
    for _,j in ipairs(Q("SELECT * FROM fs_duty_loadouts WHERE phase<>'civilian'"))do loadouts[j.character_id]=j end
    for _,item in ipairs({'law_cuffs','law_badge'})do local ok,e=inv:RegisterItem(item,{name=C.supplies[item].label,description='Department property',grams=item=='law_cuffs' and 300 or 50,maxStack=1,category='Law enforcement'});check(ok,e)end
-   ready=true
+   SheriffCrime.init();ready=true
   end)
   if not ok then print('[frontier_sheriff] Startup: '..tostring(why));Wait(5000)end
  end
@@ -676,7 +753,7 @@ MySQL.ready(function()
     for dept,acc in pairs(accounts)do
      if not FrontierState.memo('scalar','SELECT id FROM fs_payments WHERE id=?',{'fund:initial:'..dept}) then payment('fund:initial:'..dept,'fund',dept,'',0,acc,C.initialFunding)end
      local key='fund:'..dept..':'..hour
-     if funds(dept)<C.treasuryCap and not V('SELECT id FROM fs_payments WHERE id=?',{key}) then payment(key,'fund',dept,'',0,acc,math.min(C.hourlyFunding,C.treasuryCap-funds(dept)))end
+     local balance=funds(dept);if balance<C.treasuryCap and not V('SELECT id FROM fs_payments WHERE id=?',{key}) then payment(key,'fund',dept,'',0,acc,math.min(C.hourlyFunding,C.treasuryCap-balance))end
     end
    end
    for src,d in pairs(duty)do
@@ -691,7 +768,7 @@ MySQL.ready(function()
      d.nextPay=now+C.salarySeconds
     end
    end
-   financeTick();fleetTick()
+   financeTick();fleetTick();SheriffCrime.tick(now)
    -- A disconnected officer loses duty. Restore the exact civilian inventory
    -- on the next loaded session, including after a resource/server restart.
    for who,j in pairs(loadouts)do
@@ -710,6 +787,12 @@ MySQL.ready(function()
      if tonumber(c.expires)<=now then saveCustody(who,nil);sendCustody(src,nil)
      elseif src then local e=escort[who];if e and (not officer(e) or R.distance(pos(src),pos(e))>12)then escort[who]=nil end;sendCustody(src,c)end
     elseif c.status=='jailed' and src then
+     local here=pos(src);local distance=R.distance(here,C.jail)
+     local e=escapeWatch[who] or {inside=false,reported=false};escapeWatch[who]=e
+     if here and distance<=C.jail.radius then e.inside=true end
+     if here and e.inside and not e.reported and distance>C.jail.radius+12 then
+      e.reported=SheriffCrime.confirmed(src,'escape','Prisoner escaped the designated custody area.',true)==true
+     end
      local left=R.tick(tonumber(c.remaining),elapsed)
      if left<=0 then saveCustody(who,nil);sendCustody(src,nil,C.release);notify(src,'Sentence completed')
      else c.remaining=left;U('UPDATE fs_custody SET remaining=?,updated=? WHERE suspect=?',{left,now,who});sendCustody(src,c,R.distance(pos(src),C.jail)>C.jail.radius and C.jail or nil)end
@@ -717,4 +800,24 @@ MySQL.ready(function()
    end
   end)
  end end
+end)
+
+exports('AdminLawAction',function(src,target,expected,action,d)
+ if GetInvokingResource()~='frontier_admin' or not IsPlayerAceAllowed(src,'frontier.admin.testing') or not IsPlayerAceAllowed(src,C.adminAce) or not ready or busy or cid(target)~=expected then return false,'Sheriff admin permission or target unavailable' end
+ busy=true
+ local ok,msg=pcall(function()
+  if action=='wanted' then SheriffCrime.adminSet(target,tonumber(d.level));return 'Wanted level updated' end
+  if action=='release' then local c=custody[expected];saveCustody(expected,nil);sendCustody(target,nil,c and c.status=='jailed' and C.release or nil);audit('admin','admin','release',expected);return 'Custody released' end
+  check(not officer(target) and not loadouts[expected],'End duty and finish equipment recovery first')
+  local prior=S('SELECT * FROM fs_members WHERE character_id=?',{expected})
+  if action=='revoke' then U('UPDATE fs_members SET active=0 WHERE character_id=?',{expected});return 'Sheriff membership revoked' end
+  check(action=='appoint' and C.stations[d.department] and C.ranks[tonumber(d.rank)],'Invalid department or rank')
+  check(not prior or prior.department==d.department,'Use sheriffappoint for department transfers')
+  local rank=tonumber(d.rank)
+  if rank==4 then check(not V('SELECT character_id FROM fs_members WHERE department=? AND rank_no=4 AND active=1 AND character_id<>? LIMIT 1',{d.department,expected}),'Department already has a sheriff')end
+  check(cid(target)==expected,'Character changed')
+  U([[INSERT INTO fs_members(character_id,department,rank_no,name,appointed_by,locker_id,created) VALUES(?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE rank_no=VALUES(rank_no),active=1]],{expected,d.department,rank,name(target),'admin',uid(),os.time()})
+  return 'Sheriff membership updated'
+ end)
+ busy=false;return ok,tostring(msg)
 end)

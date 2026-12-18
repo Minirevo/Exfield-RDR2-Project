@@ -14,9 +14,10 @@ function act(action,data={}){post('action',{action,data}).then(r=>{if(!r.ok)$('s
 function args(data={}){return {sid:state.settlement?.id,bid:state.building?.id,...data}}
 function refresh(){if(!state)return;act(state.kind,args())}
 function confirmInline(parent,label,fn){const b=button(parent,label,()=>{b.textContent='Confirm '+label; b.onclick=()=>{b.disabled=true;fn()}})}
+function sketch(parent,d,kind){const art=node('div',undefined,parent);art.className='catalogue-sketch';const type=kind==='building'?(d.farm?'FIELD':d.transport?'STABLE':d.interior?'HOUSE':'SHELTER'):(d.station?'WORKSHOP':d.name?.match(/chair|bench/i)?'SEATING':d.name?.match(/table|counter/i)?'TABLE':'OBJECT');art.dataset.shape=type;node('span',type,art);node('small','Schematic · inspect actual model in world',art);return art}
 function propertyTabs(root,s){
  const nav=$('sections'),labels=['Overview','Construction','Buildings','Furniture','Facilities','Members','Finances','Settings'],panels={},buttons={};
- let active=lastTabs.get(s.id)||'Overview';if(!labels.includes(active))active='Overview';
+ let active=state.kind==='furnitureMenu'?'Furniture':lastTabs.get(s.id)||'Overview';if(!labels.includes(active))active='Overview';
  function show(label){lastTabs.set(s.id,label);for(const l of labels){panels[l].hidden=l!==label;buttons[l].setAttribute('aria-pressed',String(l===label))}root.scrollTop=0}
  nav.hidden=false;for(const label of labels){buttons[label]=button(nav,label,()=>show(label));panels[label]=node('div',undefined,root);panels[label].className='page'}show(active);return panels
 }
@@ -33,7 +34,7 @@ function render(){
  if(state.kind==='market'){
   const offers=vals(state.market);node('h2','Available settlements',root);
   const search=input(root,'search','','Find a settlement…');const cards=node('div',undefined,root);cards.className='property-cards';
-  const renderOffers=()=>{cards.replaceChildren();const visible=offers.filter(o=>String(o.name).toLowerCase().includes(search.value.trim().toLowerCase()));for(const offer of visible){const r=node('article',undefined,cards);node('h3',offer.name,r);node('p',offer.radius+'m territory · '+offer.buildings+' buildings',r);node('strong',money(offer.price),r);confirmInline(r,'Buy entire settlement',()=>act('buySettlement',{sid:offer.id,price:offer.price}))}if(!visible.length)node('p','No matching settlements.',cards)};
+  const renderOffers=()=>{cards.replaceChildren();const visible=offers.filter(o=>(window.FrontierLocale?.matches(o.name,search.value.trim())??String(o.name).toLowerCase().includes(search.value.trim().toLowerCase())));for(const offer of visible){const r=node('article',undefined,cards);node('h3',offer.name,r);node('p',offer.radius+'m territory · '+offer.buildings+' buildings',r);node('strong',money(offer.price),r);confirmInline(r,'Buy entire settlement',()=>act('buySettlement',{sid:offer.id,price:offer.price}))}if(!visible.length)node('p','No matching settlements.',cards)};
   search.oninput=renderOffers;renderOffers();return
  }
  if(!s)return;
@@ -42,14 +43,9 @@ function render(){
   contractCard(root,s,b);
   node('h2',stage.label,root);node('p','Tools: '+vals(stage.tools).join(', '),root);
   const progress=node('progress',undefined,root);progress.max=stage.seconds;progress.value=b.progress;
-  node('p',b.progress+' / '+stage.seconds+' work units',root);
+  const perStrike=Math.max(4,Math.ceil(stage.seconds/Math.max(2,Math.min(18,Math.ceil(stage.seconds/24)))));node('p',Math.round(100*b.progress/stage.seconds)+'% completed · '+Math.ceil((stage.seconds-b.progress)/perStrike)+' successful strikes remaining',root);
   for(const [k,n] of entries(stage.materials)){const left=n-(b.delivered?.[k]||0);const r=node('article',k+' · '+(n-left)+' / '+n,root);if(left>0&&s.rights.deliver){const q=input(r,'number',Math.min(left,5));q.min=1;q.max=left;button(r,'Deliver',()=>act('deliver',args({item:k,quantity:Number(q.value)})))}}
   if(s.rights.work)button(root,'Start construction QTE',()=>act('work',args()));button(root,'Stop work',()=>act('stopWork',args()));return
- }
- if(state.kind==='furnitureMenu'){
-  node('p','Use furniture from inventory anywhere on your settlement. Move or pick up nearby objects below.',root);
-  for(const [id,f] of entries(state.furniture)){const r=node('article',f.item,root);button(r,'Move',()=>act('moveFurniture',args({fid:id})));button(r,'Pick up',()=>act('removeFurniture',args({fid:id})))}
-  return
  }
  if(state.kind==='interior'&&b){
   button(root,'Leave building',()=>act('exit'));node('p','Furnishing capacity: '+b.capacity+' slots',root);
@@ -57,11 +53,13 @@ function render(){
   for(const [id,f] of entries(b.furniture)){const r=node('article',f.item,root);if(s.rights.furnish){button(r,'Move',()=>act('moveFurniture',args({fid:id})));button(r,'Pick up',()=>act('removeFurniture',args({fid:id})))}}return
  }
  const p=propertyTabs(root,s);
+ const prep=section(p.Overview,'Land preparation');node('p','Close this menu, look at a tree trunk and use /propertyclear to permanently hide supported trees on your own plot. /propertyrestore restores the nearest cleared tree. No resources are gained.',prep);node('p','For a saloon or restaurant, register a counter, open its Establishment tab, choose a type and link the furniture. In link mode, use /propertyentrance at the customer entrance and /propertyfinish when done.',prep);
+ const guide=section(p.Overview,'Build your settlement');const completed=vals(state.buildings).filter(b=>b.complete);const furnished=vals(state.furniture);const steps=[['Claim land',true,'Your settlement is ready.'],['Choose a building',vals(state.buildings).length>0,'Open Construction to inspect a real model before confirming.'],['Finish construction',completed.length>0,'Deliver stage materials, then work with tools.'],['Furnish your venue',furnished.length>0,'Open Furniture to buy or place objects directly.'],['Open for business',furnished.some(f=>f.item==='property_counter'),'Place a functional sales counter, then register it with a company.']];for(const [title,done,sub]of steps){const a=node('article',undefined,guide);a.className='setup-step';node('strong',(done?'✓ ':'○ ')+title,a);node('p',sub,a)}
  const shortcut=node('div',undefined,p.Overview);shortcut.className='property-cards';
  for(const [label,sub] of [['Construction','Plan projects and funded contracts'],['Buildings','Existing structures and construction stages'],['Furniture','Place kits and decorate'],['Facilities','Register or transfer farm and production assets']]){const r=node('article',undefined,shortcut);node('h3',label,r);node('p',sub,r);button(r,'Open '+label.toLowerCase(),()=>[...$('sections').children].find(x=>x.textContent===label)?.click())}
- const catalogue=section(p.Furniture,'Furniture & decoration');node('p','Select a kit already in your inventory. Fences support repeat placement and endpoint snapping.',catalogue);
- const defs=entries(state.furnitureCatalogue),cat=select(catalogue,[['all','All categories'],...[...new Set(defs.map(([,d])=>d.category||'Furniture'))].sort().map(x=>[x,x])]),search=input(catalogue,'search','','Search furniture'),cards=node('div',undefined,catalogue);cards.className='property-cards';
- const showFurniture=()=>{cards.replaceChildren();for(const [id,d] of defs.filter(([,d])=>(cat.value==='all'||d.category===cat.value)&&d.name.toLowerCase().includes(search.value.toLowerCase().trim()))){const r=node('article',undefined,cards);node('h3',d.name,r);node('p',(d.category||'Furniture')+' · '+d.grams/1000+' kg · '+money(d.price),r);if(d.snapLength)node('small','Repeat and snap placement',r);if(s.owner)button(r,'Place kit',()=>act('furniturePlace',args({item:id})));}};cat.onchange=showFurniture;search.oninput=showFurniture;showFurniture();
+ const catalogue=section(p.Furniture,'Furnish your property');node('p','Buy and place directly from your bank balance, or use a kit you already own. Preview is free; payment happens only on confirmation.',catalogue);
+ const defs=entries(state.furnitureCatalogue),cat=select(catalogue,[['all','All categories'],...[...new Set(defs.map(([,d])=>d.category||'Furniture'))].sort().map(x=>[x,x])]),search=input(catalogue,'search','','Search furniture'),cards=node('div',undefined,catalogue);cards.className='property-cards visual-catalogue';
+ const showFurniture=()=>{cards.replaceChildren();for(const [id,d]of defs.filter(([,d])=>(cat.value==='all'||d.category===cat.value)&&(window.FrontierLocale?.matches(d.name,search.value.trim())??d.name.toLowerCase().includes(search.value.toLowerCase().trim())))){const r=node('article',undefined,cards);sketch(r,d,'furniture');node('h3',d.name,r);node('p',(d.category||'Furniture')+' · '+money(d.price),r);if(d.description)node('p',d.description,r);if(d.snapLength)node('small','Repeat and snap placement',r);if(s.owner){button(r,'Buy & preview · '+money(d.price),()=>act('furniturePlace',args({item:id,purchase:true})));button(r,'Use owned kit',()=>act('furniturePlace',args({item:id})))}}};cat.onchange=showFurniture;search.oninput=showFurniture;showFurniture();
  if(s.rights.furnish){const placed=section(p.Furniture,'Placed furniture');for(const [id,f] of entries(state.furniture)){const r=node('article',f.name||f.item,placed);button(r,'Move nearby',()=>act('moveFurniture',args({fid:id})));button(r,'Pick up nearby',()=>act('removeFurniture',args({fid:id})))}}
  const facilities=section(p.Facilities,'Operational ownership');node('p','Assign completed fields and placed workshops from camp. Ownership changes preserve physical assets and crops; relink storage and configure staff rights afterwards. Chests retain their existing safe inventory-linking workflow.',facilities);
  if(!s.owner)node('p','Only settlement owners can assign facility ownership.',facilities);
@@ -87,16 +85,14 @@ function render(){
   if(s.owner){confirmInline(sec,'Add co-owner',()=>act('coowner',args({target:Number(target.value)})));confirmInline(sec,'Relinquish own co-ownership',()=>act('relinquish',args({confirm:'RELINQUISH'})))}
   for(const [id,r] of entries(s.members)){const row=node('article',id+' · '+entries(r).filter(([,v])=>v).map(([k])=>k).join(', '),sec);button(row,'Edit permissions',()=>{for(const [k,v] of entries(rights))v.checked=r[k]===true;button(row,'Save selected permissions',()=>act('member',args({character:id,rights:Object.fromEntries(entries(rights).map(([k,v])=>[k,v.checked]))})));});button(row,'Remove',()=>act('member',args({character:id,remove:true})))};
  }
- if(s.rights.build){const sec=section(p.Construction,'Construction catalogue');
-  const cats=[...new Set(vals(state.catalogue).map(e=>e.category))].sort();const cat=select(sec,cats.map(c=>[c,c]));const search=input(sec,'search','','Find a building…');const ext=select(sec,[]);const detail=node('p','',sec);
-  function update(){const e=state.catalogue[ext.value];detail.textContent=e?'Materials: '+materials(e.materials)+' | Physical building':'No matching buildings';place.disabled=!e}
-  function populate(){ext.replaceChildren();for(const [key,e] of entries(state.catalogue))if(e.category===cat.value&&String(e.label).toLowerCase().includes(search.value.trim().toLowerCase())){const o=node('option',e.label,ext);o.value=key}update()}
-  const place=button(sec,'Place building preview',()=>act('plan',args({exterior:ext.value})));cat.onchange=populate;search.oninput=populate;ext.onchange=update;populate();
+ if(s.rights.build){const sec=section(p.Construction,'Choose a building');node('p','Inspect the actual streamed model at your chosen position before confirming. Materials are delivered at the construction site. Avoid slopes.',sec);
+ const cats=[...new Set(vals(state.catalogue).map(e=>e.category))].sort(),cat=select(sec,[['all','All buildings'],...cats.map(c=>[c,c])]),search=input(sec,'search','','Find a building…'),grid=node('div',undefined,sec);grid.className='property-cards visual-catalogue';
+ function populate(){grid.replaceChildren();for(const [key,e]of entries(state.catalogue).filter(([,e])=>(cat.value==='all'||e.category===cat.value)&&(window.FrontierLocale?.matches(e.label,search.value.trim())??String(e.label).toLowerCase().includes(search.value.trim().toLowerCase())))){const r=node('article',undefined,grid);sketch(r,e,'building');node('h3',e.label,r);node('small',e.category+' · '+e.radius+'m clearance radius',r);node('p',e.description||(e.interior?'Usable interior shell':'Open structure'),r);node('p',materials(e.materials),r);node('small',e.slots+' furnishing reference slots · '+Math.max(3,Math.ceil(e.seconds/24))+' successful work rounds (approx.)',r);button(r,'Inspect & place',()=>act('plan',args({exterior:key})))}}cat.onchange=populate;search.oninput=populate;populate();
  }
+  node('p','Place door kits through the Furniture tab. Press G beside a door to open or close it. Use /propertydoorlock beside an unlinked door to lock or unlock it. Linked venue doors follow opening hours.',p.Settings);
  const sec=section(p.Buildings,'Buildings');
  for(const v of vals(state.buildings)){const e=state.catalogue[v.exterior];const r=node('article',e.label+' · '+(v.complete?'Complete':'Stage '+v.stage)+' · '+v.capacity+' slots',sec);const a={sid:s.id,bid:v.id};
   if(v.complete&&s.rights.move)button(r,'Relocate',()=>act('move',a));
-  // Physical door locking is not implemented; do not expose a misleading lock button.
   if(v.complete&&s.rights.build){const choices=entries(state.catalogue).filter(([,n])=>n.category===e.category&&n.interior===e.interior&&n.slots>e.slots);if(choices.length){const up=select(r,choices.map(([k,n])=>[k,n.label]));confirmInline(r,'Upgrade',()=>act('upgrade',{...a,exterior:up.value}))}}
   if(!v.complete||v.contract)contractCard(r,s,v);
   if(s.rights.demolish)confirmInline(r,'Demolish without refund',()=>act('demolish',{...a,confirm:'DEMOLISH'}));

@@ -5,7 +5,7 @@ local generation=0
 local offsets={}
 local function note(s)
     print('[Logistics lab] '..s)
-    TriggerEvent('chat:addMessage',{args={'Logistics lab',s}})
+    FrontierChat({args={'Logistics lab',s}})
 end
 local function delete(h)
     if h and h~=0 and DoesEntityExist(h) then SetEntityAsMissionEntity(h,true,true);DeleteEntity(h) end

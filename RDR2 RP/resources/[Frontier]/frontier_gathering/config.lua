@@ -63,3 +63,14 @@ GatherConfig.treeScanRadius=18.0
 GatherConfig.treeLookupBatch=48
 -- Additional standing-tree variants from the bundled lumberjack catalogue.
 for _,model in ipairs({'p_tree_pine_burnt_01','p_tree_pine_burnt_01a','p_tree_pine_burnt_02','p_tree_pine_burnt_02a','p_tree_engoak_dead','p_tree_maple_03_dead','p_tree_pine_dead_01','p_tree_pine_dead_02','p_tree_rusolive_dead','p_tree_rusolive_dead001','p_tree_w_r_cedar_dead','p_tree_w_r_cedar_dead_01','p_tree_w_r_cedar_dead_02','p_tree_mesquite_01_dead','p_tree_maple_dead_s_01','p_tree_apple_01','p_tree_pine_newburnt_01','p_tree_pine_newburnt_02','p_tree_pine_newburnt_03','p_tree_pine_newburnt_04','p_tree_baldcypress_01_dead','p_tree_baldcypress_03_dead','p_tree_baldcypress_04_dead'}) do GatherConfig.trees[#GatherConfig.trees+1]=model end
+
+GatherConfig.items.gather_roots={name='Medicinal roots',grams=55}
+GatherConfig.items.gather_aromatics={name='Aromatic leaves',grams=35}
+GatherConfig.items.gather_cactus={name='Desert fruit',grams=80}
+GatherConfig.herbs.alaskanginseng_p='gather_roots'
+GatherConfig.herbs.s_indiantobacco01x='gather_aromatics'
+GatherConfig.herbs.rdr_bush_bram_aa_sim='gather_berries'
+GatherConfig.herbs.rdr_bush_creosotebush='gather_aromatics'
+GatherConfig.herbs.rdr2_bush_desertbroom='gather_aromatics'
+GatherConfig.herbs.rdr_bush_aloe_aa_sim='gather_cactus'
+GatherConfig.herbs.rdr_bush_cat_tail_aa_sim='gather_roots'

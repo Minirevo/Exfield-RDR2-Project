@@ -679,11 +679,13 @@ end
   check(b.kind=='field' and not s.crop and C.crops[d.crop],'Invalid crop or occupied field');tool(src,'hoe')
   s.crop=d.crop;s.growth=0;s.dead=false;s.fertilized=false;s.neglect=0;s.water=0;s.harvestRemaining=nil;s.seedRemaining=nil
   batch(f,s,{{item='farm_seed_'..d.crop,count=-C.fieldCapacity[b.size]}})
+ if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(who,'farm_plant')end)end
  elseif a=='water' then
   check(s.crop and not s.dead or R.count(s)>0,'Nothing to water');tool(src,'water')
   local plan,e=R.supply(s,b,'water',d.quantity);check(plan,e)
   s.water=math.min(plan.maximum,s.water+plan.perUnit*plan.units*(1+(score or 0)*.05))
   batch(f,s,{{item='farm_water',count=-plan.units}})
+ if b.kind=='field' then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(who,'farm_water')end)end end
   notice(src,('Added %d water units.'):format(plan.units))
  elseif a=='fertilize' then
   check(s.crop and not s.dead and not s.fertilized,'No eligible crop');tool(src,'fork');s.fertilized=true
@@ -698,6 +700,7 @@ end
   s.crop=nil;s.growth=0;s.water=0;s.soil=math.max(60,s.soil-1);s.harvestRemaining=nil;s.seedRemaining=nil;s.fertilized=false
   batch(f,s,changes)
   notice(src,('Harvest complete: %d %s and %d seeds deposited into linked chest.'):format(output,itemName('farm_'..crop),seeds))
+ if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(who,'farm_harvest')end)end
  elseif a=='animal' then
   local c=C.species[d.species]
   check(c and (b.kind=='chicken' and d.species=='chicken' or b.kind=='livestock' and d.species~='chicken'),'Species not supported in this facility')
@@ -870,10 +873,12 @@ CreateThread(function()
   Wait(3000)
   if ready and not busy then
    local players=core:GetPlayers()
-   local facilities={};if next(players) then for _,f in ipairs(Snapshot('SELECT * FROM ff_facilities'))do facilities[f.id]=f end end
+   local buildings,needed={},false
+   for _,p in pairs(players)do local list=prop:GetFarmBuildings(p.source) or {};buildings[p.source]=list;if next(list)then needed=true end end
+   local facilities={};if needed then for _,f in ipairs(Snapshot('SELECT * FROM ff_facilities'))do facilities[f.id]=f end end
    for _,p in pairs(players) do
     local result={}
-    for _,b in ipairs(prop:GetFarmBuildings(p.source)) do
+    for _,b in ipairs(buildings[p.source] or {}) do
      local f=facilities[b.id];if f then local s=state(f);if s.species~='horse' and not workLocks[f.id] and not mountLocks[f.id] then R.advance(s,os.time(),f.size) end;if mountLocks[f.id] and s.horses then local m=mounts[mountLocks[f.id]];if m then for i=#s.horses,1,-1 do if s.horses[i].id==m.horse then table.remove(s.horses,i) end end;R.horseCounts(s) end end;local lock=workLocks[f.id] and sessions[workLocks[f.id]];result[#result+1]={b=b,crop=s.crop,growth=s.growth,dead=s.dead,species=(not lock or (lock.phase~='slaughter' and lock.phase~='spawning')) and s.species or nil,female=s.female,male=s.male,young=s.young,horses=s.horses} elseif b.kind=='field' then result[#result+1]={b=b,growth=0} end
     end
     TriggerClientEvent(E..'world',p.source,result)

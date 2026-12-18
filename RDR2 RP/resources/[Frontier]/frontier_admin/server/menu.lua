@@ -1,12 +1,17 @@
 local E='frontier_admin:menu:'
 local last={}
-RegisterNetEvent(E..'request',function(id)
+RegisterNetEvent(E..'request',function(id,mode)
  local src=source
  if type(id)~='number' or id%1~=0 or id<1 or id>2147483646 then return end
  local now=GetGameTimer()
  if last[src] and now-last[src]<1000 then return end
  last[src]=now
  if not IsPlayerAceAllowed(src,FrontierAdminConfig.MenuAce) then TriggerClientEvent(E..'denied',src,id);return end
+ if mode=='performance'then
+  local ok,data=pcall(function()return exports.frontier_lib:PerformanceSnapshot()end)
+  if IsPlayerAceAllowed(src,FrontierAdminConfig.MenuAce)then TriggerClientEvent(E..'performance',src,id,ok and data or false)end
+  return
+ end
  local data
  if GetResourceState('frontier_market')=='started' then
   local called,ok,result=pcall(function()return exports.frontier_market:GetAdminOverview() end)

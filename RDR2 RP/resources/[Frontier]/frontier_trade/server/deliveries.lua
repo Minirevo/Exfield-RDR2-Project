@@ -26,7 +26,7 @@ local function procedure(action, id, parent, actor, value, quote)
 end
 
 local function say(source, message)
-    if GetResourceState('frontier_hud')=='started' then TriggerClientEvent('frontier_hud:serverNotice',source,'Trade',tostring(message)) else TriggerClientEvent('chat:addMessage', source, { args = { 'Frontier Handel', message } }) end
+    if GetResourceState('frontier_hud')=='started' then TriggerClientEvent('frontier_hud:serverNotice',source,'Trade',tostring(message)) else FrontierChatTo(source, { args = { 'Frontier Handel', message } }) end
 end
 
 local function command(name, callback)
@@ -350,9 +350,10 @@ RegisterCommand('handelspruefung', function(source)
 end, false)
 
 command('frontierexchangeorder',function(src,character,args)
- if GetResourceState('frontier_market')~='started' then return 'Exchange unavailable' end
+ local function finish(msg)if core:GetPlayerCharacterId(src)==character then TriggerClientEvent('frontier_trade:exchangeResult',src,tostring(msg))end;return tostring(msg)end
+ if GetResourceState('frontier_market')~='started' then return finish('Exchange unavailable') end
  local accountOk,a=economy:GetCharacterAccounts(src)
- if not accountOk or a.characterId~=character then return 'Bank unavailable' end
+ if not accountOk or a.characterId~=character then return finish('Bank unavailable') end
  local ok,result=exports.frontier_market:ExchangeOrder(src,args[1],args[2],args[3],tonumber(args[4]),tonumber(args[5]),args[6],a.bank.id)
  if core:GetPlayerCharacterId(src)==character then TriggerClientEvent('frontier_trade:exchangeResult',src,tostring(result)) end
  return tostring(result)

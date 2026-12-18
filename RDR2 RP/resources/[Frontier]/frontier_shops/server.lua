@@ -68,7 +68,7 @@ local function available(site)
    if d then
     local v=ok and live[id]
     d.market=true;d.stock=v and v.stock or 0;d.marketUnavailable=not v
-    d.buy=v and v.price or d.buy
+    d.buy=d.buy and (v and v.price or d.buy) or nil
     -- Direct replenishment opportunity instead of NPC procurement contracts.
     d.sell=v and v.buyback or nil;d.buybackSpace=v and v.buybackSpace or 0
    end
@@ -164,6 +164,7 @@ RegisterNetEvent(E..'open',function(site)
   local character=need(cid(src),'Load a character first.')
   local v={site=site,character=character};need(valid(src,v),'Move closer to the shop counter.')
   sessions[src]=v;view(src,v)
+ if C.sites[site].kind=='general' then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(character,'shop_visit')end)end end
  end)
 end)
 RegisterNetEvent(E..'close',function(ticket)

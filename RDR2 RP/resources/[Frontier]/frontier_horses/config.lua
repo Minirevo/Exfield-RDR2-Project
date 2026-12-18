@@ -51,3 +51,6 @@ local extra={morgan_bayroan={'Bay roan','Roan'},morgan_flaxenchestnut={'Flaxen c
 for id,a in pairs(extra) do HorseConfig.appearance['a_c_horse_'..id]={coat=a[1],pattern=a[2]} end
 HorseConfig.rentalHours={1,2,4,8,24}
 HorseConfig.breeds.shire.name='Shire'
+
+-- The department owns these shared horses; no private trading or saddlebag access.
+HorseConfig.service={breed='kentucky',perDepartment=4,healSeconds=1200}

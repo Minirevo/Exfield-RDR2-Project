@@ -26,7 +26,7 @@ PropertyConfig = {
     Kit={id='settlement_kit',name='Settlement kit',grams=15000,price=25000},
     Camp={fire='p_campfiredirt01x',tent='mp001_p_mp_tent_leento03x',chest='p_chest01x',site='p_cs_woodpile01x'},
     Towns={
-        {name='Valentine',x=-280,y=805,r=180},{name='Rhodes',x=1290,y=-1300,r=220},
+        {name='Valentine',x=-280,y=805,r=180},{name='Rhodes',x=1290,y=-1300,r=150,clearance=40},
         {name='Saint Denis',x=2690,y=-1250,r=550},{name='Blackwater',x=-875,y=-1330,r=240},
         {name='Strawberry',x=-1790,y=-390,r=170},{name='Annesburg',x=2930,y=1280,r=190},
         {name='Van Horn',x=2960,y=530,r=150},{name='Tumbleweed',x=-5515,y=-2940,r=160},
@@ -293,3 +293,87 @@ PropertyConfig.Furniture.property_bench={name='Wooden bench',category='Interior 
 PropertyConfig.Furniture.property_outdoor_table={name='Outdoor work table',category='Outdoor decoration',model='mp005_p_mp_tableplank04x',grams=7000,slots=0,price=1600,value=1600}
 PropertyConfig.Furniture.property_tent_shelter={name='Canvas shelter',category='Utility structures',model='mp001_p_mp_tent_leento03x',grams=6000,slots=0,price=1800,value=1800}
 PropertyConfig.Furniture.property_tent_fire={name='Campfire decoration',category='Outdoor decoration',model='p_campfiredirt01x',grams=2000,slots=0,price=300,value=300}
+
+-- Hospitality catalogue; all models are checked by the existing placement loader.
+PropertyConfig.Furniture.property_dining_table={name="Dining table",category="Hospitality",model='p_sawbucktable01x',grams=8000,slots=0,price=2400,value=2400}
+PropertyConfig.Furniture.property_bar_counter_decor={name="Bar counter decoration",category="Hospitality",model='p_sawbucktable01x',grams=12000,slots=0,price=3300,value=3300}
+PropertyConfig.Furniture.property_card_table={name="Card table",category="Hospitality",model='p_tablework02x',grams=6000,slots=0,price=1800,value=1800}
+PropertyConfig.Furniture.property_saloon_chair={name="Saloon chair",category="Hospitality",model='p_woodenchair01x',grams=3000,slots=0,price=850,value=850}
+PropertyConfig.Furniture.property_saloon_bench={name="Saloon bench",category="Hospitality",model='p_bench01x',grams=4000,slots=0,price=800,value=800}
+PropertyConfig.Furniture.property_bottle_shelf={name="Bottle shelf",category="Hospitality",model='p_shelf01x',grams=5000,slots=0,price=900,value=900}
+PropertyConfig.Furniture.property_bed_single={name="Single bed",category="Residential",model='p_bed01x',grams=9000,slots=0,price=3800,value=3800}
+PropertyConfig.Furniture.property_side_table={name="Side table",category="Residential",model='p_tablework03x',grams=4000,slots=0,price=1100,value=1100}
+PropertyConfig.Furniture.property_dresser={name="Dresser",category="Residential",model='p_armoir04x',grams=9000,slots=0,price=2900,value=2900}
+PropertyConfig.Furniture.property_footlocker={name="Footlocker",category="Residential",model='p_chest01x',grams=5000,slots=0,price=1700,value=1700}
+PropertyConfig.Furniture.property_work_lamp={name="Work lamp",category="Lighting",model='p_lantern05x',grams=800,slots=0,price=250,value=250}
+PropertyConfig.Furniture.property_supply_barrel={name="Supply barrel",category="Commercial",model='p_barrel03x',grams=3500,slots=0,price=350,value=350}
+PropertyConfig.Furniture.property_supply_crate={name="Supply crate",category="Commercial",model='p_crate03x',grams=3000,slots=0,price=300,value=300}
+PropertyConfig.Furniture.property_service_sign={name="Service sign",category="Commercial",model='p_sandwichboard01x',grams=2000,slots=0,price=300,value=300}
+PropertyConfig.Furniture.property_picnic_table={name="Picnic table",category="Outdoor furniture",model='mp005_p_mp_tableplank04x',grams=7000,slots=0,price=1600,value=1600}
+PropertyConfig.Furniture.property_cook_shelter={name="Cook shelter",category="Outdoor furniture",model='mp001_p_mp_tent_leento03x',grams=6000,slots=0,price=1800,value=1800}
+PropertyConfig.Furniture.property_iron_stove_decor={name="Decorative stove",category="Residential",model='p_ambstove01x',grams=9000,slots=0,price=1900,value=1900}
+PropertyConfig.Furniture.property_camp_brazier={name="Camp brazier",category="Outdoor furniture",model='p_campfiredirt01x',grams=2000,slots=0,price=300,value=300}
+PropertyConfig.Furniture.property_wash_basin={name="Wash basin",category="Residential",model='p_washbasin01x',grams=1000,slots=0,price=350,value=350}
+PropertyConfig.Furniture.property_round_table={name="Round table",category="Hospitality",model='p_table02x',grams=6000,slots=0,price=1400,value=1400}
+PropertyConfig.Furniture.property_rug={name="Woven rug",category="Residential",model='p_rug01x',grams=1800,slots=0,price=800,value=800}
+PropertyConfig.Furniture.property_wall_clock={name="Wall clock",category="Residential",model='p_clock01x',grams=1000,slots=0,price=650,value=650}
+PropertyConfig.Furniture.property_piano={name="Upright piano",category="Hospitality",model='p_piano01x',grams=18000,slots=0,price=6500,value=6500}
+PropertyConfig.Furniture.property_candle={name="Table candle",category="Lighting",model='p_candle01x',grams=150,slots=0,price=100,value=100}
+-- Known existing building assets, alternate commercial layouts.
+PropertyConfig.Exteriors.saloon_cabin={label='Saloon cabin',category='Commercial',model='free_house01',radius=14,slots=30,materials={wood=28,wooden_planks=36,iron_ingot=6},seconds=360,value=38000,interior=true}
+PropertyConfig.Exteriors.restaurant_house={label='Restaurant house',category='Commercial',model='bla_house2',radius=16,slots=40,materials={wood=36,wooden_planks=45,iron_ingot=8},seconds=450,value=52000,interior=true}
+PropertyConfig.Exteriors.open_market_shelter={label='Open market shelter',category='Commercial',model='bee_gazebo',radius=8,slots=0,materials={wood=10,wooden_planks=16,iron_ingot=3},seconds=180,value=12000,interior=false}
+PropertyConfig.Exteriors.catering_annex={label='Kitchen annex',category='Commercial',model='bee_addhouse',radius=10,slots=20,materials={wood=22,wooden_planks=26,iron_ingot=5},seconds=240,value=24000,interior=true}
+
+-- Catalogue describes the actual assets, not fictitious model names.
+-- Existing saved IDs stay compatible, including the former generic saloon.
+PropertyConfig.Exteriors.saloon_cabin.label='Converted ranch cabin'
+PropertyConfig.Exteriors.saloon_cabin.description='Existing cabin shell. Furnish it as a tavern; not a purpose-built saloon.'
+PropertyConfig.Exteriors.restaurant_house.label='Converted town house'
+PropertyConfig.Exteriors.restaurant_house.description='Existing town-house shell suitable for a small dining room.'
+PropertyConfig.Assemblies.frontier_tavern_pavilion={parts={
+ {model='bee_gazebo',x=0,y=0,z=0,heading=0}
+}}
+PropertyConfig.Exteriors.tavern_pavilion={label='Open-air tavern pavilion',category='Commercial',description='Open-sided covered venue. Furnish with a bar, tables and chairs.',model='bee_gazebo',assembly='frontier_tavern_pavilion',radius=10,slots=24,materials={wood=18,wooden_planks=26,iron_ingot=4},seconds=180,value=18000,interior=false,hospitality=true,venueBounds={x=5,y=5,z=4}}
+PropertyConfig.Exteriors.grand_inn={label='Grand inn conversion',category='Commercial',description='Large multipart ranch house with an actual interior. Suitable for dining and accommodation.',model='bee_mainhouse_foundext',assembly='bee_mainhouse',indoorPart=3,radius=22,slots=60,materials={wood=48,wooden_planks=65,iron_ingot=12},seconds=600,value=78000,interior=true,hospitality=true}
+PropertyConfig.Exteriors.saloon_cabin.hospitality=true
+PropertyConfig.Exteriors.restaurant_house.hospitality=true
+PropertyConfig.Exteriors.catering_annex.hospitality=true
+PropertyConfig.Furniture.property_counter.description='Functional service counter: stock, prices and orders.'
+PropertyConfig.Furniture.property_bar_counter_decor.description='Decoration only. Does not serve or sell products.'
+PropertyConfig.Furniture.property_card_table.description='Functional gambling table.'
+PropertyConfig.Furniture.property_saloon_chair.description='Customer seat when placed beside a dining table.'
+PropertyConfig.Furniture.property_dining_table.description='Dining service: place chairs nearby.'
+PropertyConfig.Furniture.property_round_table.description='Dining service: place chairs nearby.'
+PropertyConfig.Camp.construction='mp001_p_mp_tent_leento03x'
+PropertyConfig.MaxFoundationSlope=.65
+
+-- Native prop catalogue (existing placement loader rejects unavailable models).
+-- Old item IDs remain unchanged; model geometry should be rechecked in-game.
+PropertyConfig.Furniture.property_counter.model='p_countertravel01x'
+PropertyConfig.Furniture.property_counter.name='Service counter / bar'
+PropertyConfig.Furniture.property_dining_table.model='p_table_saloon01x'
+PropertyConfig.Furniture.property_dining_table.name='Saloon dining table'
+
+PropertyConfig.HospitalityRadius=40
+PropertyConfig.HospitalityMaxLinks=128
+
+PropertyConfig.Furniture.property_door_wood={name='Wooden entrance door',category='Doors',model='p_door_clemens02x',grams=5500,slots=0,price=1400,value=1400,door=true}
+
+PropertyConfig.Furniture.property_door_saloon={name='Saloon entrance door',category='Doors',model='p_door_new_saloon02x',grams=5500,slots=0,price=1800,value=1800,door=true}
+
+PropertyConfig.Furniture.property_door_barn={name='Barn door',category='Doors',model='p_door_barn_1x2_static',grams=9000,slots=0,price=2000,value=2000,door=true}
+
+PropertyConfig.Furniture.property_station_prep={name='Kitchen preparation table',category='Hospitality',model='p_tablework03x',grams=10000,slots=0,price=2700,value=2700,station='prep',dimensions={1.0,1.0,1.1},skill='cooking'}
+
+PropertyConfig.Furniture.property_station_grill={name='Grill station',category='Hospitality',model='p_ambstove01x',grams=12000,slots=0,price=3900,value=3900,station='grill',dimensions={1.0,1.0,1.1},skill='cooking'}
+
+PropertyConfig.Furniture.property_station_coffee={name='Coffee & tea station',category='Hospitality',model='p_tablework02x',grams=8000,slots=0,price=2600,value=2600,station='coffee',dimensions={1.0,1.0,1.1},skill='cooking'}
+
+PropertyConfig.Furniture.property_station_bar={name='Drink preparation counter',category='Hospitality',model='p_sawbucktable01x',grams=12000,slots=0,price=3600,value=3600,station='bar',dimensions={1.0,1.0,1.1},skill='cooking'}
+
+PropertyConfig.Furniture.property_station_brewery={name='Brewing & distilling station',category='Hospitality',model='p_barrel03x',grams=12000,slots=0,price=4800,value=4800,station='brewery',dimensions={1.0,1.0,1.1},skill='cooking'}
+
+-- Scenario anchors above the placed chair/bench root. Adjust per model after
+-- observing actual ped alignment in RedM; visual only, never affects payouts.
+PropertyConfig.HospitalitySeatHeight={property_chair=.47,property_saloon_chair=.47,property_bench=.44,property_saloon_bench=.44}

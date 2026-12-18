@@ -43,8 +43,8 @@ exports('MarketExchangePayment',function(id,phase)
  if phase=='settle' then
   local checked,receipt=db('scalar',[[SELECT request_key FROM frontier_inventory_receipts WHERE request_key=? AND actor='resource:frontier_market' AND completed=1]],{'market:exchange:'..id..':goods'})
   if not checked or not receipt then return false,'missing_goods_receipt' end
-  if o.direction=='export' and o.merchant=='saint_denis_harbour' then
-   return Economy.Apply('market:commerce','credit',0,account,amount,{key=key..'export',reason='External commodity export',reference=id})
+  if o.direction=='export' and (o.merchant=='saint_denis_harbour' or ({regional_export_valentine=true,regional_export_blackwater=true,regional_export_strawberry=true,regional_export_rhodes=true,regional_export_annesburg=true,regional_export_vanhorn=true})[o.merchant]) then
+   return Economy.Apply('market:commerce','credit',0,account,amount,{key=key..'export',reason=o.merchant=='saint_denis_harbour' and 'External commodity export' or 'Regional commodity purchase',reference=id})
   end
  end
  if o.direction~='buy' or (phase~='pay' and phase~='settle' and phase~='refund') then return false,'forbidden' end
@@ -71,7 +71,7 @@ exports('MarketSpecialtyPayment',function(id,phase)
   FROM frontier_market_specialty j JOIN frontier_economy_accounts p ON p.id=j.buyer_bank
   JOIN frontier_economy_accounts b ON b.id=j.seller_bank WHERE j.id=?]],{id})
  if not ok then return false,o end
- if not o or o.state~=phase or o.payer_owner~=(o.category=='commodity' and o.region or 'specialty_'..o.region) or o.payer_type~='market_population' or o.payer_kind~='bank' or o.payer_currency~='USD'
+ if not o or o.state~=phase or phase=='pay' and o.profile=='hospitality:waiting' or o.payer_owner~=(o.category=='commodity' and o.region or 'specialty_'..o.region) or o.payer_type~='market_population' or o.payer_kind~='bank' or o.payer_currency~='USD'
   or o.seller_owner~=o.company or o.seller_type~='business' or o.seller_kind~='bank' or o.seller_currency~='USD' then return false,'forbidden' end
  local amount=tonumber(o.amount);if not Economy.PositiveInteger(amount,250000) then return false,'invalid_amount' end
  local prefix='market:retail:'..id..':specialty-'

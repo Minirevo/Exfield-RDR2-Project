@@ -49,3 +49,5 @@ SheriffConfig={
 SheriffConfig.transport={model='wagonprison01x',horse='a_c_horse_shire_darkbay',officeRadius=25,reach=5,leaseSeconds=60,
  wagonSlots={{x=-.45,y=-1.05,z=.65,heading=90.0},{x=.45,y=-1.05,z=.65,heading=-90.0}},
  horseOffset={x=0.0,y=-.7,z=.95,heading=90.0}}
+
+SheriffConfig.service={lassoRank=1,horseRank=1,lassoLeaseMs=16000}

@@ -8,6 +8,27 @@ local interval,delay=300,3600
 local nextTick=0
 local stats={tasks=0,auctions=0,failed=0,lastMs=0,queueDue=0,mode='session-stock'}
 local function key(m,i)return m..':'..i end
+-- The existing event registry is authoritative; no SQL or new stock journals.
+local function factors(m,i,all,now)
+ local merchant=C.merchants[m];local a,d,r=1,1,1
+ local rows=all and all[i]
+ if not rows then return a,d,r end
+ if rows.expires then rows={rows}end
+ for _,e in ipairs(rows)do
+  if (tonumber(e.expires) or 0)>now then
+   if e.region=='' or e.region==nil then
+    if m==C.harbour.id then r=r*(tonumber(e.rate) or 1)end
+   elseif merchant and merchant.region==e.region then
+    a=a*(tonumber(e.ask) or 1);d=d*(tonumber(e.demand) or 1);r=r*(tonumber(e.localRate) or 1)
+    if m==C.harbour.id then r=r*(tonumber(e.rate) or 1)end
+   end
+  end
+ end
+ local function clamp(v)return math.max(.4,math.min(2,v))end
+ return clamp(a),clamp(d),clamp(r)
+end
+local function eventState()return GlobalState and GlobalState.frontierEventMarket or {} end
+function M.factors(m,i)return factors(m,i,eventState(),os.time())end
 local function add(m,i,cap,rate)
  cap=math.max(10,math.min(1000,math.floor(cap)))
  local p={merchant=m,item=i,cap=cap,rate=math.max(0,math.floor(rate)),quantity=cap}
@@ -23,9 +44,14 @@ function M.initialize()
   local r=C.regions[C.merchants[p.merchant].region]
   local demand=MarketRetailRules.demand(r.population,C.products[i].demand)
   local cap=math.max(40,math.min(250,d.target or demand*20))
+  if i=='water' or i=='bread' then cap=math.max(cap,80)end
   add(p.merchant,i,cap,math.max(1,math.ceil(demand/3)))
+  products[key(p.merchant,i)].quantity=math.floor(cap*.60)
  end end
  for m,p in pairs(C.primary)do for i,d in pairs(p.items)do add(m,i,d.cap,d.rate or 1)end end
+ for m,p in pairs(C.exportBuyers or {})do for i,d in pairs(p.items)do
+  add(m,i,d.cap,d.rate or 12);local v=products[key(m,i)];v.quantity=0;v.buyerOnly=true
+ end end
  for i,d in pairs(C.harbour.items)do add(C.harbour.id,i,d.cap,d.rate or 1)end
  for m,p in pairs(C.supply.producers)do
   add(m,p.output,p.target,2)
@@ -50,7 +76,8 @@ function M.price(m,i,base,count)
  local p=products[key(m,i)];if not p then return base end
  local ratio=(count or p.quantity)/p.cap
  local f=ratio>=.8 and .90 or ratio>=.5 and 1 or ratio>=.25 and 1.10 or ratio>=.1 and 1.20 or 1.30
- return math.max(1,math.floor(base*f+.5))
+ local ask=M.factors(m,i)
+ return math.max(1,math.floor(base*f*ask+.5))
 end
 -- Reserve only virtual stock, once per durable order key. A persisted order
 -- recovered after restart may be fulfilled even if its old virtual stock was
@@ -73,9 +100,20 @@ function M.reserve(id,m,lines,force)
  orders[id]={merchant=m,entries=entries,state='reserved'}
  return true
 end
+-- Reserve incoming demand once per durable exchange order. Restart recovery
+-- must honor an already-authorized order even if its virtual quota reset.
+function M.reserveSale(id,m,item,n,force)
+ if orders[id] then return orders[id].merchant==m and orders[id].incoming==true end
+ local p=products[key(m,item)]
+ if not p or not p.buyerOnly or type(n)~='number' or n<1 or n%1~=0 then return false end
+ if not force and p.quantity+n>p.cap then return false end
+ local added=math.min(n,p.cap-p.quantity);adjust(p,p.quantity+added,os.time())
+ orders[id]={merchant=m,state='reserved',incoming=true,entries={{item=item,quantity=added}}}
+ return true
+end
 function M.resolve(id,state)
  local r=orders[id];if not r or r.state~='reserved' then return end
- if state=='failed'then for _,l in ipairs(r.entries)do local p=products[key(r.merchant,l.item)];if p then adjust(p,p.quantity+l.quantity,os.time())end end end
+ if state=='failed'then for _,l in ipairs(r.entries)do local p=products[key(r.merchant,l.item)];if p then adjust(p,p.quantity+(r.incoming and -l.quantity or l.quantity),os.time())end end end
  if state=='failed' or state=='done'then r.state=state end
 end
 function M.sale(id,m,lines)
@@ -89,9 +127,16 @@ end
 function M.step()
  local now=os.time();if now<nextTick then return end
  local started=GetGameTimer();nextTick=now+interval
+ local events=eventState()
  for _,p in pairs(products)do
-  if p.lowSince and now-p.lowSince>=delay then adjust(p,p.cap,now)
-  elseif p.rate>0 then adjust(p,p.quantity-p.rate,now)end
+  local _,demand,supply=factors(p.merchant,p.item,events,now)
+  local restockDelay=(p.item=='water' or p.item=='bread') and 600 or delay
+   if not p.buyerOnly and p.lowSince and now-p.lowSince>=restockDelay/supply then adjust(p,math.max(1,math.floor(p.cap*math.min(1,supply))),now)
+  elseif p.rate>0 then
+   -- Carry fractional consumption so low-volume goods still respond to events.
+   local n=p.rate*demand+(p.fraction or 0);p.fraction=n-math.floor(n)
+   adjust(p,p.quantity-math.floor(n),now)
+  end
  end
  stats.tasks=stats.tasks+1;stats.lastMs=GetGameTimer()-started
 end
@@ -100,15 +145,16 @@ function M.snapshot()
  for id,r in pairs(C.regions)do v.regions[id]={name=r.name,population=r.population,focus=r.focus,items={},availability=0} end
  for _,p in pairs(products)do
   local n=p.quantity;local region=v.regions[C.merchants[p.merchant].region]
-  if region then
+  if region and not p.buyerOnly then
    local a=region.items[p.item] or {shadowStock=0,target=0,demand=0,production=0,unmet=0,offers=0,requests=0}
-   a.shadowStock=a.shadowStock+n;a.target=a.target+p.cap;a.demand=a.demand+p.rate
-   a.price=M.price(p.merchant,p.item,C.products[p.item].base,n);a.reference=a.price
+   local _,demand=M.factors(p.merchant,p.item)
+   a.shadowStock=a.shadowStock+n;a.target=a.target+p.cap;a.demand=a.demand+p.rate*demand
+   a.priceSum=(a.priceSum or 0)+M.price(p.merchant,p.item,C.products[p.item].base,n);a.priceCount=(a.priceCount or 0)+1
    a.shortage=math.max(0,a.target-a.shadowStock);a.availability=math.min(100,a.shadowStock/math.max(1,a.target)*100)
    region.items[p.item]=a
   end
  end
- for _,r in pairs(v.regions)do local n=0;for _,a in pairs(r.items)do r.availability=r.availability+a.availability;n=n+1 end;r.availability=r.availability/math.max(1,n) end
+ for _,r in pairs(v.regions)do local n=0;for _,a in pairs(r.items)do a.price=math.floor(a.priceSum/math.max(1,a.priceCount)+.5);a.reference=a.price;a.priceSum=nil;a.priceCount=nil;r.availability=r.availability+a.availability;n=n+1 end;r.availability=r.availability/math.max(1,n) end
  return v
 end
 function M.overview()return stats end

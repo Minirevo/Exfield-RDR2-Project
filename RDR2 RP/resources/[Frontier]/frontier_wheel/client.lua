@@ -2,6 +2,8 @@ local E='frontier_inventory:'
 local arms=FrontierWeapons
 local inventoryGuns=nil
 local page='main'
+local lawDuty=false
+RegisterNetEvent('frontier_sheriff:dutyHint',function(on)if source==65535 then lawDuty=on==true end end)
 local toolSlots=nil
 local consumables=nil
 local layout=FrontierWheelLayout
@@ -22,7 +24,7 @@ local waitRelease,rawHeld,manual=false,false,false
 local rawAvailable=false
 local presses,releases=0,0
 local function trace(s) print('[frontier_wheel] '..s) end
-local function notice(s) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Equipment',tostring(s)) else TriggerEvent('chat:addMessage',{args={'Frontier Wheel',s}}) end;trace(s) end
+local function notice(s) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Equipment',tostring(s)) else FrontierChat({args={'Frontier Wheel',s}}) end;trace(s) end
 local function callBool(name,...)
  local fn=_G[name]
  if type(fn)~='function' then return false end
@@ -88,7 +90,8 @@ local function close(commit)
     local command=item.target
     SetTimeout(100,function() if not blocker() then ExecuteCommand(command) end end)
    else notifyUnavailable() end
-  elseif item.kind=='documents' or item.kind=='profile' then requestDocuments(item.kind)
+  elseif item.kind=='journal' then SetTimeout(100,function()ExecuteCommand('frontier_journal')end)
+   elseif item.kind=='documents' or item.kind=='profile' then requestDocuments(item.kind)
   elseif item.kind=='disabled' then notifyUnavailable() end
  end
  token,slots,selected=nil,nil,0;toolSlots=nil;consumables=nil;inventoryGuns=nil;entries={}
@@ -104,7 +107,7 @@ local function renderPage()
   entries=layout.character()
   for _,item in ipairs(entries) do if item.resource and GetResourceState(item.resource)~='started' then item.kind='disabled' end end
  elseif page=='food' or page=='drink' or page=='medicine' then entries=layout.consumables(consumables and consumables[page])
- else entries=layout.tools(toolSlots) end
+ else entries=layout.tools(toolSlots,lawDuty and GetResourceState('frontier_sheriff')=='started') end
  SendNUIMessage({type='page',page=page,slots=entries,loading=page=='tools' and not toolSlots,selected=selected})
 end
 local function switchPage(target)
@@ -241,6 +244,12 @@ RegisterNetEvent('frontier_wheel:documentsNotice',function(msg)
  if source==65535 then notice(msg);SendNUIMessage({type='docsNotice',message=msg}) end
 end)
 RegisterNUICallback('docsClose',function(_,cb) closeDocuments();cb({ok=true}) end)
+RegisterCommand('journal',function()if not blocker() then ExecuteCommand('frontier_journal')end end,false)
+RegisterCommand('profile',function()if not blocker() then ExecuteCommand('frontier_character')end end,false)
+RegisterNUICallback('journalJump',function(d,cb)
+ local commands={jobs='myjobs',freight='freightwork',business='business',property='propertymenu',wanted='wanted',medical='medicalbills',profile='profile'}
+ local cmd=documents and type(d)=='table' and commands[d.page];if cmd then closeDocuments();SetTimeout(150,function()ExecuteCommand(cmd)end)end;cb({ok=cmd~=nil and cmd~=false})
+end)
 RegisterNUICallback('docsPresent',function(d,cb)
  if documents and type(d)=='table' then TriggerServerEvent('frontier_wheel:documentsPresent',d.index,d.target) end
  cb({ok=true})

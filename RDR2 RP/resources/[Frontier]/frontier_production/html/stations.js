@@ -5,7 +5,7 @@ const rows=x=>Object.values(x||{}), sec=n=>Math.floor(n/60)+'m '+n%60+'s';
 const stationThemes={
  sawmill:['timber','TIMBER WORKS','▤'],carpentry:['timber','CARPENTER’S WORKSHOP','▤'],
  smeltery:['metal','SMELTERY','◆'],forge:['metal','BLACKSMITH’S FORGE','◆'],anvil:['metal','BLACKSMITH’S ANVIL','◆'],
- tanning:['hide','TANNERY','◇'],leatherwork:['hide','LEATHERWORK','◇'],stove:['hearth','KITCHEN','♨'],oven:['hearth','BAKERY','♨'],
+ tanning:['hide','TANNERY','◇'],leatherwork:['hide','LEATHERWORK','◇'],stove:['hearth','KITCHEN','♨'],oven:['hearth','BAKERY','♨'],prep:['hearth','PREPARATION','▤'],grill:['hearth','GRILL','♨'],coffee:['hearth','COFFEE & TEA','☕'],bar:['hearth','BAR','♧'],brewery:['hearth','BREWERY','◉'],
  mill:['grain','GRAIN MILL','✳'],kiln:['clay','CERAMIC KILN','◈'],pottery:['clay','POTTERY','◈'],glass:['glass','GLASSWORKS','◇'],
  apothecary:['herbal','APOTHECARY','✿'],jewellery:['jewel','JEWELLER’S BENCH','◈'],gunsmith:['gun','GUNSMITH’S WORKSHOP','✦']
 };
@@ -27,13 +27,13 @@ let lastOrder;
 function button(label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=fn;b.disabled=waiting||!!retry;return b}
 function recipe(){return rows(state?.recipes).find(r=>r.id===$('st-recipe').value)}
 function node(tag,text,parent){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(parent)parent.append(e);return e}
-function label(id){return id.replace(/^(prod_|gather_|farm_|property_|weapon_)/,'').replaceAll('_',' ')}
+function label(id){const localized=window.FrontierLocale?.item(String(id));return localized&&localized!==id?localized:String(id).replace(/^(prod_|gather_|farm_|property_|weapon_)/,'').replaceAll('_',' ')}
 function catalog(){
  const all=rows(state.recipes),cats=['All',...new Set(all.map(r=>r.category||'General'))];
  if(!cats.includes(category))category='All';const c=$('st-categories');c.replaceChildren();
  for(const name of cats){const b=button(name,()=>{category=name;catalog()});b.classList.toggle('chosen',category===name);c.append(b)}
  const search=$('st-search').value.toLowerCase(),list=$('st-cards');list.replaceChildren();
- for(const r of all.filter(r=>(category==='All'||(r.category||'General')===category)&&r.name.toLowerCase().includes(search))){
+ for(const r of all.filter(r=>(category==='All'||(r.category||'General')===category)&&(window.FrontierLocale?.matches(r.name,search)??r.name.toLowerCase().includes(search)))){
   const b=button('',()=>{$('st-recipe').value=r.id;designRecipe=null;catalog();preview()});b.className='recipeCard'+(recipe()?.id===r.id?' chosen':'');node('strong',r.name,b);node('small',(r.difficulty||'Basic')+' · '+r.rounds+' stages',b);node('small',r.quantity+' × '+label(r.output),b);if(r.manualOnly)b.dataset.design='weapon';list.append(b)
  }
  if(!list.children.length)node('p','No matching recipes.',list);
@@ -106,7 +106,7 @@ function preview(){
  const p=$('st-preview');p.replaceChildren();if(state.workplace?.order){const o=state.workplace.order;node('p','Company order: '+o.completed+' / '+o.target_units+' completed · '+o.remaining+' units remaining',p)}node('h3','Materials required',p);const metrics=node('div',null,p);metrics.className='st-metrics';const metric=(title,value)=>{const c=node('div',null,metrics);c.className='st-metric';node('small',title,c);node('strong',value,c)};
  for(const [id,count] of Object.entries(inputs)){const have=Number(counts?.[id]||0),row=node('div',null,p);row.className='materialRow';node('span',label(id),row);const value=node('strong',have+' / '+count*n,row);value.className=have>=count*n?'available':'missing'}
  const timing=[3.6,3.3,3.1,2.6,2.2,2.05,1.9],duration=npc?r.npc:r.manualOnly?70:r.rounds*(timing[r.rounds-1]||3);
- metric('Output',r.quantity*n+' × '+label(r.output));metric('Est. duration',sec(Math.ceil(duration*n)));metric(npc?'Worker wage':'Difficulty',npc?money(Math.ceil(r.npc*n*state.wage/state.wageInterval)):(r.difficulty||'Basic'));if(!npc){metric('Work stages',r.rounds*n);metric('Technique',({precision:'Precision strike',hold:'Hold & release',rhythm:'Two-beat rhythm',sequence:'SPACE / E sequence'})[r.qteMode]||'Precision strike')}metric('Quality',r.quality?'Skill & workmanship':'Fixed recipe');
+ metric('Output',r.quantity*n+' × '+label(r.output));metric('Est. duration',sec(Math.ceil(duration*n)));metric(npc?'Worker wage':'Difficulty',npc?money(Math.ceil(r.npc*n*state.wage/state.wageInterval)):(r.difficulty||'Basic'));if(!npc){metric('Work stages',r.rounds*n);metric('Technique',({precision:'Precision strike',hold:'Hold & release',rhythm:'Two-beat rhythm',sequence:'SPACE / E sequence'})[r.qteMode]+' / varied stages')}metric('Quality',r.quality?'Skill & workmanship':'Fixed recipe');
  if(r.manualOnly)updateGunStats(r);
  const valid=Object.entries(inputs).every(([id,count])=>Number(counts?.[id]||0)>=count*n)&&(!state.workplace||(state.inputReady&&state.outputReady));
  $('st-start').textContent=!Number.isInteger(n)||n<1||n>state.maxBatches?'Choose valid batch count':!valid?'Materials missing':npc&&!state.canNpc?'Worker unavailable':'Begin craftsmanship';$('st-start').disabled=waiting||!!retry||!valid||!Number.isInteger(n)||n<1||n>state.maxBatches||(npc&&!state.canNpc);
@@ -191,7 +191,7 @@ window.addEventListener('message',({data:d})=>{
    $('st-target').style.left=Math.max(0,target-challenge.width)*100+'%';$('st-target').style.width=(Math.min(1,target+challenge.width)-Math.max(0,target-challenge.width))*100+'%';
    if(qte.round!==round){
     qte.round=round;
-    const mode={precision:'Precision',hold:'Controlled pressure',rhythm:'Two-beat rhythm',sequence:'Key sequence'}[challenge.mode];
+    const mode=({prep:'Prepare ingredients',grill:'Turn and sear',coffee:'Control brewing time',bar:'Measure and pour',brewery:'Control fermentation',stove:'Control cooking heat',oven:'Control baking time'})[d.kind]||{precision:'Precision',hold:'Controlled pressure',rhythm:'Two-beat rhythm',sequence:'Key sequence'}[challenge.mode];
     $('st-round').textContent=(d.stages?.[localRound-1]||('Batch '+batch+' / '+d.batches))+' · Stage '+localRound+' / '+d.rounds+' · '+mode;
    }
    const keySignature=round+':'+steps;

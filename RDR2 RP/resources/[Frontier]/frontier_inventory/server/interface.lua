@@ -2,6 +2,8 @@ local core = exports.frontier_core
 local Config = InventoryConfig
 local events = 'frontier_inventory:'
 local views, last, worldLast, inFlight = {}, {}, {}, {}
+local worldInFlight={}
+local dirtyViews={}
 local selectedBelt={}
 local equipped,selectTool -- forward declarations; shared by snapshots and quick slots
 
@@ -39,6 +41,7 @@ end
 local function unload(source)
     local view = views[source]
     views[source] = nil
+    dirtyViews[source]=nil
     Inventory.restricted[source] = nil
     Inventory.generations[source] = nil
     selectedBelt[source]=nil
@@ -129,6 +132,49 @@ local function snapshot(source, id, storageId, includeHeader)
     end
     return true, state
 end
+
+-- Coalesce updates from another player or a server resource. Never write here,
+-- and never return a projection to a replaced character or inventory ticket.
+AddEventHandler('frontier_inventory:containersChanged',function(changed,actor)
+    if type(changed)~='table' then return end
+    for src,v in pairs(views)do
+        if v.ticket and actor~='player:'..v.id then
+            local personal=changed['p_'..v.id] or changed['b_'..v.id] or changed['e_'..v.id] or changed['r_'..v.id]
+            local storage=v.storage and changed['s_'..v.storage]
+            if personal or storage then
+                local d=dirtyViews[src]
+                dirtyViews[src]={view=v,personal=personal or (d and d.view==v and d.personal),due=GetGameTimer()+250}
+            end
+        end
+    end
+end)
+CreateThread(function()
+    while true do
+        Wait(350)
+        local budget=2
+        for src,d in pairs(dirtyViews)do
+            local v=d.view
+            if views[src]~=v then dirtyViews[src]=nil
+            elseif budget>0 and not inFlight[src] and GetGameTimer()>=d.due then
+                budget=budget-1;dirtyViews[src]=nil
+                local ok,loaded,value=pcall(function()
+                    if d.personal then return snapshot(src,v.id,v.storage,true) end
+                    if Inventory.Session(src)~=v.id then return false end
+                    local yes,storage=Inventory.Storage(src,v.storage)
+                    if not yes then return false end
+                    return true,Inventory.Present(storage,true)
+                end)
+                if ok and loaded and views[src]==v and Inventory.Session(src)==v.id then
+                    if not inFlight[src] then
+                        TriggerClientEvent(events..'sync',src,v.viewId,v.ticket,d.personal and 'snapshot' or 'storage',value)
+                    elseif not dirtyViews[src] then
+                        d.due=GetGameTimer()+350;dirtyViews[src]=d
+                    end
+                end
+            end
+        end
+    end
+end)
 
 local function open(source, viewId, storageId)
     local id, position = Inventory.Session(source)
@@ -250,18 +296,21 @@ RegisterNetEvent(events .. 'request', function(ticket, seq, action, payload)
 end)
 
 RegisterNetEvent(events .. 'world', function()
-    local source = tonumber(source)
-    if not source then return end
-    admit(source, worldLast, function()
-        local id, position = Inventory.Session(source)
-        if not id then
-            TriggerClientEvent(events .. 'world', source, {})
-            return false, position
-        end
-        local ok, drops = Inventory.NearbyDrops(position)
-        if ok and Inventory.Session(source) == id then TriggerClientEvent(events .. 'world', source, drops) end
-        return ok, drops
-    end, math.max(Config.RequestIntervalMs, Config.GroundUpdateMs - 250))
+    local src=tonumber(source)
+    if not src or worldInFlight[src] then return end
+    local now=GetGameTimer()
+    if worldLast[src] and now-worldLast[src]<math.max(Config.RequestIntervalMs,Config.GroundUpdateMs-250) then return end
+    worldLast[src]=now;worldInFlight[src]=true
+    -- Read-only, memory-backed projection must not contend with inventory
+    -- mutations or prevent a player moving items while a world poll runs.
+    local ok,err=pcall(function()
+        local id,pos=Inventory.Session(src)
+        if not id then TriggerClientEvent(events..'world',src,{});return end
+        local found,drops=Inventory.NearbyDrops(pos)
+        if found and Inventory.Session(src)==id then TriggerClientEvent(events..'world',src,drops) end
+    end)
+    worldInFlight[src]=nil
+    if not ok then Inventory.Log('WARN','Ground inventory projection failed',{errorType=type(err)}) end
 end)
 
 RegisterNetEvent(events .. 'pickup', function(drop)
@@ -578,7 +627,7 @@ trusted('GetTradeItemDefinition', function(owner, item)
     if owner ~= 'frontier_trade' and owner ~= 'frontier_business' then return false, 'forbidden' end
     local definition = Inventory.Id(item, 48) and Inventory.items[item]
     if not definition or item:match('^outlaw_') then return false, 'invalid_item' end
-    return true, { id = item, name = definition.name, transferable = definition.transfer }
+    return true, { id = item, name = definition.name, transferable = definition.transfer, classification=definition.classification }
 end)
 
 local function tradeUuid(value)
@@ -1052,7 +1101,7 @@ end)
 -- Medical supplies are delivered to the durable character ID, never the reused source.
 -- An entire prepaid kit is committed atomically. A capacity/conflict failure leaves
 -- the paid order pending; retrying the same key cannot duplicate any item.
-local medicalItems={bread=true,apple=true,water=true,cooked_meat=true,bandage=true,splint=true,tonic=true,stethoscope=true,thermometer=true,surgical_kit=true,surgical_supplies=true,suture_kit=true,antiseptic=true,medical_splint=true,morphine=true,saline_solution=true}
+local medicalItems={medical_tourniquet=true,bread=true,apple=true,water=true,cooked_meat=true,bandage=true,splint=true,tonic=true,stethoscope=true,thermometer=true,surgical_kit=true,surgical_supplies=true,suture_kit=true,antiseptic=true,medical_splint=true,morphine=true,saline_solution=true}
 trusted('DeliverMedicalSupplies',function(resource,character,key,changes)
  if resource~='frontier_medical' or not Inventory.Id(character,64) or type(key)~='string' or not requestKey(key)
    or type(changes)~='table' or #changes<1 or #changes>12 then return false,'invalid_request' end
@@ -1291,7 +1340,7 @@ local function activeRow(src,id,e,b,slot)
 end
 -- Underworld uses the existing checked-out firearm session, never a client-provided weapon hash.
 exports('HasIntimidationWeapon',function(src)
- local caller=GetInvokingResource();if caller~='frontier_outlaw' and caller~='frontier_events' then return false end
+ local caller=GetInvokingResource();if caller~='frontier_outlaw' and caller~='frontier_events' and caller~='frontier_sheriff' then return false end
  local s=Inventory.WeaponSessions[src]
  return s~=nil and not s.releasing and lease(src,s.token)==s and WR.models[s.item]~=nil
 end)
@@ -1324,7 +1373,7 @@ RegisterNetEvent(events..'weaponDraw',function(token,slot,request)
   local row=e.slots[slot];local def=row and WR.models[row.item]
   if not def or def.slot~=slot or row.instance~=v.weapons[slot] then return false,'conflict' end
   local rounds,m=WR.loaded(row,def)
-  if m and m.sheriff_department and not Inventory.SheriffCheck('CanUseServiceWeapon',src,m.sheriff_department) then return false,'Off duty' end
+  if m and m.sheriff_department and not Inventory.SheriffCheck('CanUseServiceWeapon',src,m.sheriff_department,row.item) then return false,'Off duty' end
   if rounds==nil or (m.condition and m.condition<=0) then return false,'unusable' end
   if m.checkout then
    -- Repairs an orphan left by an older build, without another reconnect.
@@ -2229,4 +2278,16 @@ trusted('OutlawInventory',function(resource,src,id)
  end
  if Inventory.Session(src)~=who then return false,'character' end
  return Inventory.Commit(key,actor,fp,box)
+end)
+
+exports('AdminPlayerItem',function(src,target,expected,item,n,add)
+ if not adminTesting(src) or not Inventory.Id(item,48) or not Inventory.Int(n,10000) or type(add)~='boolean' or not Inventory.items[item] then return false,'invalid_request' end
+ local key=Inventory.Uuid()
+ if not key or not IsPlayerAceAllowed(src,'frontier.admin.testing') or Inventory.Session(target)~=expected then return false,'character_changed' end
+ return change('frontier_admin',target,false,add,item,n,nil,'admin:'..key)
+end)
+
+AddEventHandler('frontier:performance:collect',function(token)
+ local function count(t)local n=0;for _ in pairs(t)do n=n+1 end;return n end
+ TriggerEvent('frontier:state:work',token,GetCurrentResourceName(),{['Inventory requests active']=count(inFlight),['Ground reads active']=count(worldInFlight),['Open inventories']=count(views),['Ammo recovery active']=count(Inventory.AmmoRecoveryBusy or {})})
 end)

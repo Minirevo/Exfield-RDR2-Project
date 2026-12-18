@@ -1,5 +1,6 @@
 local C,R=FrontierInteractionConfig,FrontierInteractionRules
 local providers,blocks={},{}
+local exclusive
 local ranked,selected,pinned={},nil,nil
 local lastInput,signature= -10000,''
 local function finite(n)return type(n)=='number' and n==n and math.abs(n)<100000 end
@@ -20,9 +21,20 @@ end)
 exports('Block',function(on)
  local resource=GetInvokingResource();if resource then blocks[resource]=on and GetGameTimer()+C.ttlMs or nil end
 end)
-AddEventHandler('onClientResourceStop',function(r)providers[r]=nil;blocks[r]=nil end)
+-- Property link mode must not accidentally open a nearby stove, shop or game.
+-- A short TTL prevents a stopped resource from permanently suppressing prompts.
+exports('Exclusive',function(on)
+ local r=GetInvokingResource();if r~='frontier_property'then return end
+ if on then
+  if not exclusive or exclusive.resource~=r then pinned=nil;selected=nil end
+  exclusive={resource=r,expires=GetGameTimer()+C.ttlMs}
+ elseif exclusive and exclusive.resource==r then exclusive=nil;pinned=nil;selected=nil end
+end)
+AddEventHandler('onClientResourceStop',function(r)providers[r]=nil;blocks[r]=nil;if exclusive and exclusive.resource==r then exclusive=nil end end)
 local function hidden()
  if IsNuiFocused() or IsPauseMenuActive() or IsPedDeadOrDying(PlayerPedId(),true) then return true end
+ -- G must not open unrelated prompts while driving or riding in a wagon.
+ local inVehicle=IsPedInAnyVehicle(PlayerPedId(),false);if inVehicle==true or inVehicle==1 then return true end
  local now=GetGameTimer()
  for r,t in pairs(blocks)do if now<t then return true else blocks[r]=nil end end
  return false
@@ -37,8 +49,9 @@ end
 local function choose()
  if hidden() then ranked={};selected=nil;display();return end
  local now=GetGameTimer();local all={}
+ if exclusive and now>=exclusive.expires then exclusive=nil end
  for resource,p in pairs(providers)do
-  if now<p.expires then for _,t in ipairs(p.targets)do all[#all+1]=t end else providers[resource]=nil end
+  if now<p.expires then if not exclusive or resource==exclusive.resource then for _,t in ipairs(p.targets)do all[#all+1]=t end end else providers[resource]=nil end
  end
  if #all==0 then ranked={};selected=nil;pinned=nil;display();return end
  local pos=GetEntityCoords(PlayerPedId());local nearby={}
@@ -73,6 +86,7 @@ local function interact()
   end
  end
  if not t then choose();return end
+ if exclusive and GetGameTimer()<exclusive.expires and t.key:sub(1,#exclusive.resource+1)~=exclusive.resource..':'then choose();return end
  local p=GetEntityCoords(PlayerPedId())
  if (p.x-t.x)^2+(p.y-t.y)^2+(p.z-t.z)^2>t.range*t.range then return end
  lastInput=GetGameTimer();TriggerEvent(t.event,t.data)

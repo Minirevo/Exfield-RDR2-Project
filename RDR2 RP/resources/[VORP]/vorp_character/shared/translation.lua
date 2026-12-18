@@ -2446,3 +2446,31 @@ Translation.Langs = {
         },
     }
 }
+
+-- Frontier German creator coverage. Identifiers remain unchanged.
+Translation.Langs.German.MainMenu.Choose = "Betreten"
+Translation.Langs.German.MenuAge.element2.desc3 = "maximal 10"
+Translation.Langs.German.MenuAppearance.element8.label = "Schminke"
+Translation.Langs.German.MenuBeardEyeBrows.element3.desc2 = "Deckkraft, maximal 10"
+Translation.Langs.German.MenuBody.element3.label = "Oberkörper"
+Translation.Langs.German.MenuBody.element4.label = "Beine"
+Translation.Langs.German.MenuClothes.Chap = "Beinschutz"
+Translation.Langs.German.MenuComponents.tint.desc = "Farbton 0; manche Kleidungsstücke haben keinen"
+Translation.Langs.German.MenuComponents.tint2.desc = "Farbton 1; manche Kleidungsstücke haben keinen"
+Translation.Langs.German.MenuComponents.tint3.desc = "Farbton 2; manche Kleidungsstücke haben keinen"
+Translation.Langs.German.MenuFacial.minmax = "Min. -1,0 Max. 1,0"
+Translation.Langs.German.MenuHair.element.desc2 = "Frisuren"
+Translation.Langs.German.MenuHair.element2.desc2 = "Bartstile"
+Translation.Langs.German.MenuHair.element3.desc2 = "Rasierte Bartstile"
+Translation.Langs.German.MenuHair.element4.desc2 = "Haarschmuck"
+Translation.Langs.German.MenuHair.element5.desc2 = "Augenbrauenstile"
+Translation.Langs.German.MenuHair.element6.desc2 = "Rasierte Frisuren"
+Translation.Langs.German.MenuHair.element6.label = "Überlagerung"
+Translation.Langs.German.MenuLifeStyle.scroll = "Seitlich blättern zum Anwenden"
+Translation.Langs.German.MenuMakeup.Foundation = "Grundierung"
+Translation.Langs.German.MenuMakeup.element3.label = "Lidstrich"
+Translation.Langs.German.MenuMakeup.element8.label = "Variante"
+Translation.Langs.German.Other.pocketmoney = "~q~ Bargeld ~o~$"
+Translation.Langs.German.PayToShop.Tokens = "Marken: "
+Translation.Langs.German.Placeholder.CharCreator.nickname = "Spitzname"
+Translation.Langs.German.Secondchance.title = "Zweite Chance"

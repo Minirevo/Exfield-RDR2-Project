@@ -20,7 +20,7 @@ RegisterNetEvent(E..'view',function(d)
 end)
 RegisterNetEvent(E..'notice',function(msg)
  if source~=65535 then return end
- if opened then SendNUIMessage({type='notice',message=msg}) else if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Employment',tostring(msg)) else TriggerEvent('chat:addMessage',{args={'Employment',msg}}) end end
+ if opened then SendNUIMessage({type='notice',message=msg}) else if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Employment',tostring(msg)) else FrontierChat({args={'Employment',msg}}) end end
 end)
 RegisterNetEvent(E..'close',function() if source==65535 then close() end end)
 RegisterNUICallback('close',function(_,cb) close();cb({ok=true}) end)
@@ -35,7 +35,7 @@ local function startFarm()
  farmRequested=GetGameTimer()
  TriggerServerEvent(E..'farmStart')
  local request=farmRequested
- SetTimeout(15000,function()if farmRequested==request then farmRequested=nil;if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Employment',tostring('Farm did not respond; try again.')) else TriggerEvent('chat:addMessage',{args={'Employment','Farm did not respond; try again.'}}) end end end)
+ SetTimeout(15000,function()if farmRequested==request then farmRequested=nil;if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Employment',tostring('Farm did not respond; try again.')) else FrontierChat({args={'Employment','Farm did not respond; try again.'}}) end end end)
 end
 RegisterCommand('farmwork',startFarm,false)
 RegisterNUICallback('farmStart',function(_,cb)if not opened then cb({ok=false});return end;close();cb({ok=true});startFarm() end)
@@ -54,7 +54,7 @@ end)
 RegisterNetEvent(E..'farmEnd',function(d)
  if source~=65535 then return end
  if farmToken or farmRequested then closeFarm() end
- if d and d.message then if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Employment',tostring(d.message)) else TriggerEvent('chat:addMessage',{args={'Employment',d.message}}) end end
+ if d and d.message then if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Employment',tostring(d.message)) else FrontierChat({args={'Employment',d.message}}) end end
 end)
 RegisterNUICallback('farmInput',function(d,cb)
  if farmToken and d.id==farmToken then TriggerServerEvent(E..'farmInput',farmToken,d.step,d.key,d.edge);cb({ok=true}) else cb({ok=false}) end
@@ -121,7 +121,7 @@ CreateThread(function()
     local a=math.rad(p.heading or 0);local corners={}
     for i,c in ipairs({{-1,-1},{1,-1},{1,1},{-1,1}})do local x,y=c[1]*p.width/2,c[2]*p.length/2;corners[i]={x=p.x+x*math.cos(a)-y*math.sin(a),y=p.y+x*math.sin(a)+y*math.cos(a),z=p.z+.25} end
     if type(DrawLine)=='function' then for i=1,4 do local f,t=corners[i],corners[i%4+1];DrawLine(f.x,f.y,f.z,t.x,t.y,t.z,225,184,78,220) end end
-    local label=CreateVarString(10,'LITERAL_STRING',w.name..' · '..math.floor(math.sqrt((v.x-p.x)^2+(v.y-p.y)^2))..' m')
+    local label=FrontierVarString(10,'LITERAL_STRING',w.name..' · '..math.floor(math.sqrt((v.x-p.x)^2+(v.y-p.y)^2))..' m')
     SetTextScale(.32,.32);SetTextColor(255,221,150,255);SetTextCentre(true);DisplayText(label,.5,.79);Wait(0)
    else Wait(250) end
   else workplaceTarget=nil;Wait(500) end
@@ -172,7 +172,7 @@ RegisterCommand('jobdebug',function()
   msg=msg..'; spawn='..tostring(spawnStatus[best] or 'not attempted')
   if ped and DoesEntityExist(ped) then local at=GetEntityCoords(ped);msg=msg..(' | ped %.2f %.2f %.2f'):format(at.x,at.y,at.z) end
  end
- print('[frontier_jobs] '..msg);TriggerEvent('chat:addMessage',{args={'Employment',msg}})
+ print('[frontier_jobs] '..msg);FrontierChat({args={'Employment',msg}})
 end,false)
 end
 local prompt,group
@@ -182,7 +182,13 @@ local function removeMarkers()
   blips[key]=nil
  end
 end
+local serviceMarkers=GetResourceKvpInt('frontierServiceMarkersHidden')~=1
+AddEventHandler('frontier_character:markerPreference',function(key,on)
+ if key~='jobs' or type(on)~='boolean' then return end
+ serviceMarkers=on;SetResourceKvpInt('frontierServiceMarkersHidden',on and 0 or 1)
+end)
 local function createMarkers()
+ if not serviceMarkers then removeMarkers();return 0 end
  local count=0
  for kind,locations in pairs({board=C.boards,employer=C.employers}) do
   for id,p in pairs(locations) do
@@ -192,10 +198,11 @@ local function createMarkers()
      local b=BlipAddForCoords(1664425300,p.x+0.0,p.y+0.0,p.z+0.0)
      if not b or b==0 or not DoesBlipExist(b) then error('blip creation failed') end
      blips[key]=b
-     local sprite=kind=='board' and C.boardSprite or (C.industry[id] and C.productionSprite or C.employerSprite)
+     local industry=C.industry[id]
+     local sprite=kind=='board' and C.boardSprite or industry and (C.productionSprites[industry.profession] or C.productionSprite) or C.farms[id] and 'blip_ambient_herd' or C.freight[id] and 'blip_ambient_wagon' or C.employerSprites[id] or C.employerSprite
      pcall(SetBlipSprite,b,type(sprite)=='number' and sprite or joaat(sprite),false)
      pcall(BlipAddModifier,b,joaat(C.industry[id] and 'BLIP_MODIFIER_MP_COLOR_8' or 'BLIP_MODIFIER_MP_COLOR_32'))
-     pcall(SetBlipName,b,p.name)
+     pcall(FrontierBlipName,b,p.name)
     end)
     if not ok then
      if blips[key] and DoesBlipExist(blips[key]) then RemoveBlip(blips[key]) end
@@ -218,7 +225,7 @@ if GetConvarInt('frontier_dev_commands',0)==1 then
 RegisterCommand('jobmarkers',function()
  removeMarkers()
  local count=createMarkers()
- TriggerEvent('chat:addMessage',{args={'Employment',('Created %d employment map markers.'):format(count)}})
+ FrontierChat({args={'Employment',('Created %d employment map markers.'):format(count)}})
 end,false)
 end
 AddEventHandler('frontier_interaction:jobs',function(d)
@@ -266,6 +273,19 @@ local function removeEmployer(id)
  if ped and DoesEntityExist(ped) then DeleteEntity(ped) end
  peds[id]=nil
 end
+local originalIndustry={};for id in pairs(C.industry)do local e=C.employers[id];originalIndustry[id]={x=e.x,y=e.y,z=e.z,heading=e.heading}end
+local function syncIndustry(overrides)
+ if type(overrides)~='table' then overrides={}end
+ for id,old in pairs(originalIndustry)do
+  local v=overrides[id] or old;local e=C.employers[id]
+  if type(v)=='table' and type(v.x)=='number' and type(v.y)=='number' and type(v.z)=='number' and type(v.heading)=='number' and (v.x~=e.x or v.y~=e.y or v.z~=e.z or v.heading~=e.heading) then
+   e.x=v.x;e.y=v.y;e.z=v.z;e.heading=v.heading;C.industry[id].point={x=v.x,y=v.y,z=v.z}
+   removeEmployer(id);attempts[id]=nil;local key='employer:'..id;if blips[key] then pcall(RemoveBlip,blips[key]);blips[key]=nil end
+  end
+ end
+end
+AddStateBagChangeHandler('frontierIndustrySites','global',function(_,_,v)syncIndustry(v)end)
+syncIndustry(GlobalState.frontierIndustrySites)
 local function noteSpawn(id,msg)
  spawnStatus[id]=msg;print('[frontier_jobs] Employer '..id..': '..msg)
 end
@@ -304,9 +324,7 @@ local function spawnEmployer(id,p)
     end
     setup('mission',SetEntityAsMissionEntity,ped,true,true)
     setup('outfit',Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
-    setup('ground',PlaceEntityOnGroundProperly,ped,true)
-    local snapped=GetEntityCoords(ped)
-    if math.abs(snapped.z-z)>1.5 then setup('restore authored position',SetEntityCoordsNoOffset,ped,p.x+0.0,p.y+0.0,z,false,false,false) end
+    exports.frontier_lib:GroundStaticPed(ped,p.x,p.y,z)
     setup('damage',SetEntityCanBeDamaged,ped,false)
     setup('invincible',SetEntityInvincible,ped,true)
     setup('blocking',SetBlockingOfNonTemporaryEvents,ped,true)
@@ -334,7 +352,7 @@ RegisterCommand('jobnpc',function()
    removeEmployer(id);attempts[id]=nil
   end
  end
- TriggerEvent('chat:addMessage',{args={'Employment','Nearby NPCs will be recreated. Check F8 or /jobdebug for the spawn result.'}})
+ FrontierChat({args={'Employment','Nearby NPCs will be recreated. Check F8 or /jobdebug for the spawn result.'}})
 end,false)
 end
 CreateThread(function()

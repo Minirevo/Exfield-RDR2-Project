@@ -3,6 +3,35 @@ function request(src,action,d)
     local id=cid(src)
     if not id or type(d)~='table' then return end
     local s=settlement(d.sid); local b=s and type(d.bid)=='string' and s.buildings[d.bid] or nil
+    if action=='clearVegetation' or action=='restoreVegetation' then
+        local plot=plotAt(src,id);local pos=position(src)
+        if not plot or not owner(plot,id) or plot.listing or not pos then return notice(src,'Clear vegetation on your own settlement only.')end
+        plot.cleared=plot.cleared or {}
+        if action=='restoreVegetation'then
+            local best,dist
+            for key,v in pairs(plot.cleared)do local n=R.distance(pos,v);if n<=8 and (not dist or n<dist)then best,dist=key,n end end
+            if not best then return notice(src,'No cleared tree within 8m.')end
+            plot.cleared[best]=nil;save();return notice(src,'Vegetation restored.')
+        end
+        local model=tonumber(d.model)
+        if not R.point(d) or not model or model%1~=0 or model<=0 or model>4294967295 or not R.near(pos,d,12) or R.distance(plot,d)+1>plot.radius then return notice(src,'Tree must be within your property and nearby.')end
+        local ok,allowedModel=pcall(function()return exports.frontier_gathering:IsPropertyClearModel(model)end)
+        if not ok or not allowedModel then return notice(src,'Only supported tree models can be cleared.')end
+        local count=0
+        for _,v in pairs(plot.cleared)do count=count+1;if v.model==model and R.near(v,d,1.3)then return notice(src,'Tree already cleared.')end end
+        if count>=200 then return notice(src,'Land clearing limit reached (200). Restore unused entries first.')end
+        plot.cleared[uuid()]={x=d.x,y=d.y,z=d.z,model=model};save();return notice(src,'Tree cleared permanently from your plot.')
+    end
+    if action=='doorToggle' or action=='doorLock' then return doorAction(src,s,d.bid,action)end
+    if action=='hospitalityEntrance' or action=='venueToggle' or action=='venueEnd'then return venueEditAction(src,action,d)end
+    if action=='hospitalityOrder'then
+        local tableItem=s and s.furniture and s.furniture[d.bid]
+        if not s or s.status~='active' or s.listing or not tableItem or not close(src,tableItem,4) then return end
+        local counter=R.diningCounter(s,C,d.bid)
+        if counter then TriggerEvent('frontier_business:fixture',src,s.id,counter,d.bid)
+        else notice(src,'This dining table is not linked to an open establishment.')end
+        return
+    end
     if action=='market' then view(src,'market'); return end
     if action=='shop' then
         if GetResourceState('frontier_shops')=='started' then return notice(src,'Use /shop at the general store.') end
@@ -12,7 +41,7 @@ function request(src,action,d)
     if action=='exit' then exit(src); return end
     if action=='cancelPreview' then previews[src]=nil; return end
     if action=='interior' then local x,y=findVisit(src); if x then view(src,'interior',x,y) end; return end
-    if action=='camp' then if nearCamp(src,s) and (owner(s,id) or s.members[id]) then view(src,'camp',s) end; return end
+    if action=='camp' then if s and s.status=='active' and (nearCamp(src,s) or plotAt(src,id)==s) and (owner(s,id) or s.members[id]) then view(src,'camp',s) end; return end
     if action=='chest' then
         if s and not (s.listing and s.listing.active) and allowed(s,id,'storage') and close(src,{x=s.x+2,y=s.y,z=s.z},C.InteractionDistance) then inv:OpenStorage(src,chestId(s.id)) end; return
     end
@@ -83,8 +112,17 @@ function request(src,action,d)
             if p.mode=='moveFurniture' then
                 if not s.furniture[p.fid] then return end
                 if f.station and (GetResourceState('frontier_production')~='started' or exports.frontier_production:StationBound(p.fid)) then return notice(src,'Release production station first.') end
+                if f.door then furniture.doorLocked=s.furniture[p.fid].doorLocked;furniture.doorOpen=false end
                 s.furniture[p.fid]=furniture;save();notice(src,'Furniture moved.')
-            else queue({kind='furniture',actor=id,src=src,sid=s.id,fid=uuid(),item=p.item,furniture=furniture,physical=true,repeatPlace=d.repeatPlace==true and f.snapLength~=nil}) end
+            else
+                 local j={kind='furniture',actor=id,src=src,sid=s.id,fid=uuid(),item=p.item,furniture=furniture,physical=true,repeatPlace=d.repeatPlace==true}
+                 if p.purchase then
+                  if not owner(s,id) then return notice(src,'Only the owner can buy furniture directly')end
+                  local a=account(src,id);if not a then return notice(src,'Bank account unavailable')end
+                  j.kind='furniturePurchase';j.account=a;j.amount=f.price;j.repeatPlace=false
+                 end
+                 queue(j)
+             end
             return
         end
         local e=C.Exteriors[p.exterior]; local i=nil
@@ -104,7 +142,7 @@ function request(src,action,d)
                 stages=buildingStages(e,i),stage=1,delivered={},progress=0,complete=false,capacity=R.capacity(e,i),
                 furniture={},bucket=S.nextBucket,locked=true,value=e.value+(i and i.value or 0)}
         end
-        save(); notice(src,'Placement saved.'); return
+        save(); if p.mode~='move' then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'plot_build')end)end end;notice(src,'Placement saved.'); return
     end
     if action=='stopWork' then stopConstruction(src,'Construction stopped.'); return end
     if not s or s.status~='active' then return end
@@ -138,7 +176,7 @@ function request(src,action,d)
         end
         return
     end
-    if not nearCamp(src,s) then return end
+    if not nearCamp(src,s) and not ((action=='plan' or action=='move') and plotAt(src,id)==s) then return end
     if action=='plan' and allowed(s,id,'build') then
         local e=type(d.exterior)=='string' and C.Exteriors[d.exterior]
         if not e then return end
@@ -209,13 +247,14 @@ function request(src,action,d)
         if C.Exteriors[b.exterior].farm and (GetResourceState('frontier_farming')~='started' or exports.frontier_farming:FacilityBound(b.id)) then return notice(src,'Release the farming facility first.') end
         if next(b.furniture) then return notice(src,'Recover legacy furniture at camp before demolition.') end
         s.buildings[b.id]=nil; save()
-    elseif action=='lock' then return notice(src,'Physical door locks are not implemented yet.')
+    elseif action=='lock' then return notice(src,'Place a door kit and use G to open it. Use /propertydoorlock beside the door to change its lock.')
     end
     if action~='plan' and action~='move' and s.status=='active' and (owner(s,id) or s.members[id]) then view(src,'camp',s) elseif s.status~='active' then TriggerClientEvent(E..'close',src) end
 end
 RegisterNetEvent(E..'action',function(action,d)
     local src=tonumber(source); if not src or src<=0 or type(action)~='string' or #action>32 then return end
     local now=GetGameTimer(); if rate[src] and now-rate[src]<200 then return end; rate[src]=now
+    if action=='venueEnd' then endVenueEdit(src);return end
     run(src,function() request(src,action,d) end,action=='exit')
 end)
 AddEventHandler('frontier:inventoryItemUsed',function(src,id,itemId)
@@ -314,10 +353,12 @@ exports('OwnerAtCamp',function(src,sid)
  return s and owner(s,who) and not s.listing and nearCamp(src,s) and true or false
 end)
 function propertyLedgerAction(src,s,who,a,d)
- if not nearCamp(src,s) or not owner(s,who) or s.listing then return notice(src,'Approach the camp as a property owner') end
+ if (not nearCamp(src,s) and not (a=='furniturePlace' and plotAt(src,who)==s)) or not owner(s,who) or s.listing then return notice(src,'Approach your property as its owner') end
  if a=='furniturePlace' then
   if type(d.item)~='string' or not C.Furniture[d.item] then return notice(src,'Select a valid furniture kit') end
-  beginPreview(src,s,nil,nil,nil,'furniture',nil,d.item);return
+  beginPreview(src,s,nil,nil,nil,'furniture',nil,d.item)
+  if d.purchase==true and previews[src]then previews[src].purchase=true end
+  return
  end
  local function resolve(id)
   if type(id)~='string' or #id~=32 then return end

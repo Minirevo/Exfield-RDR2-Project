@@ -19,6 +19,8 @@ server_scripts {
     'server/interface.lua',
     'server/market.lua',
 }
+
+client_script '@frontier_ui/client_locale.lua'
 client_script 'client/inventory.lua'
 ui_page 'html/index.html'
 files { 'html/index.html', 'html/style.css', 'html/layout.js', 'html/app.js' }

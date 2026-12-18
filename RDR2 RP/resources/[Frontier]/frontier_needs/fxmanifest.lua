@@ -6,4 +6,8 @@ description 'Frontier session nutrition, energy and stamina'
 dependencies {'/onesync','frontier_core','frontier_inventory'}
 shared_scripts {'config.lua','model.lua'}
 server_script 'server.lua'
+
+client_script '@frontier_ui/client_locale.lua'
 client_script 'client.lua'
+
+dependency 'frontier_ui'

@@ -19,7 +19,7 @@ Config.AllowPlayerDeleteCharacter = true
 Config.ReloadCharCommand = "rc"
 
 -- Option to enable/disable the initial RDO intro
-Config.UseInitialAnimScene = false
+Config.UseInitialAnimScene = true
 
 -- this will show gold next to money in character selection
 Config.ShowGold = false

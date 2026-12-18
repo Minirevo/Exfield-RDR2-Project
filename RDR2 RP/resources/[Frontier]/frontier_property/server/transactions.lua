@@ -17,6 +17,7 @@ function failJob(j,msg)
 end
 function finishJob(j,msg)
     endJob(j,'complete')
+ if j.kind=='claim' or j.kind=='sale' then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(j.actor,'plot_claim')end)end elseif j.kind=='furniture' or j.kind=='furniturePurchase' then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(j.actor,'plot_furnish')end)end end
     if j.src and cid(j.src)==j.actor then notice(j.src,msg or 'Done.'); TriggerClientEvent(E..'refresh',j.src) end
 end
 function definite(code) return code=='insufficient_funds' or code=='quantity' or code=='slots' or code=='weight' or code=='capacity' or code=='insufficient_stock' end
@@ -100,18 +101,29 @@ function process(j)
         local b=s.buildings[j.bid]
         b.delivered[j.item]=(b.delivered[j.item] or 0)+j.qty
         finishJob(j,'Materials delivered.')
+    elseif j.kind=='furniturePurchase' then
+        -- Purchase the physical object directly: no transient inventory kit.
+        -- The saved job and ledger receipt make crash recovery idempotent.
+        if not s or s.status~='active' or not owner(s,j.actor) or not C.Furniture[j.item] then
+            if j.paid then if not eco:CreditAccount(j.account,j.amount,opts(j,'refund'))then return end end
+            return failJob(j,'Furniture purchase no longer authorized')
+        end
+        if not debit(j)then return end
+        s.furniture=s.furniture or {};s.furniture[j.fid]=j.furniture
+        finishJob(j,'Furniture purchased and placed.')
     elseif j.kind=='furniture' then
         if not take(j) then return end
         if j.physical then s.furniture=s.furniture or {};s.furniture[j.fid]=j.furniture
         else s.buildings[j.bid].furniture[j.fid]=j.furniture end
         finishJob(j,'Furniture placed.')
-        if j.repeatPlace and j.src and cid(j.src)==j.actor and allowed(s,j.actor,'furnish') and C.Furniture[j.item].snapLength then
-            local origin=R.fenceNext(j.furniture,C.Furniture[j.item].snapLength)
+        if j.repeatPlace and j.src and cid(j.src)==j.actor and allowed(s,j.actor,'furnish') and C.Furniture[j.item] then
+            local length=C.Furniture[j.item].snapLength
+             local origin=length and R.fenceNext(j.furniture,length) or {x=j.furniture.x+1,y=j.furniture.y,z=j.furniture.z,heading=j.furniture.heading}
             if close(j.src,origin,C.PlacementDistance) and R.distance(s,origin)<=s.radius then beginPreview(j.src,s,nil,nil,nil,'furniture',nil,j.item,origin) end
         end
     elseif j.kind=='removeFurniture' then
         local ok,err=item(j,true,'return',j.item,1)
-        if ok then if j.physical then s.furniture[j.fid]=nil else s.buildings[j.bid].furniture[j.fid]=nil end; finishJob(j,'Furniture returned to inventory.')
+        if ok then if j.physical then R.removeVenueFurniture(s,j.fid);s.furniture[j.fid]=nil else s.buildings[j.bid].furniture[j.fid]=nil end; finishJob(j,'Furniture returned to inventory.')
         elseif definite(err) then failJob(j,err) end
     elseif j.kind=='sale' then
         if not debit(j) then return end

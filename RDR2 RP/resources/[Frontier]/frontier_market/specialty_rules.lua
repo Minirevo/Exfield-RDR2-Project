@@ -104,3 +104,9 @@ function R.commissionMatch(req,item,m)
  return true
 end
 function R.reputation(delta)return math.max(0,math.min(100,50+(tonumber(delta) or 0))) end
+
+-- Quality increases the NPC price ceiling for hospitality, not ordinary retail.
+function R.counterCeiling(product,harbour,policy,layout)
+ local factor=layout and layout.kind~='store' and num(layout.priceFactor,1,.85,1.30)or 1
+ return math.ceil(math.max(product.base,harbour and harbour.bid*1.12*1.65 or 0)*policy.pricePremium*factor)
+end

@@ -15,7 +15,11 @@ shared_scripts {
 	'shared/translation.lua',
 }
 
+dependency 'frontier_ui'
+
 client_scripts {
+	'@frontier_ui/client_locale.lua',
+	'shared/frontier_client_locale.lua',
 	'@vorp_core/client/dataview.lua',
 	'shared/clothing.lua',
 	'shared/hairs.lua',

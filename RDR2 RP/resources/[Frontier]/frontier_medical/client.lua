@@ -12,12 +12,30 @@ local feedbackAt=-10000
 local feedbackActive=false
 local dispatchBlip,dispatchNumber=nil,nil
 local patientDispatchVisible=false
+local downFocus=false
+local function downHud(active,dead)
+ if active and not dead and not downFocus then downFocus=true;SetNuiFocus(true,true);SetNuiFocusKeepInput(false)
+ elseif downFocus and (not active or dead) then downFocus=false;SetNuiFocus(false,false)end
+ SendNUIMessage({type='downScreen',active=active==true,dead=dead==true})
+end
+RegisterNUICallback('downAlert',function(_,cb)if downFocus then ExecuteCommand('mediccall')end;cb({ok=downFocus})end)
+RegisterNUICallback('downGiveUp',function(_,cb)if downFocus then ExecuteCommand('giveup')end;cb({ok=downFocus})end)
+RegisterNetEvent(E..'downHud',function(d)if source==65535 and downFocus and type(d)=='table' then SendNUIMessage({type='downDetails',data=d})end end)
 local function truth(v) return v==true or v==1 end
 local function native(name,...)
  local fn=_G[name];if type(fn)~='function' then return nil end
  local ok,a,b=pcall(fn,...);if ok then return a,b end
 end
 local function playing() return LocalPlayer.state.IsInSession==true end
+local transportNet,attachedHorse,attachedPed
+local function clearTransport()
+ if attachedPed and attachedHorse and truth(native('IsEntityAttachedToEntity',attachedPed,attachedHorse)) then native('DetachEntity',attachedPed,true,true) end
+ transportNet=nil;attachedHorse=nil;attachedPed=nil
+end
+RegisterNetEvent(E..'transport',function(net)
+ if source~=65535 then return end
+ clearTransport();if type(net)=='number' and net>0 then transportNet=net end
+end)
 local function clearDispatchMarker(number)
  if number and dispatchNumber~=number then return end
  if dispatchBlip and dispatchBlip~=0 then pcall(RemoveBlip,dispatchBlip) end
@@ -30,9 +48,9 @@ RegisterNetEvent(E..'dispatchMarker',function(number,pos)
  if ok and blip and blip~=0 then
   dispatchBlip=blip;dispatchNumber=number
   pcall(SetBlipSprite,blip,joaat('blip_shop_doctor'),false)
-  pcall(SetBlipName,blip,'Medizinischer Notfall #'..number)
+  pcall(FrontierBlipName,blip,'Medizinischer Notfall #'..number)
  else
-  TriggerEvent('chat:addMessage',{args={'Medical',('Map marker unavailable. Emergency coordinates: %.0f, %.0f'):format(pos.x,pos.y)}})
+  FrontierChat({args={'Medical',('Map marker unavailable. Emergency coordinates: %.0f, %.0f'):format(pos.x,pos.y)}})
  end
 end)
 RegisterNetEvent(E..'dispatchClear',function(number)
@@ -60,7 +78,7 @@ RegisterNetEvent(E..'notice',function(msg)
  if source~=65535 or type(msg)~='string' then return end
  if opened or hospitalTicket then SendNUIMessage({type='notice',message=msg})
  elseif GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Medical',msg)
- else TriggerEvent('chat:addMessage',{args={'Medical',msg}}) end
+ else FrontierChat({args={'Medical',msg}}) end
 end)
 RegisterNetEvent(E..'state',function(v)
  if source~=65535 or not playing() or type(v)~='table' then return end
@@ -75,12 +93,13 @@ RegisterNetEvent(E..'state',function(v)
  end
  if previous and previous.life==v.life and previous.down~=v.down and not v.dead then
   local msg=v.down and 'You have lost consciousness.' or 'You have regained consciousness.'
-  TriggerEvent('chat:addMessage',{args={'Medical',msg}})
+  FrontierChat({args={'Medical',msg}})
  end
  if v.down and opened then close() end
  if v.down and hospitalTicket then closeHospital() end
+ downHud(v.down or v.dead,v.dead)
  if not v.down or v.dead then patientDispatch(false)
- elseif not patientDispatchVisible then patientDispatch(true,'You are unconscious. Use /mediccall to request help.') end
+ elseif not patientDispatchVisible then patientDispatch(true,'You are unconscious. Use /mediccall for help; /giveup after the waiting period.') end
 end)
 RegisterNetEvent(E..'injuryFeedback',function(token,message)
  if source~=65535 or not playing() or not state or state.token~=token or state.down or state.dead or type(message)~='string' then return end
@@ -94,6 +113,7 @@ CreateThread(function()
   if not playing() or not state or GetGameTimer()-received>=C.stateTimeoutMs or truth(native('IsPlayerDead',PlayerId())) then
    if feedbackActive then clearFeedback() end
    clearDispatchMarker();patientDispatch(false)
+   if not playing() or not state or GetGameTimer()-received>=C.stateTimeoutMs then downHud(false,false)end
    if hospitalTicket then closeHospital() end
   end
  end
@@ -119,39 +139,37 @@ CreateThread(function()
      native('ResetPedRagdollTimer',p)
     else ragPed=nil end
     Wait(0)
-   elseif state.legs or state.arms then
+   elseif C.effects.enabled and (state.legs or state.arms or state.weak) then
     ragPed=nil
-    if state.legs then DisableControlAction(0,sprint,true) end
-    if state.arms then DisablePlayerFiring(PlayerId(),true);DisableControlAction(0,joaat('INPUT_MELEE_ATTACK'),true) end
+    local onFoot=not truth(native('IsPedOnMount',p)) and not truth(native('IsPedInAnyVehicle',p,false)) and not truth(native('IsEntityAttachedToAnyPed',p))
+    if onFoot and C.effects.sprint and (state.legs or state.weak) then DisableControlAction(0,sprint,true) end
+    -- Frame-local only, no weapon damage/recoil/spread or persistent speed multiplier.
+    if C.effects.blockFireBothArms and (state.armCount or 0)>=2 then DisablePlayerFiring(PlayerId(),true);DisableControlAction(0,joaat('INPUT_MELEE_ATTACK'),true) end
     Wait(0)
    else ragPed=nil;Wait(100) end
   else ragPed=nil;Wait(100) end
  end
 end)
--- J targets nearest player in front; Shift+J opens self. Server validates reach and identity.
+-- J opens the nearest facing player, otherwise your own chart.
+local chartOther,chartTarget,chartSelf
+local function aimedPatient()
+ local ped=PlayerPedId();local p=GetEntityCoords(ped);local f=GetEntityForwardVector(ped)
+ local candidate,best=nil,C.reach
+ for _,player in ipairs(GetActivePlayers())do if player~=PlayerId() then
+  local q=GetEntityCoords(GetPlayerPed(player));local dx,dy=q.x-p.x,q.y-p.y;local distance=#(q-p)
+  if distance<best and dx*f.x+dy*f.y>distance*.35 then candidate=GetPlayerServerId(player);best=distance end
+ end end
+ return candidate
+end
 CreateThread(function()
  while true do
   if playing() and not opened and not hospitalTicket and not IsNuiFocused() and not (state and (state.down or state.dead)) then
-   local selfChart=IsControlPressed(0,C.chartModifier)
-   local candidate,best=nil,C.reach
-   if not selfChart then
-    local ped=PlayerPedId();local p=GetEntityCoords(ped);local f=GetEntityForwardVector(ped)
-    for _,player in ipairs(GetActivePlayers()) do
-     if player~=PlayerId() then
-      local q=GetEntityCoords(GetPlayerPed(player));local dx,dy=q.x-p.x,q.y-p.y;local distance=#(q-p)
-      if distance<best and dx*f.x+dy*f.y>0 then candidate=GetPlayerServerId(player);best=distance end
-     end
-    end
-   end
-   if selfChart or candidate then
-    DisableControlAction(0,C.chartKey,true)
-    if IsDisabledControlJustPressed(0,C.chartKey) then
-     requestAt=GetGameTimer()
-     TriggerServerEvent(E..'open',selfChart and GetPlayerServerId(PlayerId()) or candidate)
-    end
+   DisableControlAction(0,C.chartKey,true)
+   if IsDisabledControlJustPressed(0,C.chartKey) then
+    chartOther=aimedPatient();requestAt=GetGameTimer();TriggerServerEvent(E..'open',chartOther or GetPlayerServerId(PlayerId()))
    end
    Wait(0)
-  else Wait(200) end
+  else Wait(200)end
  end
 end)
 RegisterCommand('medical',function(_,args)
@@ -166,10 +184,11 @@ AddEventHandler('frontier_medical:eventPatient',function(d)
 end)
 RegisterNetEvent(E..'view',function(data)
  if source~=65535 or not playing() or hospitalTicket or type(data)~='table' or type(data.ticket)~='string' then return end
- if opened and ticket~=data.ticket then return end
+ if opened and ticket~=data.ticket and (requestAt==0 or GetGameTimer()-requestAt>10000) then return end
  if not opened and (requestAt==0 or GetGameTimer()-requestAt>10000) then return end
  requestAt=0
  local first=not opened
+ chartSelf=data.self;chartTarget=data.target;if not data.self and not data.npc then chartOther=data.target end
  ticket=data.ticket;opened=true;if first then SetNuiFocus(true,true) end;SendNUIMessage({type='view',data=data})
 end)
 RegisterNetEvent(E..'closeView',function(t)
@@ -186,12 +205,18 @@ RegisterNUICallback('operationPress',function(d,cb)
  cb({ok=true})
 end)
 RegisterNUICallback('close',function(_,cb) close();cb({ok=true}) end)
+RegisterNUICallback('switchChart',function(_,cb)
+ if not opened or not ticket then cb({ok=false});return end
+ local self=GetPlayerServerId(PlayerId());local target=chartTarget==self and (aimedPatient() or chartOther) or self
+ if not target then TriggerEvent('frontier_hud:notify','Medical','No other patient nearby');cb({ok=false});return end
+ requestAt=GetGameTimer();TriggerServerEvent(E..'open',target);cb({ok=true})
+end)
 RegisterNUICallback('action',function(d,cb)
  if opened and ticket and type(d)=='table' then TriggerServerEvent(E..'action',ticket,d.action,d.region,d.item) end
  cb({ok=true})
 end)
-RegisterNetEvent('vorp:SelectedCharacter',function() if hospitalTicket then closeHospital() end; state=nil;received=0;requestAt=0;feedbackAt=-10000;clearFeedback();clearDispatchMarker();patientDispatch(false);FrontierMedicalAdapter.reset();if opened then close() end end)
-AddEventHandler('onClientResourceStop',function(r) if r==GetCurrentResourceName() then clearDispatchMarker();if hospitalTicket then closeHospital() end;if opened then close() end end end)
+RegisterNetEvent('vorp:SelectedCharacter',function() if hospitalTicket then closeHospital() end; state=nil;received=0;requestAt=0;feedbackAt=-10000;clearFeedback();clearDispatchMarker();patientDispatch(false);downHud(false,false);FrontierMedicalAdapter.reset();if opened then close() end end)
+AddEventHandler('onClientResourceStop',function(r) if r==GetCurrentResourceName() then downHud(false,false);clearDispatchMarker();if hospitalTicket then closeHospital() end;if opened then close() end end end)
 
 -- Hospital screens share focus ownership with the existing examination chart.
 local function hospitalOpen(mode,station)
@@ -239,15 +264,21 @@ end)
 local HC=FrontierHospitalConfig
 -- Permanent hospital map markers; separate from moving emergency markers.
 local hospitalBlips={}
+local serviceMarkers=GetResourceKvpInt('frontierServiceMarkersHidden')~=1
+AddEventHandler('frontier_character:markerPreference',function(key,on)
+ if key~='medical' or type(on)~='boolean' then return end
+ serviceMarkers=on;SetResourceKvpInt('frontierServiceMarkersHidden',on and 0 or 1)
+end)
+
 CreateThread(function()
  while true do
-  if playing() then
+  if serviceMarkers and playing() then
    for id,st in pairs(HC.stations) do
     if not hospitalBlips[id] or not DoesBlipExist(hospitalBlips[id]) then
      local ok,b=pcall(BlipAddForCoords,1664425300,st.x,st.y,st.z)
      if ok and b and b~=0 then
       hospitalBlips[id]=b;pcall(SetBlipSprite,b,joaat('blip_shop_doctor'),false)
-      pcall(SetBlipName,b,st.name)
+      pcall(FrontierBlipName,b,st.name)
      end
     end
    end
@@ -264,7 +295,7 @@ RegisterCommand('hospital',function()
  if not playing() then return end
  local pos=GetEntityCoords(PlayerPedId())
  for id,st in pairs(HC.stations) do if (pos.x-st.x)^2+(pos.y-st.y)^2+(pos.z-st.z)^2<=HC.reach^2 then return hospitalOpen('station',id) end end
- TriggerEvent('chat:addMessage',{args={'Medical','Visit a hospital counter first.'}})
+ FrontierChat({args={'Medical','Visit a hospital counter first.'}})
 end,false)
 local peds,attempts={},{}
 local prompt,group
@@ -272,7 +303,8 @@ local function deleteClerk(id)
  local ped=peds[id];if ped and DoesEntityExist(ped) then DeleteEntity(ped) end;peds[id]=nil
 end
 local function spawnClerk(id,st)
- if peds[id] or (attempts[id] and GetGameTimer()-attempts[id]<15000) then return end
+ if peds[id] and DoesEntityExist(peds[id]) then return end
+ peds[id]=nil;if attempts[id] and GetGameTimer()-attempts[id]<15000 then return end
  attempts[id]=GetGameTimer()
  local hash=joaat(st.model)
  RequestModel(hash)
@@ -280,11 +312,25 @@ local function spawnClerk(id,st)
  while not HasModelLoaded(hash) and GetGameTimer()<deadline do Wait(25) end
  if not HasModelLoaded(hash) then SetModelAsNoLongerNeeded(hash);return end
  if playing() then
-  local ped=CreatePed(hash,st.x,st.y,st.z,st.heading,false,false,false,false)
+  local z=st.clerkZ or st.z
+  pcall(RequestCollisionAtCoord,st.x+0.0,st.y+0.0,z+0.0)
+  local ped=CreatePed(hash,st.x+0.0,st.y+0.0,z+0.0,st.heading+0.0,false,false,false,false)
   if ped and ped~=0 and DoesEntityExist(ped) then
-   peds[id]=ped;SetEntityAsMissionEntity(ped,true,true)
+   SetEntityAsMissionEntity(ped,true,true)
    pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
-   FreezeEntityPosition(ped,true);SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true)
+   pcall(FreezeEntityPosition,ped,true);pcall(SetEntityInvincible,ped,true)
+   local deadline=GetGameTimer()+4000;local loaded=false
+   repeat
+    local ok,v=pcall(Citizen.InvokeNative,0xBEB1600952B9CF5C,ped,Citizen.ResultAsInteger())
+    loaded=ok and truth(v);if not loaded then Wait(100)end
+   until loaded or GetGameTimer()>=deadline
+   if not loaded or not playing() or not DoesEntityExist(ped) then
+    if DoesEntityExist(ped) then DeleteEntity(ped)end
+   else
+    exports.frontier_lib:GroundStaticPed(ped,st.x,st.y,z)
+    pcall(TaskStandStill,ped,-1);FreezeEntityPosition(ped,true);SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true)
+    peds[id]=ped
+   end
   end
  end
  SetModelAsNoLongerNeeded(hash)
@@ -317,7 +363,7 @@ CreateThread(function()
    for id,st in pairs(HC.stations)do
     local distance=(pos.x-st.x)^2+(pos.y-st.y)^2+(pos.z-st.z)^2
     if distance<=HC.spawnDistance^2 then
-     if not peds[id] then
+     if not peds[id] or not DoesEntityExist(peds[id]) then
       local ok,err=pcall(spawnClerk,id,st)
       if not ok then print('[frontier_medical] Clerk spawn: '..tostring(err)) end
      end
@@ -338,3 +384,20 @@ exports('LedgerCondition',function()
  if not playing() or not state or GetGameTimer()-received>10000 then return nil end
  return {down=state.down==true,dead=state.dead==true,injured=type(state.symptoms)=='table' and #state.symptoms>0}
 end)
+
+CreateThread(function()
+ while true do
+  if transportNet then
+   local p=PlayerPedId();local horse=native('NetworkGetEntityFromNetworkId',transportNet)
+   if not playing() or not state or not state.down or state.dead or GetGameTimer()-received>=C.stateTimeoutMs then clearTransport()
+   elseif horse and horse~=0 and truth(native('DoesEntityExist',horse)) then
+    if not truth(native('IsEntityAttachedToEntity',p,horse)) then
+     native('AttachEntityToEntity',p,horse,0,0.0,-0.7,0.95,0.0,0.0,90.0,false,false,false,false,2,true,false,false)
+    end
+    attachedHorse=horse;attachedPed=p
+   end
+  end
+  Wait(transportNet and 250 or 1000)
+ end
+end)
+AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then clearTransport()end end)

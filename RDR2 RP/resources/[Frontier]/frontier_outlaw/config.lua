@@ -11,11 +11,11 @@ OutlawConfig={
  towns={
  valentine={name='Valentine',x=-324.628,y=803.9818,z=116.88,contact={x=-335.77,y=762.88,z=116.54},reserve=1200,region='New Hanover'},
  rhodes={name='Rhodes',x=1330.227,y=-1293.41,z=76.021,contact={x=1323.04,y=-1321.56,z=77.889},reserve=1000,region='Lemoyne'},
- strawberry={name='Strawberry',x=-1789.66,y=-387.918,z=159.32,contact={x=-1807.03,y=-348.47,z=164.65},reserve=800,region='West Elizabeth'},
+ strawberry={name='Strawberry',x=-1789.66,y=-387.918,z=159.32,contact={x=-1818.5,y=-411.5,z=158.0},reserve=800,region='West Elizabeth'},
  blackwater={name='Blackwater',x=-784.7386,y=-1321.73,z=42.884,contact={x=-752.75,y=-1288.88,z=43.39},reserve=1500,region='West Elizabeth'},
  saintdenis={name='Saint Denis',x=2824.863,y=-1319.74,z=45.755,contact={x=2821.29,y=-1327.54,z=46.56},reserve=1800,region='Lemoyne'},
  vanhorn={name='Van Horn',x=3025.42,y=561.791,z=43.722,contact={x=3025.42,y=561.791,z=43.722},reserve=850,region='New Hanover'},
- armadillo={name='Armadillo',x=-3687.34,y=-2623.53,z=-13.43,contact={x=-3624.7,y=-2601.96,z=-13.34},reserve=650,region='New Austin'},
+ armadillo={name='Armadillo',x=-3687.34,y=-2623.53,z=-13.43,contact={x=-3671.0,y=-2641.0,z=-13.4},reserve=650,region='New Austin'},
  tumbleweed={name='Tumbleweed',x=-5485.7,y=-2938.08,z=-0.299,contact={x=-5506.42,y=-2964.27,z=-0.64},reserve=750,region='New Austin'}
  },
  gangs={
@@ -70,10 +70,10 @@ target('saintdgunstore','saintdenis','Saint Denis Gunsmith','gunsmith',2716.73,-
 target('rhodesgunstore','rhodes','Rhodes Gunsmith','gunsmith',1323.04,-1321.56,77.889,5,70,true)
 target('annesburggunstore','vanhorn','Annesburg Gunsmith','gunsmith',2948.16,1318.79,44.82,5,72,true)
 target('tumbleweedgunstore','tumbleweed','Tumbleweed Gunsmith','gunsmith',-5506.42,-2964.27,-0.64,5,72,true)
-target('bank_valentine','valentine','Valentine Bank','bank',-308.02,773.82,116.7,4,70,false)
-target('bank_blackwater','blackwater','Blackwater Bank','bank',-813.18,-1277.60,43.68,4,80,false)
-target('bank_saintdenis','saintdenis','Saint Denis Bank','bank',2644.08,-1292.21,52.29,4,75,false)
-target('bank_rhodes','rhodes','Rhodes Bank','bank',1294.14,-1303.06,77.04,4,65,false)
+target('bank_valentine','valentine','Valentine Bank','bank',-308.02,773.82,116.7,4,70,true)
+target('bank_blackwater','blackwater','Blackwater Bank','bank',-813.18,-1277.60,43.68,4,80,true)
+target('bank_saintdenis','saintdenis','Saint Denis Bank','bank',2644.08,-1292.21,52.29,4,75,true)
+target('bank_rhodes','rhodes','Rhodes Bank','bank',1294.14,-1303.06,77.04,4,65,true)
 
 -- Every current Frontier retail counter, including non-general shops.
 target('blackwaterfishing','blackwater','Blackwater Bait Shop','fishing',-756.069,-1360.76,43.724,5,55,true)
@@ -82,6 +82,7 @@ target('valentinebutcher','valentine','Valentine Butcher','butcher',-335.7698,76
 target('blackwaterbutcher','blackwater','Blackwater Butcher','butcher',-752.7546,-1288.8815,43.3985,5,60,true)
 target('saintdenisbutcher','saintdenis','Saint Denis Butcher','butcher',2821.2917,-1327.5411,46.5656,5,60,true)
 C.shopCash={
+ bank={minorMin=4000,minorMax=6000,majorMin=10000,majorMax=18000,capacity=25000},
  general={minorMin=800,minorMax=1800,majorMin=2500,majorMax=4500,capacity=6000},
  gunsmith={minorMin=1500,minorMax=3000,majorMin=4000,majorMax=7000,capacity=9000},
  butcher={minorMin=600,minorMax=1200,majorMin=1800,majorMax=3200,capacity=4500},

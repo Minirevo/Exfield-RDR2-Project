@@ -2,6 +2,12 @@ local C=ShopConfig
 local E='frontier_shops:'
 local opened,ticket,requested=false,nil,nil
 local peds,attempts,markers={},{},{}
+local serviceMarkers=GetResourceKvpInt('frontierServiceMarkersHidden')~=1
+AddEventHandler('frontier_character:markerPreference',function(key,on)
+ if key~='shops' or type(on)~='boolean' then return end
+ serviceMarkers=on;SetResourceKvpInt('frontierServiceMarkersHidden',on and 0 or 1)
+end)
+
 local reacting={}
 local function townId(id)return id=='stdenis' and 'saintdenis' or id end
 local function raided(id)local a=GlobalState.frontierOutlawRaids or {};local b=GlobalState.frontierEventShopRaids or {};return a[townId(id)]==true or b[townId(id)]==true end
@@ -24,7 +30,7 @@ local function near()
 end
 local function open()
  if opened then return end
- local id=near();if id and (raided(id) or intimidated(id)) then return end;if not id then if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Shop',tostring('Visit a shop counter.')) else TriggerEvent('chat:addMessage',{args={'Shop','Visit a shop counter.'}}) end;return end
+ local id=near();if id and (raided(id) or intimidated(id)) then return end;if not id then if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Shop',tostring('Visit a shop counter.')) else FrontierChat({args={'Shop','Visit a shop counter.'}}) end;return end
  requested=GetGameTimer();TriggerServerEvent(E..'open',id)
 end
 RegisterCommand('shop',open,false)
@@ -34,7 +40,7 @@ RegisterNetEvent(E..'view',function(d)
 end)
 RegisterNetEvent(E..'notice',function(m)
  if source~=65535 then return end
- if opened then SendNUIMessage({type='notice',message=m}) else if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Shop',tostring(m)) else TriggerEvent('chat:addMessage',{args={'Shop',m}}) end end
+ if opened then SendNUIMessage({type='notice',message=m}) else if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Shop',tostring(m)) else FrontierChat({args={'Shop',m}}) end end
 end)
 RegisterNetEvent(E..'close',function() if source==65535 then close() end end)
 RegisterNUICallback('close',function(_,cb)close();cb({ok=true})end)
@@ -76,9 +82,7 @@ local function spawn(id,s)
     pcall(SetEntityAsMissionEntity,p,true,true)
     pcall(Citizen.InvokeNative,0x283978A15512B2FE,p,true)
     -- VORP stores place the ped on the counter's streamed ground before freezing.
-    pcall(PlaceEntityOnGroundProperly,p,true)
-    local snapped=GetEntityCoords(p)
-    if math.abs(snapped.z-n.z)>1.5 then pcall(SetEntityCoordsNoOffset,p,n.x+0.0,n.y+0.0,n.z+0.0,false,false,false) end
+    exports.frontier_lib:GroundStaticPed(p,n.x,n.y,n.z)
     pcall(SetEntityCanBeDamaged,p,false);pcall(SetEntityInvincible,p,true);pcall(SetBlockingOfNonTemporaryEvents,p,true)
     pcall(TaskStandStill,p,-1);pcall(FreezeEntityPosition,p,true)
     SetModelAsNoLongerNeeded(hash);return
@@ -122,13 +126,14 @@ CreateThread(function()
 end)
 CreateThread(function()
  while true do
-  if NetworkIsPlayerActive(PlayerId()) then
+  if not serviceMarkers then for id,b in pairs(markers)do pcall(RemoveBlip,b);markers[id]=nil end
+  elseif NetworkIsPlayerActive(PlayerId()) then
    for id,s in pairs(C.sites) do
     if not markers[id] or not DoesBlipExist(markers[id]) then
      local ok,err=pcall(function()
       local b=BlipAddForCoords(1664425300,s.x+0.0,s.y+0.0,s.z+0.0)
       if not b or b==0 then return end
-      markers[id]=b;SetBlipSprite(b,s.sprite,false);BlipAddModifier(b,joaat('BLIP_MODIFIER_MP_COLOR_32'));SetBlipName(b,s.name)
+      markers[id]=b;SetBlipSprite(b,s.sprite,false);BlipAddModifier(b,joaat('BLIP_MODIFIER_MP_COLOR_32'));FrontierBlipName(b,s.name)
      end)
      if not ok then print('[frontier_shops] Marker '..id..': '..tostring(err)) end
     end
@@ -142,4 +147,13 @@ AddEventHandler('onClientResourceStop',function(r)
  close();if prompt then UiPromptDelete(prompt) end
  for id in pairs(peds) do remove(id) end
  for _,b in pairs(markers) do if DoesBlipExist(b) then RemoveBlip(b) end end
+end)
+
+-- Nearby wholesale counters may share this existing clerk, but keep their own interaction.
+exports('SharesClerkAt',function(x,y,z)
+ if GetInvokingResource()~='frontier_market' then return false end
+ for _,site in pairs(C.sites)do local n=site.npc
+  if n and (x-n.x)^2+(y-n.y)^2<1.65^2 and math.abs(z-n.z)<1.6 then return true end
+ end
+ return false
 end)

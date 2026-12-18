@@ -5,6 +5,8 @@ lua54 'yes'
 dependencies {'/onesync','oxmysql','frontier_core','frontier_economy','frontier_inventory','frontier_business','frontier_interaction','frontier_ui'}
 shared_scripts {'config.lua','rules.lua'}
 server_scripts {'@oxmysql/lib/MySQL.lua', '@frontier_lib/server/state.lua','server.lua'}
+
+client_script '@frontier_ui/client_locale.lua'
 client_scripts {'client.lua','@frontier_ui/bridge.lua'}
 ui_page 'html/index.html'
 files {'html/index.html','html/app.js','html/style.css'}

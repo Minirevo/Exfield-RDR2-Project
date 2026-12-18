@@ -7,7 +7,7 @@ function FrontierWheelLayout.main(guns)
   guns and guns[2] or entry('Primary','disabled'),
   guns and guns[1] or entry('Sidearm','disabled'),
   entry('Tools','page','tools'),entry('Food','page','food'),
-  entry('Drinks','page','drink'),entry('Medicine','page','medicine'),
+  entry('Drinks','page','drink'),entry('Medical chart','menu','medical','frontier_medical'),
   entry('Surrender','surrender','surrender'),entry('Unarmed','holster'),
   entry('Character','menu','frontier_character','frontier_character')
  }
@@ -21,11 +21,11 @@ function FrontierWheelLayout.character()
   entry('Property','menu','propertymenu','frontier_property'),
   entry('Finances','menu','frontier_bank','frontier_economy'),
   entry('Trade','menu','handel','frontier_trade'),
-  entry('Character','profile'),
+  entry('Journal','journal'),
   entry('Back','page','main')
  }
 end
-function FrontierWheelLayout.tools(belt)
+function FrontierWheelLayout.tools(belt,onDuty)
  local slots={}
  for i=1,6 do
   local row=belt and belt[i]
@@ -35,6 +35,7 @@ function FrontierWheelLayout.tools(belt)
  end
  slots[7]=entry('Put away','toolHolster')
  slots[8]=entry('Back','page','main')
+ if onDuty then slots[9]=entry('Duty lasso','menu','lawlasso','frontier_sheriff') end
  return slots
 end
 

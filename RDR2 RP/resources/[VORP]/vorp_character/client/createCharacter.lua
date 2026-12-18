@@ -8,7 +8,7 @@ local zoomin
 local zoomout
 local PromptGroup2 = GetRandomIntInRange(0, 0xffffff)
 local Core = exports.vorp_core:GetCore()
-T = Translation.Langs[Lang]
+T = FrontierCharacterLanguage()
 InCharacterCreator = false
 IsInCharCreation = false
 FemalePed = nil

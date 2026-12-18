@@ -201,7 +201,7 @@ local function start(src,st,p,owns,d,key)
  check(known,'Input stock unavailable')
  for _,v in ipairs(m) do check((counts[v.id] or 0)>=v.count,'Missing '..v.id..': '..(v.count-(counts[v.id] or 0))) end
  local duration=(npc and r.npc or r.rounds*roundMs/1000)*n
- local payload={recipe=r.id,recipeSnapshot={output=r.output,quantity=r.quantity,quality=r.quality,material=r.material,design=design},rounds=r.rounds,roundMs=roundMs,sweepMs=sweepMs,width=width,stages=r.stages,name=r.name,batches=n,inputs=m,input=input,output=output,skill=r.skill,level=skill.level,equipment=p.equipment,
+ local payload={recipe=r.id,recipeSnapshot={output=r.output,quantity=r.quantity,quality=r.quality,material=r.material,design=design,hospitality=r.hospitality},rounds=r.rounds,roundMs=roundMs,sweepMs=sweepMs,width=width,stages=r.stages,name=r.name,batches=n,inputs=m,input=input,output=output,skill=r.skill,level=skill.level,equipment=p.equipment,
   maker=p.plotName or 'Workshop',duration=duration,wage=npc and math.ceil(duration*ProductionConfig.WageMinor/ProductionConfig.WageIntervalSeconds) or 0,bank=bank}
  if npc then payload.outputs=R.outputs(r,n,skill.level,'npc',0,p.equipment,payload.maker) end
  if scope and scope.order then
@@ -253,7 +253,7 @@ local function industrialStart(src,previous)
  local got,skill=K:GetSkill(src,r.skill);check(got,'Skill unavailable')
  local roundMs,sweepMs,width=R.timing(r,skill.level)
  local targets={};for i=1,r.rounds do targets[i]=math.random(25,75)/100 end
- local challenges=R.qteChallenges(r,targets,width)
+ local challenges=R.qteChallenges(r,targets,width,nil,true)
  local key=uuid();local w={challenges=challenges,inputs={},id=key,actor=a.worker,industrial=a,ms=roundMs*#targets,rounds=r.rounds,roundMs=roundMs,sweepMs=sweepMs,width=width,targets=targets,scores={},previous=previous and previous.id or nil,completed=previous and previous.completed or 0,earnedBonus=previous and previous.earnedBonus or 0,lastBonus=previous and previous.lastBonus or 0}
  check(cid(src)==a.worker and (not previous or (work[src]==previous and not previous.cancelled)),'Work stopped or character changed')
  w.started=GetGameTimer()+500;work[src]=w;views[src]=nil
@@ -279,13 +279,14 @@ local function finishIndustrial(src,w)
  local score=R.batchScore(w.scores,1,w.rounds)
  if not w.attempted then clearWork(src,'Production stopped: no QTE input. Start again when ready.');return end
  if w.cancelled or work[src]~=w then clearWork(src,'Company work stopped');return end
- local bonus=a.bonus>0 and math.max(1,math.floor(a.bonus*(.5+.5*score))) or 0
+ local bonus=a.bonus>0 and math.max(1,math.floor(a.bonus*(.8+.2*score))) or 0
  local paid,why=labour(src,r.skill,1,w.id);if not paid then clearWork(src,tostring(why));return end
  if cid(src)~=w.actor or work[src]~=w or w.cancelled then clearWork(src,'Company work stopped');return end
  local rows=Q('CALL frontier_employment_industry_finish(?,?,?,?,?,?,?,?,?)',{w.id,a.shift,a.worker,a.merchant,r.skill,json.encode(r.inputs),r.output,r.quantity,bonus})
  local code=rows and rows[1] and rows[1][1] and rows[1][1].code
  if code=='ok' then
   w.completed=w.completed+1;w.lastBonus=bonus;w.earnedBonus=w.earnedBonus+bonus
+ if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(w.actor,'station_visit')end)end;if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(w.actor,'craft_manual')end)end;if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(w.actor,'craft_output')end)end
   if w.cancelled then clearWork(src,'Production stopped · '..w.completed..' batches completed · +'..w.earnedBonus..' cents bonuses');return end
   -- Same player, fresh server-generated targets/ID, new stock and needs checks.
   -- Keep the old session locked until the next session is installed.
@@ -347,6 +348,7 @@ RegisterNetEvent(E..'open',function(sid,fid)
   local physical,owns,manage=canUse(src,st);check(physical,'No permission to operate this station')
   local view={station=fid,ticket=uuid(),actor=who,seq=0};views[src]=view
   TriggerClientEvent(E..'view',src,view.ticket,snapshot(src,st,physical,owns,manage))
+ if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(who,'station_visit')end)end
  end)
 end)
 RegisterNetEvent(E..'request',function(ticket,seq,name,d)
@@ -439,7 +441,7 @@ local function step(j)
    local fit,why=labour(src,d.skill,d.batches);if not fit then return state(j,'return',why) end
    local rounds=d.rounds or 1;local roundMs=d.roundMs or C.roundMs;local sweepMs=d.sweepMs or C.sweepMs
    local targets={};for i=1,rounds*d.batches do targets[i]=math.random(25,75)/100 end
-   local challenges=R.qteChallenges(C.recipes[d.recipe],targets,d.width or .18)
+   local challenges=R.qteChallenges(C.recipes[d.recipe],targets,d.width or .18,nil,true)
    local w={challenges=challenges,inputs={},id=j.id,actor=j.actor,ms=roundMs*#targets,rounds=rounds,roundMs=roundMs,sweepMs=sweepMs,width=d.width or .18,targets=targets,scores={},station=j.station_id}
    state(j,'manual','',now()+math.ceil(w.ms/1000)+12)
    w.started=GetGameTimer()+500;work[src]=w;views[src]=nil
@@ -462,7 +464,7 @@ local function step(j)
  elseif j.state=='output' then
   if not validStation(st) or not routeValid(st,d.output) then return defer(j,'Output destination unavailable; restore authorization') end
   local ok,err=transfer(j,'finish',d.output,d.outputs)
-  if ok then state(j,j.mode=='manual' and 'xp' or 'complete');for _,player in pairs(core:GetPlayers()) do if player.frontierCharacterId==j.actor then tell(player.source,'Finished: '..d.name..' × '..d.batches) end end else defer(j,err) end
+  if ok then state(j,j.mode=='manual' and 'xp' or 'complete');if j.mode=='manual' and (d.recipe or ''):match('^saloon_') and GetResourceState('frontier_character')=='started'then pcall(function()exports.frontier_character:QuestProgress(j.actor,'hospitality_cook')end)end;if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(j.actor,'craft_output')end)end;if j.mode=='manual' then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(j.actor,'craft_manual')end)end end;for _,player in pairs(core:GetPlayers()) do if player.frontierCharacterId==j.actor then tell(player.source,'Finished: '..d.name..' × '..d.batches) end end else defer(j,err) end
  elseif j.state=='xp' then
   local ok,err=K:GrantXP(j.actor,d.skill,20*d.batches,j.id)
   if ok then state(j,'complete') else defer(j,err) end
@@ -475,7 +477,7 @@ end
 exports('CompanyStationRecipes',function(kind)
  if GetInvokingResource()~='frontier_business' or not ready then return {} end
  local out={}
- for _,r in ipairs(recipes(kind))do out[#out+1]={id=r.id,name=r.name,output=r.output,quantity=r.quantity} end
+ for _,r in ipairs(recipes(kind))do out[#out+1]={id=r.id,name=r.name,output=r.output,quantity=r.quantity,inputs=r.inputs,qteMode=R.qteMode(r),hospitality=r.hospitality} end
  return out
 end)
 exports('StationBound',function(fid)

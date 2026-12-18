@@ -16,7 +16,7 @@ local function closeQuick()
  if wasOpen then SetNuiFocus(false,false);SetNuiFocusKeepInput(false);SendNUIMessage({type='quickClose'})end
 end
 local function notice(msg)
- if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Sheriff',tostring(msg)) else TriggerEvent('chat:addMessage',{args={'Sheriff',tostring(msg)}})end
+ if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Sheriff',tostring(msg)) else FrontierChat({args={'Sheriff',tostring(msg)}})end
 end
 local function close()
  if ticket then TriggerServerEvent(E..'close',ticket)end
@@ -33,6 +33,8 @@ RegisterCommand('sheriff',function()open(nearest() and 'office' or 'field')end,f
 RegisterCommand('lawbills',function()open('bills')end,false)
 RegisterCommand('callpolice',function(_,args)TriggerServerEvent(E..'report',#args>0 and table.concat(args,' ') or 'Civilian requests sheriff assistance')end,false)
 AddEventHandler('frontier_interaction:sheriffOffice',function()open('office')end)
+AddEventHandler('frontier_interaction:payWanted',function()ExecuteCommand('paybounty')end)
+AddEventHandler('frontier_interaction:surrenderWanted',function()ExecuteCommand('surrenderlaw')end)
 RegisterNetEvent(E..'view',function(data)
  if source~=65535 then return end
  if not opened and IsNuiFocused() then TriggerServerEvent(E..'close',data.ticket);return end
@@ -148,6 +150,10 @@ RegisterNetEvent(E..'custody',function(data,relocate)
  if relocate and type(relocate)=='table' then
   detach();local p=PlayerPedId();RequestCollisionAtCoord(relocate.x,relocate.y,relocate.z);SetEntityCoords(p,relocate.x,relocate.y,relocate.z,false,false,false,false);SetEntityHeading(p,relocate.heading or 0)
  end
+ if custody and not prior then
+  local p=PlayerPedId();local ok,tied=pcall(Citizen.InvokeNative,0x3AA24CCC0D451379,p,Citizen.ResultAsInteger())
+  if ok and (tied==true or tied==1)then pcall(Citizen.InvokeNative,0x79559BAD83CCD038,p,0,0,'','',0.0)end
+ end
  if custody and not prior then if surrenderUntil>0 or surrenderLoading then stopSurrender()end;closeQuick();if opened then close()end;notice(custody.status=='jailed' and 'You are imprisoned' or 'You have been detained')end
  if (not prior and custody) or (prior and not custody) then if type(SetEnableHandcuffs)=='function' then pcall(SetEnableHandcuffs,PlayerPedId(),custody~=nil)end end
  if prior and custody and prior.status~=custody.status and custody.status=='arrested' then notice('You are under arrest')end
@@ -189,15 +195,29 @@ CreateThread(function()
  end
 end)
 local blips={}
+local serviceMarkers=GetResourceKvpInt('frontierServiceMarkersHidden')~=1
+AddEventHandler('frontier_character:markerPreference',function(key,on)
+ if key~='sheriff' or type(on)~='boolean' then return end
+ serviceMarkers=on;SetResourceKvpInt('frontierServiceMarkersHidden',on and 0 or 1)
+end)
+
 CreateThread(function()
- for id,s in pairs(C.stations)do
-  local ok,b=pcall(BlipAddForCoords,1664425300,s.x,s.y,s.z)
-  if ok and b and b~=0 then blips[id]=b;pcall(SetBlipSprite,b,joaat('blip_mp_bounty_hunter_introduction'),false);pcall(SetBlipName,b,s.name)end
+ while true do
+  if serviceMarkers and LocalPlayer.state.IsInSession then
+   for id,s in pairs(C.stations)do if not blips[id] or not DoesBlipExist(blips[id]) then
+    local ok,b=pcall(BlipAddForCoords,1664425300,s.x,s.y,s.z)
+    if ok and b and b~=0 then blips[id]=b;pcall(SetBlipSprite,b,joaat('blip_mp_bounty_hunter_introduction'),false);pcall(FrontierBlipName,b,s.name)end
+   end end
+  else for id,b in pairs(blips)do pcall(RemoveBlip,b);blips[id]=nil end end
+  Wait(1500)
  end
+end)
+CreateThread(function()
  while true do
   if opened and (not LocalPlayer.state.IsInSession or view.mode=='office' and nearest()~=view.site) then close()end
   local list={};local site=nearest()
   if site and not opened and not custody and not IsNuiFocused() and LocalPlayer.state.IsInSession then local s=C.stations[site];list[1]={id=site,x=s.x,y=s.y,z=s.z,range=C.reach,label=s.name,detail='Department desk · public records',icon='person',event='frontier_interaction:sheriffOffice'}end
+  if not onDuty and not custody and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then SheriffCrimeClient.append(list)end
   exports.frontier_interaction:Publish(list);Wait(200)
  end
 end)

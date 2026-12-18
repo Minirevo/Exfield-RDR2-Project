@@ -14,6 +14,8 @@ dependencies {
 }
 
 shared_script 'shared/banking.lua'
+
+client_script '@frontier_ui/client_locale.lua'
 client_script 'client/banking.lua'
 
 ui_page 'html/index.html'
@@ -23,6 +25,7 @@ files {
     'html/app.js',
 }
 
+server_script '@frontier_ui/server_chat.lua'
 server_scripts {
     '@oxmysql/lib/MySQL.lua', '@frontier_lib/server/state.lua',
     '@frontier_lib/shared/utils.lua',

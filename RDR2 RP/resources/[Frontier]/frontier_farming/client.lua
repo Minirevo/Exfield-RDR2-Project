@@ -35,7 +35,7 @@ local function startWork(action)
  pcall(function() TaskStartScenarioInPlace(ped,GetHashKey(scenario),-1,true,false,false,false) end)
 end
 
-local function notice(s) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Farming',tostring(s)) else TriggerEvent('chat:addMessage',{args={'Farming',s}}) end end
+local function notice(s) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Farming',tostring(s)) else FrontierChat({args={'Farming',s}}) end end
 RegisterCommand('farm',function() TriggerServerEvent(E..'action','open',{}) end,false)
 AddEventHandler('frontier_farming:manageSign',function(id)
  if not focused and not pendingSlaughter and not IsNuiFocused() then TriggerServerEvent(E..'action','openFacility',{id=id}) end
@@ -196,12 +196,13 @@ local function addField(want,v,layout)
 end
 
 local function desired()
- local want,fields={},{};local pos=GetEntityCoords(PlayerPedId())
+ local want,fields,pens={},{},{};local pos=GetEntityCoords(PlayerPedId())
  for _,v in ipairs(world) do local b=v.b
   if #(pos-vector3(b.x,b.y,b.z))<C.stream then
    if b.kind=='field' and #(pos-vector3(b.x,b.y,b.z))<V.distance then
     fields[#fields+1]={v=v,distance=#(pos-vector3(b.x,b.y,b.z))}
    end
+   if (b.kind=='livestock' or b.kind=='chicken' or C.species[b.kind]~=nil) and #(pos-vector3(b.x,b.y,b.z))<V.distance then pens[#pens+1]=b end
    if v.species and not (pendingSlaughter and pendingSlaughter.facility==b.id) then
     local c=C.species[v.species];local limit=v.species=='chicken' and ({small=3,medium=5,large=8})[b.size] or 8
     local count=math.min(limit or 3,v.female+v.male+v.young)
@@ -214,6 +215,7 @@ local function desired()
  end
  table.sort(fields,function(a,b) return a.distance<b.distance end)
  local active,used={},0
+ for _,b in ipairs(pens)do active[b.id]=true;ensureVeg(b)end
  for _,entry in ipairs(fields) do
   local v=entry.v;local layout=fieldLayout(v)
   if layout and used+#layout.soil+#layout.beds<=V.maxTotal then
@@ -366,8 +368,8 @@ RegisterCommand('farmhorses',function() TriggerServerEvent(E..'action','horseMar
 
 RegisterCommand('farmwater',function()
  local p=PlayerPedId();local v=GetEntityCoords(p)
- local ok,zone=pcall(function() return GetWaterMapZoneAtCoords(v.x,v.y,v.z) end)
- if not IsEntityInWater(p) and (not ok or not zone or zone==0) then notice('Stand at the water edge.');return end
+ -- Server-approved shoreline points are authoritative. Some valid shores
+ -- report water zone zero on the client; do not reject them here.
  TriggerServerEvent(E..'action','riverStart',{})
 end,false)
 RegisterNetEvent(E..'waterWork',function(d)

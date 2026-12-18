@@ -52,7 +52,7 @@ RegisterNetEvent('frontier_admin:client:teleport', function(x, y, z)
 end)
 
 RegisterNetEvent('frontier_admin:client:notify', function(message)
-    TriggerEvent('chat:addMessage', {
+    FrontierChat({
         color = { 220, 220, 220 },
         args = { 'Frontier', message }
     })

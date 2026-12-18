@@ -61,6 +61,8 @@ local function finish(src,w)
  local result=Q('CALL frontier_employment_farm_finish(?,?,?,?,?,?,?,?)',{w.id,w.shift,w.worker,w.merchant,w.task.lane,w.task.revision,bonus,seconds})
  local row=result and result[1] and result[1][1]
  if not row or row.code~='ok' then return false,'Task not settled: '..tostring(row and row.code or 'database_error') end
+ local q=({plant='farm_plant',water='farm_water',harvest='farm_harvest'})[w.task.kind]
+ if q and GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(w.worker,q)end)end
  w.completed=w.completed+1;w.earned=w.earned+bonus;w.lastBonus=bonus;w.last=w.task
  release(w);w.task=nil
  if w.cancelled then return false,'Work stopped' end

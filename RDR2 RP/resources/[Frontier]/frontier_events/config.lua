@@ -1,6 +1,6 @@
 FrontierEvents={
  checkSeconds=60, serviceTownRadius=1200, maxPhysical=6,maxEconomic=3, reach=5,stream=45,
- intervals={medical={600,1500},law={600,1500},criminal={900,2400},market={1800,5400},town={7200,21600}},
+ intervals={medical={600,1500},law={600,1500},criminal={900,2400},market={21600,43200},town={10800,28800}},
  towns={
  valentine={name='Valentine',x=-335.77,y=762.88,z=116.54},
  rhodes={name='Rhodes',x=1340.3,y=-1375.1,z=80.5},

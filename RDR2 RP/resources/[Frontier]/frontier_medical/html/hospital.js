@@ -27,6 +27,14 @@ function dutyDesk(){
  if(data.duty)n.append(actions(button('View emergencies',()=>choose('dispatch'),false,'md-primary'),button('Clock out',()=>{if(assignment())confirmAction('Clocking out releases your assigned emergency. Continue?',()=>send('dutyOff'));else send('dutyOff')},false,'md-secondary')));
  else n.append(button('Clock in · Start shift',()=>send('dutyOn'),false,'md-primary'));
  content.append(n,grid('md-stats',stat('Shift duration',data.duty?duration():'—'),stat('Available medics',data.availableMedics||0),stat('Open calls',data.duty?availability():'Clock in'),stat('Department funds',data.balance===undefined?'Unavailable':cash(data.balance))));
+ if(Array.isArray(data.recruitment)){
+  const staff=card('Medical personnel','Chief physician / administrator · nearby characters. Membership is saved per character.');
+  if(!data.recruitment.length)staff.append(empty('Ask the candidate to stand beside you at the hospital, then refresh.'));
+  for(const candidate of data.recruitment){
+   staff.append(line(candidate.name,candidate.member?(candidate.duty?'On duty':'Medical member'):'Not a member'),button(candidate.member?'Remove membership':'Appoint medic',()=>confirmAction((candidate.member?'Remove ':'Appoint ')+candidate.name+'?',()=>send(candidate.member?'dismissMedic':'recruitMedic',{id:candidate.id})),candidate.duty,candidate.member?'md-secondary':'md-primary'));
+  }
+  content.append(staff);
+ }
  heading('Shift preparation','Collect missing supplies and review your current assignment.');
  const gear=card('Equipment counter',Number(data.pending)>0?'An earlier order is waiting for collection.':'Restock a standard medical kit, surgical kit or individual supplies.');
  gear.append(button('Open equipment counter',()=>choose('supplies'),false,'md-secondary'));
@@ -104,6 +112,20 @@ function render(){
  document.querySelector('#hospital-status').textContent=data.mode==='station'?'Hospital administration & duty registration':data.mode==='field'?'Emergency response desk':'Persistent medical records';
  const badge=document.querySelector('#hospital-duty-badge');badge.hidden=!staff;badge.textContent=data.duty?'● ON DUTY':'○ OFF DUTY';badge.className=data.duty?'on':'off';
  document.querySelector('#hospital-nav-note').textContent=data.mode==='field'?'Field service · return to hospital to clock out':data.mode==='station'?'Public medical service':'Medical records';
+ if(data.mode==='clinic'){
+  root.querySelectorAll('[data-hospital-tab]').forEach(b=>b.hidden=true);
+  document.querySelector('#hospital-status').textContent='Examination and treatment';
+  document.querySelector('#hospital-nav-note').textContent='Pay only for selected services';
+  content.replaceChildren();const q=data.clinic;
+  if(!q){content.append(el('p','Patient unavailable.'));return}
+  if(!q.scanned){content.append(el('h2','Detailed examination'),el('p','An NPC clinician will assess your injuries and show individual treatment prices.'),button('Examination · '+cash(q.scanFee),()=>send('scan')));return}
+  content.append(el('h2','Examination findings'));
+  for(const w of rows(q.findings)){const c=el('div',null,'md-card');c.append(el('h3',w.region.replaceAll('_',' ')),el('p','Dressings required: '+w.bandages));if(w.details)c.append(el('p',typeof w.details==='string'?w.details:rows(w.details).join(' · ')));content.append(c)}
+  content.append(el('h2','Choose treatment'));
+  if(!(rows(q.lines)).length)content.append(el('p','No further treatment available.'));
+  for(const x of rows(q.lines)){const c=el('div',null,'md-card'),n=el('input');n.type='number';n.min=1;n.max=x.max;n.value=1;const purchase=button('Treat · '+cash(x.price),()=>send('clinicTreat',{id:x.id,count:Number(n.value)}));n.oninput=()=>{purchase.textContent='Treat · '+cash(x.price*Number(n.value));purchase.disabled=busy||!n.checkValidity()};c.append(el('h3',x.region.replaceAll('_',' ')+' · '+x.item),el('p',cash(x.price)+' per treatment · up to '+x.max),n,purchase);content.append(c)}
+  return
+ }
  const tabs=[...root.querySelectorAll('[data-hospital-tab]')];tabs.forEach(b=>{const key=b.dataset.hospitalTab;b.hidden=data.mode==='field'?key!=='dispatch':data.mode!=='station'&&key!=='archive';b.disabled=busy;b.setAttribute('aria-pressed',String(key===tab))});
  document.querySelector('#hospital-refresh').disabled=busy;content.replaceChildren();({service:dutyDesk,supplies,dispatch,finance,archive})[tab]();renderConfirmation();
 }

@@ -10,7 +10,7 @@ local function playAnim(ped,dict,clip,ms,flag)
  pcall(TaskPlayAnim,ped,dict,clip,4.0,4.0,ms,flag,0.0,false,false,false,'',false)
  RemoveAnimDict(dict)
 end
-local function notice(msg)if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','World events',msg)else TriggerEvent('chat:addMessage',{args={'World events',msg}})end end
+local function notice(msg)if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','World events',msg)else FrontierChat({args={'World events',msg}})end end
 local function horizontal(a,b)return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function ground(p)
  pcall(RequestCollisionAtCoord,p.x+0.0,p.y+0.0,p.z+0.0)

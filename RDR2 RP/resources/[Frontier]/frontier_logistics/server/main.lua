@@ -122,6 +122,7 @@ end
 local function open(src,v)
  local snap=inventoryView(src,v);v.ticket=L.uuid();v.actor=L.cid(src);v.seq=0;L.views[src]=v
  TriggerClientEvent(L.E..'view',src,v.ticket,snap)
+ if v.mode=='registry' then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(v.actor,'freight_visit')end)end end
 end
 RegisterNetEvent(L.E..'open',function(mode,id,sid)
  local src=source
@@ -150,7 +151,7 @@ RegisterNetEvent(L.E..'request',function(ticket,seq,a,d)
    local snapshot=inventoryView(src,v)
    local w=v.wagon and L.wagon(v.wagon) or L.wagon(d.wagon)
    if a=='refresh' then return 'Updated'
-   elseif v.mode=='employment' then return L.employmentAction(src,a)
+   elseif v.mode=='employment' then return L.employmentAction(src,a,d)
    elseif w and w.owner_type=='employment' then error('Use Company freight work for employer equipment',0)
    elseif v.mode=='registry' and L.transportActions[a] then
     local typ,id='character',L.cid(src)

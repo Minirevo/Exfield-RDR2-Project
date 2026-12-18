@@ -223,7 +223,7 @@ RegisterCommand('handelsnpcbestand',function(source,args)
     local npc=owner and cfg.NpcMerchants[owner]
     local function report(message)
         if source==0 then print('[FRONTIER TRADE] '..message)
-        else TriggerClientEvent('chat:addMessage',source,{args={'Frontier Handel',message}}) end
+        else FrontierChatTo(source,{args={'Frontier Handel',message}}) end
     end
     if not valid(npc) or not count or count<1 or count>npc.maximum or count~=math.floor(count) then
         report('Verwendung: /handelsnpcbestand <NPC-ID> <Menge>');return

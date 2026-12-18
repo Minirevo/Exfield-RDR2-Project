@@ -11,3 +11,5 @@ dependency 'frontier_ui'
 files {'html/index.html','html/app.js','html/style.css'}
 
 dependency 'frontier_lib'
+
+client_script '@frontier_ui/bridge.lua'

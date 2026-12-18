@@ -262,6 +262,11 @@ local function commitContainers(key, actor, fingerprint, routine, ...)
             if replayed then Inventory.GroundUncertain() else Inventory.RecordGround(c) end
         end end
     end
+    if not replayed then
+        local changed={}
+        for _,c in ipairs({...})do changed[c.id]=true end
+        TriggerEvent('frontier_inventory:containersChanged',changed,actor)
+    end
     return true, key, replayed
 end
 
