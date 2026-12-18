@@ -382,3 +382,31 @@ function doorAction(src,s,fid,mode)
  if not (R.doorPublic(s,C,fid) or owner(s,who) or s.members[who] or staff)then return notice(src,'Door locked')end
  f.doorOpen=not f.doorOpen;save()
 end
+
+-- Workstation resolution for the underworld queue. IDs/positions are saved
+-- property data, never supplied by a client as authority.
+exports('UnderworldStation',function(src,plot,fixture,observe)
+ if GetInvokingResource()~='frontier_outlaw' or not ready or next(S.jobs) then return end
+ local who=cid(src);if not who then return end
+ local function resolve(s,fid)
+  local f=s and s.furniture and s.furniture[fid];local d=f and C.Furniture[f.item]
+  if not d or not d.station or s.status~='active' or (s.listing and s.listing.active) then return end
+  if not observe and not allowed(s,who,'work') then return end
+  if not close(src,f,observe and 4 or C.InteractionDistance) then return end
+  return {plot=s.id,fixture=fid,kind=d.station,name=d.name,plotName=s.name,primary=s.primary,x=f.x,y=f.y,z=f.z}
+ end
+ if plot and fixture then return resolve(settlement(plot),fixture) end
+ if observe then return end
+ for _,s in pairs(S.settlements)do
+  if allowed(s,who,'work') then
+   for fid in pairs(s.furniture or {})do local f=resolve(s,fid);if f and ({brewery=true,apothecary=true,carpentry=true,gunsmith=true})[f.kind] then return f end end
+  end
+ end
+end)
+exports('UnderworldProperty',function(src,plot,ownerOnly)
+ if GetInvokingResource()~='frontier_outlaw' or not ready then return end
+ local who=cid(src);local s=plot and settlement(plot) or (who and plotAt(src,who))
+ if not s or not who or s.status~='active' or not close(src,s,ownerOnly and C.InteractionDistance+4 or s.radius+5) then return end
+ if ownerOnly and not owner(s,who) then return end
+ return {id=s.id,name=s.name,primary=s.primary,x=s.x,y=s.y,z=s.z}
+end)

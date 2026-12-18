@@ -2,6 +2,7 @@ local C=OutlawConfig
 local E='frontier_outlaw:'
 local opened,ticket=false,nil
 local raid,requested=nil,-10000
+local operation,opBlip,bag,bagPed
 local fear=nil
 local fearSignature=''
 local function setFear(value)
@@ -15,12 +16,12 @@ local function close()
  if ticket then TriggerServerEvent(E..'close',ticket)end
  opened=false;ticket=nil;SetNuiFocus(false,false);SetNuiFocusKeepInput(false);SendNUIMessage({type='close'})
 end
-local function open()if not raid and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then TriggerServerEvent(E..'open')end end
+local function open()if not raid and not operation and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then TriggerServerEvent(E..'open')end end
 RegisterCommand('outlaw',open,false)
 AddEventHandler('frontier_interaction:outlawContact',open)
 RegisterNetEvent(E..'view',function(data)
  if source~=65535 then return end
- if raid then TriggerServerEvent(E..'close',data.ticket);return end
+ if raid or operation then TriggerServerEvent(E..'close',data.ticket);return end
  if not opened and IsNuiFocused() then TriggerServerEvent(E..'close',data.ticket);return end
  opened=true;ticket=data.ticket;SetNuiFocus(true,true);SendNUIMessage({type='view',data=data})
 end)
@@ -35,13 +36,13 @@ RegisterNUICallback('action',function(d,cb)
  TriggerServerEvent(E..'action',ticket,d);cb({ok=true})
 end)
 AddEventHandler('frontier_interaction:outlawRaid',function(d)
- if raid or opened or IsNuiFocused() or not LocalPlayer.state.IsInSession or GetGameTimer()-requested<1500 then return end
+ if raid or operation or opened or IsNuiFocused() or not LocalPlayer.state.IsInSession or GetGameTimer()-requested<1500 then return end
  if type(d)~='table' or not C.targets[d.town] or not C.targets[d.town].robbery or not fear or fear.town~=d.town or fear.stage~='complying' then return end
  requested=GetGameTimer();TriggerServerEvent(E..'startRaid',d.town,d.major==true)
 end)
 RegisterNetEvent(E..'fear',function(d)
  if source~=65535 or type(d)~='table' then return end
- if not raid and not opened and not IsNuiFocused() then setFear(d.fear>0 and d or nil)end
+ if not raid and not operation and not opened and not IsNuiFocused() then setFear(d.fear>0 and d or nil)end
 end)
 RegisterNetEvent(E..'raidStart',function(d)
  if source~=65535 or type(d)~='table' then return end
@@ -74,13 +75,30 @@ end)
 CreateThread(function()
  while true do
   local list={};local p=GetEntityCoords(PlayerPedId())
-  if not raid and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
+  if operation and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
+   local q=operation.point
+   if q and (operation.phase=='escape' or operation.phase=='lobby' and operation.leader) then
+    list[#list+1]={id='underworld_step',x=q.x,y=q.y,z=q.z,range=q.reach,priority=10,label=operation.phase=='lobby' and 'Begin operation' or 'Deliver stolen cargo',detail=operation.phase=='lobby' and 'Crew must be ready' or 'Entire crew must arrive',icon='object',event='frontier_interaction:underworldAction',data={op='step',id=operation.id}}
+   end
+  elseif not raid and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
+   local lobbies=GlobalState.frontierUnderworldLobbies or {};local live=GlobalState.frontierOutlawRaids or {}
+   for id,t in pairs(C.underworld.rail)do
+    if not live[id] then
+     if lobbies[id] then list[#list+1]={id='join_'..id,x=t.x,y=t.y,z=t.z,range=t.reach,label='Join gang crew',detail=t.name,icon='object',event='frontier_interaction:underworldAction',data={op='join',id=id}}
+     else for _,major in ipairs({false,true})do list[#list+1]={id='rail_'..id..tostring(major),x=t.x,y=t.y,z=t.z,range=t.reach,priority=major and -1 or 1,label=major and 'Major railway freight raid' or 'Railway freight raid',detail=t.name,icon='object',event='frontier_interaction:underworldAction',data={op='rail',id=id,major=major}}end end
+    end
+   end
    for id,t in pairs(C.targets)do
     local live=GlobalState.frontierOutlawRaids or {}
-    if t.robbery and not live[id] and fear and fear.town==id and fear.stage=='complying' and (p.x-t.x)^2+(p.y-t.y)^2+(p.z-t.z)^2<=t.reach^2 then
-     if t.kind~='bank' then list[#list+1]={id='raid_1_minor_'..id,priority=1,x=t.x,y=t.y,z=t.z,range=t.reach,label='Demand money',detail='Shopkeeper is complying',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=false}}end
-     list[#list+1]={id='raid_2_major_'..id,priority=-1,x=t.x,y=t.y,z=t.z,range=t.reach,label=t.kind=='bank' and 'Rob bank' or 'Demand larger payout',detail='Established gang · sheriff required',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=true}}
+    if t.kind=='bank' and lobbies[id] then
+     list[#list+1]={id='join_'..id,x=t.x,y=t.y,z=t.z,range=t.reach,label='Join gang crew',detail=t.name,icon='object',event='frontier_interaction:underworldAction',data={op='join',id=id}}
+    elseif t.robbery and not live[id] and fear and fear.town==id and fear.stage=='complying' and (p.x-t.x)^2+(p.y-t.y)^2+(p.z-t.z)^2<=t.reach^2 then
+     if t.kind=='bank' then list[#list+1]={id='raid_1_minor_'..id,priority=1,x=t.x,y=t.y,z=t.z,range=t.reach,label='Small bank raid',detail='Solo or gang crew · escape required',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=false}} else list[#list+1]={id='raid_1_minor_'..id,priority=1,x=t.x,y=t.y,z=t.z,range=t.reach,label='Demand money',detail='Shopkeeper is complying',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=false}}end
+     list[#list+1]={id='raid_2_major_'..id,priority=-1,x=t.x,y=t.y,z=t.z,range=t.reach,label=t.kind=='bank' and 'Major bank raid' or 'Demand larger payout',detail='Established gang · sheriff required',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=true}}
     end
+   end
+   for id,c in pairs(C.underworld.camps)do
+    list[#list+1]={id='camp_'..id,x=c.x,y=c.y,z=c.z,range=C.reach,label='Gang camp contact',detail=c.name,icon='person',event='frontier_interaction:outlawContact'}
    end
    for id,t in pairs(C.towns)do
     local c=t.contact;if (p.x-c.x)^2+(p.y-c.y)^2+(p.z-c.z)^2<=C.reach^2 then
@@ -111,7 +129,7 @@ CreateThread(function()
  local town,ped,lastFind,lastSent,shot,wasShooting=nil,nil,-10000,-10000,false,false
  while true do
   local now=GetGameTimer()
-  if raid or opened or IsNuiFocused() or not LocalPlayer.state.IsInSession then
+  if raid or operation or opened or IsNuiFocused() or not LocalPlayer.state.IsInSession then
    town=nil;ped=nil;shot=false;wasShooting=false;setFear(nil);Wait(250)
   else
    if now-lastFind>=250 then
@@ -135,3 +153,134 @@ CreateThread(function()
  end
 end)
 AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then close()end end)
+
+local function clearOperation()
+ operation=nil
+ if opBlip then pcall(RemoveBlip,opBlip);opBlip=nil end
+ if bag and DoesEntityExist(bag) then DeleteEntity(bag)end;bag=nil;bagPed=nil
+ SendNUIMessage({type='operationEnd'})
+end
+AddEventHandler('frontier_interaction:underworldAction',function(d)
+ if raid or opened or IsNuiFocused() or not LocalPlayer.state.IsInSession or type(d)~='table' then return end
+ TriggerServerEvent(E..'underworldAction',d.op,d.id,d.major==true)
+end)
+RegisterNetEvent(E..'operation',function(d)
+ if source~=65535 or type(d)~='table' or type(d.point)~='table' then return end
+ if opened then close()end
+ setFear(nil)
+ operation=d;operation.untilAt=GetGameTimer()+d.remaining*1000
+ if opBlip then pcall(RemoveBlip,opBlip);opBlip=nil end
+ local p=d.point
+ local ok,b=pcall(BlipAddForCoords,1664425300,p.x,p.y,p.z)
+ if ok and b and b~=0 then opBlip=b;pcall(FrontierBlipName,b,d.cargo and 'Stolen cargo receiver' or d.name)end
+ SendNUIMessage({type='operation',data=d})
+end)
+RegisterNetEvent(E..'operationEnd',function(id,success)
+ if source~=65535 or not operation or operation.id~=id then return end
+ clearOperation()
+ TriggerEvent('frontier_hud:notify','Underworld',FrontierText(success and 'Cargo delivered. Reward processing.' or 'Operation failed. Cargo lost.'))
+end)
+CreateThread(function()
+ while true do
+  if operation then
+   local now=GetGameTimer()
+   if not LocalPlayer.state.IsInSession or now>operation.untilAt+30000 then clearOperation()
+   else
+    SendNUIMessage({type='operationTimer',remaining=math.max(0,math.ceil((operation.untilAt-now)/1000))})
+    -- The sack is cosmetic only; the server controls cargo ownership and settlement.
+    local ped=PlayerPedId()
+    if operation.cargo and (not bag or not DoesEntityExist(bag) or bagPed~=ped) then
+     if bag and DoesEntityExist(bag) then DeleteEntity(bag)end;bag=nil
+     local model=joaat('p_cs_sandbag01x');RequestModel(model)
+     local expire=GetGameTimer()+1500
+     while operation and operation.cargo and not HasModelLoaded(model) and GetGameTimer()<expire do Wait(30)end
+     if operation and operation.cargo and HasModelLoaded(model) then
+      local p=GetEntityCoords(ped)
+      local ok,obj=pcall(CreateObject,model,p.x,p.y,p.z,false,false,false,false,false)
+      if ok and obj and obj~=0 and DoesEntityExist(obj) then
+       bag=obj;bagPed=ped;SetEntityCollision(obj,false,false)
+       pcall(AttachEntityToEntity,obj,ped,0,0.0,-0.23,0.12,0.0,0.0,0.0,false,false,false,false,2,true)
+      end
+     end
+     SetModelAsNoLongerNeeded(model)
+    end
+   end
+   Wait(250)
+  else Wait(500)end
+ end
+end)
+CreateThread(function()
+ while true do
+  if operation then
+   if IsControlJustPressed(0,0x156F7119) and not IsNuiFocused() then TriggerServerEvent(E..'underworldAction','cancel',operation.id,false)end
+   Wait(0)
+  else Wait(250)end
+ end
+end)
+AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then clearOperation()end end)
+RegisterNUICallback('mark',function(d,cb)
+ if not opened or type(d)~='table' or type(d.x)~='number' or type(d.y)~='number' or type(d.z)~='number' or math.abs(d.x)>10000 or math.abs(d.y)>10000 or math.abs(d.z)>2000 then cb({ok=false});return end
+ local ok=pcall(function()
+  Citizen.InvokeNative(0x9E0AB9AAEE87CE28)
+  Citizen.InvokeNative(0x3D3D15AF7BCAAF83,joaat('COLOR_RED'),true,true)
+  Citizen.InvokeNative(0x64C59DD6834FA942,d.x+0.0,d.y+0.0,d.z+0.0,false)
+  Citizen.InvokeNative(0x4426D65E029A4DC0,true)
+ end)
+ cb({ok=ok})
+end)
+
+local sceneId,scenePed,sceneProp,sceneRetry
+local function removeScene()
+ if scenePed and DoesEntityExist(scenePed)then DeleteEntity(scenePed)end
+ if sceneProp and DoesEntityExist(sceneProp)then DeleteEntity(sceneProp)end
+ sceneId,scenePed,sceneProp=nil,nil,nil
+end
+local function loadModel(model)
+ local hash=joaat(model);RequestModel(hash,false);local deadline=GetGameTimer()+2000
+ while not HasModelLoaded(hash) and GetGameTimer()<deadline do Wait(30)end
+ if HasModelLoaded(hash) then return hash end
+end
+CreateThread(function()
+ while true do
+  local p=GetEntityCoords(PlayerPedId());local best,dist,kind
+  if LocalPlayer.state.IsInSession then
+   for _,spec in ipairs({{kind='camp',pool=C.underworld.camps},{kind='rail',pool=C.underworld.rail}})do
+    for id,q in pairs(spec.pool)do
+     local d=(p.x-q.x)^2+(p.y-q.y)^2+(p.z-q.z)^2
+     if d<1600 and (not dist or d<dist) then best,dist,kind={id=id,q=q},d,spec.kind end
+    end
+   end
+  end
+  if not best or sceneId~=best.id then removeScene()end
+  if best and not sceneId and (not sceneRetry or GetGameTimer()>=sceneRetry) then
+   sceneRetry=GetGameTimer()+10000
+   local q=best.q
+   if kind=='camp' then
+    local h=loadModel('A_M_M_VALTOWNFOLK_01')
+    if h then
+     local ok,ped=pcall(CreatePed,h,q.x,q.y,q.z,0.0,false,false,false,false)
+     if ok and ped and DoesEntityExist(ped)then
+      sceneId,scenePed=best.id,ped
+      pcall(SetEntityAsMissionEntity,ped,true,true);pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
+      SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true)
+      local grounded=exports.frontier_lib:GroundStaticPed(ped,q.x,q.y,q.z)
+      if grounded==false then removeScene()else FreezeEntityPosition(ped,true)end
+     end
+     SetModelAsNoLongerNeeded(h)
+    end
+   else
+    local h=loadModel('p_cs_sandbag01x')
+    if h then
+     local ok,obj=pcall(CreateObject,h,q.x,q.y,q.z,false,false,false,false,false)
+     if ok and obj and DoesEntityExist(obj) then
+      sceneId,sceneProp=best.id,obj
+      pcall(PlaceObjectOnGroundProperly,obj);FreezeEntityPosition(obj,true)
+     end
+     SetModelAsNoLongerNeeded(h)
+    end
+   end
+  end
+  Wait(1500)
+ end
+end)
+AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then removeScene()end end)

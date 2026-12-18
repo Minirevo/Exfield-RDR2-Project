@@ -16,7 +16,7 @@ local function nearby(src,branch)
 end
 local function threatened(branch)
  if GetResourceState('frontier_outlaw')~='started' then return false end
- local ok,on=pcall(function()return exports.frontier_outlaw:IsNpcThreatened('bank_'..branch)end);return ok and on==true
+ local ok,on=pcall(function()return exports.frontier_outlaw:IsNpcThreatened('bank_'..branch) or exports.frontier_outlaw:IsStoreUnderRaid('bank_'..branch)end);return ok and on==true
 end
 local function branchAt(src)for k in pairs(C.branches)do if nearby(src,k) and not threatened(k) then return k end end end
 local function capable(src)

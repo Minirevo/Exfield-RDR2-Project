@@ -274,7 +274,7 @@ function M.confirmed(src,offence,description,known)
  local p=point(src)
  return p and enqueue(src,offence,description,p,known) or false
 end
-local trusted={frontier_horses={horse_theft=true},frontier_logistics={wagon_theft=true,theft=true},frontier_outlaw={bank_robbery=true,store_robbery=true,major_robbery=true}}
+local trusted={frontier_horses={horse_theft=true},frontier_logistics={wagon_theft=true,theft=true},frontier_outlaw={small_bank_robbery=true,bank_robbery=true,store_robbery=true,major_robbery=true,rail_robbery=true,illegal_workshop=true}}
 exports('RecordVerifiedOffence',function(src,offence,description)
  local caller=GetInvokingResource()
  if not A or not A.ready() or not trusted[caller] or not trusted[caller][offence] or type(src)~='number' then return false end

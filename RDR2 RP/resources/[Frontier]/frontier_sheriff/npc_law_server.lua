@@ -5,6 +5,7 @@ local N,R,C=SheriffNpcLaw,SheriffCrimeRules,SheriffCrimeConfig.npcLaw
 local E='frontier_sheriff:npcLaw:'
 local A,actors,patrols,groups,profiles,spotRate,gunRate,cooldown={}, {}, {}, {}, {}, {}, {}, {}
 local serial=0
+local warrantResponses={}
 local core=exports.frontier_core
 local civilians={};for _,name in ipairs(SheriffCrimeConfig.humanModels)do civilians[R.hash(joaat(name))]=true end
 local function exists(p)return p and p~=0 and DoesEntityExist(p)end
@@ -108,6 +109,13 @@ local function sighted(src,town)
  groups[src]={who=A.cid(src),town=town,started=now,lastSeen=now,slots={},origin=A.pos(src)}
  A.notify(src,stars(src)>=4 and 'Law enforcement has located you. Armed reinforcements incoming.' or 'Law enforcement has located you. Stop and surrender to be taken alive.')
 end
+-- Only the trusted outlaw server can request a response after executing
+-- a valid warrant. Wait for the verified crime journal before issuing leases.
+exports('UnderworldWarrantResponse',function(src)
+ if GetInvokingResource()~='frontier_outlaw' or not C.enabled or not A.ready or not A.ready() or not A.cid(src) or not A.pos(src) then return false end
+ warrantResponses[src]={who=A.cid(src),origin=A.pos(src),expires=GetGameTimer()+45000}
+ return true
+end)
 local function sightEvidence(src,w)
  local q=A.pos(src);local town=city(q)
  if not town or stars(src)<2 or type(w)~='table' or w.visible~=true or not R.ambientPopulation(w.population) or not civilians[R.hash(w.model)]then return end
@@ -142,6 +150,16 @@ local function tick(now)
     local old=towns[town]
     if not old or dist(q,SheriffConfig.stations[town])<dist(old.p,SheriffConfig.stations[town]) then towns[town]={src=src,p=q}end
    end
+  end
+ end
+ for src,w in pairs(warrantResponses)do
+  local v=players[src];local officer=false
+  for id in pairs(players)do if A.officer(id) then officer=true;break end end
+  if officer or not v or v.who~=w.who or now>=w.expires or dist(v.p,w.origin)>75 or not A.alive(src) then warrantResponses[src]=nil
+  elseif stars(src)>=2 then
+   local nearest,d
+   for id in pairs(C.towns)do local n=dist(v.p,SheriffConfig.stations[id]);if not d or n<d then nearest,d=id,n end end
+   sighted(src,nearest);warrantResponses[src]=nil
   end
  end
  for town,c in pairs(C.towns)do
@@ -234,7 +252,7 @@ function N.init(adapter)
   local src=source;local now=GetGameTimer();if not C.enabled or not A.ready() or now<(spotRate[src] or 0)then return end
   spotRate[src]=now+4000;sightEvidence(src,w)
  end)
- local function clear(src)groupEnd(src);profiles[src]=nil;spotRate[src]=nil;gunRate[src]=nil;cooldown[src]=nil end
+ local function clear(src)warrantResponses[src]=nil;groupEnd(src);profiles[src]=nil;spotRate[src]=nil;gunRate[src]=nil;cooldown[src]=nil end
  AddEventHandler('playerDropped',function()clear(source)end)
  AddEventHandler('frontier:playerUnloaded',function(p)clear(p.source)end)
  AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName()then for _,a in pairs(actors)do remove(a,false,false)end;GlobalState.frontierNpcLaw={}end end)

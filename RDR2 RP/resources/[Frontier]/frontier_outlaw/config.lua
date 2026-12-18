@@ -90,3 +90,30 @@ C.shopCash={
  trading={minorMin=800,minorMax=1600,majorMin=2200,majorMax=4000,capacity=5500}
 }
 for _,t in pairs(C.targets)do if t.robbery then t.cash=assert(C.shopCash[t.kind])end end
+
+-- Staged railway freight encounters, NOT synchronized moving trains. All anchors
+-- are configurable RP locations and require a live ground/streaming check.
+C.underworld={
+ lobbySeconds=75, objectiveSeconds=12, majorObjectiveSeconds=22, escapeSeconds=300,
+ maxCrew=4, maxLive=6, warrantSeconds=1800, witnessSeconds=1800,npcWarningSeconds=30,
+ -- Receiver anchors use the existing Frontier scene catalogue's remote contacts.
+ receivers={
+  valentine={x=-760,y=690,z=105},rhodes={x=1080,y=-1260,z=73},
+  blackwater={x=-1200,y=-1300,z=60},saintdenis={x=2200,y=-1190,z=42}
+ },
+ rail={
+  rail_valentine={town='valentine',name='Valentine railway freight',x=-405,y=728,z=115,reach=12,kind='rail',cash={minorMin=2200,minorMax=3800,majorMin=6000,majorMax=9000,capacity=14000}},
+  rail_rhodes={town='rhodes',name='Rhodes railway freight',x=1245,y=-1245,z=77,reach=12,kind='rail',cash={minorMin=2200,minorMax=3800,majorMin=6000,majorMax=9000,capacity=14000}},
+  rail_saintdenis={town='saintdenis',name='Saint Denis railway freight',x=2520,y=-1500,z=44,reach=12,kind='rail',cash={minorMin=2800,minorMax=4500,majorMin=7000,majorMax=11000,capacity=16000}}
+ },
+ stationRecipes={brewery={moonshine=true},apothecary={tonic=true},carpentry={papers=true,notes=true},gunsmith={arms=true,ammo=true}}
+}
+
+-- Remote gang-contact camps use the existing world-event camp anchors.
+C.underworld.camps={
+ valentine={name='Cumberland forest contact',x=-490,y=910,z=121},
+ rhodes={name='Scarlett Meadows contact',x=1165,y=-1165,z=80},
+ blackwater={name='Great Plains contact',x=-1060,y=-1350,z=55},
+ strawberry={name='Big Valley contact',x=-1990,y=-480,z=166},
+ saintdenis={name='Bayou contact',x=2310,y=-1070,z=43}
+}

@@ -132,7 +132,8 @@ function Inventory.Storage(source, id)
     local ok, storage = Inventory.Load('s_' .. id)
     if not ok then return false, storage end
     if storage.access_ace and not core:HasPermission(source, storage.access_ace) then return false, 'forbidden' end
-    if storage.x and not Inventory.CloseEnough(position, storage, storage.distance_limit) then return false, 'distance' end
+    -- Gang containers have a live, rank/property-validated access point above.
+    if storage.x and not id:match('^gang_') and not Inventory.CloseEnough(position, storage, storage.distance_limit) then return false, 'distance' end
     return true, storage
 end
 
