@@ -94,17 +94,16 @@ for _,t in pairs(C.targets)do if t.robbery then t.cash=assert(C.shopCash[t.kind]
 -- Staged railway freight encounters, NOT synchronized moving trains. All anchors
 -- are configurable RP locations and require a live ground/streaming check.
 C.underworld={
- lobbySeconds=75, objectiveSeconds=12, majorObjectiveSeconds=22, escapeSeconds=300,
+ lobbySeconds=75, objectiveSeconds=12, majorObjectiveSeconds=22, escapeSeconds=480,
  maxCrew=4, maxLive=6, warrantSeconds=1800, witnessSeconds=1800,npcWarningSeconds=30,
- -- Receiver anchors use the existing Frontier scene catalogue's remote contacts.
- receivers={
-  valentine={x=-760,y=690,z=105},rhodes={x=1080,y=-1260,z=73},
-  blackwater={x=-1200,y=-1300,z=60},saintdenis={x=2200,y=-1190,z=42}
- },
+ -- Receiver coordinates use the existing regional contacts, not guessed fields.
+ receivers={},
+ -- These are established Frontier logistics destinations (not moving trains).
+ -- Retain the old rail_valentine identifier for its reserve/cooldown history.
  rail={
-  rail_valentine={town='valentine',name='Valentine railway freight',x=-405,y=728,z=115,reach=12,kind='rail',cash={minorMin=2200,minorMax=3800,majorMin=6000,majorMax=9000,capacity=14000}},
-  rail_rhodes={town='rhodes',name='Rhodes railway freight',x=1245,y=-1245,z=77,reach=12,kind='rail',cash={minorMin=2200,minorMax=3800,majorMin=6000,majorMax=9000,capacity=14000}},
-  rail_saintdenis={town='saintdenis',name='Saint Denis railway freight',x=2520,y=-1500,z=44,reach=12,kind='rail',cash={minorMin=2800,minorMax=4500,majorMin=7000,majorMax=11000,capacity=16000}}
+  rail_valentine={town='valentine',name='Valentine freight yard',x=-366.0,y=789.0,z=116.2,reach=10,kind='rail',cash={minorMin=2200,minorMax=3800,majorMin=6000,majorMax=9000,capacity=14000}},
+  rail_emerald={town='valentine',name='Emerald Ranch depot',x=1417.818,y=268.0298,z=89.61942,reach=10,kind='rail',cash={minorMin=2200,minorMax=3800,majorMin=6000,majorMax=9000,capacity=14000}},
+  rail_blackwater={town='blackwater',name='Blackwater freight yard',x=-864.5,y=-1367.0,z=43.3,reach=10,kind='rail',cash={minorMin=2800,minorMax=4500,majorMin=7000,majorMax=11000,capacity=16000}}
  },
  stationRecipes={brewery={moonshine=true},apothecary={tonic=true},carpentry={papers=true,notes=true},gunsmith={arms=true,ammo=true}}
 }
@@ -117,3 +116,9 @@ C.underworld.camps={
  strawberry={name='Big Valley contact',x=-1990,y=-480,z=166},
  saintdenis={name='Bayou contact',x=2310,y=-1070,z=43}
 }
+
+-- A known contact is the receiver, rather than a marker in wilderness.
+for id,t in pairs(C.towns)do
+ local c=t.contact
+ C.underworld.receivers[id]={x=c.x,y=c.y,z=c.z,name=t.name..' underworld contact'}
+end

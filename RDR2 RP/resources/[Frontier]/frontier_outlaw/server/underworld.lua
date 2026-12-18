@@ -24,10 +24,10 @@ local function sheriff(src)
  return true
 end
 local function notify(s)
- local dest=s.phase=='escape' and K.receivers[s.town] or s.target
+ local dest=s.phase=='escape' and K.receivers[s.town] or s.startPoint
  for _,m in pairs(s.crew)do
   if A.cid(m.src)==m.actor then
-   TriggerClientEvent(E..'operation',m.src,{id=s.id,site=s.site,name=s.target.name,phase=s.phase,leader=m.actor==s.leader,major=s.major,count=count(s.crew),deadline=s.deadline,remaining=math.max(0,(s.phase=='work' and s.workUntil or s.deadline)-os.time()),point={x=dest.x,y=dest.y,z=dest.z,reach=s.phase=='escape' and 12 or s.target.reach},cargo=s.phase=='escape'})
+   TriggerClientEvent(E..'operation',m.src,{id=s.id,site=s.site,name=s.target.name,phase=s.phase,leader=m.actor==s.leader,major=s.major,count=count(s.crew),deadline=s.deadline,remaining=math.max(0,(s.phase=='work' and s.workUntil or s.deadline)-os.time()),destination=dest.name or s.target.name,point={x=dest.x,y=dest.y,z=dest.z,reach=s.phase=='escape' and 12 or s.startPoint.reach},cargo=s.phase=='escape'})
   end
  end
 end
@@ -56,22 +56,23 @@ local function allNear(s,p,r)
  for _,m in pairs(s.crew)do if not valid(m) or not A.near(m.src,p,r) then return false end end
  return true
 end
-local function add(s,src)
+local function add(s,src,silent)
  local who=requireThat(A.cid(src),'Character unavailable')
  requireThat(not byActor[who] and not A.active(who),'Finish your current operation first')
- requireThat(A.capable(src) and A.near(src,s.target,s.target.reach),'Approach the operation marker')
+ requireThat(A.capable(src) and A.near(src,s.target,s.target.reach),'Approach '..s.target.name..' to join the crew')
  requireThat(count(s.crew)<K.maxCrew,'Crew is full')
  if who~=s.leader then
   local m=A.membership(who)
   requireThat(s.gang~='' and m and m.gang_id==s.gang,'Only members of the same gang can join')
  end
  s.crew[who]={src=src,actor=who};byActor[who]=s
- notify(s)
+ if not silent then notify(s)end
 end
+local begin
 function M.start(src,site,major)
  local t=requireThat(target(site),'Invalid operation')
  requireThat(t.kind=='bank' or t.kind=='rail','Invalid operation')
- requireThat(K.receivers[t.town] and A.capable(src) and A.near(src,t,t.reach),'Approach the operation marker')
+ requireThat(K.receivers[t.town] and A.capable(src) and A.near(src,t,t.reach),'Approach '..t.name..' to start the raid')
  requireThat(GetResourceState('frontier_sheriff')=='started','Law registry unavailable')
  requireThat(not M.busy(t.town) and not A.regionBusy(t.town) and count(sessions)<K.maxLive,'Region already has an active operation')
  local who=requireThat(A.cid(src),'Character unavailable')
@@ -80,8 +81,20 @@ function M.start(src,site,major)
  requireThat(not major or m and tonumber(m.fame)>=100 and A.police()>=C.majorPolice,'Major operation requires an established gang and active sheriff')
  local cash=requireThat(S('SELECT reserve,next_robbery FROM fo_shop_cash WHERE site=?',{site}),'Reserve unavailable')
  requireThat(tonumber(cash.next_robbery)<=os.time() and OutlawRules.shopReward(t.cash,tonumber(cash.reserve),major),'Reserve unavailable or cooling down')
- local s={id=W.uid(),site=site,target=t,town=t.town,leader=who,gang=m and m.gang_id or '',major=major,crew={},phase='lobby',deadline=os.time()+K.lobbySeconds}
- sessions[t.town]=s;add(s,src);M.lobbyPublic();A.publish()
+ local p=requireThat(A.position(src),'Character position unavailable')
+ local s={startPoint={x=p.x,y=p.y,z=p.z,reach=t.kind=='bank' and 7 or 12,name=t.name},id=W.uid(),site=site,target=t,town=t.town,leader=who,gang=m and m.gang_id or '',major=major,crew={},phase='lobby',deadline=os.time()+K.lobbySeconds}
+ sessions[t.town]=s
+ local ok,err=pcall(function()
+  add(s,src,true)
+  -- A solo/small raid is already confirmed at the world prompt. Do not
+  -- hide a second start interaction behind a bank counter or another menu.
+  if not major then begin(s,src)else M.lobbyPublic();A.publish();notify(s)end
+ end)
+ if not ok then
+  sessions[t.town]=nil;for _,member in pairs(s.crew)do byActor[member.actor]=nil end
+  M.lobbyPublic();A.publish()
+  error(err,0)
+ end
 end
 function M.join(src,site)
  local t=requireThat(target(site),'Invalid operation')
@@ -94,10 +107,10 @@ local function reportRow(rows,s,m,id,now)
  local offence=s.target.kind=='rail' and 'rail_robbery' or s.major and 'bank_robbery' or 'small_bank_robbery'
  rows[#rows+1]=W.sql("INSERT INTO fs_crime_inbox(id,suspect_id,offence,department,model,description,x,y,z,created) VALUES(?,?,?,?,?,?,?,?,?,?)",{id,m.actor,offence,s.town,GetEntityModel(GetPlayerPed(m.src)),s.target.name..' · witnessed in-game robbery.',p.x,p.y,p.z,now})
 end
-local function begin(s,src)
+begin=function(s,src)
  requireThat(s.leader==A.cid(src) and s.phase=='lobby' and os.time()<s.deadline,'Only the leader can begin')
  requireThat(R.validCrew(s.major,count(s.crew),A.police(),C.majorPolice),'Major operation requires two crew members and an active sheriff')
- requireThat(allNear(s,s.target,s.target.reach),'All crew members must be present')
+ requireThat(allNear(s,s.target,s.target.reach),'All crew members must be at '..s.target.name)
  local cash=requireThat(S('SELECT reserve,next_robbery FROM fo_shop_cash WHERE site=?',{s.site}),'Reserve unavailable')
  local now=os.time();requireThat(tonumber(cash.next_robbery)<=now,'Reserve is cooling down')
  local amount=requireThat(OutlawRules.shopReward(s.target.cash,tonumber(cash.reserve),s.major),'Reserve depleted')
@@ -120,10 +133,10 @@ function M.step(src,id)
  requireThat(s.id==id and A.capable(src),'Invalid operation')
  if s.phase=='lobby' then return begin(s,src)end
  if s.phase=='work' then
-  requireThat(s.leader==A.cid(src) and os.time()>=s.workUntil and os.time()<s.deadline and allNear(s,s.target,s.target.reach),'Wait for the objective and keep all crew nearby')
+  requireThat(s.leader==A.cid(src) and os.time()>=s.workUntil and os.time()<s.deadline and allNear(s,s.startPoint,s.startPoint.reach),'Wait for the objective and keep all crew nearby')
   s.phase='escape';s.deadline=os.time()+K.escapeSeconds;A.publish();notify(s);return
  end
- requireThat(s.phase=='escape' and os.time()<s.deadline and allNear(s,K.receivers[s.town],12),'Bring the entire crew and cargo to the receiver')
+ requireThat(s.phase=='escape' and os.time()<s.deadline and allNear(s,K.receivers[s.town],12),'Bring the entire crew and cargo to '..K.receivers[s.town].name)
  endSession(s,true)
 end
 function M.cancel(src,id)
@@ -138,7 +151,7 @@ function M.tick(now)
   local validCrew=not s.invalid
   for _,m in pairs(s.crew)do if not valid(m) then validCrew=false end end
   if s.phase~='lobby' and s.major and A.police()<C.majorPolice then validCrew=false end
-  local nearby=s.phase~='work' or allNear(s,s.target,s.target.reach)
+  local nearby=s.phase~='work' or allNear(s,s.startPoint,s.startPoint.reach)
   if R.stage(now,s.deadline,validCrew,nearby,s.phase)=='abort' then endSession(s,false)
   elseif s.phase=='work' and now>=s.workUntil then
    s.phase='escape';s.deadline=now+K.escapeSeconds;A.publish();notify(s)
@@ -208,7 +221,8 @@ local function evidence(src,kind,plot)
   rows[#rows+1]=W.sql('DELETE FROM fo_property_evidence WHERE plot=?',{f.plot})
   rows[#rows+1]=W.sql("UPDATE fo_property_cases SET state='open',inspected=0,warrant_until=0,updated=? WHERE plot=?",{now,f.plot})
  end
- rows[#rows+1]=W.sql([[INSERT IGNORE INTO fo_property_cases(plot,plot_name,x,y,z,updated) VALUES(?,?,?,?,?,?)]],{f.plot,tostring(p.name):sub(1,100),p.x,p.y,p.z,now})
+ rows[#rows+1]=W.sql([[INSERT IGNORE INTO fo_property_cases(plot,plot_name,x,y,z,updated) VALUES(?,?,?,?,?,?)]],{f.plot,tostring(p.name):sub(1,100),f.x,f.y,f.z,now})
+ rows[#rows+1]=W.sql('UPDATE fo_property_cases SET plot_name=?,x=?,y=?,z=?,updated=? WHERE plot=?',{tostring(p.name):sub(1,100),f.x,f.y,f.z,now,f.plot})
  rows[#rows+1]=W.sql('INSERT IGNORE INTO fo_property_evidence(id,plot,order_id,witness,kind,created) VALUES(?,?,?,?,?,?)',{W.uid(),f.plot,w.order_id,A.cid(src),kind,now})
  if kind=='inspection' then rows[#rows+1]=W.sql('UPDATE fo_property_cases SET inspected=1,updated=? WHERE plot=?',{now,f.plot})end
  W.tx(rows);A.tell(src,'Evidence filed with the sheriff registry.')
@@ -219,18 +233,42 @@ local function scores(plot)
  local inspected=tonumber(V("SELECT COUNT(*) FROM fo_property_evidence WHERE plot=? AND kind='inspection' AND created>=?",{plot,now-K.witnessSeconds}))>0
  return n,inspected
 end
-local function caseRows()
+local function casePoint(c)
+ if GetResourceState('frontier_property')~='started' then return end
+ local p=exports.frontier_property:GetProperty(c.plot)
+ if not p then return end
+ -- Older 0.9.5 reports were saved at the plot centre. Resolve the actual
+ -- reported furniture, if it still exists; retain the recorded point otherwise.
+ local linked=S([[SELECT w.fixture FROM fo_property_evidence e JOIN fo_workshops w ON w.order_id=e.order_id WHERE e.plot=? ORDER BY e.created DESC LIMIT 1]],{c.plot})
+ local f=linked and exports.frontier_property:UnderworldCasePoint(c.plot,linked.fixture) or nil
+ return p,f or {x=c.x,y=c.y,z=c.z}
+end
+local function caseRows(src)
  local out={}
  for _,c in ipairs(Q("SELECT * FROM fo_property_cases WHERE state='open' ORDER BY updated DESC LIMIT 40"))do
   local n,i=scores(c.plot)
   if n>0 or i or tonumber(c.warrant_until)>os.time() then
    c.suspicion=R.suspicion(n,i);c.canWarrant=R.warrant(n,i);c.witnesses=n;c.inspected=i
+   local p,point=casePoint(c)
+   if p then
+    c.x,c.y,c.z=point.x,point.y,point.z;c.plot_name=p.name;c.near=atPlot(src,c.plot,false)~=nil
+    local pos=A.position(src)
+    if pos then c.distance=math.floor(math.sqrt((pos.x-c.x)^2+(pos.y-c.y)^2+(pos.z-c.z)^2))end
+    c.town=A.closestTown and A.closestTown(c) or ''
+   else c.unavailable=true end
    out[#out+1]=c
   end
  end
  return out
 end
-function M.cases(src)return sheriff(src) and caseRows() or nil end
+function M.cases(src)return sheriff(src) and caseRows(src) or nil end
+function M.isSheriff(src)return sheriff(src)end
+function M.observation(src)
+ if not A.capable(src) then return nil end
+ local w,f=liveWork(src)
+ if not w or not f then return nil end
+ return {name=f.plotName,station=f.name}
+end
 local function validCase(plot)
  requireThat(type(plot)=='string' and #plot==32,'Invalid property')
  return requireThat(S("SELECT * FROM fo_property_cases WHERE plot=? AND state='open'",{plot}),'Case unavailable')
@@ -268,8 +306,12 @@ function M.caseAction(src,req)
   requireThat(A.capable(src),'Not available while incapacitated');return evidence(src,'witness')
  end
  requireThat(sheriff(src),'Active sheriff duty required')
+ if op=='observe' then return evidence(src,'inspection')end
  local c=validCase(req.id)
- if op=='inspect' then
+ if op=='mark' then
+  local p,point=casePoint(c);requireThat(p and point,'Property unavailable')
+  return {id=c.plot,description='Property investigation: '..p.name,name=p.name,x=point.x,y=point.y,z=point.z,track=true,propertyCase=true}
+ elseif op=='inspect' then
   requireThat(atPlot(src,c.plot,false),'Visit the reported property')
   return evidence(src,'inspection',c.plot)
  elseif op=='warrant' then

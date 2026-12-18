@@ -2,7 +2,7 @@ local C,R=SheriffConfig,SheriffRules
 local E='frontier_sheriff:'
 local opened,ticket,view=false,nil,nil
 local custody,escorted,dispatchBlip=nil,false,nil
-local dispatchRouteId
+local dispatchRouteId,propertyRoute,openInvestigations
 local following,followAt,transportEntity,transportMode,transportTry=nil,0,nil,nil,0
 local fleetNet,pendingFleet=nil,nil
 local surrenderUntil=0
@@ -30,6 +30,10 @@ local function open(mode)
  if not opened and not quickTicket and not IsNuiFocused() and LocalPlayer.state.IsInSession then TriggerServerEvent(E..'open',mode)end
 end
 RegisterCommand('sheriff',function()open(nearest() and 'office' or 'field')end,false)
+AddEventHandler('frontier_sheriff:openInvestigations',function()
+ if opened or quickTicket or IsNuiFocused() or not LocalPlayer.state.IsInSession then return end
+ openInvestigations=true;open(nearest() and 'office' or 'field')
+end)
 RegisterCommand('lawbills',function()open('bills')end,false)
 RegisterCommand('callpolice',function(_,args)TriggerServerEvent(E..'report',#args>0 and table.concat(args,' ') or 'Civilian requests sheriff assistance')end,false)
 AddEventHandler('frontier_interaction:sheriffOffice',function()open('office')end)
@@ -39,6 +43,7 @@ RegisterNetEvent(E..'view',function(data)
  if source~=65535 then return end
  if not opened and IsNuiFocused() then TriggerServerEvent(E..'close',data.ticket);return end
  onDuty=data.duty and true or false
+ if openInvestigations or propertyRoute then data.initialTab='properties';openInvestigations=nil end
  opened=true;ticket=data.ticket;view=data;SetNuiFocus(true,true);SendNUIMessage({type='view',data=data})
 end)
 RegisterNetEvent(E..'notice',function(msg)if source~=65535 then return end;if quickTicket then SendNUIMessage({type='quickNotice',message=msg})elseif opened then SendNUIMessage({type='notice',message=msg})else notice(msg)end end)
@@ -56,6 +61,7 @@ RegisterNUICallback('report',function(d,cb)
  if opened and type(d.description)=='string' then TriggerServerEvent(E..'report',d.description);cb({ok=true})else cb({ok=false})end
 end)
 local function clearDispatchRoute()
+ propertyRoute=nil
  if dispatchBlip then pcall(RemoveBlip,dispatchBlip);dispatchBlip=nil end
  if dispatchRouteId then pcall(Citizen.InvokeNative,0x4426D65E029A4DC0,false);pcall(Citizen.InvokeNative,0x9E0AB9AAEE87CE28);dispatchRouteId=nil end
 end
@@ -67,7 +73,7 @@ RegisterNetEvent(E..'dispatch',function(d)
  if not x or not y or not z then notice('Invalid dispatch coordinates');return end
  clearDispatchRoute()
  local ok,b=pcall(Citizen.InvokeNative,0x554D9D53F696D002,joaat('BLIP_STYLE_CHALLENGE_OBJECTIVE'),x+0.0,y+0.0,z+0.0,Citizen.ResultAsInteger())
- if ok and b and b~=0 then dispatchBlip=b;pcall(Citizen.InvokeNative,0x9CB1A1623062F402,b,'Sheriff dispatch')end
+ if ok and b and b~=0 then dispatchBlip=b;pcall(Citizen.InvokeNative,0x9CB1A1623062F402,b,d.name or 'Sheriff dispatch')end
  local routed,err=pcall(function()
   Citizen.InvokeNative(0x9E0AB9AAEE87CE28)
   Citizen.InvokeNative(0x3D3D15AF7BCAAF83,joaat('COLOR_RED'),true,true)
@@ -76,6 +82,20 @@ RegisterNetEvent(E..'dispatch',function(d)
  end)
  if not routed then print('[frontier_sheriff] Dispatch GPS: '..tostring(err))end
  if routed or dispatchBlip then dispatchRouteId=d.id;notice('Marked: '..tostring(d.description))else notice('Could not mark dispatch.')end
+ if d.propertyCase then
+  propertyRoute={x=x,y=y,z=z,id=d.id};dispatchRouteId=d.id
+  if opened then close()end
+ end
+end)
+CreateThread(function()
+ while true do
+  if propertyRoute and onDuty and LocalPlayer.state.IsInSession then
+   local p=GetEntityCoords(PlayerPedId());local q=propertyRoute
+   if (p.x-q.x)^2+(p.y-q.y)^2+(p.z-q.z)^2<3600 then
+    pcall(Citizen.InvokeNative,0x2A32FAA57B937173,joaat('MARKER_TYPE_CYLINDER'),q.x+0.0,q.y+0.0,q.z-.8,0.0,0.0,0.0,0.0,0.0,0.0,2.4,2.4,1.3,209,171,94,160,false,false,2,false,nil,nil,false);Wait(0)
+   else Wait(200)end
+  else if propertyRoute then clearDispatchRoute()end;Wait(500)end
+ end
 end)
 local function detach()
  local p=PlayerPedId()

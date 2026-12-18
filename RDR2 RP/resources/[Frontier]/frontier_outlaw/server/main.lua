@@ -272,7 +272,10 @@ local function view(src)
  data.contracts=Q("SELECT id,gang_id,origin,destination,item,quantity,reward,state,expires,IF(actor=?,'self','') AS assigned FROM fo_contracts WHERE state='open' OR (actor=? AND state IN ('accepted','settling')) ORDER BY created DESC LIMIT 30",{who,who})
  data.invite=S('SELECT i.*,g.name FROM fo_invites i JOIN fo_gangs g ON g.id=i.gang_id WHERE i.character_id=? AND i.expires>?',{who,os.time()}) or false
  data.bounties=Q("SELECT * FROM fo_bounties WHERE state='open' ORDER BY created DESC LIMIT 30")
- data.rail=C.underworld.rail;data.camps=C.underworld.camps;data.workshop=H.workshop(src) or false;data.hq=H.hq(src,m) or false;data.hqAccess=m and H.atHQ(src,m) or false;data.cases=H.cases(src) or false
+ data.rail={};for id,t in pairs(C.underworld.rail)do
+  local q={};for k,v in pairs(t)do q[k]=v end;q.id=id;q.near=near(src,t,t.reach) and true or false
+  data.rail[id]=q
+ end;data.camps=C.underworld.camps;data.workshop=H.workshop(src) or false;data.hq=H.hq(src,m) or false;data.hqAccess=m and H.atHQ(src,m) or false;data.lawInvestigator=H.isSheriff(src);data.observation=not data.lawInvestigator and H.observation(src) or false
  if data.workshop and not town then local ok,n=inv:GetItemCount(src,'outlaw_material');data.counts={outlaw_material=ok and n or 0}end
  if town then
   data.market=Q('SELECT * FROM fo_market WHERE town=? ORDER BY item',{town})
@@ -377,10 +380,14 @@ RegisterNetEvent(E..'action',function(ticket,req)
   local v=views[src];check(v and v.ticket==ticket and v.actor==cid(src) and type(req)=='table','Session expired')
   local op=req.op
   if op=='refresh' then return view(src)end
-  if op=='witness' or op=='inspect' or op=='warrant' or op=='search' then H.caseAction(src,req);return view(src)end
+  if op=='witness' then H.caseAction(src,req);return view(src)end
+  if op=='inspect' or op=='warrant' or op=='search' then error('Open Sheriff > Property investigations while on duty.',0)end
   check(capable(src),'Not available while in service or incapacitated')
   local who=v.actor
-  if op=='collect' then collect(src)
+  if op=='freightRaid' then
+   check(C.underworld.rail[req.id] and type(req.major)=='boolean','Invalid freight raid')
+   H.start(src,req.id,req.major);views[src]=nil;return
+  elseif op=='collect' then collect(src)
   elseif op=='craft' then H.work(src,req)
   elseif op=='setHQ' then H.setHQ(src)
   elseif op=='hideout' then
@@ -531,6 +538,20 @@ RegisterNetEvent(E..'cancelRaid',function(id)
   local j=active(cid(src))
   if j and j.id==id and j.kind=='robbery' and j.state=='waiting' then finish(j,false,'Cancelled')end
  end)
+end)
+RegisterNetEvent(E..'reportWorkshop',function()
+ local src=source;run(src,function()H.caseAction(src,{op='witness'})end)
+end)
+exports('PropertyInvestigations',function(src)
+ if GetInvokingResource()~='frontier_sheriff' or not ready then return nil end
+ return H.cases(src)
+end)
+exports('PropertyInvestigationAction',function(src,op,id)
+ if GetInvokingResource()~='frontier_sheriff' or not ready then return false,'Underworld registry unavailable' end
+ if busy then return false,'Registry busy; try again shortly' end
+ if not ({mark=true,inspect=true,warrant=true,search=true,observe=true})[op] then return false,'Invalid case action' end
+ busy=true;local ok,result=pcall(H.caseAction,src,{op=op,id=id});busy=false
+ return ok,result
 end)
 RegisterNetEvent(E..'underworldAction',function(op,id,major)
  local src=source;run(src,function()

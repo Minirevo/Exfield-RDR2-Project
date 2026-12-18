@@ -366,6 +366,10 @@ local function sendView(src,mode,site)
   data.orders=Q('SELECT * FROM fs_supply_orders WHERE officer=? ORDER BY created DESC LIMIT 20',{who})
   data.staff=Q('SELECT character_id,name,rank_no,active FROM fs_members WHERE department=? ORDER BY rank_no DESC,name',{dept})
   if d then
+   if GetResourceState('frontier_outlaw')=='started' then
+    local ok,rows=pcall(function()return exports.frontier_outlaw:PropertyInvestigations(src)end)
+    data.propertyCases=ok and rows or false
+   else data.propertyCases=false end
    data.cases=Q("SELECT c.* FROM fs_cases c LEFT JOIN fs_crime_profiles p ON p.case_id=c.id WHERE p.case_id IS NULL OR p.department=? OR p.stars>=4 ORDER BY c.created DESC LIMIT 80",{d.department})
    data.notes=Q("SELECT n.* FROM fs_notes n JOIN fs_cases c ON c.id=n.case_id LEFT JOIN fs_crime_profiles p ON p.case_id=c.id WHERE c.status='open' AND (p.case_id IS NULL OR p.department=? OR p.stars>=4) ORDER BY n.id DESC LIMIT 100",{d.department})
    data.warrants=Q("SELECT w.* FROM fs_warrants w WHERE NOT EXISTS(SELECT 1 FROM fs_crime_profiles p WHERE p.case_id=w.case_id) ORDER BY w.created DESC LIMIT 80")
@@ -510,7 +514,17 @@ RegisterNetEvent(E..'action',function(ticket,req)
   end
   check(v.mode~='bills','Field access required')
   local d=guard(src)
-  if op=='retrieveHorse' or op=='returnHorse' then
+  if op=='propertyMark' or op=='propertyInspect' or op=='propertyWarrant' or op=='propertySearch' or op=='propertyObserve' then
+   check(GetResourceState('frontier_outlaw')=='started','Underworld registry unavailable')
+   check(op~='propertyWarrant' or R.can(d.rank,'warrant'),'Sheriff rank required to issue a warrant')
+   check(op~='propertySearch' or R.can(d.rank,'search'),'Deputy rank required to execute a warrant')
+   local ops={propertyMark='mark',propertyInspect='inspect',propertyWarrant='warrant',propertySearch='search',propertyObserve='observe'}
+   local called,ok,result=pcall(function()return exports.frontier_outlaw:PropertyInvestigationAction(src,ops[op],req.id)end)
+   check(called and ok,result or 'Property investigation unavailable')
+   if op=='propertyMark' then TriggerClientEvent(E..'dispatch',src,result);return end
+   if op=='propertySearch' then TriggerClientEvent(E..'dispatchClear',src,req.id)end
+   notify(src,(op=='propertyInspect' or op=='propertyObserve') and 'Evidence filed with the sheriff registry.' or op=='propertyWarrant' and 'Property warrant issued.' or 'Warrant executed. Unfinished illicit production stopped.')
+  elseif op=='retrieveHorse' or op=='returnHorse' then
    check(v.mode=='office' and v.site==d.department and officeArea(src,d.department),'Visit your assigned department')
    check(serviceAllowed(src,'horse'),'Your rank cannot use department horses')
    check(GetResourceState('frontier_horses')=='started','Horse registry unavailable')

@@ -90,12 +90,31 @@ function rankAccess(p){const a=card(p,'Rank equipment permissions','Changes appl
 function dispatch(p){heading(p,'Dispatch board','Reports contain the reported location and description, not a magically identified perpetrator.');
  const calls=rows(data.dispatch);if(!calls.length)return empty(p,'No current calls.');for(const c of calls){const a=card(p,c.category+' · '+c.status,date(c.created));el('p',c.description,a);if(c.status==='open')button(a,'Accept & mark location',()=>send('dispatchAccept',{id:c.id}),false,'primary');else if(c.responder===data.duty?.id){button(a,'Mark location',()=>send('dispatchMark',{id:c.id}),false,'primary');if(c.reporter==='world_event')el('small','Complete the event on site to close this call.',a);else button(a,'Close call',()=>send('dispatchClose',{id:c.id}),false,'quiet')}}
 }
-function pages(){let a=[['desk','Desk'],['fines','Fines'],['warrants','Wanted board']];if(data.mode==='bills')return a;if(data.duty){if(data.mode==='office'&&data.site===data.department)a.splice(1,0,['armoury','Armoury']);a.splice(1,0,['cases','Cases'],['field','Custody'],['dispatch','Dispatch'],['registry','Registry']);if(data.mode==='office'&&data.site===data.department&&rank()===4)a.push(['staff','Personnel'])}return a}
+function properties(p){
+ heading(p,'Property investigations','Witness evidence creates suspicion. Find the reported workstation, inspect active work, and issue or execute a warrant.');
+ if(data.propertyCases===false||data.propertyCases===undefined)return empty(p,'Underworld registry unavailable.');
+ button(p,'Record nearby illegal workshop',()=>send('propertyObserve'),false,'primary');
+ const records=rows(data.propertyCases);if(!records.length)return empty(p,'No recent property evidence. Normal production and unobserved illegal work do not create suspicion.');
+ for(const c of records){
+  const a=card(p,c.plot_name||'Reported property',c.town?(data.stations?.[c.town]?.name||c.town):'Reported location');
+  const g=el('div',undefined,a,'row');metric(g,'Suspicion',c.suspicion+'/100');metric(g,'Independent witnesses',c.witnesses);
+  if(Number.isFinite(c.distance))metric(g,'Distance',c.distance+' m');
+  el('p',c.inspected?'Inspected by sheriff':'Inspection pending',a);
+  const active=Number(c.warrant_until)>data.now;el('p',active?'Warrant active':'No active warrant',a);
+  if(c.unavailable){el('p','Property unavailable',a,'muted');continue}
+  button(a,'Mark reported workstation',()=>send('propertyMark',{id:c.plot}),false,'primary');
+  button(a,'Inspect observed activity',()=>send('propertyInspect',{id:c.plot}),!c.near);
+  button(a,'Issue warrant',()=>send('propertyWarrant',{id:c.plot}),!c.canWarrant||active||rank()<4);
+  button(a,'Execute warrant',()=>send('propertySearch',{id:c.plot}),!active||!c.near||rank()<2,'danger');
+  el('p',c.near?'Approach the active workstation within four metres to inspect it.':'Track the reported workstation, travel there, then reopen Sheriff > Property investigations.',a,'muted');
+ }
+}
+function pages(){let a=[['desk','Desk'],['fines','Fines'],['warrants','Wanted board']];if(data.mode==='bills')return a;if(data.duty){if(data.mode==='office'&&data.site===data.department)a.splice(1,0,['armoury','Armoury']);a.splice(1,0,['cases','Cases'],['properties','Property investigations'],['field','Custody'],['dispatch','Dispatch'],['registry','Registry']);if(data.mode==='office'&&data.site===data.department&&rank()===4)a.push(['staff','Personnel'])}return a}
 function choose(next){if(!busy){tab=next;render()}}
-function render(){if(!data)return;$('title').textContent=data.name;$('duty').textContent=data.duty?'ON DUTY · '+rankName(data.duty.rank):data.member?'OFF DUTY':'CIVILIAN';$('balance').replaceChildren();if(data.department){el('small','TREASURY',$('balance'));el('strong',money(data.balance),$('balance'))}const nav=$('tabs');nav.replaceChildren();const a=pages();if(!a.some(x=>x[0]===tab))tab=a[0][0];for(const [id,label] of a)button(nav,label,()=>choose(id),false,id===tab?'active':'');const p=$('content');p.replaceChildren();({desk,armoury,cases,field:fieldOps,warrants,fines,staff,dispatch,registry})[tab](p)}
+function render(){if(!data)return;$('title').textContent=data.name;$('duty').textContent=data.duty?'ON DUTY · '+rankName(data.duty.rank):data.member?'OFF DUTY':'CIVILIAN';$('balance').replaceChildren();if(data.department){el('small','TREASURY',$('balance'));el('strong',money(data.balance),$('balance'))}const nav=$('tabs');nav.replaceChildren();const a=pages();if(!a.some(x=>x[0]===tab))tab=a[0][0];for(const [id,label] of a)button(nav,label,()=>choose(id),false,id===tab?'active':'');const p=$('content');p.replaceChildren();({desk,armoury,cases,properties,field:fieldOps,warrants,fines,staff,dispatch,registry})[tab](p)}
 function close(){$('law').hidden=true;data=null;busy=false;searchData=null;clearTimeout(timer);post('close').catch(()=>{})}
 $('close').onclick=close;$('refresh').onclick=()=>send('refresh');document.addEventListener('keydown',e=>{if(e.key==='Escape'&&data)close()});
-window.addEventListener('message',e=>{const m=e.data;if(m.type==='view'){if(!data){tab=m.data.mode==='bills'?'fines':m.data.mode==='field'?'field':'desk';selectedCase=null;searchData=null}data=m.data;busy=false;clearTimeout(timer);$('law').hidden=false;render()}else if(m.type==='notice'){$('status').textContent=m.message;busy=false;clearTimeout(timer);render()}else if(m.type==='registry'){registryResult=m.row||false;tab='registry';busy=false;clearTimeout(timer);render()}else if(m.type==='search'){searchData=m;tab='field';busy=false;clearTimeout(timer);render()}else if(m.type==='close'){$('law').hidden=true;data=null;busy=false;clearTimeout(timer)}});
+window.addEventListener('message',e=>{const m=e.data;if(m.type==='view'){if(!data){tab=m.data.initialTab||(m.data.mode==='bills'?'fines':m.data.mode==='field'?'field':'desk');selectedCase=null;searchData=null}data=m.data;busy=false;clearTimeout(timer);$('law').hidden=false;render()}else if(m.type==='notice'){$('status').textContent=m.message;busy=false;clearTimeout(timer);render()}else if(m.type==='registry'){registryResult=m.row||false;tab='registry';busy=false;clearTimeout(timer);render()}else if(m.type==='search'){searchData=m;tab='field';busy=false;clearTimeout(timer);render()}else if(m.type==='close'){$('law').hidden=true;data=null;busy=false;clearTimeout(timer)}});
 
 // Standalone, unfocused pickpocket overlay; does not open the sheriff desk.
 (()=>{const $=id=>document.getElementById(id);const root=$('pocketGame');if(!root)return;

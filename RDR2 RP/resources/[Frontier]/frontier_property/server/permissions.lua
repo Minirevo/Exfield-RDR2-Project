@@ -410,3 +410,12 @@ exports('UnderworldProperty',function(src,plot,ownerOnly)
  if ownerOnly and not owner(s,who) then return end
  return {id=s.id,name=s.name,primary=s.primary,x=s.x,y=s.y,z=s.z}
 end)
+
+-- Used only by the outlaw case registry after sheriff authorization.
+-- Never exposes private furniture to ordinary client events.
+exports('UnderworldCasePoint',function(plot,fixture)
+ if GetInvokingResource()~='frontier_outlaw' or not ready then return end
+ local s=settlement(plot);local f=s and s.furniture and s.furniture[fixture]
+ if not s or s.status~='active' or not f then return end
+ return {x=f.x,y=f.y,z=f.z}
+end)

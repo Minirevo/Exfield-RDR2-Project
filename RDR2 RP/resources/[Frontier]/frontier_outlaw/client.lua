@@ -3,6 +3,7 @@ local E='frontier_outlaw:'
 local opened,ticket=false,nil
 local raid,requested=nil,-10000
 local operation,opBlip,bag,bagPed
+local navigation,routeOwned
 local fear=nil
 local fearSignature=''
 local function setFear(value)
@@ -11,6 +12,40 @@ local function setFear(value)
  -- Bank clerks may now comply with the validated major raid interaction.
  local target=value and C.targets[value.town];local signature=(value and value.town or '')..':'..sig
  if signature~=fearSignature then fearSignature=signature;SendNUIMessage({type='fearStage',stage=sig,kind=target and target.kind or 'general'})end
+end
+local function notice(msg)
+ if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Underworld',FrontierText(msg))else FrontierChat({args={'Underworld',msg}})end
+end
+local function clearRoute()
+ if opBlip then pcall(RemoveBlip,opBlip);opBlip=nil end
+ if routeOwned then
+  pcall(Citizen.InvokeNative,0x4426D65E029A4DC0,false)
+  pcall(Citizen.InvokeNative,0x9E0AB9AAEE87CE28)
+ end
+ routeOwned=nil
+end
+local function setRoute(p,label,gps)
+ clearRoute()
+ local ok,b=pcall(function()
+  return Citizen.InvokeNative(0x554D9D53F696D002,joaat('BLIP_STYLE_CHALLENGE_OBJECTIVE'),p.x+0.0,p.y+0.0,p.z+0.0,Citizen.ResultAsInteger())
+ end)
+ if ok and b and b~=0 then
+  opBlip=b;pcall(Citizen.InvokeNative,0x9CB1A1623062F402,b,FrontierText(label))
+ end
+ if gps then
+  local routed=pcall(function()
+   Citizen.InvokeNative(0x9E0AB9AAEE87CE28)
+   Citizen.InvokeNative(0x3D3D15AF7BCAAF83,joaat('COLOR_RED'),true,true)
+   Citizen.InvokeNative(0x64C59DD6834FA942,p.x+0.0,p.y+0.0,p.z+0.0,false)
+   Citizen.InvokeNative(0x4426D65E029A4DC0,true)
+  end)
+  routeOwned=routed and true or nil
+ end
+ return opBlip~=nil or routeOwned==true
+end
+local function distance(p)
+ local q=GetEntityCoords(PlayerPedId())
+ return math.sqrt((p.x-q.x)^2+(p.y-q.y)^2+(p.z-q.z)^2)
 end
 local function close()
  if ticket then TriggerServerEvent(E..'close',ticket)end
@@ -78,14 +113,14 @@ CreateThread(function()
   if operation and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
    local q=operation.point
    if q and (operation.phase=='escape' or operation.phase=='lobby' and operation.leader) then
-    list[#list+1]={id='underworld_step',x=q.x,y=q.y,z=q.z,range=q.reach,priority=10,label=operation.phase=='lobby' and 'Begin operation' or 'Deliver stolen cargo',detail=operation.phase=='lobby' and 'Crew must be ready' or 'Entire crew must arrive',icon='object',event='frontier_interaction:underworldAction',data={op='step',id=operation.id}}
+    list[#list+1]={id='underworld_step',x=q.x,y=q.y,z=q.z,range=q.reach,priority=2,label=operation.phase=='lobby' and 'Begin major raid' or 'Deliver stolen cargo',detail=operation.phase=='lobby' and 'Crew must be ready' or (operation.destination or 'Entire crew must arrive'),icon='object',event='frontier_interaction:underworldAction',data={op='step',id=operation.id}}
    end
   elseif not raid and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
    local lobbies=GlobalState.frontierUnderworldLobbies or {};local live=GlobalState.frontierOutlawRaids or {}
    for id,t in pairs(C.underworld.rail)do
     if not live[id] then
      if lobbies[id] then list[#list+1]={id='join_'..id,x=t.x,y=t.y,z=t.z,range=t.reach,label='Join gang crew',detail=t.name,icon='object',event='frontier_interaction:underworldAction',data={op='join',id=id}}
-     else for _,major in ipairs({false,true})do list[#list+1]={id='rail_'..id..tostring(major),x=t.x,y=t.y,z=t.z,range=t.reach,priority=major and -1 or 1,label=major and 'Major railway freight raid' or 'Railway freight raid',detail=t.name,icon='object',event='frontier_interaction:underworldAction',data={op='rail',id=id,major=major}}end end
+     else for _,major in ipairs({false,true})do list[#list+1]={id='rail_'..id..tostring(major),x=t.x,y=t.y,z=t.z,range=t.reach,priority=major and -1 or 1,label=major and 'Major freight raid' or 'Raid freight cargo',detail=t.name,icon='object',event='frontier_interaction:underworldAction',data={op='rail',id=id,major=major}}end end
     end
    end
    for id,t in pairs(C.targets)do
@@ -155,8 +190,8 @@ end)
 AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then close()end end)
 
 local function clearOperation()
- operation=nil
- if opBlip then pcall(RemoveBlip,opBlip);opBlip=nil end
+ operation=nil;navigation=nil;clearRoute()
+ SendNUIMessage({type='trackEnd'})
  if bag and DoesEntityExist(bag) then DeleteEntity(bag)end;bag=nil;bagPed=nil
  SendNUIMessage({type='operationEnd'})
 end
@@ -168,11 +203,12 @@ RegisterNetEvent(E..'operation',function(d)
  if source~=65535 or type(d)~='table' or type(d.point)~='table' then return end
  if opened then close()end
  setFear(nil)
+ local previous=operation
+ navigation=nil;SendNUIMessage({type='trackEnd'})
  operation=d;operation.untilAt=GetGameTimer()+d.remaining*1000
- if opBlip then pcall(RemoveBlip,opBlip);opBlip=nil end
- local p=d.point
- local ok,b=pcall(BlipAddForCoords,1664425300,p.x,p.y,p.z)
- if ok and b and b~=0 then opBlip=b;pcall(FrontierBlipName,b,d.cargo and 'Stolen cargo receiver' or d.name)end
+ if not previous or previous.id~=d.id or previous.phase~=d.phase then
+  setRoute(d.point,d.phase=='escape' and (d.destination or 'Stolen cargo receiver') or d.name,d.phase=='escape')
+ end
  SendNUIMessage({type='operation',data=d})
 end)
 RegisterNetEvent(E..'operationEnd',function(id,success)
@@ -186,7 +222,8 @@ CreateThread(function()
    local now=GetGameTimer()
    if not LocalPlayer.state.IsInSession or now>operation.untilAt+30000 then clearOperation()
    else
-    SendNUIMessage({type='operationTimer',remaining=math.max(0,math.ceil((operation.untilAt-now)/1000))})
+    local metres=distance(operation.point)
+    SendNUIMessage({type='operationTimer',remaining=math.max(0,math.ceil((operation.untilAt-now)/1000)),distance=math.floor(metres),near=metres<=operation.point.reach})
     -- The sack is cosmetic only; the server controls cargo ownership and settlement.
     local ped=PlayerPedId()
     if operation.cargo and (not bag or not DoesEntityExist(bag) or bagPed~=ped) then
@@ -220,13 +257,51 @@ end)
 AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()then clearOperation()end end)
 RegisterNUICallback('mark',function(d,cb)
  if not opened or type(d)~='table' or type(d.x)~='number' or type(d.y)~='number' or type(d.z)~='number' or math.abs(d.x)>10000 or math.abs(d.y)>10000 or math.abs(d.z)>2000 then cb({ok=false});return end
- local ok=pcall(function()
-  Citizen.InvokeNative(0x9E0AB9AAEE87CE28)
-  Citizen.InvokeNative(0x3D3D15AF7BCAAF83,joaat('COLOR_RED'),true,true)
-  Citizen.InvokeNative(0x64C59DD6834FA942,d.x+0.0,d.y+0.0,d.z+0.0,false)
-  Citizen.InvokeNative(0x4426D65E029A4DC0,true)
- end)
- cb({ok=ok})
+ local p={x=d.x,y=d.y,z=d.z,reach=10}
+ local name=type(d.name)=='string' and d.name:sub(1,100) or 'Underworld contact'
+ local t=type(d.id)=='string' and C.underworld.rail[d.id] or nil
+ if t then p={x=t.x,y=t.y,z=t.z,reach=t.reach};name=t.name end
+ local ok=setRoute(p,name,true)
+ navigation={point=p,name=name,site=t and d.id or nil,expires=GetGameTimer()+900000}
+ close();SendNUIMessage({type='track',name=name,freight=t~=nil})
+ if not ok then notice('GPS unavailable. The destination marker and distance will still be displayed.')end
+ cb({ok=true,routed=ok})
+end)
+RegisterNUICallback('openSheriff',function(_,cb)
+ if not opened then cb({ok=false});return end
+ close();TriggerEvent('frontier_sheriff:openInvestigations');cb({ok=true})
+end)
+RegisterCommand('reportworkshop',function()
+ if LocalPlayer.state.IsInSession then TriggerServerEvent(E..'reportWorkshop')end
+end,false)
+RegisterCommand('underworldready',function()
+ if operation and (operation.phase=='lobby' and operation.leader or operation.phase=='escape') and not IsNuiFocused() then
+  TriggerServerEvent(E..'underworldAction','step',operation.id,false)
+ end
+end,false)
+RegisterCommand('underworlduntrack',function()
+ if not operation then navigation=nil;clearRoute();SendNUIMessage({type='trackEnd'})end
+end,false)
+-- The marker is a world-space cylinder, not merely a map pin.
+CreateThread(function()
+ local nextHud=0
+ while true do
+  local active=operation or navigation
+  if active and LocalPlayer.state.IsInSession then
+   if navigation and GetGameTimer()>navigation.expires then navigation=nil;clearRoute();SendNUIMessage({type='trackEnd'});Wait(200)
+   else
+    local q=active.point;local metres=distance(q)
+    if navigation and GetGameTimer()>=nextHud then nextHud=GetGameTimer()+300;SendNUIMessage({type='trackDistance',distance=math.floor(metres),near=metres<=q.reach})end
+    if metres<65 and (not operation or operation.phase~='work') then
+     pcall(Citizen.InvokeNative,0x2A32FAA57B937173,joaat('MARKER_TYPE_CYLINDER'),q.x+0.0,q.y+0.0,q.z-.8,0.0,0.0,0.0,0.0,0.0,0.0,2.4,2.4,1.3,209,171,94,160,false,false,2,false,nil,nil,false)
+     Wait(0)
+    else Wait(200)end
+   end
+  else
+   if navigation then navigation=nil;clearRoute();SendNUIMessage({type='trackEnd'})end
+   Wait(350)
+  end
+ end
 end)
 
 local sceneId,scenePed,sceneProp,sceneRetry
@@ -269,12 +344,12 @@ CreateThread(function()
      SetModelAsNoLongerNeeded(h)
     end
    else
-    local h=loadModel('p_cs_sandbag01x')
+    local h=loadModel('p_crate02x')
     if h then
      local ok,obj=pcall(CreateObject,h,q.x,q.y,q.z,false,false,false,false,false)
      if ok and obj and DoesEntityExist(obj) then
       sceneId,sceneProp=best.id,obj
-      pcall(PlaceObjectOnGroundProperly,obj);FreezeEntityPosition(obj,true)
+      pcall(PlaceObjectOnGroundProperly,obj);SetEntityCollision(obj,false,false);FreezeEntityPosition(obj,true)
      end
      SetModelAsNoLongerNeeded(h)
     end
