@@ -20,7 +20,25 @@ assert(outlaw.find('content','No active illicit workshop is observable from here
 outlaw.receive({type:'operation',data:{phase:'escape',destination:'Valentine underworld contact',remaining:100,name:'Bank'}});
 outlaw.receive({type:'operationTimer',remaining:95,distance:0,near:true});
 assert.equal(outlaw.get('raidName').textContent,'Valentine underworld contact');
-assert.equal(outlaw.get('raidHint').textContent,'G — Deliver stolen cargo (or /underworldready).');
+assert.equal(outlaw.get('raidHint').textContent,'Crew and cargo must be present.');
+outlaw.receive({type:'operationTimer',remaining:90,distance:0,near:true,unlockIn:50});
+assert.equal(outlaw.get('raidHint').textContent,'Handoff available in 50 s');
+outlaw.receive({type:'operationEnd'});
+outlaw.receive({type:'track',name:'Freight depot',freight:true});
+outlaw.receive({type:'trackDistance',distance:100,near:false});
+assert(!outlaw.get('trackHud').hidden);
+outlaw.receive({type:'trackDistance',distance:1,near:true});
+assert(outlaw.get('trackHud').hidden,'G prompt must not be duplicated');
+const gangData={town:'valentine',townConfig:{valentine:{name:'Valentine'}},member:{gang_id:'g',gang_name:'Example Gang',rank_no:4,kind:'player',fame:125,treasury:8500,home:'valentine',specialty:'theft'},ranks:{1:'Associate',2:'Member',3:'Captain',4:'Leader'},gangs:[{id:'g',name:'Example Gang',kind:'player',fame:125,specialty:'theft'}],members:[{name:'Leader',character_id:'lead',rank_no:4},{name:'Second',character_id:'second',rank_no:2}],influence:[{gang_id:'g',town:'valentine',points:25}],nearby:[{source:2,name:'Nearby'}],hq:{name:'Ranch',x:1,y:2,z:3}};
+outlaw.receive({type:'view',data:gangData});
+outlaw.find('tabs','Gangs').onclick();
+assert(outlaw.find('content','Example Gang'));assert(outlaw.find('content','Territorial influence'));
+outlaw.find('content','Members').onclick();
+assert(outlaw.find('content','Member roster · 2'));assert(outlaw.find('content','Set rank'));
+outlaw.find('content','Treasury & hideout').onclick();
+assert(outlaw.find('content','Gang treasury'));assert(outlaw.find('content','Withdraw'));
+outlaw.find('content','Directory').onclick();assert(outlaw.find('content','Registered gangs'));
+
 const sheriff=ui('frontier_sheriff');
 sheriff.receive({type:'view',data:{name:'Field operations',mode:'field',initialTab:'properties',duty:{rank:2},now:10,propertyCases:[{plot:'abc',plot_name:'Ranch',town:'valentine',suspicion:75,witnesses:1,inspected:true,canWarrant:true,near:false,warrant_until:0,distance:35}]}});
 assert(sheriff.find('tabs','Property investigations'));assert(sheriff.find('content','Ranch'));

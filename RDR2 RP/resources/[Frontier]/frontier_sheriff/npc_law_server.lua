@@ -62,6 +62,10 @@ local function remove(a,retry,exhausted)
  publish()
 end
 function N.pursued(src)return groups[src]~=nil end
+exports('UnderworldHandoffBlocked',function(src)
+ if GetInvokingResource()~='frontier_outlaw' then return true end
+ return N.pursued(src)
+end)
 local function groupEnd(src)
  local g=groups[src];if not g then return end
  groups[src]=nil;cooldown[src]=GetGameTimer()+C.cooldownMs

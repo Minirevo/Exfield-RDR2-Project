@@ -41,7 +41,7 @@ function world(src)
         end end
     elseif v and v.actor==cid(src) then
         local s,b=findVisit(src)
-        if b then for fid,f in pairs(b.furniture) do obj(fid,C.Furniture[f.item].model,f.x,f.y,f.z,f.heading,nil,s.id,b.id) end end
+        if b then for fid,f in pairs(b.furniture) do obj(fid,C.Furniture[f.item].model,f.x,f.y,f.z,f.heading,nil,s.id,b.id);data.objects[#data.objects].furnitureItem=f.item end end
     end
     TriggerClientEvent(E..'world',src,data)
 end

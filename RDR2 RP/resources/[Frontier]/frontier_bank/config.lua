@@ -6,7 +6,7 @@ FrontierBankConfig={
  saintdenis={name='Saint Denis',x=2644.08,y=-1292.21,z=52.29,npc={2645.12,-1294.37,51.25,30.64}},
  rhodes={name='Rhodes',x=1294.14,y=-1303.06,z=77.04,npc={1292.84,-1304.74,76.04,327.08}}
  },
- loans={personal={label='Personal loan',max=10000,rate=10,days=7},commercial={label='Small business loan',max=50000,rate=8,days=14}},
+ loans={personal={label='Personal loan',max=150000,rate=10,days=14},commercial={label='Small business loan',max=500000,rate=8,days=28}},
  boxes={small={label='Small',slots=8,grams=12000,rent=50},medium={label='Medium',slots=16,grams=24000,rent=100},large={label='Large',slots=32,grams=48000,rent=200}},
  week=604800,day=86400,maxTransfer=1000000
 }

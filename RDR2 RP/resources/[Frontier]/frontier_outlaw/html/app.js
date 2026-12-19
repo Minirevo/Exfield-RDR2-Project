@@ -26,20 +26,74 @@ function world(p){
  }
  el('h3','Underworld news',p);for(const h of rows(data.history).slice(0,18)){const a=el('div',undefined,p,'record');el('small',when(h.created)+' · '+town(h.town)+' · '+h.kind,a);el('p',h.detail,a)}
 }
+let gangSection='overview';
+const gl=(en,de)=>window.FrontierLocale?.language==='de'?de:en;
 function gangs(p){
- if(data.member?.kind==='player'){const h=card(p,'Gang headquarters',data.hq?.name||'No headquarters registered');if(data.hq)button(h,'Mark headquarters',()=>post('mark',{x:data.hq.x,y:data.hq.y,z:data.hq.z,name:data.hq.name}));if(Number(data.member.rank_no)===4)button(h,'Register property headquarters',()=>send('setHQ'));}
-
- heading(p,'Gang registry','Join an NPC faction or register an independent player organisation.');
- if(data.member){const a=card(p,data.member.gang_name,data.ranks[data.member.rank_no]+' · '+data.member.specialty);const m=el('div',undefined,a,'metrics');metric(m,'Fame',data.member.fame);metric(m,'Gang treasury',money(data.member.treasury));metric(m,'Home contact',town(data.member.home)||'NPC network');
- if(data.member.kind==='player'){const r=el('div',undefined,a,'inline'),n=field(r,'Treasury amount ($)','1','number');button(r,'Deposit',()=>send('depositGang',{amount:Math.round(Number(n.value)*100)}),!local()||rank()<2);button(r,'Withdraw',()=>send('withdraw',{amount:Math.round(Number(n.value)*100)}),!local()||!leader());button(a,'Open hideout storage',()=>send('hideout'),(data.town!==data.member.home&&!data.hqAccess)||rank()<2,'primary')}
- if(rank()<4)button(a,'Leave gang',()=>send('leave'),!local(),'quiet');
- const members=rows(data.members);table(a,['Member','Rank','Management'],members.map(x=>[x.name,data.ranks[x.rank_no],td=>{if(leader()&&Number(x.rank_no)<4){const r=select(td,'Rank',[[1,'Associate'],[2,'Member'],[3,'Captain']],x.rank_no);button(td,'Set rank',()=>send('rank',{id:x.character_id,rank:Number(r.value)}),!local());button(td,'Remove',()=>send('kick',{id:x.character_id}),!local(),'danger');if(Number(x.rank_no)>=2)button(td,'Transfer leadership',()=>{if(confirm('Transfer gang leadership to '+x.name+'?'))send('transferLeadership',{id:x.character_id})},!local(),'quiet')}}]));
- if(rank()>=3&&data.member.kind==='player'){const x=select(a,'Nearby character',[['','Select'],...rows(data.nearby).map(p=>[p.source,p.name])]);button(a,'Invite',()=>send('invite',{target:Number(x.value)}),!local()||!rows(data.nearby).length)}
+ const member=data.member||null,isPlayer=member?.kind==='player',members=rows(data.members),registry=rows(data.gangs);
+ const root=el('div',undefined,p,'gang-dashboard');
+ const hero=el('section',undefined,root,'gang-hero');
+ const crest=el('div',member?(member.gang_name||'?').slice(0,1).toUpperCase():'◇',hero,'gang-crest');
+ const identity=el('div',undefined,hero,'gang-identity');
+ el('small',member?gl('YOUR ORGANISATION','DEINE ORGANISATION'):gl('UNDERWORLD NETWORK','UNTERWELTNETZWERK'),identity);
+ el('h2',member?.gang_name||gl('Independent outlaw','Unabhängiger Gesetzloser'),identity);
+ el('p',member?(data.ranks?.[member.rank_no]||'')+' · '+standing(Number(member.fame))+' · '+member.specialty:gl('Create a gang, accept an invitation or join an NPC organisation.','Gründe eine Bande, nimm eine Einladung an oder tritt einer NPC-Bande bei.'),identity,'muted');
+ const access=el('div',undefined,hero,'gang-access');
+ el('small',gl('CONTACT ACCESS','KONTAKTZUGANG'),access);
+ el('strong',local()?town(data.town):gl('Remote view','Fernansicht'),access);
+ if(!local())el('small',gl('Visit a contact to manage your gang.','Besuche einen Kontakt, um deine Bande zu verwalten.'),access);
+ const choices=member?[['overview',gl('Overview','Übersicht')],['members',gl('Members','Mitglieder')],...(isPlayer?[['treasury',gl('Treasury & hideout','Kasse & Versteck')]]:[]),['directory',gl('Directory','Verzeichnis')]]:[['overview',gl('Get started','Erste Schritte')],['directory',gl('Find a gang','Bande finden')]];
+ if(!choices.some(([key])=>key===gangSection))gangSection='overview';
+ const tabs=el('div',undefined,root,'gang-nav');
+ for(const [key,label] of choices)button(tabs,label,()=>{gangSection=key;render()},false,key===gangSection?'active':'');
+ const panel=el('div',undefined,root,'gang-panel');
+ if(gangSection==='overview'&&member){
+  const stats=el('div',undefined,panel,'gang-stats');
+  metric(stats,gl('Reputation','Ansehen'),member.fame);metric(stats,gl('Members','Mitglieder'),members.length);metric(stats,gl('Treasury','Bandenkasse'),money(member.treasury));metric(stats,gl('Home contact','Heimatkontakt'),town(member.home)||gl('NPC network','NPC-Netzwerk'));
+  const grid=el('div',undefined,panel,'gang-grid');
+  const headquarters=card(grid,gl('Headquarters','Hauptquartier'),data.hq?.name||gl('No headquarters registered','Kein Hauptquartier registriert'));
+  if(data.hq)button(headquarters,gl('Mark headquarters','Hauptquartier markieren'),()=>post('mark',{x:data.hq.x,y:data.hq.y,z:data.hq.z,name:data.hq.name}));
+  if(isPlayer&&leader())button(headquarters,gl('Register property headquarters','Anwesen als Hauptquartier registrieren'),()=>send('setHQ'),false,'primary');
+  const standingCard=card(grid,gl('Your role','Deine Rolle'),data.ranks?.[member.rank_no]||'');
+  el('p',isPlayer?gl('Manage your roster and funds from the dedicated tabs.','Verwalte Mitglieder und Kasse in den jeweiligen Reitern.'):gl('NPC gangs manage their own territory and leadership.','NPC-Banden verwalten ihr Gebiet und ihre Führung selbst.'),standingCard,'muted');
+  if(rank()<4)button(standingCard,gl('Leave gang','Bande verlassen'),()=>send('leave'),!local(),'danger');
+  const territory=card(panel,gl('Territorial influence','Gebietseinfluss'));
+  const holdings=rows(data.influence).filter(x=>x.gang_id===member.gang_id&&Number(x.points)>0).sort((a,b)=>Number(b.points)-Number(a.points));
+  if(!holdings.length)empty(territory,gl('No territory held yet.','Noch kein Gebietseinfluss.'));
+  for(const x of holdings){const line=el('div',undefined,territory,'gang-influence');el('span',town(x.town),line);const bar=el('div',undefined,line,'meter');el('i',undefined,bar).style.width=Math.min(100,Number(x.points))+'%';el('strong',x.points,line)}
+ }else if(gangSection==='overview'){
+  const grid=el('div',undefined,panel,'gang-grid');
+  const a=card(grid,gl('Found your own gang','Eigene Bande gründen'),gl('Registration fee: ','Registrierungsgebühr: ')+money(data.fee));
+  const n=field(a,gl('Gang name','Bandenname')),s=select(a,gl('Specialty','Spezialgebiet'),[['theft',gl('Theft','Diebstahl')],['arms',gl('Arms','Waffen')],['smuggling',gl('Smuggling','Schmuggel')],['forgery',gl('Forgery','Fälschung')],['bootlegging',gl('Bootlegging','Schwarzbrennerei')]]);
+  button(a,gl('Register organisation','Bande registrieren'),()=>send('create',{name:n.value,specialty:s.value}),!local(),'primary');
+  const b=card(grid,gl('Join an existing gang','Einer Bande beitreten'),gl('Browse the registry or accept an invitation from a player gang.','Durchsuche das Verzeichnis oder nimm die Einladung einer Spielerbande an.'));
+  button(b,gl('Browse gangs','Banden ansehen'),()=>{gangSection='directory';render()});
+  if(data.invite){el('h3',data.invite.name,b);button(b,gl('Accept invitation','Einladung annehmen'),()=>send('acceptInvite'),!local(),'primary')}
+ }else if(gangSection==='members'&&member){
+  const top=el('div',undefined,panel,'gang-row-head');el('h3',gl('Member roster','Mitgliederliste')+' · '+members.length,top);
+  if(rank()>=3&&isPlayer){const a=card(panel,gl('Recruit nearby player','Spieler in der Nähe einladen'));
+   const r=el('div',undefined,a,'inline'),n=select(r,gl('Nearby character','Charakter in der Nähe'),[['',gl('Select','Auswählen')],...rows(data.nearby).map(x=>[x.source,x.name])]);button(r,gl('Invite','Einladen'),()=>{if(Number(n.value)>0)send('invite',{target:Number(n.value)})},!local()||!rows(data.nearby).length,'primary')}
+  if(!members.length)empty(panel,gl('No members in the registry.','Keine Mitglieder im Register.'));
+  for(const x of members){
+   const line=el('div',undefined,panel,'gang-member');
+   const left=el('div',undefined,line,'gang-member-name');el('span',(x.name||'?').slice(0,1).toUpperCase(),left,'gang-avatar');const names=el('div',undefined,left);el('strong',x.name,names);el('small',data.ranks?.[x.rank_no]||'',names);
+   if(leader()&&Number(x.rank_no)<4){const controls=el('div',undefined,line,'gang-member-actions');const s=select(controls,gl('Rank','Rang'),[[1,gl('Associate','Anwärter')],[2,gl('Member','Mitglied')],[3,gl('Captain','Hauptmann')]],x.rank_no);
+    button(controls,gl('Set rank','Rang setzen'),()=>send('rank',{id:x.character_id,rank:Number(s.value)}),!local());
+    if(Number(x.rank_no)>=2)button(controls,gl('Transfer leadership','Führung übertragen'),()=>{if(confirm(gl('Transfer leadership to ','Führung übertragen an ')+x.name+'?'))send('transferLeadership',{id:x.character_id})},!local(),'quiet');
+    button(controls,gl('Remove','Entfernen'),()=>{if(confirm(gl('Remove ','Entfernen: ')+x.name+'?'))send('kick',{id:x.character_id})},!local(),'danger')
+   }
+  }
+ }else if(gangSection==='treasury'&&member&&isPlayer){
+  const grid=el('div',undefined,panel,'gang-grid'),a=card(grid,gl('Gang treasury','Bandenkasse'));
+  el('div',money(member.treasury),a,'gang-balance');
+  const n=field(a,gl('Amount ($)','Betrag ($)'),'1','number');n.min='.01';n.step='.01';
+  const actions=el('div',undefined,a,'row');button(actions,gl('Deposit','Einzahlen'),()=>send('depositGang',{amount:Math.round(Number(n.value)*100)}),!local()||rank()<2,'primary');button(actions,gl('Withdraw','Auszahlen'),()=>send('withdraw',{amount:Math.round(Number(n.value)*100)}),!local()||!leader());
+  const b=card(grid,gl('Hideout storage','Verstecklager'),data.hq?.name||town(member.home));button(b,gl('Open hideout storage','Verstecklager öffnen'),()=>send('hideout'),(data.town!==member.home&&!data.hqAccess)||rank()<2,'primary');
  }else{
- if(data.invite){const a=card(p,'Invitation · '+data.invite.name);button(a,'Accept',()=>send('acceptInvite'),!local(),'primary')}
- const a=card(p,'Found a gang','Registration '+money(data.fee));const r=el('div',undefined,a,'inline'),n=field(r,'Gang name'),s=select(r,'Specialty',[['theft','Theft'],['arms','Arms'],['smuggling','Smuggling'],['forgery','Forgery'],['bootlegging','Bootlegging']]);button(a,'Register organisation',()=>send('create',{name:n.value,specialty:s.value}),!local(),'primary')
+  el('h3',gl('Registered gangs','Registrierte Banden'),panel);
+  const grid=el('div',undefined,panel,'gang-directory');
+  for(const x of registry){const a=card(grid);const top=el('div',undefined,a,'gang-directory-head');const logo=el('span',(x.name||'?').slice(0,1).toUpperCase(),top,'gang-avatar');logo.style.borderColor=color(x.id||'');const body=el('div',undefined,top);el('strong',x.name,body);el('small',x.kind==='npc'?gl('NPC organisation','NPC-Bande'):gl('Player organisation','Spielerbande'),body);el('p',x.specialty+' · '+standing(Number(x.fame))+' · '+x.fame, a,'muted');if(!member&&x.kind==='npc')button(a,gl('Join as associate','Als Anwärter beitreten'),()=>send('join',{id:x.id}),!local(),'primary');if(member?.gang_id===x.id)el('small',gl('Your organisation','Deine Organisation'),a)}
+  if(!registry.length)empty(panel,gl('No gangs registered.','Keine Banden registriert.'));
  }
- const g=el('div',undefined,p,'grid');for(const x of rows(data.gangs)){const a=card(g,x.name,x.kind==='npc'?'NPC organisation':'Player organisation');el('p',x.specialty+' · '+standing(Number(x.fame))+' · '+x.fame+' fame',a,'muted');if(!data.member&&x.kind==='npc')button(a,'Join as associate',()=>send('join',{id:x.id}),!local(),'primary')}
 }
 function market(p){heading(p,'Black market','Regional supply and demand determine prices. Goods are actual persistent inventory items.');if(!local())return empty(p,'Visit an underworld contact to trade.');const g=el('div',undefined,p,'grid');for(const x of rows(data.market)){const d=data.goods[x.item];if(!d)continue;const a=card(g,d.name,d.kind+' · You carry '+(data.counts?.[x.item]||0));el('p','Stock '+x.stock+' · Demand '+x.demand,a,'muted');el('div',money(x.buy)+' buy / '+money(x.sell)+' sell',a,'price');const n=field(a,'Quantity','1','number');n.min='1';n.max='20';const r=el('div',undefined,a,'row');button(r,'Buy',()=>send('buy',{item:x.item,quantity:Number(n.value)}),!Number(x.stock)||!!data.order,'primary');button(r,'Sell',()=>send('sell',{item:x.item,quantity:Number(n.value)}),!Number(x.demand)||!(data.counts?.[x.item]>0)||!!data.order)}}
 function workshops(p){
@@ -98,16 +152,16 @@ window.addEventListener('message',e=>{
   worldOperation=m.data;$('trackHud').hidden=true;$('raidHud').hidden=false;$('fearHud').hidden=true;$('raidDistance').hidden=false;
   $('raidType').textContent=({lobby:'UNDERWORLD · RECRUIT CREW',work:'UNDERWORLD · SECURE CARGO',escape:'UNDERWORLD · DELIVER CARGO'})[m.data.phase];
   $('raidName').textContent=m.data.phase==='escape'?(m.data.destination||m.data.name):m.data.name;
-  $('raidHint').textContent=m.data.phase==='lobby'?(m.data.leader?'Recruit at least one gang member here, then press G to begin.':'Wait here for your crew leader to begin.'):m.data.phase==='work'?'Remain in this area while the cargo is secured.':'Follow the GPS route to the named contact, then press G.';
+  $('raidHint').textContent=m.data.phase==='lobby'?(m.data.leader?gl('At least two crew members required.','Mindestens zwei Bandenmitglieder erforderlich.'):gl('Waiting for crew leader.','Warte auf den Bandenführer.')):m.data.phase==='work'?gl('Remain in this area while the cargo is secured.','Bleib hier, bis die Beute gesichert ist.'):gl('Deliver the cargo to the assigned contact.','Bring die Beute zum zugewiesenen Kontakt.');
   $('raidTime').textContent=m.data.remaining+' s';$('raidBar').style.width='100%';
   $('raidDistance').textContent=m.data.phase==='lobby'?'Crew: '+m.data.count+' / 4':'';
  }else if(m.type==='operationTimer'&&worldOperation){
   $('raidTime').textContent=m.remaining+' s';$('raidBar').style.width=Math.max(0,Math.min(100,100*m.remaining/Math.max(1,worldOperation.remaining)))+'%';
-  if(worldOperation.phase==='escape'){$('raidDistance').textContent=m.distance+' m';$('raidHint').textContent=m.near?'G — Deliver stolen cargo (or /underworldready).':'Follow the GPS route to the named contact, then press G.';}
-  else if(worldOperation.phase==='lobby'){$('raidDistance').textContent='Crew: '+worldOperation.count+' / 4';if(worldOperation.leader)$('raidHint').textContent=worldOperation.count>=2?'G — Begin major raid (or /underworldready).':'Recruit at least one gang member here, then press G to begin.';}
+  if(worldOperation.phase==='escape'){$('raidDistance').textContent=m.distance+' m';$('raidHint').textContent=m.unlockIn>0?gl('Handoff available in ','Übergabe verfügbar in ')+m.unlockIn+' s':m.near?gl('Crew and cargo must be present.','Bande und Beute müssen anwesend sein.'):gl('Deliver the cargo to the assigned contact.','Bring die Beute zum zugewiesenen Kontakt.');}
+  else if(worldOperation.phase==='lobby'){$('raidDistance').textContent='Crew: '+worldOperation.count+' / 4';if(worldOperation.leader)$('raidHint').textContent=worldOperation.count>=2?gl('Crew ready.','Bande bereit.'):gl('At least two crew members required.','Mindestens zwei Bandenmitglieder erforderlich.');}
   else $('raidDistance').textContent=m.near?'At objective':m.distance+' m';
  }else if(m.type==='operationEnd'){worldOperation=null;$('raidHud').hidden=true}
  else if(m.type==='track'){trackedFreight=m.freight===true;$('trackHud').hidden=false;$('trackName').textContent=m.name;$('trackDistance').textContent='';$('trackHint').textContent='Follow the GPS route and gold ground marker.';}
- else if(m.type==='trackDistance'){$('trackDistance').textContent=m.distance+' m';$('trackHint').textContent=m.near?(trackedFreight?'G — Raid freight cargo':'Destination reached. Open /outlaw to interact.'):'Follow the GPS route and gold ground marker.';}
+ else if(m.type==='trackDistance'){$('trackDistance').textContent=m.distance+' m';$('trackHud').hidden=m.near;$('trackHint').textContent=gl('Follow the GPS route.','Folge der GPS-Route.');}
  else if(m.type==='trackEnd'){$('trackHud').hidden=true;trackedFreight=false}
 });

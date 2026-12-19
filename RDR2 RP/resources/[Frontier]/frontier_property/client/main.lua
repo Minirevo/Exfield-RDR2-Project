@@ -54,8 +54,43 @@ local function collisionReady(h,d)
     while not HasCollisionForModelLoaded(h) and GetGameTimer()<deadline do Wait(25) end
     return HasCollisionForModelLoaded(h)
 end
+local resolvedModels={}
+local function resolveModel(d)
+    local f=d.furnitureItem and C.Furniture[d.furnitureItem]
+    local key=d.furnitureItem or d.model
+    local candidates={d.model}
+    if f then for _,name in ipairs(f.modelAlternatives or {})do if name~=d.model then candidates[#candidates+1]=name end end end
+    -- Reuse a successful model for consistency between preview and placed state.
+    if resolvedModels[key] then
+        local h=model(resolvedModels[key]);if h then return h,resolvedModels[key] end
+        resolvedModels[key]=nil
+    end
+    for _,name in ipairs(candidates)do
+        local h=model(name)
+        if h then
+            resolvedModels[key]=name
+            if name~=d.model then print(('[frontier_property] %s using model %s instead of %s'):format(key,name,d.model)) end
+            return h,name
+        end
+    end
+end
+local scanning=false
+RegisterCommand('propertymodels',function()
+    if scanning then return end;scanning=true
+    CreateThread(function()
+        local ids={};for id in pairs(C.Furniture)do ids[#ids+1]=id end;table.sort(ids)
+        local good,bad=0,0
+        for _,id in ipairs(ids)do
+            local f=C.Furniture[id];local h,name=resolveModel({model=f.model,furnitureItem=id})
+            if h then good=good+1;SetModelAsNoLongerNeeded(h)else bad=bad+1 end
+            print(('[frontier_property] %s: %s'):format(id,name or 'UNAVAILABLE (all candidates)'))
+            Wait(50)
+        end
+        scanning=false;notice(('Furniture model check: %d loadable, %d unavailable. Details in F8.'):format(good,bad))
+    end)
+end,false)
 local function spawn(d,ghost)
-    local h=model(d.model); if not h then return end
+    local h,selected=resolveModel(d); if not h then return end
     local z=d.z;local roll=0
     if d.terrain then
         local min,max=GetModelDimensions(h)
@@ -143,10 +178,11 @@ RegisterNetEvent(E..'preview',function(d)
     close(); cancel(false)
     local ped=PlayerPedId(); local pos=GetOffsetFromEntityInWorldCoords(ped,0.0,3.0,0.0)
     local o=d.origin or {x=pos.x,y=pos.y,z=pos.z,heading=GetEntityHeading(ped)}
-    local parts=d.parts or {{model=d.model,x=0,y=0,z=0,heading=0}}
+    local parts=d.parts or {{model=d.model,x=0,y=0,z=0,heading=0,furnitureItem=d.furnitureItem}}
     local handles={}
     for n,part in ipairs(parts) do
         local q=R.transform(o,part)
+        q.furnitureItem=part.furnitureItem
         q.ground=n==1 and not d.origin and not d.furniture
         local handle=spawn(q,true)
         if not handle then for _,h in ipairs(handles) do remove(h) end;notice('Model unavailable: '..part.model);action('cancelPreview');return end
@@ -301,7 +337,7 @@ CreateThread(function()
                 local pos=GetEntityCoords(PlayerPedId())
                 if #(pos-GetEntityCoords(o.handle))<60 then
                     RequestCollisionAtCoord(d.x+0.0,d.y+0.0,d.z+0.0)
-                    local hash=GetHashKey(d.model)
+                    local hash=GetEntityModel(o.handle)
                     if not HasCollisionForModelLoaded(hash) then RequestCollisionForModel(hash) end
                     SetEntityCollision(o.handle,true,true)
                 end

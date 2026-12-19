@@ -2,8 +2,17 @@ local C=OutlawConfig
 local E='frontier_outlaw:'
 local opened,ticket=false,nil
 local raid,requested=nil,-10000
-local operation,opBlip,bag,bagPed
+local operation,opBlip,bag,bagPed,bagRetry
 local navigation,routeOwned
+exports('NearestContact',function()
+ local p=GetEntityCoords(PlayerPedId());local nearest,best
+ for _,t in pairs(C.towns)do
+  local c=t.contact;local d=(p.x-c.x)^2+(p.y-c.y)^2+(p.z-c.z)^2
+  if not best or d<best then best=d;nearest={x=c.x,y=c.y,z=c.z,name=t.name..' underworld contact'}end
+ end
+ return nearest
+end)
+local sceneId,scenePed,sceneProp,sceneRetry,scenePoint
 local fear=nil
 local fearSignature=''
 local function setFear(value)
@@ -112,7 +121,7 @@ CreateThread(function()
   local list={};local p=GetEntityCoords(PlayerPedId())
   if operation and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
    local q=operation.point
-   if q and (operation.phase=='escape' or operation.phase=='lobby' and operation.leader) then
+   if q and (operation.phase=='escape' and GetGameTimer()>=operation.unlockAt or operation.phase=='lobby' and operation.leader and operation.count>=2) then
     list[#list+1]={id='underworld_step',x=q.x,y=q.y,z=q.z,range=q.reach,priority=2,label=operation.phase=='lobby' and 'Begin major raid' or 'Deliver stolen cargo',detail=operation.phase=='lobby' and 'Crew must be ready' or (operation.destination or 'Entire crew must arrive'),icon='object',event='frontier_interaction:underworldAction',data={op='step',id=operation.id}}
    end
   elseif not raid and not opened and not IsNuiFocused() and LocalPlayer.state.IsInSession then
@@ -132,8 +141,9 @@ CreateThread(function()
      list[#list+1]={id='raid_2_major_'..id,priority=-1,x=t.x,y=t.y,z=t.z,range=t.reach,label=t.kind=='bank' and 'Major bank raid' or 'Demand larger payout',detail='Established gang · sheriff required',icon='object',event='frontier_interaction:outlawRaid',data={town=id,major=true}}
     end
    end
-   for id,c in pairs(C.underworld.camps)do
-    list[#list+1]={id='camp_'..id,x=c.x,y=c.y,z=c.z,range=C.reach,label='Gang camp contact',detail=c.name,icon='person',event='frontier_interaction:outlawContact'}
+   if sceneId and scenePed and DoesEntityExist(scenePed) and scenePoint then
+    local c=C.underworld.camps[sceneId]
+    if c then list[#list+1]={id='camp_'..sceneId,x=scenePoint.x,y=scenePoint.y,z=scenePoint.z,range=C.reach,label='Gang camp contact',detail=c.name,icon='person',event='frontier_interaction:outlawContact'}end
    end
    for id,t in pairs(C.towns)do
     local c=t.contact;if (p.x-c.x)^2+(p.y-c.y)^2+(p.z-c.z)^2<=C.reach^2 then
@@ -192,7 +202,7 @@ AddEventHandler('onClientResourceStop',function(n)if n==GetCurrentResourceName()
 local function clearOperation()
  operation=nil;navigation=nil;clearRoute()
  SendNUIMessage({type='trackEnd'})
- if bag and DoesEntityExist(bag) then DeleteEntity(bag)end;bag=nil;bagPed=nil
+ if bag and DoesEntityExist(bag) then DeleteEntity(bag)end;bag=nil;bagPed=nil;bagRetry=nil
  SendNUIMessage({type='operationEnd'})
 end
 AddEventHandler('frontier_interaction:underworldAction',function(d)
@@ -205,7 +215,7 @@ RegisterNetEvent(E..'operation',function(d)
  setFear(nil)
  local previous=operation
  navigation=nil;SendNUIMessage({type='trackEnd'})
- operation=d;operation.untilAt=GetGameTimer()+d.remaining*1000
+ operation=d;operation.untilAt=GetGameTimer()+d.remaining*1000;operation.unlockAt=GetGameTimer()+(d.unlockIn or 0)*1000
  if not previous or previous.id~=d.id or previous.phase~=d.phase then
   setRoute(d.point,d.phase=='escape' and (d.destination or 'Stolen cargo receiver') or d.name,d.phase=='escape')
  end
@@ -223,10 +233,11 @@ CreateThread(function()
    if not LocalPlayer.state.IsInSession or now>operation.untilAt+30000 then clearOperation()
    else
     local metres=distance(operation.point)
-    SendNUIMessage({type='operationTimer',remaining=math.max(0,math.ceil((operation.untilAt-now)/1000)),distance=math.floor(metres),near=metres<=operation.point.reach})
+    SendNUIMessage({type='operationTimer',remaining=math.max(0,math.ceil((operation.untilAt-now)/1000)),distance=math.floor(metres),near=metres<=operation.point.reach,unlockIn=math.max(0,math.ceil((operation.unlockAt-now)/1000))})
     -- The sack is cosmetic only; the server controls cargo ownership and settlement.
     local ped=PlayerPedId()
-    if operation.cargo and (not bag or not DoesEntityExist(bag) or bagPed~=ped) then
+    if operation.cargo and (not bag or not DoesEntityExist(bag) or bagPed~=ped) and (not bagRetry or now>=bagRetry) then
+     bagRetry=now+5000
      if bag and DoesEntityExist(bag) then DeleteEntity(bag)end;bag=nil
      local model=joaat('p_cs_sandbag01x');RequestModel(model)
      local expire=GetGameTimer()+1500
@@ -236,7 +247,11 @@ CreateThread(function()
       local ok,obj=pcall(CreateObject,model,p.x,p.y,p.z,false,false,false,false,false)
       if ok and obj and obj~=0 and DoesEntityExist(obj) then
        bag=obj;bagPed=ped;SetEntityCollision(obj,false,false)
-       pcall(AttachEntityToEntity,obj,ped,0,0.0,-0.23,0.12,0.0,0.0,0.0,false,false,false,false,2,true)
+       local bone=GetEntityBoneIndexByName(ped,'SKEL_Spine3')
+       if not bone or bone<=0 then bone=GetEntityBoneIndexByName(ped,'skel_spine2')end
+       if bone and bone>0 then
+        pcall(AttachEntityToEntity,obj,ped,bone,0.0,-.25,.04,0.0,90.0,0.0,false,false,false,false,2,true,false,false)
+       else DeleteEntity(obj);bag=nil end
       end
      end
      SetModelAsNoLongerNeeded(model)
@@ -304,11 +319,20 @@ CreateThread(function()
  end
 end)
 
-local sceneId,scenePed,sceneProp,sceneRetry
 local function removeScene()
  if scenePed and DoesEntityExist(scenePed)then DeleteEntity(scenePed)end
  if sceneProp and DoesEntityExist(sceneProp)then DeleteEntity(sceneProp)end
- sceneId,scenePed,sceneProp=nil,nil,nil
+ sceneId,scenePed,sceneProp,scenePoint=nil,nil,nil,nil
+end
+local function campFloor(q)
+ local deadline=GetGameTimer()+2500
+ repeat
+  RequestCollisionAtCoord(q.x,q.y,q.z)
+  -- A high probe can see the terrain even when the provisional anchor is underground or airborne.
+  local ok,found,z=pcall(GetGroundZFor_3dCoord,q.x+0.0,q.y+0.0,q.z+C.campGroundTolerance,false)
+  if ok and (found==true or found==1) and type(z)=='number' and math.abs(z-q.z)<C.campGroundTolerance then return z end
+  Wait(100)
+ until GetGameTimer()>=deadline
 end
 local function loadModel(model)
  local hash=joaat(model);RequestModel(hash,false);local deadline=GetGameTimer()+2000
@@ -321,7 +345,8 @@ CreateThread(function()
   if LocalPlayer.state.IsInSession then
    for _,spec in ipairs({{kind='camp',pool=C.underworld.camps},{kind='rail',pool=C.underworld.rail}})do
     for id,q in pairs(spec.pool)do
-     local d=(p.x-q.x)^2+(p.y-q.y)^2+(p.z-q.z)^2
+     local dz=spec.kind=='camp' and 0 or (p.z-q.z)^2
+     local d=(p.x-q.x)^2+(p.y-q.y)^2+dz
      if d<1600 and (not dist or d<dist) then best,dist,kind={id=id,q=q},d,spec.kind end
     end
    end
@@ -331,15 +356,18 @@ CreateThread(function()
    sceneRetry=GetGameTimer()+10000
    local q=best.q
    if kind=='camp' then
-    local h=loadModel('A_M_M_VALTOWNFOLK_01')
+    local floor=campFloor(q)
+    local h=floor and loadModel('A_M_M_VALTOWNFOLK_01')
     if h then
-     local ok,ped=pcall(CreatePed,h,q.x,q.y,q.z,0.0,false,false,false,false)
+     local ok,ped=pcall(CreatePed,h,q.x,q.y,floor,0.0,false,false,false,false)
      if ok and ped and DoesEntityExist(ped)then
       sceneId,scenePed=best.id,ped
       pcall(SetEntityAsMissionEntity,ped,true,true);pcall(Citizen.InvokeNative,0x283978A15512B2FE,ped,true)
       SetEntityInvincible(ped,true);SetBlockingOfNonTemporaryEvents(ped,true)
-      local grounded=exports.frontier_lib:GroundStaticPed(ped,q.x,q.y,q.z)
-      if grounded==false then removeScene()else FreezeEntityPosition(ped,true)end
+      local grounded=exports.frontier_lib:GroundStaticPed(ped,q.x,q.y,floor)
+      local actual=GetEntityCoords(ped)
+      if not grounded or math.abs(actual.z-floor)>1.5 then removeScene()
+      else scenePoint={x=actual.x,y=actual.y,z=actual.z};FreezeEntityPosition(ped,true)end
      end
      SetModelAsNoLongerNeeded(h)
     end

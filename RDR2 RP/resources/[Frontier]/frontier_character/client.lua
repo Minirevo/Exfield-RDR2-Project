@@ -47,7 +47,7 @@ local actions={
 }
 local pages={social=true,activities=true,quests=true,post=true,character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,news=true,wiki=true,settings=true}
 local function send(d)SendNUIMessage(d)end
-local guide,tracked,hints,animations=nil,nil,true,true
+local guide,tracked,hints,animations,questHudEnabled=nil,nil,true,true,true
 local questReady=false
 local function activeQuest()
  if not guide or not guide.ready or not tracked or tracked=='' then return nil end
@@ -59,9 +59,9 @@ local function activeQuest()
  end
  return {title=g.title,step=nextStep.title,hint={nextStep.frames[1].caption[1]..' → '..nextStep.frames[2].caption[1],nextStep.frames[1].caption[2]..' → '..nextStep.frames[2].caption[2]},current=done,total=#g.steps,icon=nextStep.frames[1].icon}
 end
-exports('QuestHud',function()if questReady then return activeQuest()end end)
+exports('QuestHud',function()if questReady and questHudEnabled then return activeQuest()end end)
 local function questPrefs()
- return {tracked=tracked or '',hints=hints,animations=animations}
+ return {tracked=tracked or '',hints=hints,animations=animations,hud=questHudEnabled}
 end
 local function questPage()
  local d=guide or {ready=false,completed={},claimed={}}
@@ -75,6 +75,7 @@ local function setGuide(d)
   if tracked~='' and not FrontierQuests.byId[tracked] then tracked='' end
   hints=GetResourceKvpInt('quest_hints_off_'..d.character)~=1
   animations=GetResourceKvpInt('quest_animation_off_'..d.character)~=1
+  questHudEnabled=GetResourceKvpInt('quest_hud_off_'..d.character)~=1
  end
  if guide and guide.character==d.character and guide.ready then
   d.completed=d.completed or {};d.claimed=d.claimed or {}
@@ -270,6 +271,10 @@ local function sendQuest()
 end
 local function nearestQuestRoute(category)
  local pos=GetEntityCoords(PlayerPedId())
+ if category=='underworld' and GetResourceState('frontier_outlaw')=='started' then
+  local ok,p=pcall(function()return exports.frontier_outlaw:NearestContact()end)
+  if ok then return p end
+ end
  local closest,best
  for id,p in pairs(services())do
   local c=p.category
@@ -297,9 +302,10 @@ RegisterNUICallback('questTrack',function(d,cb)
  cb({ok=true,prefs=questPrefs()});sendQuest()
 end)
 RegisterNUICallback('questPreference',function(d,cb)
- if not opened or page~='quests' or not guide or type(d)~='table' or type(d.value)~='boolean' or (d.key~='hints' and d.key~='animations') then cb({ok=false});return end
- if d.key=='hints' then hints=d.value else animations=d.value end
- SetResourceKvpInt((d.key=='hints' and 'quest_hints_off_' or 'quest_animation_off_')..guide.character,d.value and 0 or 1)
+ if not opened or page~='quests' or not guide or type(d)~='table' or type(d.value)~='boolean' or (d.key~='hints' and d.key~='animations' and d.key~='hud') then cb({ok=false});return end
+ if d.key=='hints' then hints=d.value elseif d.key=='hud' then questHudEnabled=d.value else animations=d.value end
+ local keys={hints='quest_hints_off_',animations='quest_animation_off_',hud='quest_hud_off_'}
+ SetResourceKvpInt(keys[d.key]..guide.character,d.value and 0 or 1)
  cb({ok=true,prefs=questPrefs()});sendQuest()
 end)
 local claimSeq,claimPending=0,nil
@@ -319,7 +325,7 @@ RegisterNetEvent(E..'questSnapshot',function(d,step)
  local was=guide and guide.character==d.character and guide.completed or {}
  setGuide(d);sendQuest()
  if step and hints and not was[step] and questReady then
-  local entryPoints={shop_visit=true,bank_visit=true,job_board=true,station_visit=true,stable_visit=true,freight_visit=true,company_view=true,saloon_visit=true,hospital_visit=true,sheriff_visit=true}
+  local entryPoints={shop_visit=true,bank_visit=true,job_board=true,station_visit=true,stable_visit=true,freight_visit=true,company_view=true,saloon_visit=true,hospital_visit=true,sheriff_visit=true,outlaw_contact=true,outlaw_workshop_visit=true}
   for _,g in ipairs(FrontierQuests.groups)do
    for _,s in ipairs(g.steps)do if s.id==step then
     if tracked==g.id then TriggerEvent('frontier_hud:questCompleted',s.title)

@@ -23,11 +23,13 @@ function AddEventHandler(e,fn)handlers[e]=fn end
 function RegisterCommand(e,fn)commands[e]=fn end
 function RegisterNUICallback(e,fn)callbacks[e]=fn end
 function CreateThread(fn) end
-exports={frontier_interaction={Publish=function(_,v)targets=v end}}
+local exposed={}
+exports=setmetatable({frontier_interaction={Publish=function(_,v)targets=v end}},{__call=function(_,name,fn)exposed[name]=fn end})
 Citizen={ResultAsInteger=function()return 0 end,InvokeNative=function(hash,...)
  natives[#natives+1]={hash,...};if hash==0x554D9D53F696D002 then return 123 end
 end}
 dofile(path..'client.lua')
+assert(exposed.NearestContact().name=='Valentine underworld contact')
 local function sent(event,data)source=65535;events[event](data);source=nil end
 local function seenNative(hash)for _,e in ipairs(natives)do if e[1]==hash then return true end end end
 sent('frontier_outlaw:view',{ticket='t'})

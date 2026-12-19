@@ -23,11 +23,28 @@ local function sheriff(src)
  if GetResourceState('frontier_medical')=='started' and not exports.frontier_medical:CanAct(src) then return false end
  return true
 end
-local function notify(s)
- local dest=s.phase=='escape' and K.receivers[s.town] or s.startPoint
+-- The handoff is a separate, named existing contact away from the crime scene.
+local function receiver(t,major)
+ local chosen,best
+ local minimum=major and K.majorEscapeDistance or K.minEscapeDistance
+ for _,p in pairs(K.receivers)do
+  local metres=math.sqrt((p.x-t.x)^2+(p.y-t.y)^2)
+  if metres>=minimum and (not best or metres<best or metres==best and p.name<chosen.name) then chosen,best=p,metres end
+ end
+ return chosen,best
+end
+local notify
+local function escape(s,now)
+ s.phase='escape'
+ s.unlockAt=now+(s.major and K.majorEscapeSeconds or K.minEscapeSeconds)
+ s.deadline=now+math.max(K.escapeSeconds,math.ceil(s.travel*K.travelSecondsPerMetre)+180)
+ A.publish();notify(s)
+end
+notify=function(s)
+ local dest=s.phase=='escape' and s.receiver or s.startPoint
  for _,m in pairs(s.crew)do
   if A.cid(m.src)==m.actor then
-   TriggerClientEvent(E..'operation',m.src,{id=s.id,site=s.site,name=s.target.name,phase=s.phase,leader=m.actor==s.leader,major=s.major,count=count(s.crew),deadline=s.deadline,remaining=math.max(0,(s.phase=='work' and s.workUntil or s.deadline)-os.time()),destination=dest.name or s.target.name,point={x=dest.x,y=dest.y,z=dest.z,reach=s.phase=='escape' and 12 or s.startPoint.reach},cargo=s.phase=='escape'})
+   TriggerClientEvent(E..'operation',m.src,{id=s.id,site=s.site,name=s.target.name,phase=s.phase,leader=m.actor==s.leader,major=s.major,count=count(s.crew),deadline=s.deadline,remaining=math.max(0,(s.phase=='work' and s.workUntil or s.deadline)-os.time()),destination=dest.name or s.target.name,unlockIn=s.unlockAt and math.max(0,s.unlockAt-os.time()) or 0,point={x=dest.x,y=dest.y,z=dest.z,reach=s.phase=='escape' and 12 or s.startPoint.reach},cargo=s.phase=='escape'})
   end
  end
 end
@@ -72,7 +89,8 @@ local begin
 function M.start(src,site,major)
  local t=requireThat(target(site),'Invalid operation')
  requireThat(t.kind=='bank' or t.kind=='rail','Invalid operation')
- requireThat(K.receivers[t.town] and A.capable(src) and A.near(src,t,t.reach),'Approach '..t.name..' to start the raid')
+ local destination,travel=receiver(t,major)
+ requireThat(destination and A.capable(src) and A.near(src,t,t.reach),'Approach '..t.name..' to start the raid')
  requireThat(GetResourceState('frontier_sheriff')=='started','Law registry unavailable')
  requireThat(not M.busy(t.town) and not A.regionBusy(t.town) and count(sessions)<K.maxLive,'Region already has an active operation')
  local who=requireThat(A.cid(src),'Character unavailable')
@@ -82,7 +100,7 @@ function M.start(src,site,major)
  local cash=requireThat(S('SELECT reserve,next_robbery FROM fo_shop_cash WHERE site=?',{site}),'Reserve unavailable')
  requireThat(tonumber(cash.next_robbery)<=os.time() and OutlawRules.shopReward(t.cash,tonumber(cash.reserve),major),'Reserve unavailable or cooling down')
  local p=requireThat(A.position(src),'Character position unavailable')
- local s={startPoint={x=p.x,y=p.y,z=p.z,reach=t.kind=='bank' and 7 or 12,name=t.name},id=W.uid(),site=site,target=t,town=t.town,leader=who,gang=m and m.gang_id or '',major=major,crew={},phase='lobby',deadline=os.time()+K.lobbySeconds}
+ local s={startPoint={x=p.x,y=p.y,z=p.z,reach=t.kind=='bank' and 7 or 12,name=t.name},id=W.uid(),site=site,target=t,town=t.town,receiver=destination,travel=travel,leader=who,gang=m and m.gang_id or '',major=major,crew={},phase='lobby',deadline=os.time()+K.lobbySeconds}
  sessions[t.town]=s
  local ok,err=pcall(function()
   add(s,src,true)
@@ -134,9 +152,13 @@ function M.step(src,id)
  if s.phase=='lobby' then return begin(s,src)end
  if s.phase=='work' then
   requireThat(s.leader==A.cid(src) and os.time()>=s.workUntil and os.time()<s.deadline and allNear(s,s.startPoint,s.startPoint.reach),'Wait for the objective and keep all crew nearby')
-  s.phase='escape';s.deadline=os.time()+K.escapeSeconds;A.publish();notify(s);return
+  escape(s,os.time());return
  end
- requireThat(s.phase=='escape' and os.time()<s.deadline and allNear(s,K.receivers[s.town],12),'Bring the entire crew and cargo to '..K.receivers[s.town].name)
+ requireThat(s.phase=='escape' and os.time()<s.deadline and allNear(s,s.receiver,12),'Bring the entire crew and cargo to '..s.receiver.name)
+ requireThat(os.time()>=s.unlockAt,'The cargo receiver is not ready yet')
+ for _,m in pairs(s.crew)do
+  requireThat(not A.handoffBlocked or not A.handoffBlocked(m.src),'The contact refuses delivery while law enforcement is actively pursuing the crew')
+ end
  endSession(s,true)
 end
 function M.cancel(src,id)
@@ -154,7 +176,7 @@ function M.tick(now)
   local nearby=s.phase~='work' or allNear(s,s.startPoint,s.startPoint.reach)
   if R.stage(now,s.deadline,validCrew,nearby,s.phase)=='abort' then endSession(s,false)
   elseif s.phase=='work' and now>=s.workUntil then
-   s.phase='escape';s.deadline=now+K.escapeSeconds;A.publish();notify(s)
+   escape(s,now)
   end
  end
 end

@@ -18,5 +18,5 @@ function beginPreview(src,s,b,exterior,interior,mode,fid,itemId,nextOrigin)
     if not isFurniture then for k,v in pairs(s.buildings) do if mode~='move' or k~=b.id then blockers[k]={x=v.x,y=v.y,z=v.z,radius=math.max(v.radius,(C.Exteriors[v.exterior] or {}).radius or 0)} end end end
     local f=isFurniture and C.Furniture[itemId]
     local snaps={};if f and f.snapLength then for k,v in pairs(s.furniture or {})do if v.item==itemId and k~=fid then snaps[#snaps+1]={x=v.x,y=v.y,z=v.z,heading=v.heading} end end end
-    TriggerClientEvent(E..'preview',src,{snapLength=f and f.snapLength,snaps=snaps,model=model,parts=e and R.parts(e,C) or nil,mode=mode,origin=origin,claim=public(s),blockers=blockers,radius=e and e.radius or nil,furniture=isFurniture,terrainBuilding=e and not e.farm and not e.transport,description=e and e.description})
+    TriggerClientEvent(E..'preview',src,{snapLength=f and f.snapLength,snaps=snaps,model=model,parts=e and R.parts(e,C) or nil,mode=mode,origin=origin,claim=public(s),blockers=blockers,radius=e and e.radius or nil,furniture=isFurniture,furnitureItem=isFurniture and itemId or nil,terrainBuilding=e and not e.farm and not e.transport,description=e and e.description})
 end

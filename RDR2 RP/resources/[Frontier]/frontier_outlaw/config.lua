@@ -1,5 +1,5 @@
 OutlawConfig={
- reach=5, gangFee=5000, maxGangs=24,maxMembers=12, maxTreasury=100000,
+ reach=5, campGroundTolerance=40, gangFee=5000, maxGangs=24,maxMembers=12, maxTreasury=100000,
  tickSeconds=900, protectionSeconds=3600, protectionMin=60, protectionFame=100,
  robberySeconds=8, majorRobberySeconds=15, robberyCooldown=1800, npcRaidCooldown=1800, npcReserveFloor=175, majorPolice=1,
  intimidation={sampleMs=500,expiryMs=3000,shotCooldownMs=2000,aimGain=11,shotGain=24,decay=7,profiles={
@@ -94,7 +94,8 @@ for _,t in pairs(C.targets)do if t.robbery then t.cash=assert(C.shopCash[t.kind]
 -- Staged railway freight encounters, NOT synchronized moving trains. All anchors
 -- are configurable RP locations and require a live ground/streaming check.
 C.underworld={
- lobbySeconds=75, objectiveSeconds=12, majorObjectiveSeconds=22, escapeSeconds=480,
+ lobbySeconds=75, objectiveSeconds=20, majorObjectiveSeconds=35, escapeSeconds=720,
+ minEscapeDistance=850, majorEscapeDistance=1300, minEscapeSeconds=60, majorEscapeSeconds=100, travelSecondsPerMetre=.32,
  maxCrew=4, maxLive=6, warrantSeconds=1800, witnessSeconds=1800,npcWarningSeconds=30,
  -- Receiver coordinates use the existing regional contacts, not guessed fields.
  receivers={},

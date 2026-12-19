@@ -21,7 +21,7 @@ function render(root,d,h){
  el('strong',summary,L('Your Frontier journey','Deine Reise durch Frontier'));
  const all=groups.flatMap(g=>arr(g.steps));el('small',summary,all.filter(s=>complete[s.id]).length+' / '+all.length+' '+L('objectives','Aufgaben'));
  const opts=el('div',top,undefined,'quest-prefs');
- for(const [key,label] of [['hints',L('Completion hints','Abschlusshinweise')],['animations',L('Animations','Animationen')]]){
+ for(const [key,label] of [['hud',L('Quest HUD','Quest-HUD')],['hints',L('Completion hints','Abschlusshinweise')],['animations',L('Animations','Animationen')]]){
   const lab=el('label',opts),chk=el('input',lab);chk.type='checkbox';chk.checked=prefs[key]!==false;el('span',lab,label);
   chk.onchange=async()=>{const r=await call('questPreference',{key,value:chk.checked});if(!r.ok){chk.checked=!chk.checked;note('Setting unavailable.','Einstellung nicht verfügbar.')}};
  }

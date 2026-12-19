@@ -109,7 +109,15 @@ end
 local function near(src,p,r)
  local v=position(src);return v and p and (v.x-p.x)^2+(v.y-p.y)^2+(v.z-p.z)^2<=(r or C.reach)^2
 end
-local function contact(src)for id,t in pairs(C.towns)do if near(src,t.contact) or near(src,C.underworld.camps[id]) then return id end end end
+local function contact(src)
+ local p=position(src)
+ if not p then return end
+ for id,t in pairs(C.towns)do
+  if near(src,t.contact) then return id end
+  local c=C.underworld.camps[id]
+  if c and (p.x-c.x)^2+(p.y-c.y)^2<=C.reach^2 and math.abs(p.z-c.z)<=C.campGroundTolerance then return id end
+ end
+end
 local function nearbyTarget(src,id)
  local t=C.targets[id]
  return t and GetResourceState(t.resource)=='started' and near(src,t,t.reach)
@@ -171,6 +179,9 @@ local function money(j)
  if n<0 then return eco:DebitAccount(tonumber(j.cash_account),-n,opts)end
  return eco:CreditAccount(tonumber(j.cash_account),n,opts)
 end
+local function quest(actor,key)
+ if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(actor,key)end)end
+end
 local function finish(j,success,reason)
  local rows={W.sql("UPDATE fo_orders SET state=?,active_actor=NULL WHERE id=? AND active_actor IS NOT NULL",{success and 'done' or 'failed',j.id})}
  if not success then
@@ -203,6 +214,11 @@ local function finish(j,success,reason)
   if not ok then return false,'Skill journal pending' end
  end
  W.tx(rows)
+ if success then
+  if j.kind=='buy' or j.kind=='sell' then quest(j.actor,'outlaw_trade')
+  elseif j.kind=='heist' then quest(j.actor,'outlaw_raid')
+  elseif j.kind=='craft' then quest(j.actor,'outlaw_workshop_collect') end
+ end
  if j.kind=='robbery' then endRaid(j.town,j.id,success)end
  local src=online(j.actor);if src then
   if j.kind=='robbery' then tell(src,success and ('Robbery complete. Received $%.2f.'):format(tonumber(j.cash_delta)/100) or ('Robbery interrupted: '..tostring(reason)))
@@ -255,6 +271,7 @@ local function collect(src)
 end
 local function view(src)
  local who=check(cid(src),'Character unavailable');local town=contact(src);local raid=shop(src);local m=membership(who)
+ if town then quest(who,'outlaw_contact')end
  local ticket=W.uid();views[src]={ticket=ticket,actor=who}
  local gangs=Q('SELECT * FROM fo_gangs ORDER BY fame DESC,name')
  local influence=Q('SELECT * FROM fo_influence ORDER BY town,points DESC')
@@ -276,6 +293,7 @@ local function view(src)
   local q={};for k,v in pairs(t)do q[k]=v end;q.id=id;q.near=near(src,t,t.reach) and true or false
   data.rail[id]=q
  end;data.camps=C.underworld.camps;data.workshop=H.workshop(src) or false;data.hq=H.hq(src,m) or false;data.hqAccess=m and H.atHQ(src,m) or false;data.lawInvestigator=H.isSheriff(src);data.observation=not data.lawInvestigator and H.observation(src) or false
+ if data.workshop then quest(who,'outlaw_workshop_visit')end
  if data.workshop and not town then local ok,n=inv:GetItemCount(src,'outlaw_material');data.counts={outlaw_material=ok and n or 0}end
  if town then
   data.market=Q('SELECT * FROM fo_market WHERE town=? ORDER BY item',{town})
@@ -578,6 +596,10 @@ MySQL.ready(function()
   local ok,e=pcall(function()
    Q('SELECT id FROM fo_orders LIMIT 0');W.seed()
    H.init({check=check,cid=cid,active=active,capable=capable,near=near,position=position,online=online,membership=membership,police=police,wallet=wallet,order=order,tell=tell,contact=contact,publish=publishRaids,
+    handoffBlocked=function(src)
+     if GetResourceState('frontier_sheriff')~='started' then return true end
+     return exports.frontier_sheriff:UnderworldHandoffBlocked(src)
+    end,
     regionBusy=function(town) if raids[town] then return true end;for site,t in pairs(C.targets)do if t.town==town and (eventRaid(site) or eventReserved(site)) then return true end end;return false end,
     closestTown=function(p)local best,d;for id,t in pairs(C.towns)do local v=(p.x-t.x)^2+(p.y-t.y)^2+(p.z-t.z)^2;if not d or v<d then best,d=id,v end end;return best end})
 
