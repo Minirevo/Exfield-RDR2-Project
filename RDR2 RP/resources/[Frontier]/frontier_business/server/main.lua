@@ -14,7 +14,7 @@ local WR=BusinessWorkplaceRules
 local productionGrant
 local sessions={}
 local specialtyWanted,sectionWanted={},{}
-local fixtureAction,fixtureView,retailStep,fixtureInfo,receipt,tradeReceipts,tradeAction,tradeView,liquidate,stockView,historyView
+local fixtureAction,fixtureView,retailStep,fixtureInfo,receipt,tradeReceipts,tradeAction,tradeView,liquidate,stockView,historyView,venueDirectory,openDirectoryVenue
 local function now() return os.time() end
 local function uuid()
  -- Keep UUID() as text across oxmysql's MySQL driver; CHAR()/SPACE() in
@@ -564,6 +564,7 @@ local function view(src)
    end
   end
   if selected=='stock' and (b.owner or b.rights.stock) then stockView(b,who) end
+  if selected=='venues' and (b.owner or b.rights.retail) and venueDirectory then b.venues=venueDirectory(b,who)end
   if selected=='workplaces' and b.owner then
    b.workplaceReady=workplaceReady;b.workplaces=workplaceCatalog(b,true);b.workplacePolicies={};b.constructionContracts=exports.frontier_property:CompanyConstructionSites(b.id)
    b.workplaceCrops=GetResourceState('frontier_farming')=='started' and exports.frontier_farming:CompanyCropOptions() or {}
@@ -597,12 +598,13 @@ RegisterNetEvent('frontier_business:action',function(a,d,request)
  local ok,message=pcall(function()
   if a=='ledgerSection' then
    local b,who=company(d.company),cid(src)
-   local permission=({trade='trade',stock='stock',history='logs',workplaces='ranks',finance='finance'})[d.section]
+   local permission=({trade='trade',stock='stock',history='logs',workplaces='ranks',finance='finance',venues='retail'})[d.section]
    requireThat(b and who and permission and (isOwner(b.id,who) or (d.section~='workplaces' and allowed(b,who,permission))),'Permission required')
    sectionWanted[src]={company=b.id,name=d.section}
    if d.section~='trade' then specialtyWanted[src]=nil end
    return 'Section loaded.'
   end
+  if a=='openDirectoryVenue' then requireThat(openDirectoryVenue,'Venue directory unavailable');openDirectoryVenue(src,d);return 'Establishment opened.' end
   if a=='specialtyView' then
    requireThat(allowed(company(d.company),cid(src),'trade'),'Trade permission required')
    requireThat(GetResourceState('frontier_market')=='started','Market unavailable')
@@ -931,6 +933,25 @@ exports('PayVenueGaming',function(key)
  local b=company(intent.company);if not b or not account(b)then return false end
  return eco:CreditAccount(account(b),intent.amount,{key='venue:game:'..key,reason='Gaming table commission',reference=intent.company})
 end)
+-- Read-only on-demand directory; opening a physical counter still requires proximity.
+venueDirectory=function(b,who)
+ if not b or not allowed(b,who,'retail') then return {} end
+ local out={}
+ for _,f in ipairs(Q("SELECT * FROM fb_fixtures WHERE owner_type='company' AND owner_id=? AND kind='counter' ORDER BY name LIMIT 100",{b.id})or {})do
+  local p=validFixture(f)
+  if p then
+   local l=exports.frontier_property:HospitalityLayout(f.property_id,f.id)
+   out[#out+1]={id=f.id,property=f.property_id,name=f.name,kind=l and l.kind or 'store',open=l and l.open,quality=l and l.quality,entrance=l and l.entrance~=nil,point={x=p.x,y=p.y,z=p.z}}
+  end
+ end
+ return out
+end
+openDirectoryVenue=function(src,d)
+ local who=cid(src);local f=fixture(d.id);local b=f and f.owner_type=='company' and company(f.owner_id)
+ requireThat(who and b and b.id==d.company and allowed(b,who,'retail') and f.kind=='counter','Retail permission required')
+ local p=validFixture(f);requireThat(p and near(src,p,C.storageDistance),'Approach the establishment counter first.')
+ sessions[src]={property=f.property_id,fixture=f.id}
+end
 local function stock(f)
  local ok,v=inv:GetStorageContents('business_'..f.id);requireThat(ok,'Stock unavailable')
  local items={};for _,s in pairs(v.slots or {}) do if s.item or s.itemId or s.item_id then local k=s.item or s.itemId or s.item_id;items[k]=(items[k] or 0)+tonumber(s.quantity or 0) end end

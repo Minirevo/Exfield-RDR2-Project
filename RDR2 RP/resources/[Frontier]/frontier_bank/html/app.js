@@ -21,7 +21,11 @@ function accounts(p){
  const c=company();if(data.branch&&(!c||c.status==='active')){
   const g=el('div',undefined,p,'grid');for(const [op,title,desc] of [['deposit','Deposit cash','Move cash into this bank account.'],['withdraw','Withdraw cash','Receive bank funds as personal cash.']]){const a=card(g,title,desc),amount=field(a,'Amount ($)','','number');amount.min='.01';amount.step='.01';button(a,title,()=>send(op,{amount:amount.value}),!!c&&!c[op],'primary')}
  }else if(!data.branch)empty(p,'Read-only ledger. Visit a bank branch to move money.')
- el('h3','Account statement',p);const h=rows(data.history);if(h.length)table(p,['Date','Description','Amount','Balance'],h.map(x=>[x.date,x.reason||x.kind,td=>el('span',(x.direction==='credit'?'+':'−')+money(x.amount),td,x.direction),money(x.balance)]));else empty(p,'No transactions recorded.');
+ const quick=card(p,'Account records');button(quick,'View statements',()=>choose('statements'));
+}
+function statements(p){
+ heading(p,'Account statements','Review your transactions and recent payment orders.');
+ const h=rows(data.history);if(h.length)table(p,['Date','Description','Amount','Balance'],h.map(x=>[x.date,x.reason||x.kind,td=>el('span',(x.direction==='credit'?'+':'−')+money(x.amount),td,x.direction),money(x.balance)]));else empty(p,'No transactions recorded.');
  const j=rows(data.payments);if(j.length){el('h3','Recent payment orders',p);table(p,['Date','Type','Amount','Status','Receipt'],j.map(x=>[when(x.created),x.kind,money(x.amount),x.state,x.receipt||'—']))}
 }
 function transfers(p){
@@ -96,8 +100,8 @@ function licenses(p){
 }
 function render(){
  if(!data)return;$('title').textContent=data.branch?data.branchName+' Branch':'Account ledger';const h=$('accountHeader');h.replaceChildren();el('small',data.name,h);el('div',data.number,h,'number');
- const nav=$('tabs');nav.replaceChildren();const a=[['accounts','Accounts'],['transfers','Transfers'],['loans','Loans'],['businesses','Businesses'],['licenses','Licenses'],['vault','Safe deposit']];if(!a.some(x=>x[0]===tab))tab='accounts';for(const [id,label] of a)button(nav,label,()=>choose(id),false,id===tab?'active':'');
- $('close').disabled=busy;$('refresh').disabled=busy;const p=$('content');p.replaceChildren();({accounts,transfers,loans,businesses,licenses,vault})[tab](p)
+ const nav=$('tabs');nav.replaceChildren();const a=[['accounts','Accounts'],['transfers','Transfers'],['loans','Loans'],['statements','Statements'],['businesses','Businesses'],['licenses','Licenses'],['vault','Safe deposit']];if(!a.some(x=>x[0]===tab))tab='accounts';for(const [id,label] of a)button(nav,label,()=>choose(id),false,id===tab?'active':'').dataset.fwKey=id;
+ $('close').disabled=busy;$('refresh').disabled=busy;const p=$('content');p.replaceChildren();({accounts,transfers,loans,statements,businesses,licenses,vault})[tab](p)
 }
 function close(){document.body.hidden=true;data=null;busy=false;recipient=null;clearTimeout(timer);post('close').catch(()=>{})}
 $('close').onclick=close;$('refresh').onclick=()=>send('refresh');document.addEventListener('keydown',e=>{if(e.key==='Escape'&&data&&!busy)close()});

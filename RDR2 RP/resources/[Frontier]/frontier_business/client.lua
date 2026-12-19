@@ -27,3 +27,16 @@ RegisterNUICallback('hospitalityStation',function(d,cb)
  if not opened or type(d)~='table' or type(d.sid)~='string' or type(d.fid)~='string' or GetResourceState('frontier_production')~='started' then cb({ok=false});return end
  close();SetTimeout(100,function()TriggerEvent('frontier_production:stationOpen',d.sid,d.fid)end);cb({ok=true})
 end)
+
+-- Client-only route using the authorized directory snapshot; this neither opens nor grants access to a counter.
+RegisterNUICallback('markVenue',function(d,cb)
+ local p=type(d)=='table' and d.point
+ if not opened or type(p)~='table' then cb({ok=false});return end
+ for _,axis in ipairs({'x','y','z'})do local n=p[axis];if type(n)~='number' or n~=n or math.abs(n)>20000 then cb({ok=false});return end end
+ local ok=pcall(function()
+  Citizen.InvokeNative(0x9E0AB9AAEE87CE28)
+  Citizen.InvokeNative(0x3D3D15AF7BCAAF83,joaat('COLOR_RED'),true,true)
+  Citizen.InvokeNative(0x64C59DD6834FA942,p.x+0.0,p.y+0.0,p.z+0.0,false)
+  Citizen.InvokeNative(0x4426D65E029A4DC0,true)
+ end);cb({ok=ok})
+end)

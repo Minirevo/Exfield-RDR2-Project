@@ -10,8 +10,9 @@ const fixture={id:'c',property:'p',registered:{name:'Test Café',owner_type:'com
 function nodes(el){return [el,...el.children.flatMap(nodes)]}
 function find(t,root=elements.content){return nodes(root).find(x=>x.textContent===t)}
 function navigate(t){const b=find(t,elements.nav);assert(b,'missing tab '+t);b.onclick();}
+fixture.hospitality.events={reputation:32,canHost:true,types:[{id:'dice',name:'Dice evening',cost:300,duration:420,quality:25,rep:0,seats:2,available:true},{id:'grand',name:'Grand gambling tournament',cost:5000,duration:1200,quality:80,rep:60,seats:8,available:false}],history:[]};
 receive({data:{type:'view',data:{fixture}}});
-assert(find('Venue operations'));assert(find('Waiting orders'));
+assert(find('Venue operations'));assert(find('Waiting orders'));assert(find('Requires attention'));assert(!find('Dice evening'));navigate('Events & reputation');assert(find('Dice evening'));assert(find('Grand gambling tournament'));let eventButtons=nodes(elements.content).filter(x=>x.textContent==='Host event');assert.equal(eventButtons.length,2);assert.equal(eventButtons[0].disabled,false);assert.equal(eventButtons[1].disabled,true);navigate('Venue overview');assert(find('Venue operations'));
 navigate('Service orders');assert(find('Customer service'));assert(find('Ready to serve'));assert(find('Prepare and stock the requested item'));
 let serve=nodes(elements.content).filter(x=>x.textContent==='Serve order');assert.equal(serve.length,2);assert.equal(serve[0].disabled,false);assert.equal(serve[1].disabled,true);
 navigate('Kitchen & bar');assert(find('Open nearby station'));
