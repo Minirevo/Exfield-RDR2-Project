@@ -1,4 +1,10 @@
 local _ENV=PropertyRuntime
+local function furnitureEditBlock(f,fid)
+    local def=f and C.Furniture[f.item]
+    if not def then return 'Furniture is no longer available.' end
+    if def.station and (GetResourceState('frontier_production')~='started' or exports.frontier_production:StationBound(fid)) then return 'Release production station first.' end
+    if R.isFixture(f.item,C) and (GetResourceState('frontier_business')~='started' or exports.frontier_business:FixtureBound(fid)) then return 'Unregister and empty functional furniture before moving or picking it up.' end
+end
 function request(src,action,d)
     local id=cid(src)
     if not id or type(d)~='table' then return end
@@ -110,9 +116,12 @@ function request(src,action,d)
             end
             local furniture={item=p.item,x=d.x,y=d.y,z=d.z,heading=d.heading%360}
             if p.mode=='moveFurniture' then
-                if not s.furniture[p.fid] then return end
-                if f.station and (GetResourceState('frontier_production')~='started' or exports.frontier_production:StationBound(p.fid)) then return notice(src,'Release production station first.') end
-                if f.door then furniture.doorLocked=s.furniture[p.fid].doorLocked;furniture.doorOpen=false end
+                local old=s.furniture[p.fid]
+                if not old or old.item~=p.item then return notice(src,'Furniture is no longer available.') end
+                local original=p.original
+                if not original or old.x~=original.x or old.y~=original.y or old.z~=original.z or old.heading~=original.heading then return notice(src,'Furniture changed. Open its controls again.') end
+                local blocked=furnitureEditBlock(old,p.fid);if blocked then return notice(src,blocked) end
+                if f.door then furniture.doorLocked=old.doorLocked;furniture.doorOpen=false end
                 s.furniture[p.fid]=furniture;save();notice(src,'Furniture moved.')
             else
                  local j={kind='furniture',actor=id,src=src,sid=s.id,fid=uuid(),item=p.item,furniture=furniture,physical=true,repeatPlace=d.repeatPlace==true}
@@ -162,18 +171,32 @@ function request(src,action,d)
         end
         return
     end
-    if action=='moveFurniture' or action=='removeFurniture' then
+    if action=='furnitureEdit' or action=='furnitureMark' or action=='moveFurniture' or action=='removeFurniture' then
         if not allowed(s,id,'furnish') or type(d.fid)~='string' then return end
         local f=(s.furniture or {})[d.fid]
         if f then
-            if C.Furniture[f.item].station and (GetResourceState('frontier_production')~='started' or exports.frontier_production:StationBound(d.fid)) then return notice(src,'Release production station first.') end
-            if R.isFixture(f.item,C) and (GetResourceState('frontier_business')~='started' or exports.frontier_business:FixtureBound(d.fid)) then return notice(src,'Unregister and empty functional furniture before moving or picking it up.') end
-            if plotAt(src,id)~=s or not close(src,f,C.PlacementDistance) then return notice(src,'Approach the furniture first.') end
+            if plotAt(src,id)~=s then return notice(src,'Stand on an authorized settlement first.') end
+            local def=C.Furniture[f.item];if not def then return notice(src,'Furniture is no longer available.') end
+            if action=='furnitureMark' then
+                TriggerClientEvent(E..'close',src)
+                TriggerClientEvent(E..'facilityRoute',src,{x=f.x,y=f.y,z=f.z},def.name)
+                return
+            end
+            if not close(src,f,C.InteractionDistance) then return notice(src,'Approach the furniture and use G to manage it.') end
+            local blocked=furnitureEditBlock(f,d.fid)
+            if action=='furnitureEdit' then
+                TriggerClientEvent(E..'menu',src,{kind='furnitureEdit',settlement=public(s),target={id=d.fid,name=def.name,item=f.item,blocked=blocked}})
+                return
+            end
+            if blocked then return notice(src,blocked) end
             if action=='moveFurniture' then beginPreview(src,s,nil,nil,nil,action,d.fid,f.item)
-            else queue({kind=action,actor=id,src=src,sid=s.id,fid=d.fid,item=f.item,physical=true}) end
+            else
+                queue({kind=action,actor=id,src=src,sid=s.id,fid=d.fid,item=f.item,physical=true})
+                TriggerClientEvent(E..'close',src)
+            end
         elseif action=='removeFurniture' and b and b.furniture[d.fid] and nearCamp(src,s) then
             queue({kind=action,actor=id,src=src,sid=s.id,bid=b.id,fid=d.fid,item=b.furniture[d.fid].item})
-        end
+        else notice(src,'Furniture is no longer available.') end
         return
     end
     if not nearCamp(src,s) and not ((action=='plan' or action=='move') and plotAt(src,id)==s) then return end

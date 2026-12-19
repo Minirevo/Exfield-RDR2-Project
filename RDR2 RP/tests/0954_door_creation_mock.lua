@@ -51,7 +51,7 @@ function SetEntityCoordsNoOffset(h,x,y,z)entities[h].pos={x=x,y=y,z=z}end
 function SetEntityRotation(h,x,y,z)entities[h].heading=z end
 function FreezeEntityPosition(h,on)entities[h].frozen=on end
 function SetEntityCollision(h,on)entities[h].collision=on end
-function SetEntityAlpha()end
+function SetEntityAlpha(h,a)if entities[h]then entities[h].alpha=a end end
 function DeleteEntity(h)deleted[h]=true;entities[h]=nil end
 function RequestCollisionAtCoord()end
 function RequestCollisionForModel()end
@@ -125,5 +125,18 @@ rejectAll=false
 preview(wood)
 assert(next(entities) and notices[#notices]:find('Placement:',1,true))
 local _,e=next(entities);assert(e.frozen and e.collision==false)
+commands.property_cancel()
+local original=spawn(data('property_chair'),false)
+local objects=findUpvalue('objects')
+objects.chair={handle=original,data=data('property_chair')}
+local p=data('property_chair');p.mode='moveFurniture';p.fid='chair';p.furniture=true;p.claim={x=0,y=0,z=10,radius=100};p.origin={x=1,y=2,z=13,heading=20}
+source=65535;net['frontier_property:preview'](p);source=nil
+assert(entities[original].alpha==90 and entities[original].collision)
+local previewEntity;for h,e in pairs(entities)do if h~=original then previewEntity=e end end
+assert(previewEntity and previewEntity.pos.z==13,'moving must not snap the original transform to ground')
+commands.property_cancel()
+assert(entities[original].alpha==255 and entities[original].collision and server[#server][2]=='cancelPreview')
+DeleteEntity(original);objects.chair=nil
+assert(next(entities)==nil)
 print=oldPrint
 print('0.9.5.4 actual door entity creation: local compatibility modes, load-only scan, fallback/cache, ghost cleanup and distinct native failure PASS')

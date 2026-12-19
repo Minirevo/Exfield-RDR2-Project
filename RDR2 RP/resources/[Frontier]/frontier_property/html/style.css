@@ -5,3 +5,8 @@ body[data-frontier-ui="property"] main{width:min(1200px,94vw);height:min(820px,9
 .visual-catalogue{grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:13px}.visual-catalogue article{display:flex;flex-direction:column;gap:6px;min-height:220px}.catalogue-sketch{height:94px;display:grid;place-items:center;position:relative;background:linear-gradient(135deg,#d9c6a5,#ac926a);border:1px solid #846d4d;color:#443221;overflow:hidden}.catalogue-sketch span{font-weight:bold;letter-spacing:2px;border:2px solid #795b37;background:#e8d9bc;padding:10px 24px}.catalogue-sketch small{position:absolute;bottom:2px;font-size:9px;color:#4f402a}.catalogue-sketch[data-shape=HOUSE] span{clip-path:polygon(0 35%,50% 0,100% 35%,100% 100%,0 100%);padding-top:27px}.catalogue-sketch[data-shape=TABLE] span{border-radius:8px}.setup-step{display:flex;flex-direction:column;border-left:3px solid #99764c;margin-bottom:6px;padding:8px}.setup-step p{margin:2px 0}
 
 .catalogue-pagination{display:flex;align-items:center;justify-content:center;gap:12px;margin:12px 0}.catalogue-pagination span{min-width:100px;text-align:center;font-variant-numeric:tabular-nums}
+
+body[data-frontier-ui="property"][data-menu="furnitureEdit"] main{width:min(480px,92vw);height:auto;max-height:70vh;top:15vh;right:5vw}
+body[data-menu="furnitureEdit"] .property-layout{flex:0 1 auto}
+body[data-menu="furnitureEdit"] #content{padding:10px 0}
+body[data-menu="furnitureEdit"] h1{font-size:26px;margin:6px 0 12px}

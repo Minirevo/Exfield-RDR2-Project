@@ -330,7 +330,11 @@ local function clear()
 end
 local alignPreview -- defined below, shared by initial preview and hotkeys
 local function cancel(send)
-    if preview then for _,h in ipairs(preview.handles or {preview.handle}) do remove(h) end; preview=nil; if send then action('cancelPreview') end end
+    if preview then
+        if preview.originalHandle and DoesEntityExist(preview.originalHandle) then SetEntityAlpha(preview.originalHandle,255,false) end
+        for _,h in ipairs(preview.handles or {preview.handle}) do remove(h) end
+        preview=nil;if send then action('cancelPreview') end
+    end
 end
 RegisterNetEvent(E..'notice',function(msg) if source==65535 then notice(msg); SendNUIMessage({type='notice',message=msg}) end end)
 RegisterNetEvent(E..'close',function() if source==65535 then close() end end)
@@ -389,7 +393,10 @@ RegisterNetEvent(E..'preview',function(d)
         if n==1 and q.ground and not q.terrain then local actual=GetEntityCoords(handle);o.z=actual.z-(part.z or 0) end
     end
     preview={handle=handles[1],handles=handles,parts=parts,x=o.x,y=o.y,z=o.z,heading=o.heading or 0,mode=d.mode,claim=d.claim,blockers=d.blockers,radius=d.radius,furniture=d.furniture,snapLength=d.snapLength,snaps=d.snaps or {},repeatPlace=d.mode=='furniture' and d.snapLength~=nil,snapEnabled=d.snapLength~=nil,terrainBuilding=d.terrainBuilding,follow=d.furniture and not d.origin,terrainDirty=true,terrainOkay=not d.terrainBuilding}
-    if alignPreview then alignPreview(preview) end
+    if d.mode=='moveFurniture' then
+        local original=d.fid and objects[d.fid]
+        if original and DoesEntityExist(original.handle) then preview.originalHandle=original.handle;SetEntityAlpha(original.handle,90,false) end
+    elseif alignPreview then alignPreview(preview) end
     notice('Placement: arrows move, Q/R rotate, Shift coarse, Ctrl fine, G align, X snap, F aim mode, Enter confirm, Esc cancel.')
 end)
 RegisterNUICallback('menuReady',function(d,cb)
@@ -436,7 +443,7 @@ local function interact(target)
     if interior then action('interior'); return end
     local d=target or nearest()
     if d then
-        if d.action=='farmManage' then TriggerEvent('frontier_farming:manageSign',d.bid) elseif d.action=='production' then TriggerEvent('frontier_production:stationOpen',d.sid,d.bid) elseif d.action=='wagonBench' then TriggerEvent('frontier_logistics:bench',d.sid,d.bid) elseif d.action=='transportStable' then TriggerEvent('frontier_interaction:stable') elseif d.action=='socialTable' then TriggerEvent('frontier_character:socialDesk') else action(d.action,{sid=d.sid,bid=d.bid}) end
+        if d.action=='furnitureEdit' then action('furnitureEdit',{sid=d.sid,fid=d.fid}) elseif d.action=='farmManage' then TriggerEvent('frontier_farming:manageSign',d.bid) elseif d.action=='production' then TriggerEvent('frontier_production:stationOpen',d.sid,d.bid) elseif d.action=='wagonBench' then TriggerEvent('frontier_logistics:bench',d.sid,d.bid) elseif d.action=='transportStable' then TriggerEvent('frontier_interaction:stable') elseif d.action=='socialTable' then TriggerEvent('frontier_character:socialDesk') else action(d.action,{sid=d.sid,bid=d.bid}) end
         return
     end
     local p=GetEntityCoords(PlayerPedId())
@@ -486,12 +493,23 @@ CreateThread(function()
    local pos=GetEntityCoords(PlayerPedId())
    if interior then list[1]={id='interior',x=pos.x,y=pos.y,z=pos.z,range=3,label='Building interior',detail='Manage or exit',event='frontier_interaction:property',data={action='interior'},icon='camp'}
    else
+    local edits={}
     for _,o in pairs(objects)do
      local d=o.data;local p=o.actual or vector3(d.x,d.y,d.z);local n=promptNames[d.action]
+     if d.editable and d.furnitureItem and DoesEntityExist(o.handle) then
+      local distance=#(pos-p)
+      if distance<=C.InteractionDistance then
+       edits[#edits+1]={distance=distance,id='edit:'..d.key,x=p.x,y=p.y,z=p.z,range=C.InteractionDistance,label=d.label or C.Furniture[d.furnitureItem].name,detail='Manage furniture · Move or pick up',event='frontier_interaction:property',data={action='furnitureEdit',sid=d.sid,fid=d.key},priority=n and -1 or 0,icon='object'}
+      end
+     end
      if n and #(pos-p)<=(d.interaction or C.InteractionDistance)+1 then
       list[#list+1]={id=d.key,x=p.x,y=p.y,z=p.z,range=d.interaction or C.InteractionDistance,label=d.label or n[1],detail=d.action=='doorToggle' and (d.doorOpen and 'Close door' or d.doorLocked and 'Locked door' or 'Open door') or n[2],event='frontier_interaction:property',data=d,icon=n[3]}
      end
     end
+    table.sort(edits,function(a,b)if a.distance==b.distance then return a.id<b.id end;return a.distance<b.distance end)
+    -- Primary functions retain precedence at the same object. Nearby editing entries
+    -- are appended in distance order, within the interaction provider's 80 target limit.
+    for i=1,math.min(#edits,math.max(0,80-#list))do list[#list+1]=edits[i] end
     for i,shop in ipairs(C.Shops)do if atShop(pos,shop) then list[#list+1]={id='shop'..i,x=shop.x,y=shop.y,z=shop.z,range=C.ShopDistance,label=shop.name,detail='Browse supplies',event='frontier_interaction:property',data={shop=true},icon='shop'} end end
    end
   end
@@ -538,7 +556,7 @@ CreateThread(function()
                 refreshObjectCollision(o,dist<60^2,GetGameTimer())
             end
             if d and d.action=='doorToggle' and o.data.action=='doorToggle' and DoesEntityExist(o.handle) and d.x==o.data.x and d.y==o.data.y and d.z==o.data.z and d.heading~=o.data.heading then SetEntityHeading(o.handle,d.heading+0.0);o.data.heading=d.heading end
-            if d then o.data.doorLocked=d.doorLocked;o.data.doorOpen=d.doorOpen;o.data.action=d.action;o.data.interaction=d.interaction;o.data.label=d.label;o.data.furnitureItem=d.furnitureItem end
+            if d then o.data.doorLocked=d.doorLocked;o.data.doorOpen=d.doorOpen;o.data.action=d.action;o.data.interaction=d.interaction;o.data.label=d.label;o.data.furnitureItem=d.furnitureItem;o.data.editable=d.editable end
             if not d or not DoesEntityExist(o.handle) or d.model~=o.data.model or d.x~=o.data.x or d.y~=o.data.y or d.z~=o.data.z or d.heading~=o.data.heading then remove(o.handle); objects[key]=nil end
         end
         for key,d in pairs(wanted) do
@@ -580,7 +598,7 @@ end
 local function surfaceAt(p,x,y,z)
  local fn=StartShapeTestLosProbe or StartShapeTestRay
  if type(fn)=='function'then
-  local ok,h=pcall(fn,x,y,z+1.5,x,y,z-2.5,17,p.handle,7)
+  local ok,h=pcall(fn,x,y,z+1.5,x,y,z-2.5,17,(p.originalHandle and DoesEntityExist(p.originalHandle)) and p.originalHandle or p.handle,7)
   if ok and h and h~=0 then
    for i=1,10 do local ran,st,hit,point,normal=pcall(GetShapeTestResult,h)
     if not ran or st==0 then break end
@@ -622,7 +640,7 @@ local function aimPoint(p)
  local a=GetGameplayCamCoord();local rot=GetGameplayCamRot(2)
  local pitch,yaw=math.rad(rot.x),math.rad(rot.z);local d=vector3(-math.sin(yaw)*math.cos(pitch),math.cos(yaw)*math.cos(pitch),math.sin(pitch))
  local b=a+d*12.0
- local ok,h=pcall(fn,a.x,a.y,a.z,b.x,b.y,b.z,17,p.handle,7);if not ok or not h then return end
+ local ok,h=pcall(fn,a.x,a.y,a.z,b.x,b.y,b.z,17,(p.originalHandle and DoesEntityExist(p.originalHandle)) and p.originalHandle or p.handle,7);if not ok or not h then return end
  for i=1,8 do local ran,st,hit,q,n=pcall(GetShapeTestResult,h);if not ran or st==0 then return end
   if st==2 then if (hit==true or hit==1)and q and n and n.z>.65 then return q end;return end
   Wait(0)

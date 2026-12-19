@@ -23,7 +23,11 @@ function view(src,kind,s,b)
         data.furniture={};data.legacyFurniture={};data.furnitureCatalogue=C.Furniture
         if kind=='camp' and owner(s,id) and GetResourceState('frontier_business')=='started' then data.facilities,data.facilityCompanies=facilityLedger(s,id) end
         if allowed(s,id,'furnish') then
-            for fid,f in pairs(s.furniture or {}) do data.furniture[fid]={item=f.item,name=C.Furniture[f.item].name,x=f.x,y=f.y,z=f.z,heading=f.heading} end
+            local pos=position(src)
+            for fid,f in pairs(s.furniture or {}) do
+                local distance=pos and pos.bucket==0 and math.sqrt(R.distance(pos,f)^2+(pos.z-f.z)^2) or nil
+                data.furniture[fid]={item=f.item,name=C.Furniture[f.item].name,x=f.x,y=f.y,z=f.z,heading=f.heading,distance=distance,nearby=distance~=nil and distance<=C.InteractionDistance}
+            end
             for bid,x in pairs(s.buildings) do for fid,f in pairs(x.furniture) do data.legacyFurniture[fid]={item=f.item,bid=bid} end end
         end
         data.buildings={}; if kind~='site' then for _,x in pairs(s.buildings) do

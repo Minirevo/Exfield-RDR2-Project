@@ -1,6 +1,6 @@
 local _ENV=PropertyRuntime
 function world(src)
-    local p=position(src); if not p or not cid(src) then return end
+    local p=position(src);local who=cid(src); if not p or not who then return end
     local data={claims={},objects={},markers={},cleared={}}; local v=visits[src]
     local function obj(key,model,x,y,z,h,action,sid,bid,ground)
         data.objects[#data.objects+1]={key=key,model=model,x=x,y=y,z=z,heading=h or 0,action=action,sid=sid,bid=bid,ground=ground==true}
@@ -36,7 +36,7 @@ function world(src)
                          end
                      end
                 end end
-                for fid,f in pairs(s.furniture or {}) do if R.distance(p,f)<=C.StreamDistance then obj(fid,C.Furniture[f.item].model,f.x,f.y,f.z,f.heading,R.role(f.item,C)=='storage' and 'storageFixture' or R.role(f.item,C)=='counter' and 'fixture' or C.Furniture[f.item].station and 'production' or R.role(f.item,C)=='wagon' and 'wagonBench' or R.role(f.item,C)=='card' and 'socialTable' or R.isDiningTable(f.item,C) and 'hospitalityOrder' or nil,sid,fid,false);local o=data.objects[#data.objects];o.label=C.Furniture[f.item].name;o.furnitureItem=f.item;if C.Furniture[f.item].door then local q=R.doorTransform(f);o.x=q.x;o.y=q.y;o.z=q.z;o.heading=q.heading;o.action='doorToggle';o.interaction=3.5;o.doorLocked=not R.doorPublic(s,C,fid);o.doorOpen=f.doorOpen==true;o.label=C.Furniture[f.item].name end;if o.action=='hospitalityOrder' and not R.diningCounter(s,C,fid)then o.action=nil end;if o.action=='socialTable' then local linked=R.linkOwner(s,fid,C);local l=linked and R.hospitalityLayout(s,C,linked);if linked and (not l or not l.open or not l.gambling or not R.activeLink(s,C,linked,fid))then o.action=nil end end end end
+                for fid,f in pairs(s.furniture or {}) do if R.distance(p,f)<=C.StreamDistance then obj(fid,C.Furniture[f.item].model,f.x,f.y,f.z,f.heading,R.role(f.item,C)=='storage' and 'storageFixture' or R.role(f.item,C)=='counter' and 'fixture' or C.Furniture[f.item].station and 'production' or R.role(f.item,C)=='wagon' and 'wagonBench' or R.role(f.item,C)=='card' and 'socialTable' or R.isDiningTable(f.item,C) and 'hospitalityOrder' or nil,sid,fid,false);local o=data.objects[#data.objects];o.label=C.Furniture[f.item].name;o.furnitureItem=f.item;o.editable=not (s.listing and s.listing.active) and allowed(s,who,'furnish')==true and R.distance(p,s)<=s.radius;if C.Furniture[f.item].door then local q=R.doorTransform(f);o.x=q.x;o.y=q.y;o.z=q.z;o.heading=q.heading;o.action='doorToggle';o.interaction=3.5;o.doorLocked=not R.doorPublic(s,C,fid);o.doorOpen=f.doorOpen==true;o.label=C.Furniture[f.item].name end;if o.action=='hospitalityOrder' and not R.diningCounter(s,C,fid)then o.action=nil end;if o.action=='socialTable' then local linked=R.linkOwner(s,fid,C);local l=linked and R.hospitalityLayout(s,C,linked);if linked and (not l or not l.open or not l.gambling or not R.activeLink(s,C,linked,fid))then o.action=nil end end end end
             end
         end end
     elseif v and v.actor==cid(src) then

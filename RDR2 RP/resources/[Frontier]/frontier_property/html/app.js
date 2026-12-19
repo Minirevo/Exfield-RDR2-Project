@@ -12,7 +12,7 @@ function section(parent,title){const el=node('section',undefined,parent);node('h
 async function post(route,data){const r=await fetch('https://'+GetParentResourceName()+'/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data||{})});return r.json()}
 function act(action,data={}){post('action',{action,data}).then(r=>{if(!r.ok)$('status').textContent='Menu not active. Reopen and try again.'}).catch(()=>{$('status').textContent='Request failed.'})}
 function args(data={}){return {sid:state.settlement?.id,bid:state.building?.id,...data}}
-function refresh(){if(!state)return;act(state.kind,args())}
+function refresh(){if(!state)return;act(state.kind,args(state.kind==='furnitureEdit'?{fid:state.target.id}:{}))}
 function confirmInline(parent,label,fn){const b=button(parent,label,()=>{b.textContent='Confirm '+label; b.onclick=()=>{b.disabled=true;fn()}})}
 function sketch(parent,d,kind){const art=node('div',undefined,parent);art.className='catalogue-sketch';const type=kind==='building'?(d.farm?'FIELD':d.transport?'STABLE':d.interior?'HOUSE':'SHELTER'):(d.station?'WORKSHOP':(d.role==='seat'||d.name?.match(/chair|bench/i))?'SEATING':(['dining','counter','card'].includes(d.role)||d.name?.match(/table|counter/i))?'TABLE':'OBJECT');art.dataset.shape=type;node('span',type,art);node('small','Schematic · inspect actual model in world',art);return art}
 function propertyTabs(root,s){
@@ -38,6 +38,15 @@ function render(){
   search.oninput=renderOffers;renderOffers();return
  }
  if(!s)return;
+ if(state.kind==='furnitureEdit'){
+  const f=state.target;if(!f)return;
+  $('title').textContent=f.name;const box=section(root,'Manage furniture');
+  if(f.blocked){node('p',f.blocked,box);return}
+  node('p','Move this item without paying again, or return it to your inventory.',box);
+  button(box,'Move furniture',()=>act('moveFurniture',args({fid:f.id})));
+  confirmInline(box,'Pick up furniture',()=>act('removeFurniture',args({fid:f.id})));
+  return;
+ }
  if(state.kind==='site'&&b){
   const stage=Array.isArray(b.stages)?b.stages[b.stage-1]:b.stages[b.stage];if(!stage||b.complete){node('p','Construction finished.',root);return}
   contractCard(root,s,b);
@@ -63,7 +72,14 @@ function render(){
  const prev=button(pageBar,'Previous',()=>{page--;showFurniture()}),pageLabel=node('span','',pageBar),next=button(pageBar,'Next',()=>{page++;showFurniture()}),cards=node('div',undefined,catalogue);cards.className='property-cards visual-catalogue';
  function showFurniture(){const matches=defs.filter(([,d])=>(cat.value==='all'||d.category===cat.value)&&(role.value==='all'||(d.role||'decor')===role.value)&&(window.FrontierLocale?.matches(d.name,search.value.trim())??d.name.toLowerCase().includes(search.value.toLowerCase().trim())));const pages=Math.max(1,Math.ceil(matches.length/24));page=Math.max(0,Math.min(page,pages-1));pageLabel.textContent=matches.length+' · '+(page+1)+' / '+pages;prev.disabled=page===0;next.disabled=page>=pages-1;cards.replaceChildren();if(!matches.length)node('p','No matching furniture.',cards);for(const [id,d]of matches.slice(page*24,page*24+24)){const r=node('article',undefined,cards);sketch(r,d,'furniture');node('h3',d.name,r);node('p',(roles[d.role]||d.category||'Furniture')+' · '+money(d.price),r);if(d.description)node('p',d.description,r);if(d.snapLength)node('small','Repeat and snap placement',r);if(s.owner){button(r,'Buy & preview · '+money(d.price),()=>act('furniturePlace',args({item:id,purchase:true})));button(r,'Use owned kit',()=>act('furniturePlace',args({item:id})))}}}
  const resetFurniture=()=>{page=0;showFurniture()};cat.onchange=resetFurniture;role.onchange=resetFurniture;search.oninput=resetFurniture;showFurniture();
- if(s.rights.furnish){const placed=section(p.Furniture,'Placed furniture');for(const [id,f] of entries(state.furniture)){const r=node('article',f.name||f.item,placed);button(r,'Move nearby',()=>act('moveFurniture',args({fid:id})));button(r,'Pick up nearby',()=>act('removeFurniture',args({fid:id})))}}
+ if(s.rights.furnish){const placed=section(p.Furniture,'Placed furniture');
+  node('p','Use G at any placed item to manage it. Scroll through interactions for functional furniture. Mark distant furniture to find it.',placed);
+  const find=input(placed,'search','','Search placed furniture'),list=node('div',undefined,placed);
+  function showPlaced(){list.replaceChildren();const pieces=entries(state.furniture).filter(([,f])=>window.FrontierLocale?.matches(f.name||f.item,find.value.trim())??String(f.name||f.item).toLowerCase().includes(find.value.trim().toLowerCase())).sort((a,b)=>(a[1].distance??Infinity)-(b[1].distance??Infinity)||a[0].localeCompare(b[0]));
+   if(!pieces.length)node('p','No matching furniture.',list);
+   for(const [id,f]of pieces){const r=node('article',undefined,list);node('strong',f.name||f.item,r);if(Number.isFinite(f.distance))node('small',' · '+Math.round(f.distance)+'m',r);if(f.nearby)button(r,'Manage furniture',()=>act('furnitureEdit',args({fid:id})));else button(r,'Mark on map',()=>act('furnitureMark',args({fid:id})))}
+  }find.oninput=showPlaced;showPlaced();
+ }
  const facilities=section(p.Facilities,'Operational ownership');node('p','Assign completed fields and placed workshops from camp. Ownership changes preserve physical assets and crops; relink storage and configure staff rights afterwards. Chests retain their existing safe inventory-linking workflow.',facilities);
  if(!s.owner)node('p','Only settlement owners can assign facility ownership.',facilities);
  else {
@@ -111,6 +127,7 @@ window.addEventListener('message',function(event){
   menuToken=d.token;
   try{
    state=d.data;
+   if(document.body.dataset)document.body.dataset.menu=state?.kind||'';
    if(!state||typeof state.kind!=='string')throw new Error('Invalid menu data');
    render();
    document.body.hidden=false;
