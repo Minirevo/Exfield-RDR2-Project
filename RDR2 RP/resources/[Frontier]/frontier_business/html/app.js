@@ -207,7 +207,8 @@ function renderFixture(p,f,nav,ctx){
    row(s,'Ready gaming tables',String(eligible.length));const g=l.gamblingSession||{};
    row(s,'Active NPC gamblers',String(g.active||0)+' / '+String(g.maxPatrons||8));
    if(g.limit!==undefined)row(s,'NPC earnings allowance remaining today',money(g.remaining)+' / '+money(g.limit));
-   if(g.eligible===false)hint(s,'NPC gambling payouts require a single property owner.');
+   if(g.premiumLimit!==undefined)row(s,'Rare patron allowance today',money(g.premiumRemaining)+' / '+money(g.premiumLimit));
+   if(g.eligible===false)hint(s,'Register the gaming counter to an authorized company or individual owner.');
    if(!eligible.length)hint(s,'Link a card table and at least two separate nearby chairs for NPC gambling.');
    else if(l.entrance)hint(s,'NPC groups use two to four linked seats per table while a player is nearby. Additional ready tables can run together.');
   }
@@ -247,9 +248,10 @@ function renderFixture(p,f,nav,ctx){
   if(hospitality&&h){
    const perf=panel(p,'Last 7 days · venue gross sales');let total=0;for(const q of vals(h.sales)){total+=Number(q.revenue||0);row(perf,window.FrontierLocale?.item(q.item_id)||q.item_id,String(q.units)+' × · '+money(q.revenue))}row(perf,'Total recorded venue sales',money(total));if(h.stationWages!==undefined){row(perf,'Linked station wages',money(h.stationWages));hint(perf,'Recorded wage debits for currently linked stations. Ingredient cost basis is not tracked per dish.')}
    if(h.cashflow){const c=panel(p,'Company cash flow · last 7 days');row(c,'Credits',money(h.cashflow.credits));row(c,'Debits',money(h.cashflow.debits));row(c,'Net cash flow',money(Number(h.cashflow.credits)-Number(h.cashflow.debits)));hint(c,'Company-wide cash flow includes all operations, not just this establishment. It is not profit.')}
+   if(vals(h.customers).length){const c=panel(p,'Customer profiles · last 7 days');for(const v of vals(h.customers)){row(c,t(({worker:'Worker',local:'Local',traveler:'Traveler',wealthy:'Wealthy guest',vip:'VIP'})[v.customerType]||v.customerType),String(v.visits)+' '+t('visits')+' · '+money(v.revenue))}}
    const gaming=panel(p,'Persistent gambling receipts');row(gaming,'Gaming income today',money(vals(h.gaming).reduce((n,t)=>n+Number(t.today||0),0)));row(gaming,'Recorded gaming income',money(vals(h.gaming).reduce((n,t)=>n+Number(t.npcChips||0)+Number(t.playerChips||0),0)));
-   let i=0;for(const t of vals(h.gaming)){const card=panel(gaming,(window.FrontierLocale?.t('Card table')||'Card table')+' '+(++i));row(card,'NPC commissions',money(t.npcChips));row(card,'Player commissions',money(t.playerChips));row(card,'Paid NPC sessions',String(t.npcRounds||0));row(card,'NPC patron visits',String(t.npcGuests||0));row(card,'Player fee events',String(t.playerRounds||0));row(card,'Today',money(t.today))}
-   if(!vals(h.gaming).length)empty(gaming,'No new commission payments recorded.');hint(gaming,'Commissions go to the eligible property owner’s chip wallet (100 chips = $1). NPC sessions use a separate daily allowance; real player games keep their existing stakes and house reserve.');
+   let i=0;for(const t of vals(h.gaming)){const card=panel(gaming,(window.FrontierLocale?.t('Card table')||'Card table')+' '+(++i));row(card,'NPC commissions',money(t.npcChips));row(card,'Player commissions',money(t.playerChips));row(card,'Paid NPC sessions',String(t.npcRounds||0));row(card,'NPC patron visits',String(t.npcGuests||0));row(card,'Premium patron visits',String(t.vipVisits||0));row(card,'Player fee events',String(t.playerRounds||0));row(card,'Today',money(t.today))}
+   if(!vals(h.gaming).length)empty(gaming,'No new commission payments recorded.');hint(gaming,'Company venue commissions settle directly to the company bank; personal venues use the owner’s chip wallet. NPC sessions have a daily allowance and a separate rare-patron cap.');
   }
   const historyPanel=panel(p,'Recent purchases');
   for(const v of vals(f.history))row(historyPanel,v.customer+' · '+v.quantity+' × '+(vals(f.products).find(x=>x.item===v.item_id)?.name||v.item_id),money(v.amount)+' · '+v.state+(v.issue?' · '+v.issue:''));
@@ -296,13 +298,22 @@ function renderHospitality(p,f,h){
   if(f.registered?.owner_type!=='company')hint(s,'Personal counters are player-only. Register a company-owned counter for NPC service.');
   const quick=panel(p,'Daily work');for(const [k,n] of [['orders','Service orders'],['kitchen','Kitchen & bar'],['supplies','Pantry & suppliers'],['manage','Menu & stock'],['sales','Sales & finances']])if(k!=='orders'||h.canServe||f.access)button(quick,n,()=>{fixtureTab=k;render()});
   if(!layout.entrance)hint(quick,'Set the customer entrance in Establishment > Link furniture before opening manual service.');
+  if(h.events){
+   const e=h.events,events=panel(p,'Events & reputation');row(events,'Earned venue reputation',String(e.reputation||0)+' / 100');hint(events,'Reputation comes from completed NPC service, gaming sessions and successful events, not purchased furniture.');
+   if(e.event){const v=e.event;row(events,vals(e.types).find(x=>x.id===v.kind)?.name||v.kind,t(v.state));row(events,'Hosting cost',money(v.cost));row(events,'NPC guests admitted',String(v.guests||0));if(Number(v.ends_at)>0)row(events,'Ends',new Date(Number(v.ends_at)*1000).toLocaleTimeString());hint(events,'Visit the venue and use its gaming tables. Admission revenue settles after the event.')}
+   else if(e.canHost&&layout.gambling){
+    for(const v of vals(e.types)){const card=panel(events,v.name);row(card,'Hosting fee',money(v.cost));row(card,'Duration',String(Math.round(v.duration/60))+' min');row(card,'Requirements',String(v.quality)+'% quality / '+String(v.rep)+' reputation / '+String(v.seats)+' gaming seats');submit(card,'Host event','venueEvent',{kind:v.id},{disabled:!v.available});}
+    hint(events,'Hosting fees are charged to the company bank. Actual NPC attendance determines income; no turnout can mean a total loss. Keep the venue open and gaming seats available.');
+   }
+   for(const v of vals(e.history)){const name=vals(e.types).find(x=>x.id===v.kind)?.name||v.kind;row(events,name,v.state==='failed'?t('Funding failed'):money(Number(v.revenue)-Number(v.cost))+' · '+t('net event result'));}
+  }
   if(h.role)row(quick,'Assigned role',t(({waiter:'Waiter',cook:'Cook',bartender:'Bartender',supplier:'Supplier'})[h.role]||h.role));
   return
  }
  if(fixtureTab==='orders'){
   const s=panel(p,'Customer service');button(s,'Refresh',()=>post('refresh'));hint(s,'Serve only when the finished food or drink is in counter stock. Payment follows the existing sales settlement.');
   if(!active.length)empty(s,'No customers waiting for service.');for(const o of active){
-   const r=el('article',undefined,s,'fixture-product'),info=el('div',undefined,r,'fixture-product-info');el('strong',itemName(o.item_id)+' · '+t(o.source||'NPC'),info);
+   const r=el('article',undefined,s,'fixture-product'),info=el('div',undefined,r,'fixture-product-info');el('strong',itemName(o.item_id)+' · '+t(o.customerType?({worker:'Worker',local:'Local',traveler:'Traveler',wealthy:'Wealthy guest',vip:'VIP'}[o.customerType]||'NPC'):o.source||'NPC'),info);
    el('small',t('Quantity')+' '+o.quantity+' · '+money(o.amount),info);const count=el('small',Math.max(0,Number(o.remaining))+' '+t('seconds left'),info);const timer={node:count,until:Date.now()+Math.max(0,Number(o.remaining))*1000};ticketTimers.push(timer);
    const stock=Number(items.find(x=>x.item===o.item_id)?.quantity||0);
    el('p',stock>=Number(o.quantity)?t('Ready to serve'):t('Prepare and stock the requested item'),info,'hint');

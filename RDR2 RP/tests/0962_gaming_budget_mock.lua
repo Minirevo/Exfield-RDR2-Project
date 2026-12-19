@@ -48,3 +48,19 @@ clock=clock+151;source=1;net['frontier_character:socialAction'](1,{op='createTab
 assert(registered.ActiveVenueTables()[a]);assert(not round(a,4,100))
 assert(value('wallet:'..owner)==207 and value('house')==50)
 print('0.9.6.2 gaming revenue: old ledger migration, proportional NPC commission, restart-proof cooldown and owner cap, fresh daily allowance, human table exclusion and untouched house reserve PASS')
+-- New company venues settle durable bank intents, never character chips.
+caller='frontier_property';clock=clock+86400
+local company='company:0123456789abcdef0123456789abcdef'
+local originalRandom=math.random
+math.random=function(lo,hi)if not lo then return .001 end return lo end
+local ok,v=registered.NpcVenueRound(company,'venue','companytable',4,100,90)
+assert(ok and v.profile=='vip' and v.bonus==1000 and v.commission==1048)
+local count=0
+for key,payload in pairs(db)do if key:match('^gamepay:')then local v=json.decode(payload);assert(v.company==company:sub(9) and v.amount==1048);count=count+1 end end
+assert(count==1 and not value('wallet:'..company))
+load();clock=clock+151
+ok,v=registered.NpcVenueRound(company,'venue','companytable',4,100,90)
+assert(ok and v.profile=='regular' and v.bonus==0 and value('npcround:'..company).vipPaid==1000)
+assert(value('npcround:'..company).vipAt>clock)
+math.random=originalRandom
+print('0.9.7 premium allowance, durable cooldown and company payment intent PASS')

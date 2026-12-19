@@ -1,0 +1,10 @@
+dofile('resources/[Frontier]/frontier_market/specialty_rules.lua')
+local R=MarketSpecialtyRules
+assert(not R.restaurantCustomer('iron',100,100,.9))
+assert(R.restaurantCustomer('bread',0,0,0).id=='worker')
+assert(R.restaurantCustomer('saloon_wine',100,0,.999).id=='traveler')
+assert(R.restaurantCustomer('saloon_wine',100,100,.999).id=='vip')
+assert(R.restaurantCustomer('saloon_wine',60,100,.999).id=='wealthy')
+assert(R.restaurantCustomer('bread',100,100,.999).id~='vip')
+assert(R.restaurantCustomer('saloon_stew',100,100,.999).price==1.3)
+print('0.9.7 restaurant profiles: stock category, low/high reputation, premium preferences and price tolerance PASS')

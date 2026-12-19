@@ -11,12 +11,12 @@ local tournaments={}
 local roundSerial=0
 local function roundId()roundSerial=roundSerial+1;return tostring(now())..':'..tostring(GetGameTimer())..':'..tostring(roundSerial)..':'..tostring(math.random(100000,999999))end
 local npcRounds,npcTableRounds={},{}
-local gamingLedger={}
+local gamingLedger,gamePayouts={},{}
 local visitRecorded={}
 local function balance(id)return chips[id] or 0 end
 local function credit(id,n)chips[id]=balance(id)+n end
-local function state()return {chips=chips,house=house,pending=pending,solo=solo,tables=tables,membership=membership,races=races,range=range,tournaments=tournaments,npcRounds=npcRounds,npcTableRounds=npcTableRounds,gamingLedger=gamingLedger}end
-local function restore(s)chips=s.chips or {};house=s.house or 0;pending=s.pending or {};if pending.key then pending={[pending.owner]=pending}end;solo=s.solo or {};tables=s.tables or {};membership=s.membership or {};races=s.races or {};range=s.range or {};tournaments=s.tournaments or {};npcRounds=s.npcRounds or {};npcTableRounds=s.npcTableRounds or {};gamingLedger=s.gamingLedger or {} end
+local function state()return {chips=chips,house=house,pending=pending,solo=solo,tables=tables,membership=membership,races=races,range=range,tournaments=tournaments,npcRounds=npcRounds,npcTableRounds=npcTableRounds,gamingLedger=gamingLedger,gamePayouts=gamePayouts}end
+local function restore(s)chips=s.chips or {};house=s.house or 0;pending=s.pending or {};if pending.key then pending={[pending.owner]=pending}end;solo=s.solo or {};tables=s.tables or {};membership=s.membership or {};races=s.races or {};range=s.range or {};tournaments=s.tournaments or {};npcRounds=s.npcRounds or {};npcTableRounds=s.npcTableRounds or {};gamingLedger=s.gamingLedger or {};gamePayouts=s.gamePayouts or {} end
 local function save()
  local nextParts=P.project(state())
  local delta=P.delta(persisted,nextParts)
@@ -67,16 +67,29 @@ local function gamingIncome(site,owner,fee,npc,guests)
  if npc then v.npcChips=v.npcChips+fee;v.npcRounds=v.npcRounds+1;v.npcGuests=(v.npcGuests or 0)+(guests or 0) else v.playerChips=v.playerChips+fee;v.playerRounds=v.playerRounds+1 end
  v.today=v.today+fee;gamingLedger[k]=v
 end
+local function gamingCredit(owner,fee)
+ if fee<=0 then return end
+ local company=owner and owner:match('^company:([a-f0-9]+)$')
+ if company then gamePayouts[roundId()]={company=company,amount=fee}
+ else credit(owner,fee)end
+end
 local function commission(pot,owner,site)
- local fee=math.floor(pot*.05);if fee>0 then if owner then credit(owner,fee);gamingIncome(site,owner,fee,false)else house=house+fee end end;return pot-fee
+ local fee=math.floor(pot*.05);if fee>0 then if owner then gamingCredit(owner,fee);gamingIncome(site,owner,fee,false)else house=house+fee end end;return pot-fee
 end
 local function stake(id,n)check(R.validStake(n),'Stake must be 1–25 chips.');check(balance(id)>=n,'Not enough play chips.');chips[id]=balance(id)-n;return n end
-local function venue(src)
+local function venue(src,resolve)
  local member=membership[cid(src)]
  if GetResourceState('frontier_property')=='started'then
   local preferred=member and member:match('^plot_(.+)$')
   local ok,v=pcall(function()return exports.frontier_property:NearbySocialTable(src,preferred)end)
-  if ok and v then return 'plot_'..v.id,v.name,v.owner end
+  if ok and v then
+   local owner=v.owner
+   if resolve and v.venue and GetResourceState('frontier_business')=='started'then
+    local registered,recipient=exports.frontier_business:VenueGamingRecipient(v.sid,v.venue)
+    if registered then owner=recipient else owner=nil end
+   end
+   return 'plot_'..v.id,v.name,owner
+  end
  end
  local id,p=C.near(src,C.saloons);if id then return 'town_'..id,p.name end
  local _,tablePoint=C.near(src,C.tables,1.6);if tablePoint then return 'town_'..tablePoint.town,C.saloons[tablePoint.town].name end
@@ -88,7 +101,7 @@ local function blackjackFinish(id,s)
  local d=R.blackjack(s.dealer);local outcome='lose'
  if p<=21 and (d>21 or p>d)then credit(id,s.stake*2);outcome='win'
  elseif p<=21 and p==d then credit(id,s.stake);house=house+s.stake;outcome='draw'
- else house=house+s.stake*2;if s.owner then local fee=math.floor(s.stake*.10);house=house-fee;credit(s.owner,fee);gamingIncome(s.site,s.owner,fee,false)end end
+ else house=house+s.stake*2;if s.owner then local fee=math.floor(s.stake*.10);house=house-fee;gamingCredit(s.owner,fee);gamingIncome(s.site,s.owner,fee,false)end end
  s.done=true;s.outcome=outcome;s.untilAt=now()+45
 end
 local function settleTable(t)
@@ -226,7 +239,7 @@ local function action(src,id,d,site,owner)
  elseif op=='diceNPC'then
   check(not membership[id] and (not s or s.done),'Finish your current game first.')
   check(R.validStake(d.stake) and house>=d.stake,'House reserve too low.');local n=stake(id,d.stake);local a,b,c,e=math.random(1,6),math.random(1,6),math.random(1,6),math.random(1,6);local you,npc=a+b,c+e
-  if you>npc then house=house-n;credit(id,n*2)elseif you==npc then credit(id,n)else local fee=owner and math.floor(n*.10)or 0;house=house+n-fee;if fee>0 then credit(owner,fee);gamingIncome(site,owner,fee,false)end end;results[id]={kind='dice',mode='npc',site=site,outcome=you>npc and 'win' or you==npc and 'draw' or 'lose',you=you,npc=npc,yourDice={a,b},houseDice={c,e}}
+  if you>npc then house=house-n;credit(id,n*2)elseif you==npc then credit(id,n)else local fee=owner and math.floor(n*.10)or 0;house=house+n-fee;if fee>0 then gamingCredit(owner,fee);gamingIncome(site,owner,fee,false)end end;results[id]={kind='dice',mode='npc',site=site,outcome=you>npc and 'win' or you==npc and 'draw' or 'lose',you=you,npc=npc,yourDice={a,b},houseDice={c,e}}
  elseif op=='createTable'then
   check(not membership[id] and (not s or s.done),'Finish your current game first.')
   check(not tables[site] and (d.kind=='poker'or d.kind=='dice'),'Table unavailable.')
@@ -287,7 +300,7 @@ RegisterNetEvent(E..'socialAction',function(seq,d)
   return
  end
  local ok,result=transact(function()
-  local site,name,owner=venue(src);check(site,'Visit a saloon or card table.')
+  local site,name,owner=venue(src,true);check(site,'Visit a saloon or card table.')
   action(src,id,d,site,owner)
   return C.social(src,id)
  end)
@@ -406,9 +419,10 @@ end
 exports('NpcVenueBudget',function(owner)
  if GetInvokingResource()~='frontier_property' or not ready or type(owner)~='string' or not C.npcGambling then return nil end
  local remaining=npcBudget(owner,now())
- return {remaining=remaining,limit=C.npcGambling.dailyCap}
+ local v=npcRounds[owner];local day=math.floor(now()/86400)
+ return {remaining=remaining,limit=C.npcGambling.dailyCap,premiumRemaining=2000-(v and v.day==day and (v.vipPaid or 0)or 0),premiumLimit=2000}
 end)
-exports('NpcVenueRound',function(owner,venueId,tableId,patrons,quality)
+exports('NpcVenueRound',function(owner,venueId,tableId,patrons,quality,reputation)
  if GetInvokingResource()~='frontier_property' or type(owner)~='string' or #owner<1 or #owner>60 or type(venueId)~='string' or #venueId>48 or type(tableId)~='string' or #tableId<1 or #tableId>38 or type(patrons)~='number' or patrons%1~=0 or patrons<2 or patrons>4 or type(quality)~='number' or quality~=quality or quality<0 or quality>100 then return false,'Denied' end
  local cfg=C.npcGambling;local t=now()
  return transact(function()
@@ -421,23 +435,59 @@ exports('NpcVenueRound',function(owner,venueId,tableId,patrons,quality)
   check(fee>0 and remaining>=fee,'NPC daily budget reached')
   -- Virtual patron spending is generated only for a valid group. Unlimited
   -- client requests, restarting, and moving chairs cannot mint more fees.
-  credit(owner,fee);gamingIncome('plot_'..tableId,owner,fee,true,patrons)
-  npcRounds[owner]={day=day,slot=t,paid=used+fee}
+  local prev=npcRounds[owner]or {}
+  local vipAt, vipPaid=prev.vipAt or 0,prev.day==day and (prev.vipPaid or 0)or 0
+  local profile,bonus='regular',0
+  local rep=math.max(0,math.min(100,tonumber(reputation)or 0))
+  if t>=vipAt and rep>=12 and quality>=35 and vipPaid<2000 then
+   local roll=math.random(1,1000)
+   if rep>=65 and quality>=80 and roll<=8 then profile,bonus='vip',math.random(1000,2000)
+   elseif rep>=35 and quality>=65 and roll<=35 then profile,bonus='high_roller',math.random(500,1000)
+   elseif roll<=120 then profile,bonus='wealthy',math.random(250,600)end
+   bonus=math.min(bonus,2000-vipPaid)
+   if bonus>0 then vipAt=t+(profile=='vip' and 10800 or profile=='high_roller' and 5400 or 2700)end
+  end
+  gamingCredit(owner,fee+bonus);gamingIncome('plot_'..tableId,owner,fee+bonus,true,patrons)
+  if bonus>0 then local key=tableId..':'..owner;gamingLedger[key].vipVisits=(gamingLedger[key].vipVisits or 0)+1 end
+  npcRounds[owner]={day=day,slot=t,paid=used+fee,vipAt=vipAt,vipPaid=vipPaid+bonus}
   npcTableRounds[tableId]={at=t}
   for id,v in pairs(npcRounds)do if v.day<day-2 then npcRounds[id]=nil end end
   for id,v in pairs(npcTableRounds)do if v.at<t-172800 then npcTableRounds[id]=nil end end
-  return {slot=t,nextAt=t+cfg.interval,commission=fee,patrons=patrons,hands=hands,remaining=remaining-fee}
+  return {slot=t,nextAt=t+cfg.interval,commission=fee+bonus,patrons=patrons,hands=hands,remaining=remaining-fee,profile=profile,bonus=bonus}
  end)
 end)
 
-exports('VenueGamingLedger',function(ids)
+exports('VenueGamingLedger',function(ids,recipient)
  if GetInvokingResource()~='frontier_business' or not ready or type(ids)~='table'then return {}end
  local wanted={};for i,id in ipairs(ids)do if i>128 then break end;if type(id)=='string'then wanted[id]=true end end
  local out={};local day=math.floor(now()/86400)
- for _,v in pairs(gamingLedger)do if wanted[v.tableId]then
+ for _,v in pairs(gamingLedger)do if wanted[v.tableId] and (not recipient or v.owner==recipient)then
   local t=out[v.tableId] or {tableId=v.tableId,npcChips=0,playerChips=0,npcRounds=0,npcGuests=0,playerRounds=0,today=0}
   for _,k in ipairs({'npcChips','playerChips','npcRounds','playerRounds'})do t[k]=t[k]+v[k]end
-  t.npcGuests=t.npcGuests+(v.npcGuests or 0);if v.day==day then t.today=t.today+v.today end;out[v.tableId]=t
+  t.npcGuests=t.npcGuests+(v.npcGuests or 0);t.vipVisits=(t.vipVisits or 0)+(v.vipVisits or 0);if v.day==day then t.today=t.today+v.today end;out[v.tableId]=t
  end end
  return out
+end)
+
+-- Retry immutable company credits; deletion and ledger are independent of
+-- wallet settlement. The economy operation key makes crash recovery safe.
+CreateThread(function()
+ local retry={}
+ while true do
+  Wait(5000)
+  if ready and GetResourceState('frontier_business')=='started'then
+   local count=0
+   for key in pairs(gamePayouts)do
+    if count>=5 then break end
+    if (retry[key]or 0)<=now()then
+     count=count+1
+     local ran,ok=pcall(function()return exports.frontier_business:PayVenueGaming(key)end)
+     if ran and ok then
+      local saved=transact(function()gamePayouts[key]=nil end)
+      if saved then retry[key]=nil else retry[key]=now()+5 end
+     else retry[key]=now()+60 end
+    end
+   end
+  end
+ end
 end)

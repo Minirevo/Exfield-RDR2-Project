@@ -852,7 +852,8 @@ local function customerVisit(d)
    if customers[d.id]~=a then return end
    local models={'A_F_M_VALTOWNFOLK_01','A_M_M_VALTOWNFOLK_01','S_M_M_VALCOWPOKE_01','A_M_M_BLWTOWNFOLK_01'}
    local index=math.max(1,math.min(4,math.floor(tonumber(d.patronIndex)or 1)))
-   local h=model(models[index])or model('A_F_M_VALTOWNFOLK_01')or model('S_M_M_UNIBUTCHERS_01')
+   local profileModels={worker='S_M_M_VALCOWPOKE_01',traveler='A_M_M_BLWTOWNFOLK_01',wealthy='A_M_M_SDTOWNFOLK_01',high_roller='A_M_M_SDTOWNFOLK_01',vip='A_M_M_SDTOWNFOLK_01'}
+   local h=(profileModels[d.customerType] and model(profileModels[d.customerType])) or model(models[index])or model('A_F_M_VALTOWNFOLK_01')or model('S_M_M_UNIBUTCHERS_01')
    if not h then report('No valid patron model',true);return end
    if customers[d.id]~=a then SetModelAsNoLongerNeeded(h);return end
    -- The saved entrance is a player-confirmed walkable position. Do not

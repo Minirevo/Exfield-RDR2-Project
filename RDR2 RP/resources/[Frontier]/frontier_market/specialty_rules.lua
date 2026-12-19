@@ -110,3 +110,31 @@ function R.counterCeiling(product,harbour,policy,layout)
  local factor=layout and layout.kind~='store' and num(layout.priceFactor,1,.85,1.30)or 1
  return math.ceil(math.max(product.base,harbour and harbour.bid*1.12*1.65 or 0)*policy.pricePremium*factor)
 end
+
+-- Cuisine profiles select real offers; they do not generate money or bypass stock.
+R.restaurantProfiles={
+ {id='worker',weight=36,price=.88,quantity=2},
+ {id='local',weight=34,price=1,quantity=2},
+ {id='traveler',weight=22,price=1.06,quantity=3},
+ {id='wealthy',weight=7,price=1.20,quantity=3,quality=35,rep=12},
+ {id='vip',weight=1,price=1.30,quantity=4,quality=65,rep=35}
+}
+function R.restaurantCustomer(item,quality,rep,roll)
+ local basic=({bread=true,water=true,cooked_meat=true,apple=true,saloon_beer=true,prod_meal=true})[item]
+ local food=item:match('^saloon_') or basic
+ if not food then return nil end
+ local premium=item:find('wine',1,true) or item:find('brandy',1,true) or item:find('steak',1,true) or item:find('roast',1,true) or item:find('whiskey',1,true)
+ local eligible,total={},0
+ for _,p in ipairs(R.restaurantProfiles)do
+  if quality>=(p.quality or 0) and rep>=(p.rep or 0) then
+   local weight=p.weight
+   if premium then weight=({worker=10,["local"]=60,traveler=70,wealthy=100,vip=3})[p.id]
+   elseif basic then weight=({worker=52,["local"]=32,traveler=24,wealthy=2,vip=0})[p.id] end
+   if weight>0 then total=total+weight;eligible[#eligible+1]={profile=p,limit=total}end
+  end
+ end
+ if total==0 then return nil end
+ local selected=math.floor((roll or math.random())*total)+1
+ for _,v in ipairs(eligible)do if selected<=v.limit then return v.profile end end
+ return eligible[#eligible].profile
+end
