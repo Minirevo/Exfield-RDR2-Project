@@ -19,7 +19,7 @@ function accounts(p){
  heading(p,'Account overview','Your registered account is accessible at every branch. Account balances are never held in a separate currency system.');
  const m=el('div',undefined,p,'metrics');metric(m,data.company?'Business account':'Personal account',money(data.bank),data.number);metric(m,'Cash on hand',money(data.cash),'Personal cash');metric(m,'Credit standing',data.credit,'Savings and repayment history');
  const c=company();if(data.branch&&(!c||c.status==='active')){
-  const g=el('div',undefined,p,'grid');for(const [op,title,desc] of [['deposit','Deposit cash','Move cash into this bank account.'],['withdraw','Withdraw cash','Receive bank funds as personal cash.']]){const a=card(g,title,desc),amount=field(a,'Amount ($)','','number');amount.min='.01';amount.step='.01';button(a,title,()=>send(op,{amount:amount.value}),!!c&&!c[op],'primary')}
+  const g=el('div',undefined,p,'grid');for(const [op,title,desc] of [['deposit','Deposit cash','Move cash into this bank account.'],['withdraw','Withdraw cash','Receive bank funds as personal cash.']]){const a=card(g,title,desc),amount=field(a,'Amount ($)','','number');amount.min='.01';amount.step='.01';button(a,title,()=>send(op,{amount:amount.value}),!!c&&!c[op],'primary').dataset.questTarget=op}
  }else if(!data.branch)empty(p,'Read-only ledger. Visit a bank branch to move money.')
  const quick=card(p,'What would you like to do?');const taskGrid=el('div',undefined,quick,'fw-work-grid');for(const [id,title,desc] of [['transfers','Send money','Transfer funds to another registered account.'],['loans','Borrow money','Check credit, available loans and repayments.'],['statements','Review transactions','Read account statements and payments.'],['licenses','Manage licenses','Review and purchase permits.'],['businesses','Manage business accounts','Open accounts for your companies.'],['vault','Safe deposit','Manage your safe deposit storage.']]){const task=el('article',undefined,taskGrid,'fw-work-card');el('h3',title,task);el('p',desc,task);button(task,'Open',()=>choose(id))}
 }
@@ -94,7 +94,7 @@ function licenses(p){
   if(debt&&active)el('p','Outstanding tax '+money(debt),c,'warn');
   if(!active&&!enough)el('p','Insufficient funds or unavailable account.',c,'warn');
   const armed=licenseConfirm===category;
-  button(c,active?'Already active':armed?'Confirm '+money(v.fee):old?'Reissue license':'Purchase license',()=>{if(!armed){licenseConfirm=category;render();return}licenseConfirm='';send('purchaseLicense',{company:scope.id,category})},!data.branch||active||debt>0||!enough,'primary');
+  button(c,active?'Already active':armed?'Confirm '+money(v.fee):old?'Reissue license':'Purchase license',()=>{if(!armed){licenseConfirm=category;render();return}licenseConfirm='';send('purchaseLicense',{company:scope.id,category})},!data.branch||active||debt>0||!enough,'primary').dataset.questTarget=category==='commerce'&&!scope.id?'commerce-license':'';
   if(armed)button(c,'Cancel',()=>{licenseConfirm='';render()});
  }
 }

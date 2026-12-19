@@ -30,15 +30,8 @@ function FrontierLiving.journal(src,id)
  add('production','frontier_production',[[SELECT JSON_UNQUOTE(JSON_EXTRACT(payload,'$.name')) AS title,state AS status,due_at AS due,JSON_UNQUOTE(JSON_EXTRACT(payload,'$.batches')) AS quantity FROM frontier_production_station_jobs WHERE actor=? AND state IN ('queued','reserve','wage','manual','running','output','xp','return') ORDER BY created_at DESC LIMIT 50]],{id},'property')
  add('horseRentals','frontier_horses',[[SELECT name AS title,stable AS detail,status,JSON_UNQUOTE(JSON_EXTRACT(record,'$.rental.expires')) AS due FROM frontier_horses WHERE JSON_UNQUOTE(JSON_EXTRACT(record,'$.rental.renter'))=? AND status NOT IN ('dead','sold') LIMIT 50]],{id},'stable')
  add('wagonRentals','frontier_logistics',[[SELECT w.name AS title,r.home AS detail,r.state AS status,r.expires AS due FROM fl_transport_rentals r JOIN fl_wagons w ON w.id=r.wagon_id WHERE r.renter_type='character' AND r.renter_id=? AND r.state='active' LIMIT 50]],{id},'logistics')
- add('licenses','frontier_business',[[SELECT category AS title,active AS status,debt AS amount,next_tax AS due FROM fb_licenses WHERE owner_type='character' AND owner_id=? ORDER BY next_tax]],{id},'bankLicenses')
- add('medical','frontier_medical',[[SELECT CONCAT('MED-',id) AS title,status,amount_minor AS amount FROM frontier_medical_invoices WHERE patient=? AND status IN ('pending','reported','paying') LIMIT 50]],{id},'medicalbills')
- add('fines','frontier_sheriff',[[SELECT id AS title,status,amount FROM fs_fines WHERE suspect=? AND status IN ('pending','paying') LIMIT 50]],{id},'lawbills')
  add('events','frontier_events',[[SELECT template AS title,town AS detail,state AS status,expires AS due,reward AS amount FROM frontier_world_events WHERE actor=? AND state='open' LIMIT 20]],{id},'events')
  add('collections','frontier_business',[[SELECT item_id AS title,quantity,price AS amount,state AS status FROM fb_retail WHERE buyer=? AND state='paid' LIMIT 50]],{id},'business')
- if FrontierLiving.mailReady then
-  local ok,n=pcall(V,"SELECT COUNT(*) FROM frontier_post WHERE recipient=? AND state='sent' AND deliver_at<=? AND read_at=0",{id,os.time()})
-  if ok then out.unread=tonumber(n)or 0 end
- end
  return out
 end
 local function notify(src,msg)TriggerClientEvent('frontier_character:livingNotice',src,msg)end

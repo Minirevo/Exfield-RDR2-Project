@@ -4,6 +4,45 @@ local last,busy={},{}
 local E='frontier_character:'
 local function started(r)return GetResourceState(r)=='started' end
 local function rows(sql,args)local r=Q(sql,args);assert(type(r)=='table','Database unavailable');return r end
+-- Only personal obligations. Financial authority stays in the source resources.
+local billTypes={
+ {key='medical',resource='frontier_medical',where="patient=?",tableName='frontier_medical_invoices',open="status IN ('pending','reported','paying')",amount='amount_minor',columns="CAST(id AS CHAR) AS id,doctor_name AS title,hospital AS detail,amount_minor AS amount,status,created_at AS created,due_at"},
+ {key='fine',resource='frontier_sheriff',where="suspect=?",tableName='fs_fines',open="status IN ('pending','paying')",amount='amount',columns="id,reason AS title,department AS detail,amount,status,created,due_at"},
+ {key='commercial',resource='frontier_business',where="payer_type='character' AND payer_id=?",tableName='fb_invoices',open="state IN ('pending','paying')",amount='amount',columns="id,description AS title,CASE WHEN issuer_type='company' THEN COALESCE((SELECT name FROM fb_companies WHERE fb_companies.id=fb_invoices.issuer_id),'Company') ELSE 'Personal invoice' END AS detail,amount,state AS status,created"}
+}
+local function billing(_,id)
+ local out={groups={}}
+ for _,b in ipairs(billTypes)do
+  local g={key=b.key,rows={}}
+  if started(b.resource)then
+   local ok,data=pcall(Q,'SELECT '..b.columns..' FROM '..b.tableName..' WHERE '..b.where..' ORDER BY CASE WHEN '..b.open..' THEN 0 ELSE 1 END,created DESC LIMIT 61',{id})
+   if ok and type(data)=='table' then g.rows=data;g.more=#data>60;if g.more then data[61]=nil end else g.unavailable=true end
+  else g.unavailable=true end
+  out.groups[#out.groups+1]=g
+ end
+ local g={key='loan',rows={}}
+ if started('frontier_bank')then
+  local ok,data=pcall(Q,[[SELECT id,reason AS title,GREATEST(0,total-paid) AS amount,state AS status,created FROM fbank_loans WHERE owner_type='character' AND owner_id=? ORDER BY CASE WHEN state='active' THEN 0 ELSE 1 END,created DESC LIMIT 61]],{id})
+  if ok and type(data)=='table'then g.rows=data;g.more=#data>60;if g.more then data[61]=nil end else g.unavailable=true end
+ else g.unavailable=true end
+ out.groups[#out.groups+1]=g
+ return out
+end
+local function summary(id)
+ local out={bills=0,partial=false};local parts,args={},{}
+ for _,b in ipairs(billTypes)do
+  if started(b.resource)then parts[#parts+1]='SELECT COUNT(*) AS n FROM '..b.tableName..' WHERE '..b.where..' AND '..b.open;args[#args+1]=id else out.partial=true end
+ end
+ if #parts>0 then
+  local ok,data=pcall(Q,'SELECT SUM(n) AS n FROM ('..table.concat(parts,' UNION ALL ')..') AS personal_bills',args)
+  if ok and type(data)=='table' and data[1] then out.bills=tonumber(data[1].n) else out.bills=nil;out.partial=true end
+ else out.bills=nil end
+ if started('frontier_jobs')then
+  local ok,data=pcall(Q,"SELECT COUNT(*) AS n FROM frontier_employment_shifts WHERE worker=? AND state='active'",{id})
+  if ok and type(data)=='table' and data[1] then out.shifts=tonumber(data[1].n)end
+ end
+ return out
+end
 local function profile(src,id)
  local p=core:GetPlayer(src);assert(p and p.frontierCharacterId==id,'Character unavailable')
  local d=p.characterData or {};local out={name=p.name or 'Character',age=p.age,gender=d.gender}
@@ -11,10 +50,12 @@ local function profile(src,id)
   local ok,a=exports.frontier_economy:GetLedgerBalances(src)
   if ok and a.characterId==id then out.cash=a.cash;out.bank=a.bank end
  end
+ out.summary=summary(id)
  return out
 end
 local pages={}
 pages.character=profile
+pages.billing=billing
 pages.activities=FrontierLiving.journal
 pages.quests=FrontierQuests.page
 pages.post=FrontierLiving.mail
@@ -74,5 +115,22 @@ RegisterNetEvent(E..'request',function(seq,page)
  if not ok then print('[frontier_character] '..page..': '..tostring(data):sub(1,250));data='This section is temporarily unavailable.' end
  TriggerClientEvent(E..'response',src,seq,page,ok,data)
 end)
-AddEventHandler('playerDropped',function()last[source]=nil;busy[source]=nil end)
+RegisterNetEvent(E..'billPay',function(seq,kind,invoice)
+ local src=source
+ if type(seq)~='number' or seq%1~=0 or seq<1 or seq>2147483646 or type(kind)~='string' or type(invoice)~='string' or #invoice<1 or #invoice>64 or not invoice:match('^[%w_%-]+$') then return end
+ local id=core:GetPlayerCharacterId(src);if not id then return end
+ local function result(ok,code)if core:GetPlayerCharacterId(src)==id then TriggerClientEvent(E..'billResult',src,seq,ok,code)end end
+ local res
+ for _,b in ipairs(billTypes)do if b.key==kind then res=b.resource;break end end
+ if not res or not started(res)then result(false,'unavailable');return end
+ local now=GetGameTimer()
+ if busy[src] or (last[src] and now-last[src]<250) then result(false,'busy');return end
+ last[src]=now;local marker={};busy[src]=marker
+ local ok,paid,code=pcall(function()return exports[res]:LedgerPayInvoice(src,invoice,id)end)
+ if busy[src]~=marker then return end
+ busy[src]=nil
+ if not ok then print('[frontier_character] Billing adapter unavailable: '..kind);result(false,'unavailable');return end
+ result(paid==true,code)
+end)
+AddEventHandler('playerDropped' ,function()last[source]=nil;busy[source]=nil end)
 AddEventHandler('frontier:playerUnloaded',function(p)if p and p.source then last[p.source]=nil;busy[p.source]=nil end end)

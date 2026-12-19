@@ -17,8 +17,9 @@ const character=fs.readFileSync(root+'frontier_character/html/index.html','utf8'
 assert(/<div class="workspace"><nav id="navigation"[^>]*><\/nav><section[^>]*id="paper"/.test(character));
 const ccss=fs.readFileSync(root+'frontier_character/html/style.css','utf8');
 assert(ccss.includes('grid-template-rows:minmax(0,1fr)'));assert(ccss.includes('#paper{grid-column:2;grid-row:1'));assert(ccss.includes('white-space:nowrap;word-break:normal'));
-for(const res of ['business','character','jobs','property','sheriff','outlaw']){
+for(const res of ['business','jobs','property','sheriff','outlaw']){
  const code=fs.readFileSync(root+'frontier_'+res+'/html/app.js','utf8');assert(code.includes('fw-nav-label'),res);
 }
+assert(fs.readFileSync(root+'frontier_character/html/app.js','utf8').includes('dataset.bookGroup=id'));
 assert(!fs.readFileSync(root+'frontier_shops/html/index.html','utf8').includes('workspace.css'));
 console.log('PASS: navigation grouping is pure, permission-filtered, ordered and non-mutating; character grid explicitly placed, shops excluded.');

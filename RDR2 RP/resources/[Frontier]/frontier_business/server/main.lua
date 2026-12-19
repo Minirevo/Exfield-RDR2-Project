@@ -583,7 +583,22 @@ local function run(fn,src)
  if not ready or businessBusy() then if src then tell(src,'Business busy, retry shortly.') end;return end
  busy=true;local ok,e=pcall(fn);busy=false;if not ok then print('[frontier_business] '..tostring(e));if src then tell(src,tostring(e)) end end
 end
-RegisterNetEvent('frontier_business:open',function() local src=source;sessions[src]=nil;specialtyWanted[src]=nil;sectionWanted[src]=nil;run(function() view(src) end,src) end)
+exports('LedgerPayInvoice',function(src,id,expected)
+ if GetInvokingResource()~='frontier_character' or not ready or not commerceReady or businessBusy() or type(id)~='string' or #id>64 or cid(src)~=expected then return false,'unavailable'end
+ busy=true
+ local ok,code=pcall(function()
+  if S('SELECT id FROM fb_jobs LIMIT 1') then return 'busy'end
+  local row=S("SELECT state FROM fb_invoices WHERE id=? AND payer_type='character' AND payer_id=?",{id,expected})
+  if not row then return 'unavailable'end
+  if row.state=='pending' then handle(src,'invoicePay',{id=id},false,expected)end
+  row=S("SELECT state FROM fb_invoices WHERE id=? AND payer_type='character' AND payer_id=?",{id,expected})
+  return row and row.state or 'unavailable'
+ end)
+ busy=false
+ if ok and (code=='paid' or code=='paying') then return true,code end
+ return false,ok and (code=='busy' or code=='unavailable') and code or 'unpaid'
+end)
+RegisterNetEvent('frontier_business:open' ,function() local src=source;sessions[src]=nil;specialtyWanted[src]=nil;sectionWanted[src]=nil;run(function() view(src) end,src) end)
 local function actionResult(src,request,action,ok,message)
  TriggerClientEvent('frontier_business:result',src,{request=request,action=action,ok=ok,message=message})
 end

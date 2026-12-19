@@ -414,6 +414,20 @@ local function payFine(src,id)
  check(MySQL.transaction.await({{query="UPDATE fs_fines SET status='paying',payment_id=? WHERE id=? AND suspect=? AND status='pending'",values={k,id,who}},{query="INSERT INTO fs_payments(id,kind,department,character_id,debit_id,credit_id,amount,created) SELECT ?,'fine',?,?,?,?,?,? FROM fs_fines WHERE id=? AND suspect=? AND status='paying' AND payment_id=?",values={k,f.department,who,a.bank.id,accounts[f.department],tonumber(f.amount),os.time(),id,who,k}}}),'Payment unavailable')
  financeTick(true);notify(src,'Fine payment processed; check its status.')
 end
+exports('LedgerPayInvoice',function(src,id,expected)
+ if GetInvokingResource()~='frontier_character' or not ready or busy or type(id)~='string' or #id>64 or cid(src)~=expected or not capable(src) then return false,'unavailable'end
+ busy=true
+ local ok,code=pcall(function()
+  local row=S('SELECT status FROM fs_fines WHERE id=? AND suspect=?',{id,expected})
+  if not row then return 'unavailable'end
+  if row.status=='pending' then payFine(src,id)end
+  row=S('SELECT status FROM fs_fines WHERE id=? AND suspect=?',{id,expected})
+  return row and row.status or 'unavailable'
+ end)
+ busy=false
+ if ok and (code=='paid' or code=='paying') then return true,code end
+ return false,ok and code=='unavailable' and 'unavailable' or 'unpaid'
+end)
 local function dispatch(category,description,p,reporter)
  check(p and type(p.x)=='number' and type(p.y)=='number' and type(p.z)=='number' and math.abs(p.x)<100000 and math.abs(p.y)<100000 and math.abs(p.z)<100000 and R.text(description,255),'Invalid report')
  local id=uid();U('INSERT INTO fs_dispatch(id,reporter,category,description,x,y,z,created) VALUES(?,?,?,?,?,?,?,?)',{id,reporter or '',category,description,p.x,p.y,p.z,os.time()})

@@ -75,15 +75,21 @@ const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css'
  // Regression for the exact broken character screenshot. Test 3 viewports in both languages.
  await open('frontier_character');
  await message({type:'open',page:'character',available:{inventory:true,business:true,employment:true}});
- await message({type:'page',page:'character',data:{name:'Example Player',cash:175000,bank:25000,age:30,needs:{health:80,hunger:60,thirst:70}}});
+ await message({type:'page',page:'character',data:{name:'Example Player',cash:175000,bank:25000,age:30,needs:{health:80,hunger:60,thirst:70,energy:85,stamina:75,condition:'No reported symptoms'},summary:{bills:3,shifts:1},quest:{step:['Obtain a Commerce license','Erwirb eine Handelslizenz']}}});
  for(const lang of ['en','de']){
   await message({type:'frontierLanguage',language:lang});
   for(const [width,height] of [[1280,720],[1600,900],[1920,1080]]){
    await page.setViewportSize({width,height});
-   const result=await page.evaluate(()=>{const r=s=>document.querySelector(s).getBoundingClientRect();const n=r('#navigation'),p=r('#paper'),refresh=r('#refresh'),head=r('.page-head');return {cols:document.querySelector('.workspace').children.length,nav:n.toJSON(),paper:p.toJSON(),refresh:refresh.toJSON(),head:head.toJSON(),overflow:document.querySelector('#paper').scrollWidth>document.querySelector('#paper').clientWidth+2}});
-   assert.equal(result.cols,2);assert(result.paper.x>=result.nav.right);assert(result.paper.width>result.nav.width*1.6);assert(result.refresh.width>=65);assert(result.refresh.right<=result.head.right+1);assert(!result.overflow);
+   const result=await page.evaluate(()=>{const r=s=>document.querySelector(s).getBoundingClientRect();const n=r('#navigation'),p=r('#paper'),refresh=r('#refresh'),head=r('.page-head');return {cols:document.querySelector('.workspace').children.length,buttons:document.querySelectorAll('#navigation button').length,navOverflow:document.querySelector('#navigation').scrollHeight>document.querySelector('#navigation').clientHeight+2,contentOverflow:document.querySelector('#content').scrollHeight>document.querySelector('#content').clientHeight+2,nav:n.toJSON(),paper:p.toJSON(),refresh:refresh.toJSON(),head:head.toJSON(),overflow:document.querySelector('#paper').scrollWidth>document.querySelector('#paper').clientWidth+2}});
+   assert.equal(result.cols,2);assert.equal(result.buttons,8);assert(!result.navOverflow);assert(!result.contentOverflow);assert(result.paper.x>=result.nav.right);assert(result.paper.width>result.nav.width*1.6);assert(result.refresh.width>=65);assert(result.refresh.right<=result.head.right+1);assert(!result.overflow);
   }
  }
+ await message({type:'frontierQuestGuide',guide:{group:'commerce',step:'license',action:'bankLicenses'}});
+ await page.locator('[data-book-group=finance][data-frontier-quest-highlight="1"]').waitFor();
+ await page.locator('[data-book-group=finance]').click();await message({type:'loading',page:'billing'});
+ await message({type:'page',page:'billing',data:{groups:[{key:'medical',rows:[{id:'123',title:'Doctor',amount:1500,status:'pending'}]},{key:'loan',rows:[]}]}});
+ await page.locator('[data-fw-key=licenses][data-frontier-quest-highlight="1"]').waitFor();
+ await message({type:'frontierQuestGuide',guide:false});await page.waitForFunction(()=>!document.querySelector('[data-frontier-quest-highlight]'));
  assert.deepEqual(errors,[]);
  await open('frontier_property');
  await message({type:'menu',token:1,data:{kind:'camp',settlement:{id:'s',name:'Test Ranch',owner:true,primaryOwner:true,rights:{members:true,enter:true,work:true},members:{char1:{enter:true,work:true}},owners:{char2:true},radius:100,tax:100,debt:0},permissions:['enter','work','storage','finance','members'],furnitureCatalogue:{},furniture:{},catalogue:{},buildings:{}}});

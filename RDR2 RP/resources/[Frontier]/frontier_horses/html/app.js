@@ -40,7 +40,7 @@ function showroom(root){
   eyebrow(purchase,'RENTAL TERMS');const dur=duration(purchase,rentalHours,v=>{rentalHours=v;render()});
   const bill=el('div',undefined,purchase,'bill');el('span','Hire · '+money(h.rate)+'/h',bill);el('span','Deposit · '+money(h.deposit),bill);
   el('strong',money(h.rate*Number(dur.value)+h.deposit),purchase,'horsePrice');
-  if(h.own)button(purchase,'Withdraw hire offer',()=>send('cancelRental',{offer:h.offer}),false,'primary');else button(purchase,'Rent this horse',()=>send(h.offer?'rentPrivate':'rent',{offer:h.offer,breed:h.breed,hours:Number(dur.value)}),data.cash<h.rate*Number(dur.value)+h.deposit,'primary');
+  if(h.own)button(purchase,'Withdraw hire offer',()=>send('cancelRental',{offer:h.offer}),false,'primary');else button(purchase,'Rent this horse',()=>send(h.offer?'rentPrivate':'rent',{offer:h.offer,breed:h.breed,hours:Number(dur.value)}),data.cash<h.rate*Number(dur.value)+h.deposit,'primary').dataset.questTarget='horse-get';
   el('small',(h.offer?'Return to this dealership. ':'Return at a public stable. ')+'Unused full hours refunded; damage and overdue charges apply.',purchase,'muted');
  }else{
   eyebrow(purchase,h.source==='ranch'?'PLAYER RANCH SALE':'STABLE STOCK · ONE AVAILABLE');
@@ -48,9 +48,9 @@ function showroom(root){
   if(h.source==='npc'){
    const own=select(purchase,'Register to',[['','Personal cash'],...(data.companies||[]).map(c=>[c.id,c.name])],marketOwner);
    const buy=button(purchase,'Purchase this horse',()=>send('buy',{offer:h.id,company:own.value}),!own.value&&data.cash<h.price,'primary');
-   own.onchange=()=>{marketOwner=own.value;buy.disabled=busy||(!own.value&&data.cash<h.price)};
+   buy.dataset.questTarget='horse-get';own.onchange=()=>{marketOwner=own.value;buy.disabled=busy||(!own.value&&data.cash<h.price)};
    el('small','Saddle sold separately · exact horse shown',purchase,'muted');
-  }else button(purchase,'Purchase from ranch',()=>send('buyRanch',{facility:h.facility,id:h.id,price:h.price}),data.cash<h.price,'primary');
+  }else button(purchase,'Purchase from ranch',()=>send('buyRanch',{facility:h.facility,id:h.id,price:h.price}),data.cash<h.price,'primary').dataset.questTarget='horse-get';
  }
  const nav=el('div',undefined,root,'showroomNav panel');button(nav,'‹',()=>move(-1),rows.length<=1,'square');el('span',(i+1)+' / '+rows.length,nav,'counter');button(nav,'›',()=>move(1),rows.length<=1,'square');el('span','',nav,'nav-divider');button(nav,'↶ Rotate',()=>post('previewRotate',{direction:'left'}),false,'quiet');button(nav,'Rotate ↷',()=>post('previewRotate',{direction:'right'}),false,'quiet');
  const st=el('small',previewMessage,root,'previewStatus');st.id='previewStatus';
@@ -82,7 +82,7 @@ function owned(root){
  }else if(authorized&&h.status==='stored'&&h.stable!==data.site&&!h.assigned&&!h.pending)button(controls,'Transfer here · '+money(data.transferPrice),()=>send('transfer',{id:h.id,site:data.site}));
  if(local){
   const reason=!h.gear?.saddle?'Fit a saddle first':h.health<30?'Horse requires veterinary recovery':h.age<345600?'Horse is not old enough to ride':h.rental&&h.rental.expires<=data.now?'Rental has expired':'';
-  const retrieve=button(controls,h.impounded?'Recover impounded horse':'Retrieve horse',()=>send('retrieve',{id:h.id}),!!reason,'primary');if(reason){retrieve.title=reason;el('p',reason,controls,'fw-reason')}
+  const retrieve=button(controls,h.impounded?'Recover impounded horse':'Retrieve horse',()=>send('retrieve',{id:h.id}),!!reason,'primary');retrieve.dataset.questTarget='horse-retrieve';if(reason){retrieve.title=reason;el('p',reason,controls,'fw-reason')}
 
   const care=el('section',undefined,a,'horse-task');el('h3','Care & treatment',care);const careControls=el('div',undefined,care,'actions');if(!data.private){button(careControls,'Feed & groom · '+money(data.carePrice),()=>send('care',{id:h.id}));button(careControls,h.health<30?'Veterinary recovery':'Treatment · '+money(data.healPrice),()=>send('heal',{id:h.id}))}else button(careControls,'Feed & groom · 1 hay',()=>send('feed',{id:h.id}));
   if(!h.rental&&data.private&&data.manage&&data.public&&h.gear?.saddle&&!h.gear?.bags&&h.health>=90){const hire=el('details',undefined,a,'hire-list fw-action-fold');el('summary','Dealership hire',hire);const rate=el('input',undefined,el('label','Hourly rate ($)',hire));rate.type='number';rate.min='.01';rate.step='.01';rate.value='.60';const deposit=el('input',undefined,el('label','Deposit ($)',hire));deposit.type='number';deposit.min='0';deposit.step='.01';deposit.value='5';button(hire,'List horse for hire',()=>send('listRental',{id:h.id,rate:Math.round(Number(rate.value)*100),deposit:Math.round(Number(deposit.value)*100)}),false,'primary')}

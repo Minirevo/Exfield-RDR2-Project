@@ -233,6 +233,7 @@ function showSlots(side, box) {
         button.className='slot '+(item?'filled':'empty');button.dataset.side=side;button.dataset.slot=String(slot);
         const number=document.createElement('small');number.className='slot-number';number.textContent=side==='equipment'?['Long gun','Sidearm','Quick ammo 1','Quick ammo 2'][slot-1]:slot;button.append(number);
         if(item){
+            if(['player','belt'].includes(side)&&item.usable&&['food','drink'].includes(item.classification))button.dataset.questTarget='item-'+item.classification;
             if(isEquipped(item)){button.classList.add('equipped');const active=document.createElement('small');active.className='equipped-label';active.textContent='Equipped';button.append(active)}
             const icon=itemIcon(item);
             const name=document.createElement('span');name.className='item-name';name.textContent=item.name;
@@ -343,7 +344,7 @@ function renderSelection(){
         for (const button of buttons) {
             button.hidden = !allowed[button.dataset.action];
             button.disabled = disabled||(button.dataset.action==='use'&&consuming(item));
-            if(button.dataset.action==='use'){button.dataset.originalLabel??=button.textContent;button.textContent=consuming(item)?'Consuming…':button.dataset.originalLabel;}
+            if(button.dataset.action==='use'){button.dataset.questTarget=['food','drink'].includes(item.classification)?'use-'+item.classification:'';button.dataset.originalLabel??=button.textContent;button.textContent=consuming(item)?'Consuming…':button.dataset.originalLabel;}
             if(button.dataset.action==='equip')button.textContent=isEquipped(item)?'Put away':'Equip tool';
         }
     }

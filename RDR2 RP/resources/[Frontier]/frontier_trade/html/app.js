@@ -222,7 +222,7 @@ function renderExchange(){
     }
    });
    const unavailable=available<1;
-   purchase.disabled=unavailable;qty.disabled=unavailable;
+   purchase.dataset.questTarget=o.kind==='buy'?'wholesale-buy':'wholesale-sell';purchase.disabled=unavailable;qty.disabled=unavailable;
    n.append(qty,total,purchase);
    if(unavailable)n.append(document.createTextNode(o.kind==='export'?' · No eligible goods or demand':' · Out of stock'));
    else if(o.kind==='buy'&&!licensed)detail(grid,'Licence required','Commerce licence must be verified at checkout.');

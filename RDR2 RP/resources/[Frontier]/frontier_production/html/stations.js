@@ -109,6 +109,7 @@ function preview(){
  metric('Output',r.quantity*n+' × '+label(r.output));metric('Est. duration',sec(Math.ceil(duration*n)));metric(npc?'Worker wage':'Difficulty',npc?money(Math.ceil(r.npc*n*state.wage/state.wageInterval)):(r.difficulty||'Basic'));if(!npc){metric('Work stages',r.rounds*n);metric('Technique',({precision:'Precision strike',hold:'Hold & release',rhythm:'Two-beat rhythm',sequence:'SPACE / E sequence'})[r.qteMode]+' / varied stages')}metric('Quality',r.quality?'Skill & workmanship':'Fixed recipe');
  if(r.manualOnly)updateGunStats(r);
  const valid=Object.entries(inputs).every(([id,count])=>Number(counts?.[id]||0)>=count*n)&&(!state.workplace||(state.inputReady&&state.outputReady));
+ $('st-start').dataset.questTarget=npc?'':'craft-manual';$('st-mode').dataset.questTarget=npc?'craft-mode':'';
  $('st-start').textContent=!Number.isInteger(n)||n<1||n>state.maxBatches?'Choose valid batch count':!valid?'Materials missing':npc&&!state.canNpc?'Worker unavailable':'Begin craftsmanship';$('st-start').disabled=waiting||!!retry||!valid||!Number.isInteger(n)||n<1||n>state.maxBatches||(npc&&!state.canNpc);
 }
 function render(){

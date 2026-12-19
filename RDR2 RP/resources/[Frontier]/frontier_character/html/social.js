@@ -14,7 +14,7 @@ function render(root,d,h){
  const wallet=make('div',heading,undefined,'saloon-wallet');make('small',wallet,L('YOUR CHIPS','DEINE CHIPS'));make('strong',wallet,String(d.chips??0));make('small',wallet,h.money(d.chips??0));
  if(!d.venue){make('p',root,L('Visit a public saloon or a placed card table.','Besuche einen öffentlichen Saloon oder einen platzierten Kartentisch.'));return}
  const nav=make('div',root,undefined,'saloon-tabs');
- for(const [key,label]of Object.entries(names))btn(nav,L(...label),()=>{tab=key;choice.clear();render(root,d,h)},false,'saloon-tab'+(tab===key?' selected':''));
+ for(const [key,label]of Object.entries(names))btn(nav,L(...label),()=>{tab=key;choice.clear();render(root,d,h)},false,'saloon-tab'+(tab===key?' selected':'')).dataset.questTarget=key==='target'?'range-tab':'';
  const panel=make('section',root,undefined,'saloon-felt');
  const tools=make('div',root,undefined,'saloon-tools');
  let input;
@@ -78,7 +78,7 @@ function render(root,d,h){
    if(challenge){clearTimeout(timer);clearTimeout(auto);if(arena)arena.remove();arena=null;lastToken=null;challenge=false}
    if(q){make('div',panel,String(q.score),'target-final');make('p',panel,L('Hits','Treffer')+': '+q.hits+'/'+q.count+' · '+L('Accuracy','Genauigkeit')+': '+q.accuracy+'%');for(const p of [{name:L('You','Du'),score:q.score},...array(q.npcs)].sort((a,b)=>b.score-a.score)){const row=make('div',panel,undefined,'target-rank');make('span',row,p.name+(p.npc?' (NPC)':''));make('strong',row,p.score)}}
    const diff=make('select',panel);for(const [id,en,de]of [['easy','Easy · 5','Leicht · 5'],['normal','Normal · 7','Normal · 7'],['hard','Hard · 10','Schwer · 10'],['expert','Expert · 10','Experte · 10']]){const o=make('option',diff,L(en,de));o.value=id}diff.value=q?.difficulty||'normal';
-   btn(tools,L('Free practice','Kostenlos üben'),()=>{challenge=true;act({op:'rangeStart',difficulty:diff.value,paid:false})});
+   btn(tools,L('Free practice','Kostenlos üben'),()=>{challenge=true;act({op:'rangeStart',difficulty:diff.value,paid:false})}).dataset.questTarget='range-practice';
    btn(tools,L('Paid tournament · 25 chips','Turnier · 25 Chips'),()=>{challenge=true;act({op:'rangeStart',difficulty:diff.value,paid:true})},!d.paidTargets);
    if(!d.paidTargets)make('small',panel,L('Paid tournaments require staff activation after live testing.','Bezahlte Turniere müssen nach dem Live-Test aktiviert werden.'));
    if(d.tournament){make('p',panel,L('Tournament pool','Turniertopf')+' · '+d.tournament.pot);for(const p of array(d.tournament.players)){const row=make('div',panel,undefined,'target-rank');make('span',row,p.name);make('strong',row,p.completed?p.score:'…')}}

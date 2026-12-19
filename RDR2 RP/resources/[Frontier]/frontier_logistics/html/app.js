@@ -99,7 +99,7 @@ function cargo(){
   if(id!=='cargo'&&!data.wagon)continue;
   const t=btn(name,()=>{cargoTab=id;render()},id!=='cargo'&&plan.length>0);t.setAttribute('aria-pressed',String(cargoTab===id));tabs.append(t);
  }
- if(hasWagonDeliveries())tabs.append(btn('Active deliveries',()=>{cargoTab='delivery';render()},plan.length>0));
+ if(hasWagonDeliveries()){const b=btn('Active deliveries',()=>{cargoTab='delivery';render()},plan.length>0);b.dataset.questTarget='freight-deliveries';tabs.append(b)}
  if(data.wagon&&data.manage)tabs.append(btn('Freight work',()=>{cargoTab='work';render()},plan.length>0));
  content.append(tabs);
  if(cargoTab==='registration'&&data.wagon){
@@ -230,11 +230,11 @@ function contracts(records=rows(data.contracts)){
  for(const c of records){
   const r=el('div',null,'card');content.append(r);
   r.append(el('h3',c.origin+' → '+c.destination),el('p',c.state+' · '+kg(c.grams)+' · '+money(c.reward)+(c.issue?' · '+c.issue:'')));
-  if(c.canSteal)r.append(btn('Break freight seal / steal cargo',()=>request('stealFreight',{contract:c.id})));if(c.canAccept)r.append(btn('Accept contract',()=>request('acceptContract',{contract:c.id})));
+  if(c.canSteal)r.append(btn('Break freight seal / steal cargo',()=>request('stealFreight',{contract:c.id})));if(c.canAccept){const b=btn('Accept contract',()=>request('acceptContract',{contract:c.id}));b.dataset.questTarget='freight-accept';r.append(b)}
   if(c.customer&&c.state==='open'&&data.mode==='registry')r.append(btn('Cancel / refund',()=>request('cancelContract',{contract:c.id})));
   if(c.carrier&&c.wagon===data.wagon?.id){
    if(c.state==='pickup')r.append(btn('Collect at origin',()=>request('pickup',{contract:c.id})),btn('Abandon before loading',()=>request('abandonContract',{contract:c.id})));
-   if(c.state==='in_transit')r.append(btn('Deliver at destination',()=>request('deliver',{contract:c.id})),btn('Return to origin',()=>request('returnFreight',{contract:c.id})));
+   if(c.state==='in_transit'){const b=btn('Deliver at destination',()=>request('deliver',{contract:c.id}));b.dataset.questTarget='freight-deliver';r.append(b,btn('Return to origin',()=>request('returnFreight',{contract:c.id})))}
    const p=c.state==='pickup'?c.originPoint:c.destinationPoint;
    if(p)r.append(el('p','Location: '+Number(p.x).toFixed(1)+', '+Number(p.y).toFixed(1),'muted'),btn(c.state==='pickup'?'Mark pickup':'Mark destination',()=>post('freightRoute',{point:p}).then(v=>status(v.ok?'GPS route marked.':'Could not mark route.')).catch(()=>status('Could not mark route.'))));
    if(c.state==='in_transit'&&c.originPoint)r.append(btn('Mark return point',()=>post('freightRoute',{point:c.originPoint}).then(v=>status(v.ok?'GPS route marked.':'Could not mark route.')).catch(()=>status('Could not mark route.'))));

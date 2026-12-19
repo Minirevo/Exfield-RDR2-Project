@@ -45,10 +45,11 @@ local actions={
  bankLicenses={resource='frontier_bank',command='licenses'},
  events={resource='frontier_events',command='events'},
 }
-local pages={social=true,activities=true,quests=true,post=true,character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,news=true,wiki=true,settings=true}
+local pages={billing=true,social=true,activities=true,quests=true,post=true,character=true,trade=true,business=true,contracts=true,employment=true,properties=true,transport=true,licenses=true,professions=true,news=true,wiki=true,settings=true}
 local function send(d)SendNUIMessage(d)end
 local guide,tracked,hints,animations,questHudEnabled=nil,nil,true,true,true
 local questReady=false
+local menuHints=true
 local function activeQuest()
  if not guide or not guide.ready or not tracked or tracked=='' then return nil end
  local g=FrontierQuests.byId[tracked];if not g then return nil end
@@ -59,9 +60,19 @@ local function activeQuest()
  end
  return {title=g.title,step=nextStep.title,hint={nextStep.frames[1].caption[1]..' → '..nextStep.frames[2].caption[1],nextStep.frames[1].caption[2]..' → '..nextStep.frames[2].caption[2]},current=done,total=#g.steps,icon=nextStep.frames[1].icon}
 end
-exports('QuestHud',function()if questReady and questHudEnabled then return activeQuest()end end)
+local function menuGuide()
+ if not questReady or not menuHints or not guide or not tracked then return end
+ local g=FrontierQuests.byId[tracked];if not g then return end
+ for _,s in ipairs(g.steps)do if not guide.completed[s.id] then return {group=g.id,step=s.id,action=s.action,route=s.route,title=s.title}end end
+ if not guide.claimed[g.id] then return {group=g.id,step='claim_reward',title={'Claim reward','Belohnung abholen'}}end
+end
+exports('QuestMenuGuide',menuGuide)
+local function publishGuide()
+ TriggerEvent('frontier_ui:questGuideChanged',menuGuide(),activeQuest())
+end
+exports('QuestHud' ,function()if questReady and questHudEnabled then return activeQuest()end end)
 local function questPrefs()
- return {tracked=tracked or '',hints=hints,animations=animations,hud=questHudEnabled}
+ return {tracked=tracked or '',hints=hints,animations=animations,hud=questHudEnabled,menu=menuHints}
 end
 local function questPage()
  local d=guide or {ready=false,completed={},claimed={}}
@@ -76,6 +87,7 @@ local function setGuide(d)
   hints=GetResourceKvpInt('quest_hints_off_'..d.character)~=1
   animations=GetResourceKvpInt('quest_animation_off_'..d.character)~=1
   questHudEnabled=GetResourceKvpInt('quest_hud_off_'..d.character)~=1
+  menuHints=GetResourceKvpInt('quest_menu_off_'..d.character)~=1
  end
  if guide and guide.character==d.character and guide.ready then
   d.completed=d.completed or {};d.claimed=d.claimed or {}
@@ -84,7 +96,7 @@ local function setGuide(d)
   d.ready=true
  end
  guide=d
- questReady=d.ready==true
+ questReady=d.ready==true;publishGuide()
 end
 
 local function playing()
@@ -112,7 +124,7 @@ local function localState()
  elseif max and max>0 then out.health=math.max(0,math.min(100,100*GetEntityHealth(p)/max)) end
  if GetResourceState('frontier_needs')=='started' then
   local ok,n=pcall(function()return exports.frontier_needs:GetState()end)
-  if ok and n then for _,k in ipairs({'hunger','thirst','energy','stamina'})do out[k]=n[k]/10 end end
+  if ok and n then for _,k in ipairs({'hunger','thirst','energy','stamina'})do if type(n[k])=='number' then out[k]=n[k]/10 end end end
  end
  return out
 end
@@ -149,7 +161,7 @@ RegisterNetEvent(E..'response',function(s,target,ok,data)
  if source~=65535 or not opened or not pending or pending.seq~=s or pending.page~=target then return end
  pending=nil
  if ok and type(data)=='table' then
-  if target=='character' then data.needs=localState() elseif target=='quests' then setGuide(data);data=questPage() end
+  if target=='character' then data.needs=localState();data.quest=activeQuest() elseif target=='quests' then setGuide(data);data=questPage() end
   send({type='page',page=target,data=data})
  else send({type='error',page=target,message=type(data)=='string' and data or 'Section unavailable.'}) end
 end)
@@ -299,14 +311,26 @@ end)
 RegisterNUICallback('questTrack',function(d,cb)
  if not opened or page~='quests' or not guide or type(d)~='table' or type(d.group)~='string' or (d.group~='' and not FrontierQuests.byId[d.group]) then cb({ok=false});return end
  tracked=d.group;SetResourceKvp('quest_track_'..guide.character,tracked)
- cb({ok=true,prefs=questPrefs()});sendQuest()
+ cb({ok=true,prefs=questPrefs()});sendQuest();publishGuide()
 end)
 RegisterNUICallback('questPreference',function(d,cb)
- if not opened or page~='quests' or not guide or type(d)~='table' or type(d.value)~='boolean' or (d.key~='hints' and d.key~='animations' and d.key~='hud') then cb({ok=false});return end
- if d.key=='hints' then hints=d.value elseif d.key=='hud' then questHudEnabled=d.value else animations=d.value end
- local keys={hints='quest_hints_off_',animations='quest_animation_off_',hud='quest_hud_off_'}
+ if not opened or page~='quests' or not guide or type(d)~='table' or type(d.value)~='boolean' or (d.key~='hints' and d.key~='animations' and d.key~='hud' and d.key~='menu') then cb({ok=false});return end
+ if d.key=='hints' then hints=d.value elseif d.key=='hud' then questHudEnabled=d.value elseif d.key=='menu' then menuHints=d.value else animations=d.value end
+ local keys={hints='quest_hints_off_',animations='quest_animation_off_',hud='quest_hud_off_',menu='quest_menu_off_'}
  SetResourceKvpInt(keys[d.key]..guide.character,d.value and 0 or 1)
- cb({ok=true,prefs=questPrefs()});sendQuest()
+ cb({ok=true,prefs=questPrefs()});sendQuest();publishGuide()
+end)
+local billSeq,billPending=0,nil
+RegisterNUICallback('billPay',function(d,cb)
+ if not opened or page~='billing' or not playing() or billPending or type(d)~='table' or not ({medical=true,fine=true,commercial=true})[d.kind] or type(d.id)~='string' or #d.id>64 then cb({ok=false,code='unavailable'});return end
+ billSeq=billSeq%2147483646+1
+ local n=billSeq;billPending={seq=n,cb=cb}
+ TriggerServerEvent(E..'billPay',n,d.kind,d.id)
+ SetTimeout(15000,function()if billPending and billPending.seq==n then local p=billPending;billPending=nil;p.cb({ok=false,code='unavailable'})end end)
+end)
+RegisterNetEvent(E..'billResult',function(n,ok,code)
+ if source~=65535 or not billPending or billPending.seq~=n then return end
+ local p=billPending;billPending=nil;p.cb({ok=ok,code=code})
 end)
 local claimSeq,claimPending=0,nil
 RegisterNUICallback('questClaim',function(d,cb)
@@ -335,14 +359,14 @@ RegisterNetEvent(E..'questSnapshot',function(d,step)
   end
  end
 end)
-RegisterNetEvent('vorp:SelectedCharacter',function()guide=nil;tracked=nil;questReady=false end)
+RegisterNetEvent('vorp:SelectedCharacter',function()guide=nil;tracked=nil;questReady=false;publishGuide() end)
 CreateThread(function()
  local inSession=false;local retry=0
  while true do
   Wait(1500)
   local session=LocalPlayer.state.IsInSession==true
   if not session then
-   inSession=false;guide=nil;tracked=nil;questReady=false;retry=0
+   local had=guide~=nil;inSession=false;guide=nil;tracked=nil;questReady=false;retry=0;if had then publishGuide()end
   elseif not inSession or (not questReady and GetGameTimer()>=retry) then
    inSession=true;retry=GetGameTimer()+10000
    TriggerServerEvent(E..'questRequest')

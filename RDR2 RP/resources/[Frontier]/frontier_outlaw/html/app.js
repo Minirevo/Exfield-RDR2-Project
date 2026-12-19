@@ -102,7 +102,7 @@ function workshops(p){
  el('p',w.plotName+' · '+w.name,p,'muted');
  el('p','Supplies carried: '+(data.counts?.outlaw_material||0),p,'muted');
  const g=el('div',undefined,p,'grid');for(const [id,x] of Object.entries(data.recipes||{})){if(!w.recipes[id])continue;const a=card(g,x.label,data.goods[x.item].name+' × '+x.out);el('p',x.cost+' supplies · '+x.seconds+' sec / batch · '+x.skill,a,'muted');const n=field(a,'Batches','1','number');n.min='1';n.max='3';button(a,'Queue production',()=>send('craft',{id,quantity:Number(n.value),plot:w.plot,fixture:w.fixture}),!!data.order||Number(data.counts?.outlaw_material||0)<x.cost,'primary')}
- if(data.order?.kind==='craft')button(p,'Collect / finish',()=>send('collect'),false,'primary');
+ if(data.order?.kind==='craft')button(p,'Collect / finish',()=>send('collect'),false,'primary').dataset.questTarget='workshop-collect';
 }
 function cases(p){
  heading(p,'Witness reports','Police suspicion is kept in the sheriff case registry. It appears only after someone reports observed illegal production.');

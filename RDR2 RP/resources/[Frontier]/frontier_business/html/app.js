@@ -33,7 +33,7 @@ function act(action,data={}){
  timeout=setTimeout(()=>{if(pending?.request===request){release();status('No server response. Refresh before retrying; the request may already have been accepted.','error')}},12000);
  post('action',{action,data,request}).then(r=>{if(!r.ok&&pending?.request===request){release();status('The menu is no longer active. Reopen it.','error')}}).catch(()=>{if(pending?.request===request){release();status('Unable to contact the game client.','error')}});
 }
-function submit(p,t,a,d,opts={}){return button(p,t,()=>act(a,typeof d==='function'?d():d),{...opts,action:true})}
+function submit(p,t,a,d,opts={}){const b=button(p,t,()=>act(a,typeof d==='function'?d():d),{...opts,action:true});b.dataset.questTarget=a;return b}
 function csubmit(p,t,b,a,d={},opts={}){return submit(p,t,a,()=>({company:b.id,...(typeof d==='function'?d():d)}),opts)}
 function tabs(p,items,current,change){let n=el('div',undefined,p,'subnav');for(const [k,t] of items)button(n,t,()=>change(k),{cls:k===current?'active':''});return n}
 function company(){return vals(state?.companies).find(b=>b.id===companyId)}
