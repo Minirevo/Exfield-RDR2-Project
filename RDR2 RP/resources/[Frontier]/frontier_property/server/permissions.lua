@@ -13,7 +13,7 @@ exports('GatheringWorkshop',function(src)
  for _,s in pairs(S.settlements) do
   if allowed(s,id,'work') and not (s.listing and s.listing.active) then
    for _,b in pairs(s.buildings) do
-    if b.complete and b.exterior=='workshop' and close(src,b,6) then return {id=b.id,name=s.name or 'Workshop',equipment=75} end
+    if b.complete and (b.exterior=='workshop' or b.exterior=='annex_workyard') and close(src,b,b.exterior=='annex_workyard' and 18 or 6) then return {id=b.id,name=s.name or 'Workshop',equipment=75} end
    end
   end
  end
@@ -63,7 +63,7 @@ end)
 exports('LogisticsBench',function(src,sid,fid)
  if GetInvokingResource()~='frontier_logistics' or not ready or next(S.jobs) then return end
  local s=settlement(sid);local f=s and s.furniture and s.furniture[fid]
- if s and f and f.item=='property_wagon_bench' and not (s.listing and s.listing.active) and allowed(s,cid(src),'work') and close(src,f,C.InteractionDistance) then
+ if s and f and R.role(f.item,C)=='wagon' and not (s.listing and s.listing.active) and allowed(s,cid(src),'work') and close(src,f,C.InteractionDistance) then
   return {id=fid,plot=sid,name=s.name,x=f.x,y=f.y,z=f.z,heading=f.heading,owner=owner(s,cid(src)) and true or false}
  end
 end)
@@ -146,8 +146,8 @@ exports('NearbySocialTable',function(src,preferred)
  for _,s in pairs(S.settlements)do
   if s.status=='active' and not (s.listing and s.listing.active) and R.distance(pos,s)<=s.radius+5 then
    for fid,f in pairs(s.furniture or {})do
-    if f.item=='property_card_table' and close(src,f,5)then
-     local linked=R.linkOwner(s,fid);local l=linked and R.hospitalityLayout(s,C,linked)
+    if R.role(f.item,C)=='card' and close(src,f,5)then
+     local linked=R.linkOwner(s,fid,C);local l=linked and R.hospitalityLayout(s,C,linked)
      if not linked or (l and l.open and l.gambling and R.activeLink(s,C,linked,fid))then
       local owner,count=nil,0;for who in pairs(s.owners or {})do owner=who;count=count+1 end
       local entry={id=fid,name=(s.name or 'Settlement')..' · Card table',owner=count==1 and owner or nil}
@@ -169,7 +169,7 @@ end)
 exports('SetHospitalityOpen',function(src,sid,fid,on)
  if GetInvokingResource()~='frontier_business' or not ready or busy or next(S.jobs) or type(on)~='boolean' then return false end
  local s=settlement(sid);local f=s and s.furniture[fid]
- if not s or s.status~='active' or s.listing or not f or f.item~='property_counter' or not close(src,f,20)then return false end
+ if not s or s.status~='active' or s.listing or not f or R.role(f.item,C)~='counter' or not close(src,f,20)then return false end
  busy=true
  local ok,e=pcall(function()
   s.venues=s.venues or {};s.venues[fid]=s.venues[fid] or {};s.venues[fid].open=on;if not on then for door in pairs(s.venues[fid].links or {})do local f=s.furniture[door];if f and C.Furniture[f.item].door then f.doorOpen=false end end end;save()
@@ -182,7 +182,7 @@ end)
 -- independently checks plot ownership, physical range and immutable IDs.
 local function venueOwner(src,sid,fid)
  local s=settlement(sid);local f=s and s.furniture[fid];local who=cid(src)
- if not s or not who or not owner(s,who) or s.listing or not f or f.item~='property_counter' then return nil end
+ if not s or not who or not owner(s,who) or s.listing or not f or R.role(f.item,C)~='counter' then return nil end
  return s,f,who
 end
 local function venueEditData(src,s,fid)
@@ -371,11 +371,11 @@ function doorAction(src,s,fid,mode)
  if not who or not s or s.status~='active' or s.listing or not f or not C.Furniture[f.item].door or not close(src,f,3.5)then return end
  if mode=='doorLock' then
   if not owner(s,who) then return notice(src,'Only the property owner may change door locks.')end
-  local linked=R.linkOwner(s,fid);if linked and R.activeLink(s,C,linked,fid) and R.venueKind(s,linked)~='store'then return notice(src,'Linked door access follows the establishment opening hours.')end
+  local linked=R.linkOwner(s,fid,C);if linked and R.activeLink(s,C,linked,fid) and R.venueKind(s,linked)~='store'then return notice(src,'Linked door access follows the establishment opening hours.')end
   f.doorLocked=not f.doorLocked;if f.doorLocked then f.doorOpen=false end;save()
   return notice(src,f.doorLocked and 'Door locked' or 'Door unlocked')
  end
- local staff=false;local linked=R.linkOwner(s,fid)
+ local staff=false;local linked=R.linkOwner(s,fid,C)
  if linked and R.activeLink(s,C,linked,fid) and GetResourceState('frontier_business')=='started'then
   local ok,result=pcall(function()return exports.frontier_business:HospitalityDoorAccess(s.id,linked,who)end);staff=ok and result
  end

@@ -195,12 +195,32 @@ RegisterCommand('propertymodels',function(_,args)
         notice(('Nearby spawned models: %d collision ready, %d unconfirmed. Details in F8.'):format(ready,unconfirmed))
         return
     end
-    if mode~='all' and mode~='retry' and mode~='doors' then notice('Usage: /propertymodels [retry|collision|doors]');return end
+    if mode~='all' and mode~='retry' and mode~='doors' and mode~='new' and mode~='buildings' then notice('Usage: /propertymodels [retry|collision|doors|new|buildings]');return end
     if mode=='doors' and (preview or focused) then notice('Finish your current placement/menu before testing doors.');return end
     if scanning then return end;scanning=true
     CreateThread(function()
+        if mode=='buildings' then
+            local good,bad,skipped=0,0,0;local checked={}
+            for _,id in ipairs(C.ExpansionBuildings or {}) do
+                local e=C.Exteriors[id]
+                if not R.exteriorAvailable(e) then skipped=skipped+1;print('[frontier_property] '..id..': OPTIONAL RESOURCE NOT STARTED')
+                else
+                    local unavailable={}
+                    for _,part in ipairs(R.parts(e,C)) do
+                        local name=part.model
+                        if checked[name]==nil then local h=model(name);checked[name]=h~=nil and h~=false;if h then SetModelAsNoLongerNeeded(h)end;Wait(0)end
+                        if not checked[name] then unavailable[#unavailable+1]=name end
+                    end
+                    if #unavailable==0 then good=good+1;print('[frontier_property] '..id..': MODELS LOADABLE (preview to verify geometry)')
+                    else bad=bad+1;print('[frontier_property] '..id..': UNAVAILABLE '..table.concat(unavailable,', '))end
+                end
+            end
+            scanning=false;notice(('New buildings: %d loadable, %d unavailable, %d optional skipped. See F8.'):format(good,bad,skipped));return
+        end
         local ids={}
-        if mode=='doors' then
+        if mode=='new' then
+            for _,id in ipairs(C.ExpansionFurniture or {}) do ids[#ids+1]=id end
+        elseif mode=='doors' then
             for id,f in pairs(C.Furniture)do if f.door then ids[#ids+1]=id end end
         elseif mode=='retry' then
             for _,id in ipairs(C.FurnitureModelRetest or {})do if C.Furniture[id] then ids[#ids+1]=id end end
@@ -731,7 +751,7 @@ RegisterNetEvent(E..'openFacility',function(sid,fid,kind,item)
  SetTimeout(150,function()
   if kind=='farm' then TriggerEvent('frontier_farming:manageSign',fid)
   elseif kind=='production' then TriggerEvent('frontier_production:stationOpen',sid,fid)
-  else action(item=='property_storage' and 'storageFixture' or 'fixture',{sid=sid,bid=fid}) end
+  else action(R.role(item,C)=='storage' and 'storageFixture' or 'fixture',{sid=sid,bid=fid}) end
  end)
 end)
 

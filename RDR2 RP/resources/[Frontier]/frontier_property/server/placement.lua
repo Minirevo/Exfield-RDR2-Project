@@ -7,10 +7,12 @@ function plotAt(src,id)
     end
 end
 function beginPreview(src,s,b,exterior,interior,mode,fid,itemId,nextOrigin)
+    previews[src]=nil
     local id=cid(src)
-    previews[src]={sid=s.id,bid=b and b.id,exterior=exterior,mode=mode,fid=fid,item=itemId,actor=id,untilTime=os.time()+600}
     local isFurniture=mode=='furniture' or mode=='moveFurniture'
     local e=not isFurniture and C.Exteriors[exterior]
+    if not isFurniture and not R.exteriorAvailable(e) then return notice(src,'This structure requires an installed asset resource.') end
+    previews[src]={sid=s.id,bid=b and b.id,exterior=exterior,mode=mode,fid=fid,item=itemId,actor=id,untilTime=os.time()+600}
     local model=isFurniture and C.Furniture[itemId].model or e.model
     local origin=b and mode=='move' and {x=b.x,y=b.y,z=b.z,heading=b.heading} or nil
     if mode=='moveFurniture' then origin=s.furniture[fid] elseif nextOrigin then origin=nextOrigin end

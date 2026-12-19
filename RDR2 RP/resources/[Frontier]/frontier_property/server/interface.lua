@@ -9,7 +9,8 @@ end
 function view(src,kind,s,b)
     local id=cid(src)
     if not id then return end
-    local data={kind=kind,catalogue=C.Exteriors,interiors=C.Interiors,permissions=C.Permissions,shop={C.Kit},market={}}
+    local catalogue={};for key,e in pairs(C.Exteriors)do local copy={};for k,v in pairs(e)do copy[k]=v end;copy.available=R.exteriorAvailable(e);catalogue[key]=copy end
+    local data={kind=kind,catalogue=catalogue,interiors=C.Interiors,permissions=C.Permissions,shop={C.Kit},market={}}
     for key,t in pairs(C.Tools) do data.shop[#data.shop+1]={id=key,name=t.name,grams=t.grams,price=t.price} end
     for key,t in pairs(C.Furniture) do data.shop[#data.shop+1]={id=key,name=t.name,grams=t.grams,price=t.price} end
     if s then
@@ -82,7 +83,7 @@ function facilityLedger(s,who)
  for id,b in pairs(s.buildings)do local e=C.Exteriors[b.exterior];if b.complete and e.farm then append(id,e.label,'farm',b,farm[id],GetResourceState('frontier_farming')=='started') end end
  for id,f in pairs(s.furniture or {})do local d=C.Furniture[f.item]
   if d.station then append(id,d.name,'production',f,production[id],GetResourceState('frontier_production')=='started')
-  elseif f.item=='property_storage' or f.item=='property_counter' then append(id,d.name,'storage',f,fixtures[id],false) end
+  elseif R.isFixture(f.item,C) then append(id,d.name,'storage',f,fixtures[id],false) end
  end
  table.sort(list,function(a,b)if a.kind==b.kind then return a.name<b.name end;return a.kind<b.kind end)
  return list,choices

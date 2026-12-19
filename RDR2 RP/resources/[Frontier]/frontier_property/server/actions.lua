@@ -50,7 +50,7 @@ function request(src,action,d)
     end
     if action=='fixture' or action=='storageFixture' then
         local f=s and s.furniture and s.furniture[d.bid]
-        if s and s.status=='active' and f and (f.item=='property_storage' or action=='fixture' and f.item=='property_counter') and close(src,f,C.InteractionDistance) and GetResourceState('frontier_business')=='started' then
+        if s and s.status=='active' and f and (action=='storageFixture' and R.role(f.item,C)=='storage' or action=='fixture' and R.role(f.item,C)=='counter') and close(src,f,C.InteractionDistance) and GetResourceState('frontier_business')=='started' then
             TriggerEvent('frontier_business:fixture',src,s.id,d.bid)
         end
         return
@@ -126,7 +126,7 @@ function request(src,action,d)
             return
         end
         local e=C.Exteriors[p.exterior]; local i=nil
-        if pos.bucket~=0 or not allowed(s,id,p.mode=='move' and 'move' or 'build') or not e or not R.fits(s,d,e.radius,p.mode=='move' and p.bid or nil) then return notice(src,'Building must fit inside the claim and avoid other structures.') end
+        if pos.bucket~=0 or not allowed(s,id,p.mode=='move' and 'move' or 'build') or not R.exteriorAvailable(e) or not R.fits(s,d,e.radius,p.mode=='move' and p.bid or nil) then return notice(src,'Building must fit inside the claim and avoid other structures.') end
         if p.mode=='move' then
             if not b or not b.complete or occupied(s.id) or b.exterior~=p.exterior then return end
             -- Furniture is plot-owned and stays at its world position on relocation.
@@ -167,7 +167,7 @@ function request(src,action,d)
         local f=(s.furniture or {})[d.fid]
         if f then
             if C.Furniture[f.item].station and (GetResourceState('frontier_production')~='started' or exports.frontier_production:StationBound(d.fid)) then return notice(src,'Release production station first.') end
-            if (f.item=='property_storage' or f.item=='property_counter') and (GetResourceState('frontier_business')~='started' or exports.frontier_business:FixtureBound(d.fid)) then return notice(src,'Unregister and empty functional furniture before moving or picking it up.') end
+            if R.isFixture(f.item,C) and (GetResourceState('frontier_business')~='started' or exports.frontier_business:FixtureBound(d.fid)) then return notice(src,'Unregister and empty functional furniture before moving or picking it up.') end
             if plotAt(src,id)~=s or not close(src,f,C.PlacementDistance) then return notice(src,'Approach the furniture first.') end
             if action=='moveFurniture' then beginPreview(src,s,nil,nil,nil,action,d.fid,f.item)
             else queue({kind=action,actor=id,src=src,sid=s.id,fid=d.fid,item=f.item,physical=true}) end
@@ -237,7 +237,7 @@ function request(src,action,d)
         if transportBound(b) then return notice(src,'Empty the stable before upgrading.') end
         local e=C.Exteriors[b.exterior]; local n=type(d.exterior)=='string' and C.Exteriors[d.exterior]
         local i=b.interior and C.Interiors[b.interior]
-        if not n or n.category~=e.category or n.slots<=e.slots or n.interior~=e.interior or not R.fits(s,b,n.radius,b.id) then return notice(src,'Invalid upgrade.') end
+        if not R.exteriorAvailable(n) or n.category~=e.category or n.slots<=e.slots or n.interior~=e.interior or not R.fits(s,b,n.radius,b.id) then return notice(src,'Invalid upgrade.') end
         b.exterior=d.exterior; b.radius=n.radius; b.capacity=R.capacity(n,i); b.value=n.value+(i and i.value or 0)
         b.stages=buildingStages(n,nil); b.stage=1; b.delivered={}; b.progress=0; b.complete=false; save()
     elseif action=='move' and b and b.complete and allowed(s,id,'move') then if transportBound(b) then return notice(src,'Empty the stable before moving.') end; if C.Exteriors[b.exterior].farm then return notice(src,'Farm structures cannot be moved in this release.') end; beginPreview(src,s,b,b.exterior,b.interior,'move')
@@ -290,8 +290,8 @@ exports('CanAccessProperty',function(id,sid,permission) return ready and allowed
 exports('GetBusinessFixture',function(sid,fid)
     if GetInvokingResource()~='frontier_business' or not ready then return end
     local s=settlement(sid);local f=s and s.furniture and s.furniture[fid]
-    if not s or s.status~='active' or (s.listing and s.listing.active) or not f or (f.item~='property_storage' and f.item~='property_counter') then return end
-    return {item=f.item,x=f.x,y=f.y,z=f.z,heading=f.heading}
+    if not s or s.status~='active' or (s.listing and s.listing.active) or not f or not R.isFixture(f.item,C) then return end
+    return {item=f.item,kind=R.role(f.item,C),x=f.x,y=f.y,z=f.z,heading=f.heading}
 end)
 exports('GetOwnedPlots',function(who)
     if GetInvokingResource()~='frontier_business' or not ready then return {} end
@@ -301,8 +301,8 @@ end)
 exports('GetBusinessFixtureRecovery',function(sid,fid)
     if GetInvokingResource()~='frontier_business' or not ready then return end
     local s=settlement(sid);local f=s and s.furniture and s.furniture[fid]
-    if not f or (f.item~='property_storage' and f.item~='property_counter') then return end
-    return {item=f.item,x=f.x,y=f.y,z=f.z,heading=f.heading}
+    if not f or not R.isFixture(f.item,C) then return end
+    return {item=f.item,kind=R.role(f.item,C),x=f.x,y=f.y,z=f.z,heading=f.heading}
 end)
 
 exports('GetFarmBuildings',function(src)
@@ -366,7 +366,7 @@ function propertyLedgerAction(src,s,who,a,d)
   if b and b.complete and e and e.farm then return b,'farm',e.label end
   local f=s.furniture[id];local v=f and C.Furniture[f.item]
   if v and v.station then return f,'production',v.name end
-  if v and (f.item=='property_storage' or f.item=='property_counter') then return f,'storage',v.name end
+  if v and R.isFixture(f.item,C) then return f,'storage',v.name end
  end
  if a=='facilityAssign' then
   if d.confirm~='ASSIGN' or type(d.company)~='string' or type(d.ids)~='table' or #d.ids<1 or #d.ids>32 then return notice(src,'Select 1–32 facilities and confirm assignment') end

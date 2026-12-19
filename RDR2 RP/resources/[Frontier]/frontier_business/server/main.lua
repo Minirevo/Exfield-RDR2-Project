@@ -775,6 +775,7 @@ end)
 local openChest
 local function fixture(id) if type(id)=='string' then return S('SELECT * FROM fb_fixtures WHERE id=?',{id}) end end
 local function fixturePosition(sid,id) return exports.frontier_property:GetBusinessFixture(sid,id) end
+local function fixtureKind(p) return p and (p.kind or (p.item=='property_counter' and 'counter' or p.item=='property_storage' and 'storage')) end
 local function validFixture(f)
  if not f then return end
  local p=fixturePosition(f.property_id,f.id);if not p or not propertyOwner(f.grantor,f.property_id) then return end
@@ -834,9 +835,9 @@ local function hospitalityView(f,who,layout,manage,access)
   out.staff=Q([[SELECT e.character_id,r.name AS rank_name,h.role,c.full_name AS name FROM fb_employees e JOIN fb_ranks r ON r.id=e.rank_id LEFT JOIN frontier_character_data c ON c.character_id=e.character_id LEFT JOIN fb_hospitality_staff h ON h.fixture_id=? AND h.character_id=e.character_id AND h.company_id=e.company_id WHERE e.company_id=? LIMIT 50]],{f.id,f.owner_id}) or {}
  end
  local kinds={property_station_stove='stove',property_station_oven='oven',property_station_prep='prep',property_station_grill='grill',property_station_coffee='coffee',property_station_bar='bar',property_station_brewery='brewery'}
- out.pantry={};for _,l in ipairs(layout.links or {})do if l.active and l.item=='property_storage' then local pantry=fixture(l.id);if pantry and pantry.owner_type==f.owner_type and pantry.owner_id==f.owner_id and validFixture(pantry) and fixtureRight(pantry,who,'stock') then local contents=stock(pantry);out.pantry[#out.pantry+1]={name=pantry.name,items=contents}end end;if l.active and kinds[l.item]then
-  local recipes={};if GetResourceState('frontier_production')=='started'then recipes=exports.frontier_production:CompanyStationRecipes(kinds[l.item])or {}end
-  out.stations[#out.stations+1]={id=l.id,name=l.name,kind=kinds[l.item],recipes=recipes}
+ out.pantry={};for _,l in ipairs(layout.links or {})do if l.active and (l.role=='storage' or l.item=='property_storage') then local pantry=fixture(l.id);if pantry and pantry.owner_type==f.owner_type and pantry.owner_id==f.owner_id and validFixture(pantry) and fixtureRight(pantry,who,'stock') then local contents=stock(pantry);out.pantry[#out.pantry+1]={name=pantry.name,items=contents}end end;local station=l.station or kinds[l.item];if l.active and ({stove=true,oven=true,prep=true,grill=true,coffee=true,bar=true,brewery=true})[station]then
+  local recipes={};if GetResourceState('frontier_production')=='started'then recipes=exports.frontier_production:CompanyStationRecipes(station)or {}end
+  out.stations[#out.stations+1]={id=l.id,name=l.name,kind=station,recipes=recipes}
  end end
  if manage then
   out.sales=Q([[SELECT item_id,SUM(quantity) AS units,SUM(total) AS revenue FROM (
@@ -908,14 +909,14 @@ fixtureView=function(src,sid,id)
  local myOrders={}
  if tableId and hospitalityReady then myOrders=Q([[SELECT r.id,r.item_id,r.quantity,r.price AS amount,r.state,h.status AS ticket_status,h.expires_at-? AS remaining FROM fb_hospitality_player_orders h JOIN fb_retail r ON r.id=h.order_id WHERE h.fixture_id=? AND h.buyer=? AND (h.status='waiting' OR r.created>=?) ORDER BY r.created DESC LIMIT 15]],{now(),id,who,now()-1800})or {}end
  if tableId and layout then layout={kind=layout.kind,open=layout.open,seats=layout.seats,serviceMode=layout.serviceMode,playerTickets=hospitalityReady}end
- TriggerClientEvent('frontier_business:view',src,{fixture={id=id,property=sid,kind=p.item=='property_counter' and 'counter' or 'storage',registered=f,tableOrder=tableId~=nil,commerceReady=commerceReady,setup=canSetup,canLink=not tableId and canSetup and manage and f and f.kind=='counter' or false,companies=options,products=products,available=available,history=history,summary=summary,market=market,layout=layout,hospitality=hospitality,myOrders=myOrders,manage=manage,access=access,unregister=f and canSetup or false}})
+ TriggerClientEvent('frontier_business:view',src,{fixture={id=id,property=sid,kind=fixtureKind(p),registered=f,tableOrder=tableId~=nil,commerceReady=commerceReady,setup=canSetup,canLink=not tableId and canSetup and manage and f and f.kind=='counter' or false,companies=options,products=products,available=available,history=history,summary=summary,market=market,layout=layout,hospitality=hospitality,myOrders=myOrders,manage=manage,access=access,unregister=f and canSetup or false}})
 end
 AddEventHandler('frontier_business:fixture',function(src,sid,id,tableId)
  if GetInvokingResource()~='frontier_property' then return end
  CreateThread(function() run(function()
   local p=fixturePosition(sid,id)
   requireThat(p and (tableId and exports.frontier_property:ValidateHospitalityTable(src,sid,id,tableId) or not tableId and near(src,p,C.storageDistance)),'Approach fixture or linked dining table')
-  if p.item=='property_storage' and not tableId then
+  if fixtureKind(p)=='storage' and not tableId then
    sessions[src]=nil;sectionWanted[src]=nil;specialtyWanted[src]=nil
    return openChest(src,sid,id)
   end
@@ -953,7 +954,7 @@ exports('CanAccessStorage',canAccessStorage)
 -- retail interface, and never create a registration on behalf of a non-owner.
 openChest=function(src,sid,id)
  local who=cid(src);local p=fixturePosition(sid,id)
- requireThat(who and p and p.item=='property_storage' and near(src,p,C.storageDistance),'Approach storage chest')
+ requireThat(who and p and fixtureKind(p)=='storage' and near(src,p,C.storageDistance),'Approach storage chest')
  local f=fixture(id)
  if not f then
   requireThat(propertyOwner(who,sid),'Only a property owner can initialize a new chest')
@@ -962,7 +963,7 @@ openChest=function(src,sid,id)
   requireThat(found and not next(existing.slots or {}) or not found and existing=='not_found','Unregistered stock requires administrator recovery')
   local ok,e=inv:CreateStorage({id=storage,name='Commercial stock',slots=100,grams=1000000,ace=''});requireThat(ok,e)
   p=fixturePosition(sid,id)
-  requireThat(cid(src)==who and p and p.item=='property_storage' and propertyOwner(who,sid) and near(src,p,C.storageDistance),'Character or property changed')
+  requireThat(cid(src)==who and p and fixtureKind(p)=='storage' and propertyOwner(who,sid) and near(src,p,C.storageDistance),'Character or property changed')
   Q('INSERT INTO fb_fixtures VALUES(?,?,?,?,?,?,?)',{id,sid,'character',who,'storage','Storage chest',who})
  end
  requireThat(canAccessStorage(src,'business_'..id,'view'),'You do not have access to this chest')
@@ -1085,7 +1086,7 @@ fixtureAction=function(src,who,a,d)
  end
  if a=='fixtureSetup' then
   requireThat(not f and propertyOwner(who,sid) and str(d.name,60),'Invalid fixture setup')
-  local typ,owner='character',who;local kind=p.item=='property_counter' and 'counter' or 'storage'
+  local typ,owner='character',who;local kind=fixtureKind(p)
   if d.company and d.company~='' then
    local b=company(d.company);local g=S('SELECT * FROM fb_locations WHERE company_id=? AND property_id=?',{d.company,sid})
    requireThat(allowed(b,who,'locations') and g and propertyOwner(g.grantor,sid) and decode(g.rights)[kind=='counter' and 'retail' or 'stock'],'Company usage not granted')

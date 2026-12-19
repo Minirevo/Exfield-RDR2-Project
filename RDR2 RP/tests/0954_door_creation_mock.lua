@@ -78,7 +78,8 @@ local function data(id)
 end
 -- Catalog loading alone must not create anything or cache an unspawnable primary.
 commands.propertymodels(0,{});threads[#threads]()
-assert(#attempts==0 and notices[#notices]:find('68 loadable, 0 unavailable',1,true))
+local furnitureCount=0;for _ in pairs(C.Furniture)do furnitureCount=furnitureCount+1 end
+assert(#attempts==0 and notices[#notices]:find(furnitureCount..' loadable, 0 unavailable',1,true))
 local wood='property_door_wood'
 local door,reason,name,method=spawn(data(wood),true)
 assert(door and not reason and name=='p_door_nbx_dctr01xr_static' and method=='object')
@@ -98,9 +99,13 @@ before=#attempts
 local chair=spawn(data('property_chair'),false)
 assert(chair and #attempts==before+1 and attempts[#attempts].api=='object')
 DeleteEntity(chair)
--- The live probe creates, validates, removes all three ghosts without a server action.
+-- The live probe creates, validates and removes ghosts without a server action. The mock only supports the three calibrated legacy doors.
+local logStart=#logs
 commands.propertymodels(0,{'doors'});threads[#threads]()
-assert(notices[#notices]:find('3 spawned, 0 failed',1,true))
+local doors=0;for _,f in pairs(C.Furniture)do if f.door then doors=doors+1 end end
+local good,bad,legacy=0,0,{};for i=logStart+1,#logs do local line=logs[i];if line:find('SPAWN OK',1,true)then good=good+1;legacy[line:match('property_door_[%w_]+') or 'other']=true elseif line:find('SPAWN FAILED',1,true)then bad=bad+1 end end
+assert(good+bad==doors and bad>0 and legacy.property_door_wood and legacy.property_door_saloon and legacy.property_door_barn)
+assert(notices[#notices]:find(good..' spawned, '..bad..' failed',1,true))
 assert(next(entities)==nil and #server==0)
 -- The actual preview error must distinguish a known loaded model from a native rejection.
 rejectAll=true

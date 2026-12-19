@@ -45,11 +45,15 @@ end
 function R.indoor(b,p,c)
     local e=c.Exteriors[b.exterior]
     if not b.complete or not e or not e.interior then return false end
-    local part=R.parts(e,c)[e.indoorPart or 1]
-    local bounds=part and c.IndoorBounds[part.model]
-    if not bounds then return false end
-    local q=R.localPoint(R.transform(b,part),p)
-    return q.x>=bounds.min.x and q.x<=bounds.max.x and q.y>=bounds.min.y and q.y<=bounds.max.y and q.z>=bounds.min.z and q.z<=bounds.max.z
+    local parts=R.parts(e,c)
+    for _,i in ipairs(e.indoorParts or {e.indoorPart or 1}) do
+        local part=parts[i];local bounds=part and c.IndoorBounds[part.model]
+        if bounds then
+            local q=R.localPoint(R.transform(b,part),p)
+            if q.x>=bounds.min.x and q.x<=bounds.max.x and q.y>=bounds.min.y and q.y<=bounds.max.y and q.z>=bounds.min.z and q.z<=bounds.max.z then return true end
+        end
+    end
+    return false
 end
 function R.buildingAt(s,p,c)
     local best,dist
@@ -94,7 +98,16 @@ function R.venueAt(s,p,c)
   end
  end
 end
-function R.isDiningTable(item)return item=='property_dining_table' or item=='property_round_table' or item=='property_picnic_table'end
+local legacyRoles={property_storage='storage',property_counter='counter',property_card_table='card',property_wagon_bench='wagon',property_chair='seat',property_saloon_chair='seat',property_bench='seat',property_saloon_bench='seat',property_dining_table='dining',property_round_table='dining',property_picnic_table='dining',property_piano='piano'}
+function R.role(item,c)
+ local cfg=c or PropertyConfig;local d=cfg and cfg.Furniture and cfg.Furniture[item]
+ return d and (d.role or (d.door and 'door') or (d.station and 'station')) or legacyRoles[item] or 'decor'
+end
+function R.isFixture(item,c) local role=R.role(item,c);return role=='counter' or role=='storage' end
+function R.isDiningTable(item,c)return R.role(item,c)=='dining'end
+function R.exteriorAvailable(e)
+ return e~=nil and (not e.requiresResource or (type(GetResourceState)=='function' and GetResourceState(e.requiresResource)=='started'))
+end
 -- Business membership is explicitly assigned by the owner. Never infer it
 -- from model origins, interiors or building bounds.
 function R.venueType(v)
@@ -105,32 +118,32 @@ function R.venueKind(s,fid)
  return v and R.venueType(v.kind) and v.kind or 'store'
 end
 function R.linkable(item,c)
- return type(item)=='string' and item~='property_counter' and c.Furniture[item]~=nil
+ return type(item)=='string' and R.role(item,c)~='counter' and c.Furniture[item]~=nil
 end
 function R.linkRange(s,c,fid,f)
  local counter=s.furniture and s.furniture[fid]
- return counter and counter.item=='property_counter' and R.point(f) and R.distance(s,f)<=s.radius and R.near(counter,f,c.HospitalityRadius or 40) or false
+ return counter and R.role(counter.item,c)=='counter' and R.point(f) and R.distance(s,f)<=s.radius and R.near(counter,f,c.HospitalityRadius or 40) or false
 end
-function R.linkOwner(s,fid)
+function R.linkOwner(s,fid,c)
  local best
  for counter,v in pairs(s.venues or {})do
-  if s.furniture[counter] and s.furniture[counter].item=='property_counter' and type(v.links)=='table' and v.links[fid]==true and (not best or counter<best)then best=counter end
+  if s.furniture[counter] and R.role(s.furniture[counter].item,c)=='counter' and type(v.links)=='table' and v.links[fid]==true and (not best or counter<best)then best=counter end
  end
  return best
 end
 function R.activeLink(s,c,counter,fid)
  local f=s.furniture and s.furniture[fid]
- return f and R.linkable(f.item,c) and R.linkOwner(s,fid)==counter and R.linkRange(s,c,counter,f) or false
+ return f and R.linkable(f.item,c) and R.linkOwner(s,fid,c)==counter and R.linkRange(s,c,counter,f) or false
 end
 function R.diningCounter(s,c,fid)
- local f=s.furniture and s.furniture[fid];if not f or not R.isDiningTable(f.item)then return nil end
- local counter=R.linkOwner(s,fid)
+ local f=s.furniture and s.furniture[fid];if not f or not R.isDiningTable(f.item,c)then return nil end
+ local counter=R.linkOwner(s,fid,c)
  local v=counter and s.venues[counter]
  if v and v.open~=false and R.venueKind(s,counter)~='store' and R.activeLink(s,c,counter,fid)then return counter end
 end
 function R.setVenueLink(s,c,counter,fid,on)
  local base=s.furniture and s.furniture[counter]
- if not base or base.item~='property_counter' or type(fid)~='string' or type(on)~='boolean' then return false,'Invalid furniture link' end
+ if not base or R.role(base.item,c)~='counter' or type(fid)~='string' or type(on)~='boolean' then return false,'Invalid furniture link' end
  local v=s.venues and s.venues[counter]
  if not v then return false,'Configure the establishment first' end
  v.links=type(v.links)=='table' and v.links or {}
@@ -138,7 +151,7 @@ function R.setVenueLink(s,c,counter,fid,on)
  local f=s.furniture[fid]
  if not f or not R.linkable(f.item,c)then return false,'Furniture not available' end
  if not R.linkRange(s,c,counter,f)then return false,'Furniture must be within 40m on the same property' end
- local other=R.linkOwner(s,fid);if other and other~=counter then return false,'Furniture already belongs to another establishment' end
+ local other=R.linkOwner(s,fid,c);if other and other~=counter then return false,'Furniture already belongs to another establishment' end
  local count=0;for _ in pairs(v.links)do count=count+1 end
  if not v.links[fid] and count>=(c.HospitalityMaxLinks or 128)then return false,'Establishment furniture limit reached' end
  v.links[fid]=true;if c.Furniture[f.item].door and v.open==false then f.doorOpen=false end;return true
@@ -149,7 +162,7 @@ function R.removeVenueFurniture(s,fid)
  for _,v in pairs(s.venues)do if type(v.links)=='table'then v.links[fid]=nil end end
 end
 function R.hospitalityLayout(s,c,fid)
- local counter=s.furniture and s.furniture[fid];if not counter or counter.item~='property_counter'then return nil end
+ local counter=s.furniture and s.furniture[fid];if not counter or R.role(counter.item,c)~='counter'then return nil end
  local settings=s.venues and s.venues[fid]or {}
  local kind=R.venueKind(s,fid)
  local tables,chairs,decor,entertainment,kitchen,storage={},{},{},{},0,0
@@ -159,14 +172,14 @@ function R.hospitalityLayout(s,c,fid)
   local f=s.furniture[id]
   if on==true and f then
    local valid=R.activeLink(s,c,fid,id)
-   links[#links+1]={id=id,name=c.Furniture[f.item] and c.Furniture[f.item].name or f.item,item=f.item,active=valid==true}
+   links[#links+1]={id=id,name=c.Furniture[f.item] and c.Furniture[f.item].name or f.item,item=f.item,role=R.role(f.item,c),station=c.Furniture[f.item] and c.Furniture[f.item].station,active=valid==true}
    if valid then
     active=active+1
-    if R.isDiningTable(f.item)then tables[#tables+1]={id=id,f=f}
-    elseif f.item=='property_saloon_chair' or f.item=='property_chair' or f.item=='property_saloon_bench' or f.item=='property_bench'then chairs[#chairs+1]={id=id,f=f}
-    elseif f.item=='property_card_table'then entertainment[f.item]=true;gaming[#gaming+1]={id=id,x=f.x,y=f.y,z=f.z,heading=f.heading}
-    elseif f.item=='property_piano'then entertainment[f.item]=true
-    elseif f.item=='property_storage'then storage=storage+1
+    if R.isDiningTable(f.item,c)then tables[#tables+1]={id=id,f=f}
+    elseif R.role(f.item,c)=='seat'then chairs[#chairs+1]={id=id,f=f}
+    elseif R.role(f.item,c)=='card'then entertainment.property_card_table=true;gaming[#gaming+1]={id=id,x=f.x,y=f.y,z=f.z,heading=f.heading}
+    elseif R.role(f.item,c)=='piano'then entertainment.property_piano=true
+    elseif R.role(f.item,c)=='storage'then storage=storage+1
     elseif c.Furniture[f.item] and ({stove=true,oven=true,prep=true,coffee=true,bar=true,brewery=true,grill=true})[c.Furniture[f.item].station] then kitchen=kitchen+1
     elseif c.Furniture[f.item] and not c.Furniture[f.item].station then decor[f.item]=true end
    end
@@ -204,7 +217,7 @@ end
 -- Closing the venue never opens a private door or changes its manual lock.
 function R.doorPublic(s,c,fid)
  local f=s.furniture[fid];if not f or not c.Furniture[f.item].door then return false end
- local linked=R.linkOwner(s,fid)
+ local linked=R.linkOwner(s,fid,c)
  if linked and R.activeLink(s,c,linked,fid) and R.venueKind(s,linked)~='store' then
   return s.venues[linked].open~=false
  end
