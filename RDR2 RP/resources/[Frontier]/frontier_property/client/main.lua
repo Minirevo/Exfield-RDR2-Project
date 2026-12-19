@@ -92,33 +92,84 @@ local function refreshObjectCollision(o,near,now)
     end
     c.lastReady=ready
 end
+-- Loading an archetype does not guarantee that the engine can create it.
+-- Only cache successfully created entities, never a catalogue-only hit.
 local resolvedModels={}
-local function resolveModel(d)
+local function modelCandidates(d)
     local f=d.furnitureItem and C.Furniture[d.furnitureItem]
     local key=d.furnitureItem or d.model
-    local candidates={d.model}
+    local candidates,seen={},{}
+    local function add(name)
+        if type(name)=='string' and name~='' and not seen[name] then
+            candidates[#candidates+1]=name;seen[name]=true
+        end
+    end
+    add(resolvedModels[key])
+    add(d.model)
     if f then
-        -- Saved furniture may still carry an obsolete primary name. Keep a working
-        -- saved model, but include today's primary before trying its alternatives.
-        if f.model~=d.model then candidates[#candidates+1]=f.model end
-        for _,name in ipairs(f.modelAlternatives or {})do
-            if name~=d.model and name~=f.model then candidates[#candidates+1]=name end
-        end
+        add(f.model)
+        for _,name in ipairs(f.modelAlternatives or {})do add(name) end
     end
-    -- Reuse a successful model for consistency between preview and placed state.
-    if resolvedModels[key] then
-        local h=model(resolvedModels[key]);if h then return h,resolvedModels[key] end
-        resolvedModels[key]=nil
-    end
-    for _,name in ipairs(candidates)do
+    return candidates,key,f
+end
+local function resolveModel(d)
+    for _,name in ipairs(modelCandidates(d))do
         local h=model(name)
-        if h then
-            resolvedModels[key]=name
-            if name~=d.model then print(('[frontier_property] %s using model %s instead of %s'):format(key,name,d.model)) end
-            return h,name
-        end
+        if h then return h,name end
     end
 end
+-- RedM object creation has distinct signatures for offset/no-offset. Doors
+-- may reject the ordinary static creation route, despite HasModelLoaded.
+-- Keep every attempt LOCAL (server remains the only source of door state);
+-- immediately freeze the first real handle. Try compatibility modes only
+-- for door kits, since regular furniture already works.
+local doorCreationModes={
+    {name='object',offset=true,dynamic=false,p7=false,p8=false},
+    {name='no-offset',dynamic=false,p7=false},
+    {name='no-offset/p7',dynamic=false,p7=true},
+    {name='object/p7',offset=true,dynamic=false,p7=true,p8=false},
+    {name='object/p8',offset=true,dynamic=false,p7=false,p8=true},
+    {name='object/p7+p8',offset=true,dynamic=false,p7=true,p8=true},
+    {name='no-offset/dynamic',dynamic=true,p7=false},
+    {name='no-offset/dynamic+p7',dynamic=true,p7=true},
+    {name='object/dynamic',offset=true,dynamic=true,p7=false,p8=false},
+    {name='object/dynamic+p7',offset=true,dynamic=true,p7=true,p8=false},
+    {name='object/dynamic+p8',offset=true,dynamic=true,p7=false,p8=true},
+    {name='object/dynamic+p7+p8',offset=true,dynamic=true,p7=true,p8=true},
+}
+local doorModes={}
+local function createObject(h,x,y,z,door)
+    if not door then
+        local o=CreateObject(h,x,y,z,false,false,false,false,false)
+        if o and o~=0 and DoesEntityExist(o) then return o,'object' end
+        return nil
+    end
+    local tried={}
+    local function attempt(m)
+        if not m or tried[m.name] then return end
+        tried[m.name]=true
+        local native=m.offset and CreateObject or CreateObjectNoOffset
+        if type(native)~='function' then return end
+        local ok,o
+        if m.offset then
+            ok,o=pcall(native,h,x,y,z,false,false,m.dynamic,m.p7,m.p8)
+        else
+            ok,o=pcall(native,h,x,y,z,false,false,m.dynamic,m.p7)
+        end
+        if ok and o and o~=0 and DoesEntityExist(o) then
+            doorModes[h]=m
+            return o,m.name
+        end
+    end
+    local o,method=attempt(doorModes[h])
+    if o then return o,method end
+    for _,m in ipairs(doorCreationModes)do
+        o,method=attempt(m)
+        if o then return o,method end
+    end
+    doorModes[h]=nil
+end
+local spawn
 local scanning=false
 RegisterCommand('propertymodels',function(_,args)
     local mode=args and args[1] and args[1]:lower() or 'all'
@@ -144,11 +195,14 @@ RegisterCommand('propertymodels',function(_,args)
         notice(('Nearby spawned models: %d collision ready, %d unconfirmed. Details in F8.'):format(ready,unconfirmed))
         return
     end
-    if mode~='all' and mode~='retry' then notice('Usage: /propertymodels [retry|collision]');return end
+    if mode~='all' and mode~='retry' and mode~='doors' then notice('Usage: /propertymodels [retry|collision|doors]');return end
+    if mode=='doors' and (preview or focused) then notice('Finish your current placement/menu before testing doors.');return end
     if scanning then return end;scanning=true
     CreateThread(function()
         local ids={}
-        if mode=='retry' then
+        if mode=='doors' then
+            for id,f in pairs(C.Furniture)do if f.door then ids[#ids+1]=id end end
+        elseif mode=='retry' then
             for _,id in ipairs(C.FurnitureModelRetest or {})do if C.Furniture[id] then ids[#ids+1]=id end end
         else
             for id in pairs(C.Furniture)do ids[#ids+1]=id end
@@ -156,16 +210,32 @@ RegisterCommand('propertymodels',function(_,args)
         table.sort(ids)
         local good,bad=0,0
         for _,id in ipairs(ids)do
-            local f=C.Furniture[id];local h,name=resolveModel({model=f.model,furnitureItem=id})
-            if h then good=good+1;SetModelAsNoLongerNeeded(h)else bad=bad+1 end
-            print(('[frontier_property] %s: %s'):format(id,name or 'UNAVAILABLE (all candidates)'))
+            local f=C.Furniture[id]
+            if mode=='doors' then
+                -- Actual local creation check, using a short-lived non-colliding
+                -- ghost exactly like the real placement preview. No server save.
+                local p=GetOffsetFromEntityInWorldCoords(PlayerPedId(),0.0,3.0,0.0)
+                local h,reason,name,method=spawn({model=f.model,furnitureItem=id,x=p.x,y=p.y,z=p.z,heading=GetEntityHeading(PlayerPedId())},true)
+                if h then
+                    remove(h);good=good+1
+                    print(('[frontier_property] %s: SPAWN OK %s (%s)'):format(id,name,method))
+                else
+                    bad=bad+1
+                    print(('[frontier_property] %s: SPAWN FAILED (%s)'):format(id,reason or 'unknown'))
+                end
+            else
+                local h,name=resolveModel({model=f.model,furnitureItem=id})
+                if h then good=good+1;SetModelAsNoLongerNeeded(h)else bad=bad+1 end
+                print(('[frontier_property] %s: %s'):format(id,name or 'UNAVAILABLE (all candidates)'))
+            end
             Wait(50)
         end
-        scanning=false;notice(('Furniture model check: %d loadable, %d unavailable. Details in F8.'):format(good,bad))
+        scanning=false
+        if mode=='doors' then notice(('Door creation check: %d spawned, %d failed. Details in F8.'):format(good,bad))
+        else notice(('Furniture model check: %d loadable, %d unavailable. Details in F8.'):format(good,bad)) end
     end)
 end,false)
-local function spawn(d,ghost)
-    local h,selected=resolveModel(d); if not h then return end
+local function spawnLoaded(d,ghost,h,selected,door)
     local z=d.z;local roll=0
     if d.terrain then
         local min,max=GetModelDimensions(h)
@@ -184,12 +254,12 @@ local function spawn(d,ghost)
         local ground=groundAt(d.x,d.y,d.z)
         if not ground then SetModelAsNoLongerNeeded(h); return nil,'terrain' end
         local min=GetModelDimensions(h)
-        z=ground-(min and min.z or 0)+(C.GroundModelOffsets[d.model] or 0)
+        z=ground-(min and min.z or 0)+(C.GroundModelOffsets[selected] or 0)
     end
     if not ghost then requestObjectCollision(h,d.x,d.y,z) end
-    local o=CreateObject(h,d.x+0.0,d.y+0.0,z+0.0,false,false,false,false,false)
+    local o,method=createObject(h,d.x+0.0,d.y+0.0,z+0.0,door)
     SetModelAsNoLongerNeeded(h)
-    if o==0 then return end
+    if not o then return nil,'creation' end
     SetEntityAsMissionEntity(o,true,true)
     -- CreateObject can apply a model-dependent Z offset. Override it before freezing,
     -- for BOTH previews and completed models; saved coordinates are entity origins.
@@ -201,7 +271,39 @@ local function spawn(d,ghost)
     else
         SetEntityCollision(o,true,true)
     end
-    return o,nil,selected
+    return o,nil,selected,method
+end
+local creationWarnings={}
+spawn=function(d,ghost)
+    local candidates,key,f=modelCandidates(d)
+    local door=f and f.door
+    local loadedAny=false
+    for _,name in ipairs(candidates)do
+        local h=model(name)
+        if h then
+            loadedAny=true
+            local o,reason,selected,method=spawnLoaded(d,ghost,h,name,door)
+            if o then
+                resolvedModels[key]=selected
+                if door and (creationWarnings[key..':'..name] or method~='object' or selected~=d.model) then
+                    local logKey=key..':'..selected..':'..method
+                    if not creationWarnings[logKey] then
+                        creationWarnings[logKey]=true
+                        print(('[frontier_property] %s created %s via %s'):format(key,selected,method))
+                    end
+                end
+                return o,nil,selected,method
+            end
+            if reason=='terrain' then return nil,reason end
+            local logKey=key..':'..name
+            if not creationWarnings[logKey] then
+                creationWarnings[logKey]=true
+                print(('[frontier_property] %s: %s loaded, object creation rejected; trying alternatives'):format(key,name))
+            end
+        end
+    end
+    resolvedModels[key]=nil
+    return nil,loadedAny and 'creation' or 'model'
 end
 local function clear()
     for _,o in pairs(objects) do remove(o.handle) end; objects={}
@@ -255,8 +357,14 @@ RegisterNetEvent(E..'preview',function(d)
         local q=R.transform(o,part)
         q.furnitureItem=part.furnitureItem
         q.ground=n==1 and not d.origin and not d.furniture
-        local handle=spawn(q,true)
-        if not handle then for _,h in ipairs(handles) do remove(h) end;notice('Model unavailable: '..part.model);action('cancelPreview');return end
+        local handle,reason=spawn(q,true)
+        if not handle then
+            for _,h in ipairs(handles) do remove(h) end
+            if reason=='creation' then notice('Model loaded, but object creation failed: '..part.model..'. See F8 for details.')
+            elseif reason=='terrain' then notice('Terrain not ready. Move closer and try again.')
+            else notice('Model unavailable: '..part.model) end
+            action('cancelPreview');return
+        end
         handles[n]=handle
         if n==1 and q.ground and not q.terrain then local actual=GetEntityCoords(handle);o.z=actual.z-(part.z or 0) end
     end
