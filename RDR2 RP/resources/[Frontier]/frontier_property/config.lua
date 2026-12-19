@@ -289,7 +289,7 @@ PropertyConfig.Furniture.property_hay={name='Hay pile',category='Ranch decoratio
 PropertyConfig.Furniture.property_sign={name='Standing sign',category='Outdoor decoration',model='p_sandwichboard01x',grams=2000,slots=0,price=300,value=300}
 PropertyConfig.Furniture.property_lantern={name='Lantern',category='Small furniture',model='p_lantern05x',grams=800,slots=0,price=250,value=250}
 PropertyConfig.Furniture.property_shelf={name='Wooden shelf',category='Interior furniture',model='p_shelfwall02x',grams=5000,slots=0,price=900,value=900}
-PropertyConfig.Furniture.property_bench={name='Wooden bench',category='Interior furniture',model='p_bench01x',grams=4000,slots=0,price=700,value=700}
+PropertyConfig.Furniture.property_bench={name='Wooden bench',category='Interior furniture',model='p_bench03x',grams=4000,slots=0,price=700,value=700}
 PropertyConfig.Furniture.property_outdoor_table={name='Outdoor work table',category='Outdoor decoration',model='mp005_p_mp_tableplank04x',grams=7000,slots=0,price=1600,value=1600}
 PropertyConfig.Furniture.property_tent_shelter={name='Canvas shelter',category='Utility structures',model='mp001_p_mp_tent_leento03x',grams=6000,slots=0,price=1800,value=1800}
 PropertyConfig.Furniture.property_tent_fire={name='Campfire decoration',category='Outdoor decoration',model='p_campfiredirt01x',grams=2000,slots=0,price=300,value=300}
@@ -299,7 +299,7 @@ PropertyConfig.Furniture.property_dining_table={name="Dining table",category="Ho
 PropertyConfig.Furniture.property_bar_counter_decor={name="Bar counter decoration",category="Hospitality",model='p_sawbucktable01x',grams=12000,slots=0,price=3300,value=3300}
 PropertyConfig.Furniture.property_card_table={name="Card table",category="Hospitality",model='p_tablepoker01x',grams=6000,slots=0,price=1800,value=1800}
 PropertyConfig.Furniture.property_saloon_chair={name="Saloon chair",category="Hospitality",model='p_woodenchair01x',grams=3000,slots=0,price=850,value=850}
-PropertyConfig.Furniture.property_saloon_bench={name="Saloon bench",category="Hospitality",model='p_bench01x',grams=4000,slots=0,price=800,value=800}
+PropertyConfig.Furniture.property_saloon_bench={name="Saloon bench",category="Hospitality",model='p_bench15x',grams=4000,slots=0,price=800,value=800}
 PropertyConfig.Furniture.property_bottle_shelf={name="Bottle shelf",category="Hospitality",model='p_sal_shelfset04x',grams=5000,slots=0,price=900,value=900}
 PropertyConfig.Furniture.property_bed_single={name="Single bed",category="Residential",model='p_bed01x',grams=9000,slots=0,price=3800,value=3800}
 PropertyConfig.Furniture.property_side_table={name="Side table",category="Residential",model='p_tablework03x',grams=4000,slots=0,price=1100,value=1100}
@@ -315,9 +315,9 @@ PropertyConfig.Furniture.property_iron_stove_decor={name="Decorative stove",cate
 PropertyConfig.Furniture.property_camp_brazier={name="Camp brazier",category="Outdoor furniture",model='p_campfiredirt01x',grams=2000,slots=0,price=300,value=300}
 PropertyConfig.Furniture.property_wash_basin={name="Wash basin",category="Residential",model='p_washbasin01x',grams=1000,slots=0,price=350,value=350}
 PropertyConfig.Furniture.property_round_table={name="Round table",category="Hospitality",model='p_table02x',grams=6000,slots=0,price=1400,value=1400}
-PropertyConfig.Furniture.property_rug={name="Woven rug",category="Residential",model='p_rug01x',grams=1800,slots=0,price=800,value=800}
-PropertyConfig.Furniture.property_wall_clock={name="Wall clock",category="Residential",model='p_clock01x',grams=1000,slots=0,price=650,value=650}
-PropertyConfig.Furniture.property_piano={name="Upright piano",category="Hospitality",model='p_piano01x',grams=18000,slots=0,price=6500,value=6500}
+PropertyConfig.Furniture.property_rug={name="Woven rug",category="Residential",model='p_ambfloorrug04x',grams=1800,slots=0,price=800,value=800}
+PropertyConfig.Furniture.property_wall_clock={name="Wall clock",category="Residential",model='p_clock06x',grams=1000,slots=0,price=650,value=650}
+PropertyConfig.Furniture.property_piano={name="Upright piano",category="Hospitality",model='p_piano02x',grams=18000,slots=0,price=6500,value=6500}
 PropertyConfig.Furniture.property_candle={name="Table candle",category="Lighting",model='p_candle01x',grams=150,slots=0,price=100,value=100}
 -- Known existing building assets, alternate commercial layouts.
 PropertyConfig.Exteriors.saloon_cabin={label='Saloon cabin',category='Commercial',model='free_house01',radius=14,slots=30,materials={wood=28,wooden_planks=36,iron_ingot=6},seconds=360,value=38000,interior=true}
@@ -384,6 +384,12 @@ PropertyConfig.HospitalitySeatHeight={property_chair=.47,property_saloon_chair=.
 -- Native validity/geometry still depends on the running RedM build.
 local F=PropertyConfig.Furniture
 local alternatives={
+ -- 0.9.5.3: user's live /propertymodels report found exactly these five entries unavailable.
+ property_bench={'p_bench06x','p_bench15x','p_bench09x','p_bench18x'},
+ property_saloon_bench={'p_bench06x','p_bench17x','p_benchnbx02x','p_bench03x'},
+ property_rug={'p_ambfloorrug02x','p_ambfloorrug05x','p_ambfloorrug06x','p_ambfloorrug01x'},
+ property_wall_clock={'p_clock09x','p_clock10x'},
+ property_piano={'p_piano03x','p_nbmpiano01x','p_nbxpiano01x'},
  property_door_wood={'p_doornbd32x','p_door_clemens02x'},
  property_door_saloon={'p_door_new_saloon02x'},
  property_door_barn={'p_door_barn_1x2_static'},
@@ -433,3 +439,6 @@ local alternatives={
 for item,def in pairs(F)do def.modelAlternatives=alternatives[item] or {} end
 F.property_door_saloon.description='One swinging leaf. Place a second leaf facing the opposite direction for a double saloon entrance.'
 F.property_door_barn.description='Large single barn door. Recheck hinge position and clearance in preview.'
+
+-- Quick retest list for the reported missing furniture (full scan still available).
+PropertyConfig.FurnitureModelRetest={'property_bench','property_saloon_bench','property_piano','property_rug','property_wall_clock'}

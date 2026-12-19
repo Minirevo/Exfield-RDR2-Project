@@ -35,10 +35,11 @@ local function remove(o) if o and DoesEntityExist(o) then DeleteEntity(o) end en
 local function model(name)
     local h=GetHashKey(name)
     if not IsModelValid(h) then return end
-    RequestModel(h)
+    RequestModel(h,false)
     local deadline=GetGameTimer()+3500
     while not HasModelLoaded(h) and GetGameTimer()<deadline do Wait(10) end
     if HasModelLoaded(h) then return h end
+    SetModelAsNoLongerNeeded(h)
 end
 -- Terrain is streamed client-side. Never freeze a camp prop at an unverified height.
 local function groundAt(x,y,z)
@@ -46,20 +47,64 @@ local function groundAt(x,y,z)
     local ok,height=GetGroundZFor_3dCoord(x+0.0,y+0.0,z+5.0,false)
     if ok and R.finite(height) and math.abs(height-z)<=C.GroundSearchTolerance then return height end
 end
+-- A model (visual) and its collision (physics) are separate streaming requests.
+-- Don't stall the entire placed-object loop waiting on a collision native before
+-- the object exists. Request early; retry pending models when a player is nearby.
 local collisionWarnings={}
-local function collisionReady(h,d)
-    RequestCollisionAtCoord(d.x+0.0,d.y+0.0,d.z+0.0)
-    RequestCollisionForModel(h)
-    local deadline=GetGameTimer()+1500
-    while not HasCollisionForModelLoaded(h) and GetGameTimer()<deadline do Wait(25) end
-    return HasCollisionForModelLoaded(h)
+local COLLISION_GRACE_MS=8000
+local function requestObjectCollision(h,x,y,z)
+    RequestCollisionAtCoord(x+0.0,y+0.0,z+0.0)
+    local loaded=HasCollisionForModelLoaded(h)
+    if loaded~=true and loaded~=1 then RequestCollisionForModel(h) end
+end
+local function refreshObjectCollision(o,near,now)
+    local c=o.collision or {};o.collision=c
+    if not near then c.nearSince=nil;c.pendingSince=nil;c.nextRequest=nil;c.lastReady=nil;return end
+    local hash=GetEntityModel(o.handle)
+    local first=not c.nearSince
+    if first then c.nearSince=now;c.nextRequest=now end
+    local loaded=HasCollisionForModelLoaded(hash);local ready=loaded==true or loaded==1
+    local name=o.modelName or o.data.model
+    if ready then
+        if not c.lastReady then
+            SetEntityCollision(o.handle,true,true)
+            if collisionWarnings[hash] then
+                print(('[frontier_property] Collision streaming confirmed: %s (%s)'):format(name,hash))
+                collisionWarnings[hash]=nil
+            end
+        end
+        c.pendingSince=nil
+    else
+        c.pendingSince=c.pendingSince or now
+        if now-c.pendingSince>=COLLISION_GRACE_MS and not collisionWarnings[hash] then
+            collisionWarnings[hash]=true
+            print(('[frontier_property] Model loaded; collision still unconfirmed after %ds nearby: %s (%s). Check physical collision in game.'):format(COLLISION_GRACE_MS/1000,name,hash))
+        end
+    end
+    -- Reapply on entry or readiness transition; only request streaming periodically.
+    -- A false native result can also be a prop without a collision mesh. It does
+    -- not warrant deleting a successfully spawned model or changing its geometry.
+    if first and not ready then SetEntityCollision(o.handle,true,true) end
+    if now>=(c.nextRequest or 0) then
+        local p=o.actual or GetEntityCoords(o.handle)
+        requestObjectCollision(hash,p.x,p.y,p.z)
+        c.nextRequest=now+(not ready and now-c.pendingSince<COLLISION_GRACE_MS and 750 or 5000)
+    end
+    c.lastReady=ready
 end
 local resolvedModels={}
 local function resolveModel(d)
     local f=d.furnitureItem and C.Furniture[d.furnitureItem]
     local key=d.furnitureItem or d.model
     local candidates={d.model}
-    if f then for _,name in ipairs(f.modelAlternatives or {})do if name~=d.model then candidates[#candidates+1]=name end end end
+    if f then
+        -- Saved furniture may still carry an obsolete primary name. Keep a working
+        -- saved model, but include today's primary before trying its alternatives.
+        if f.model~=d.model then candidates[#candidates+1]=f.model end
+        for _,name in ipairs(f.modelAlternatives or {})do
+            if name~=d.model and name~=f.model then candidates[#candidates+1]=name end
+        end
+    end
     -- Reuse a successful model for consistency between preview and placed state.
     if resolvedModels[key] then
         local h=model(resolvedModels[key]);if h then return h,resolvedModels[key] end
@@ -75,10 +120,40 @@ local function resolveModel(d)
     end
 end
 local scanning=false
-RegisterCommand('propertymodels',function()
+RegisterCommand('propertymodels',function(_,args)
+    local mode=args and args[1] and args[1]:lower() or 'all'
+    if mode=='collision' then
+        local found,ready,unconfirmed={},0,0
+        local pos=GetEntityCoords(PlayerPedId())
+        for _,o in pairs(objects) do
+            if DoesEntityExist(o.handle) then
+                local p=GetEntityCoords(o.handle)
+                local dist=(pos.x-p.x)^2+(pos.y-p.y)^2+(pos.z-p.z)^2
+                if dist<60^2 then
+                    local hash=GetEntityModel(o.handle)
+                    if not found[hash] then
+                        found[hash]=true
+                        local loaded=HasCollisionForModelLoaded(hash)
+                        local ok=loaded==true or loaded==1
+                        if ok then ready=ready+1 else unconfirmed=unconfirmed+1 end
+                        print(('[frontier_property] %s (%s): %s'):format(o.modelName or o.data.model,hash,ok and 'COLLISION NATIVE READY' or 'COLLISION UNCONFIRMED (model spawned)'))
+                    end
+                end
+            end
+        end
+        notice(('Nearby spawned models: %d collision ready, %d unconfirmed. Details in F8.'):format(ready,unconfirmed))
+        return
+    end
+    if mode~='all' and mode~='retry' then notice('Usage: /propertymodels [retry|collision]');return end
     if scanning then return end;scanning=true
     CreateThread(function()
-        local ids={};for id in pairs(C.Furniture)do ids[#ids+1]=id end;table.sort(ids)
+        local ids={}
+        if mode=='retry' then
+            for _,id in ipairs(C.FurnitureModelRetest or {})do if C.Furniture[id] then ids[#ids+1]=id end end
+        else
+            for id in pairs(C.Furniture)do ids[#ids+1]=id end
+        end
+        table.sort(ids)
         local good,bad=0,0
         for _,id in ipairs(ids)do
             local f=C.Furniture[id];local h,name=resolveModel({model=f.model,furnitureItem=id})
@@ -111,7 +186,7 @@ local function spawn(d,ghost)
         local min=GetModelDimensions(h)
         z=ground-(min and min.z or 0)+(C.GroundModelOffsets[d.model] or 0)
     end
-    local loaded=ghost or collisionReady(h,d)
+    if not ghost then requestObjectCollision(h,d.x,d.y,z) end
     local o=CreateObject(h,d.x+0.0,d.y+0.0,z+0.0,false,false,false,false,false)
     SetModelAsNoLongerNeeded(h)
     if o==0 then return end
@@ -125,12 +200,8 @@ local function spawn(d,ghost)
         SetEntityCollision(o,false,false)
     else
         SetEntityCollision(o,true,true)
-        if not loaded and not collisionWarnings[d.model] then
-            collisionWarnings[d.model]=true
-            print(('[frontier_property] Model collision not ready: %s (%s)'):format(d.model,h))
-        end
     end
-    return o
+    return o,nil,selected
 end
 local function clear()
     for _,o in pairs(objects) do remove(o.handle) end; objects={}
@@ -334,13 +405,9 @@ CreateThread(function()
         for key,o in pairs(objects) do
             local d=wanted[key]
             if d and DoesEntityExist(o.handle) then
-                local pos=GetEntityCoords(PlayerPedId())
-                if #(pos-GetEntityCoords(o.handle))<60 then
-                    RequestCollisionAtCoord(d.x+0.0,d.y+0.0,d.z+0.0)
-                    local hash=GetEntityModel(o.handle)
-                    if not HasCollisionForModelLoaded(hash) then RequestCollisionForModel(hash) end
-                    SetEntityCollision(o.handle,true,true)
-                end
+                local pos=GetEntityCoords(PlayerPedId());local p=GetEntityCoords(o.handle)
+                local dist=(pos.x-p.x)^2+(pos.y-p.y)^2+(pos.z-p.z)^2
+                refreshObjectCollision(o,dist<60^2,GetGameTimer())
             end
             if d and d.action=='doorToggle' and o.data.action=='doorToggle' and DoesEntityExist(o.handle) and d.x==o.data.x and d.y==o.data.y and d.z==o.data.z and d.heading~=o.data.heading then SetEntityHeading(o.handle,d.heading+0.0);o.data.heading=d.heading end
             if d then o.data.doorLocked=d.doorLocked;o.data.doorOpen=d.doorOpen;o.data.action=d.action;o.data.interaction=d.interaction;o.data.label=d.label;o.data.furnitureItem=d.furnitureItem end
@@ -348,10 +415,10 @@ CreateThread(function()
         end
         for key,d in pairs(wanted) do
             if not objects[key] and (not retry[key] or GetGameTimer()>retry[key]) then
-                local h,reason=spawn(d,false)
+                local h,reason,modelName=spawn(d,false)
                 if h then
                     local actual=GetEntityCoords(h)
-                    objects[key]={handle=h,data=d,actual=actual}
+                    objects[key]={handle=h,data=d,actual=actual,modelName=modelName}
                     retry[key]=nil
                 else retry[key]=GetGameTimer()+(reason=='terrain' and 1000 or 30000) end
             end
