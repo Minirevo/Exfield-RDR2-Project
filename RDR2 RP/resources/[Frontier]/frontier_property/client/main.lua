@@ -834,18 +834,25 @@ end
 local function customerVisit(d)
  if not LocalPlayer.state.IsInSession or type(d)~='table' or type(d.id)~='string' or visitsSeen[d.id] or not R.point(d.entrance) or type(d.chairs)~='table'then return end
  local pos=GetEntityCoords(PlayerPedId());if not nearPoint(pos,d.entrance,70)then return end
- local count,venueCount,occupied=0,0,{}
- for _,a in pairs(customers)do count=count+1;if a.venue==d.venue then venueCount=venueCount+1;occupied[a.seat]=true end end
- if count>=8 or venueCount>=4 then return end
+ local G=C.HospitalityGaming;local gambling=d.kind=='gambling'
+ local count,diners,gamblers,occupied=0,0,0,{}
+ for _,a in pairs(customers)do count=count+1;if a.venue==d.venue then if a.kind=='gambling'then gamblers=gamblers+1 else diners=diners+1 end;occupied[a.seat]=true end end
+ if count>=G.clientTotal or gambling and gamblers>=G.patronsPerVenue or not gambling and diners>=G.dinersPerVenue then return end
+ local remaining=math.min(G.visitSeconds*1000,tonumber(d.remainingMs)or G.visitSeconds*1000)
+ if gambling and remaining<30000 then return end
  local chair
  for _,c in ipairs(d.chairs)do if R.point(c) and not occupied[c.id] and not nearPoint(pos,c,.85)then chair=c;break end end
  if not chair then return end
  visitsSeen[d.id]=GetGameTimer()+180000;visitStats.received=visitStats.received+1
- local a={kind=d.kind,item=d.item,venue=d.venue,seat=chair.id,entrance=d.entrance,expires=GetGameTimer()+(d.kind=='waiting' and 180000 or 95000)};customers[d.id]=a
+ local a={kind=d.kind,item=d.item,venue=d.venue,seat=chair.id,entrance=d.entrance,lastSeen=GetGameTimer(),expires=GetGameTimer()+(gambling and remaining or d.kind=='waiting' and 180000 or 95000)};customers[d.id]=a
  CreateThread(function()
   local ok,err=pcall(function()
    -- Use known town pedestrians already supported by RedM, with a fallback.
-   local h=model('A_F_M_VALTOWNFOLK_01')or model('S_M_M_VALCOWPOKE_01')or model('S_M_M_UNIBUTCHERS_01')
+   if gambling then Wait(math.max(0,math.min(8000,tonumber(d.arrivalDelay)or 0)))end
+   if customers[d.id]~=a then return end
+   local models={'A_F_M_VALTOWNFOLK_01','A_M_M_VALTOWNFOLK_01','S_M_M_VALCOWPOKE_01','A_M_M_BLWTOWNFOLK_01'}
+   local index=math.max(1,math.min(4,math.floor(tonumber(d.patronIndex)or 1)))
+   local h=model(models[index])or model('A_F_M_VALTOWNFOLK_01')or model('S_M_M_UNIBUTCHERS_01')
    if not h then report('No valid patron model',true);return end
    if customers[d.id]~=a then SetModelAsNoLongerNeeded(h);return end
    -- The saved entrance is a player-confirmed walkable position. Do not
@@ -885,13 +892,14 @@ local function customerVisit(d)
      SetEntityCoordsNoOffset(ped,target.x+0.0,target.y+0.0,target.z+0.0,false,false,false);arrived=true;report('Path blocked; direct seating fallback')
     else report('Path blocked; patron remains near entrance')end
    end
+   local sitMs=gambling and math.max(1000,math.min(G.seatMs,a.expires-GetGameTimer()-14000)) or d.kind=='waiting' and 120000 or 40000
    if arrived and not chair.standing then
     ClearPedTasks(ped)
     local scenario=joaat(d.kind=='gambling' and 'GENERIC_SEAT_CHAIR_TABLE_SCENARIO' or 'PROP_HUMAN_SEAT_CHAIR_TABLE_DRINKING')
     -- RDR3 native takes a scenario hash and 12 parameters.
-    pcall(Citizen.InvokeNative,0x4D1F61FC34AF3CD1,ped,scenario,sx+0.0,sy+0.0,sz+0.0,heading,d.kind=='waiting' and 120000 or 40000,true,true,'',0.0,false)
+    pcall(Citizen.InvokeNative,0x4D1F61FC34AF3CD1,ped,scenario,sx+0.0,sy+0.0,sz+0.0,heading,sitMs,true,true,'',0.0,false)
    elseif arrived then ClearPedTasks(ped)end
-   local sitUntil=GetGameTimer()+(d.kind=='waiting' and 120000 or 40000)
+   local sitUntil=GetGameTimer()+sitMs
    while customers[d.id]==a and DoesEntityExist(ped) and GetGameTimer()<sitUntil do if d.kind=='waiting' and a.kind=='served'then Wait(8000);break end;Wait(500)end
    if customers[d.id]~=a or not DoesEntityExist(ped)then return end
    ClearPedTasks(ped);walk(ped,d.entrance,12000)
@@ -908,9 +916,9 @@ RegisterNetEvent(E..'customerVisit',function(d)if source==65535 then customerVis
 CreateThread(function()
  while true do
   local pos=GetEntityCoords(PlayerPedId());local now=GetGameTimer()
-  for id,a in pairs(customers)do if not LocalPlayer.state.IsInSession or not nearPoint(pos,a.entrance,95) or a.expires<now then removeCustomer(id)end end
+  for id,a in pairs(customers)do if not LocalPlayer.state.IsInSession or not nearPoint(pos,a.entrance,95) or a.expires<now or a.kind=='gambling' and now-a.lastSeen>4000 then removeCustomer(id);if a.kind=='gambling' and a.expires>now then visitsSeen[id]=nil end end end
   for id,untilAt in pairs(visitsSeen)do if now>=untilAt then visitsSeen[id]=nil end end
-  if LocalPlayer.state.IsInSession and not interior then for _,d in pairs(world.customers or {})do if customers[d.id]then customers[d.id].kind=d.kind else customerVisit(d)end end end
+  if LocalPlayer.state.IsInSession and not interior then for _,d in pairs(world.customers or {})do if customers[d.id]then customers[d.id].kind=d.kind;customers[d.id].lastSeen=now else customerVisit(d)end end end
   Wait(750)
  end
 end)

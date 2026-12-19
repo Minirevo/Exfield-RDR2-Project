@@ -203,7 +203,14 @@ function renderFixture(p,f,nav,ctx){
   row(s,'Customer entrance',l.entrance?'Configured':'Not set');if(!l.entrance&&hospitality)hint(s,'Set an entrance to see physical customers. Use /propertycustomers in F8 to diagnose visits.');
   row(s,'Gambling tables',String(vals(l.gamingTables).length));row(s,'Gambling seats',String(vals(l.gameSeats).length));row(s,'Gambling income',money(vals(h?.gaming).reduce((n,t)=>n+Number(t.npcChips||0)+Number(t.playerChips||0),0)));
   if(hospitality)submit(s,l.gambling?'Disable gambling':'Enable gambling','fixtureGambling',{enabled:!l.gambling});
-  if(l.gambling&&vals(l.gameSeats).length<2)hint(s,'Link a card table and at least two separate nearby chairs for NPC gambling.');
+  if(l.gambling){const groups=new Map();for(const seat of vals(l.gameSeats))groups.set(seat.table,(groups.get(seat.table)||0)+1);const eligible=[...groups.values()].filter(n=>n>=2);
+   row(s,'Ready gaming tables',String(eligible.length));const g=l.gamblingSession||{};
+   row(s,'Active NPC gamblers',String(g.active||0)+' / '+String(g.maxPatrons||8));
+   if(g.limit!==undefined)row(s,'NPC earnings allowance remaining today',money(g.remaining)+' / '+money(g.limit));
+   if(g.eligible===false)hint(s,'NPC gambling payouts require a single property owner.');
+   if(!eligible.length)hint(s,'Link a card table and at least two separate nearby chairs for NPC gambling.');
+   else if(l.entrance)hint(s,'NPC groups use two to four linked seats per table while a player is nearby. Additional ready tables can run together.');
+  }
   row(s,'Linked furniture',String(l.active||0)+' active / '+String(l.linked||0)+' linked');
   row(s,'Functional seats',String(l.seats||0));row(s,'Dining tables',String(l.tables||0));row(s,'Kitchen stations',String(l.kitchen||0));row(s,'Storage chests',String(l.storage||0));row(s,'Entertainment types',String(l.entertainment||0));
   hint(s,'Seats count only beside dining tables. Links identify venue furniture; storage and production permissions stay separate.');
@@ -241,8 +248,8 @@ function renderFixture(p,f,nav,ctx){
    const perf=panel(p,'Last 7 days · venue gross sales');let total=0;for(const q of vals(h.sales)){total+=Number(q.revenue||0);row(perf,window.FrontierLocale?.item(q.item_id)||q.item_id,String(q.units)+' × · '+money(q.revenue))}row(perf,'Total recorded venue sales',money(total));if(h.stationWages!==undefined){row(perf,'Linked station wages',money(h.stationWages));hint(perf,'Recorded wage debits for currently linked stations. Ingredient cost basis is not tracked per dish.')}
    if(h.cashflow){const c=panel(p,'Company cash flow · last 7 days');row(c,'Credits',money(h.cashflow.credits));row(c,'Debits',money(h.cashflow.debits));row(c,'Net cash flow',money(Number(h.cashflow.credits)-Number(h.cashflow.debits)));hint(c,'Company-wide cash flow includes all operations, not just this establishment. It is not profit.')}
    const gaming=panel(p,'Persistent gambling receipts');row(gaming,'Gaming income today',money(vals(h.gaming).reduce((n,t)=>n+Number(t.today||0),0)));row(gaming,'Recorded gaming income',money(vals(h.gaming).reduce((n,t)=>n+Number(t.npcChips||0)+Number(t.playerChips||0),0)));
-   let i=0;for(const t of vals(h.gaming)){const card=panel(gaming,(window.FrontierLocale?.t('Card table')||'Card table')+' '+(++i));row(card,'NPC commissions',money(t.npcChips));row(card,'Player commissions',money(t.playerChips));row(card,'Paid NPC rounds',String(t.npcRounds||0));row(card,'Player fee events',String(t.playerRounds||0));row(card,'Today',money(t.today))}
-   if(!vals(h.gaming).length)empty(gaming,'No new commission payments recorded.');hint(gaming,'Commissions are credited to the eligible property owner’s chip wallet, not the company bank. Existing house reserves and daily limits still apply.');
+   let i=0;for(const t of vals(h.gaming)){const card=panel(gaming,(window.FrontierLocale?.t('Card table')||'Card table')+' '+(++i));row(card,'NPC commissions',money(t.npcChips));row(card,'Player commissions',money(t.playerChips));row(card,'Paid NPC sessions',String(t.npcRounds||0));row(card,'NPC patron visits',String(t.npcGuests||0));row(card,'Player fee events',String(t.playerRounds||0));row(card,'Today',money(t.today))}
+   if(!vals(h.gaming).length)empty(gaming,'No new commission payments recorded.');hint(gaming,'Commissions go to the eligible property owner’s chip wallet (100 chips = $1). NPC sessions use a separate daily allowance; real player games keep their existing stakes and house reserve.');
   }
   const historyPanel=panel(p,'Recent purchases');
   for(const v of vals(f.history))row(historyPanel,v.customer+' · '+v.quantity+' × '+(vals(f.products).find(x=>x.item===v.item_id)?.name||v.item_id),money(v.amount)+' · '+v.state+(v.issue?' · '+v.issue:''));

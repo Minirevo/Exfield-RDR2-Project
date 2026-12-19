@@ -190,10 +190,11 @@ function R.hospitalityLayout(s,c,fid)
  table.sort(chairs,function(a,b)return a.id<b.id end)
  local seats,used={},{}
  for _,chair in ipairs(chairs)do
-  local t,dist
+  local t,dist;local gameDist
+  for _,v in ipairs(gaming)do local d=R.distance(chair.f,v);if d>=.55 and d<=2.1 and math.abs(chair.f.z-v.z)<.75 and (not gameDist or d<gameDist)then gameDist=d end end
   for _,v in ipairs(tables)do local d=R.distance(chair.f,v.f);if d>=.55 and d<=2.1 and math.abs(chair.f.z-v.f.z)<.75 and (used[v.id]or 0)<4 and (not dist or d<dist)then t,dist=v,d end end
   local crowded=false;for _,p in ipairs(seats)do if R.distance(p,chair.f)<.65 and math.abs(p.z-chair.f.z)<.75 then crowded=true;break end end
-  if t and not crowded then used[t.id]=(used[t.id]or 0)+1;seats[#seats+1]={id=chair.id,x=chair.f.x,y=chair.f.y,z=chair.f.z,heading=chair.f.heading,table=t.id,item=chair.f.item,tableX=t.f.x,tableY=t.f.y}end
+  if t and not crowded and (not gameDist or dist<gameDist) then used[t.id]=(used[t.id]or 0)+1;seats[#seats+1]={id=chair.id,x=chair.f.x,y=chair.f.y,z=chair.f.z,heading=chair.f.heading,table=t.id,item=chair.f.item,tableX=t.f.x,tableY=t.f.y}end
   if #seats>=32 then break end
  end
  local function count(t)local n=0;for _ in pairs(t)do n=n+1 end;return n end
@@ -202,10 +203,11 @@ function R.hospitalityLayout(s,c,fid)
  local gameSeats={};local gameUsed={};local dining={};for _,p in ipairs(seats)do dining[p.id]=true end
  table.sort(gaming,function(a,b)return a.id<b.id end)
  for _,chair in ipairs(chairs)do if not dining[chair.id]then
-  for _,t in ipairs(gaming)do local d=R.distance(chair.f,t);if d>=.55 and d<=2.1 and math.abs(chair.f.z-t.z)<.75 and (gameUsed[t.id]or 0)<4 then
-   local crowded=false;for _,p in ipairs(gameSeats)do if R.near(p,chair.f,.65)then crowded=true;break end end
-   if not crowded then gameUsed[t.id]=(gameUsed[t.id]or 0)+1;gameSeats[#gameSeats+1]={id=chair.id,x=chair.f.x,y=chair.f.y,z=chair.f.z,heading=chair.f.heading,table=t.id,item=chair.f.item,tableX=t.x,tableY=t.y};break end
-  end end
+  local t,dist
+  for _,v in ipairs(gaming)do local d=R.distance(chair.f,v);if d>=.55 and d<=2.1 and math.abs(chair.f.z-v.z)<.75 and (gameUsed[v.id]or 0)<4 and (not dist or d<dist)then t,dist=v,d end end
+  local crowded=false;for _,p in ipairs(gameSeats)do if R.near(p,chair.f,.65)then crowded=true;break end end
+  for _,p in ipairs(seats)do if R.near(p,chair.f,.65)then crowded=true;break end end
+  if t and not crowded then gameUsed[t.id]=(gameUsed[t.id]or 0)+1;gameSeats[#gameSeats+1]={id=chair.id,x=chair.f.x,y=chair.f.y,z=chair.f.z,heading=chair.f.heading,table=t.id,item=chair.f.item,tableX=t.x,tableY=t.y}end
  end end
  local quality=kind=='store' and 50 or math.min(100,20+math.min(12,#seats)*3+math.min(2,kitchen)*7+math.min(6,dec)*3+(entertainment.property_piano and 6 or 0)+(gambling and #gameSeats>=2 and 6 or 0))
  local priceFactor=kind=='store' and 1 or (.85+quality*.0045)
@@ -225,4 +227,19 @@ function R.doorPublic(s,c,fid)
 end
 function R.doorTransform(f)
  return {x=f.x,y=f.y,z=f.z,heading=((f.heading or 0)+(f.doorOpen and 90 or 0))%360}
+end
+
+-- Each linked chair can belong to just one table. A table must have at least
+-- two distinct functional seats; only four can participate in one session.
+function R.gamingGroups(layout)
+ local by,groups,seen={},{},{}
+ for _,chair in ipairs(layout and layout.gameSeats or {})do
+  if not seen[chair.id]then
+   seen[chair.id]=true;local g=by[chair.table]or {id=chair.table,seats={}};by[chair.table]=g
+   if #g.seats<4 then g.seats[#g.seats+1]=chair end
+  end
+ end
+ for _,g in pairs(by)do if #g.seats>=2 then groups[#groups+1]=g end end
+ table.sort(groups,function(a,b)return a.id<b.id end)
+ return groups
 end

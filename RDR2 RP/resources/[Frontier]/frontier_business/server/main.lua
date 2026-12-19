@@ -905,7 +905,7 @@ fixtureView=function(src,sid,id)
  if tableId then
   if f and (fixtureRight(f,who,'retail') or hospitalityRole(f,who)=='waiter' and fixtureRight(f,who,'stock')) then hospitality={canServe=true,orders=hospitalityTickets(f)}end
  elseif f then hospitality=hospitalityView(f,who,layout,manage,access)end
- if layout and not tableId then layout.visits=exports.frontier_property:HospitalityVisitCount(id);layout.gamblingSession=exports.frontier_property:HospitalityGamblingStats(id)end
+ if layout and not tableId then layout.visits=exports.frontier_property:HospitalityVisitCount(id);layout.gamblingSession=exports.frontier_property:HospitalityGamblingStats(id,sid)end
  local myOrders={}
  if tableId and hospitalityReady then myOrders=Q([[SELECT r.id,r.item_id,r.quantity,r.price AS amount,r.state,h.status AS ticket_status,h.expires_at-? AS remaining FROM fb_hospitality_player_orders h JOIN fb_retail r ON r.id=h.order_id WHERE h.fixture_id=? AND h.buyer=? AND (h.status='waiting' OR r.created>=?) ORDER BY r.created DESC LIMIT 15]],{now(),id,who,now()-1800})or {}end
  if tableId and layout then layout={kind=layout.kind,open=layout.open,seats=layout.seats,serviceMode=layout.serviceMode,playerTickets=hospitalityReady}end

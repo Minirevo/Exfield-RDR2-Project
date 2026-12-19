@@ -808,3 +808,7 @@ for id,role in pairs({property_storage='storage',property_counter='counter',prop
  PropertyConfig.Furniture[id].role=role
 end
 for _,d in pairs(PropertyConfig.Furniture) do d.role=d.role or (d.door and 'door') or (d.station and 'station') or 'decor' end
+
+-- Local patrons remain cosmetic. At most eight gamblers plus four diners
+-- per venue, sixteen patrons per observer, and three group starts per scan.
+PropertyConfig.HospitalityGaming={scanMs=15000,visitSeconds=145,seatMs=105000,patronsPerVenue=8,tablesPerVenue=4,dinersPerVenue=4,clientTotal=16,streamMax=24,startBudget=3}

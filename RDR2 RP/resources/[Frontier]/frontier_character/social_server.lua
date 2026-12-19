@@ -10,13 +10,13 @@ local persisted,exchanging,retryAt={},{},{}
 local tournaments={}
 local roundSerial=0
 local function roundId()roundSerial=roundSerial+1;return tostring(now())..':'..tostring(GetGameTimer())..':'..tostring(roundSerial)..':'..tostring(math.random(100000,999999))end
-local npcRounds={}
+local npcRounds,npcTableRounds={},{}
 local gamingLedger={}
 local visitRecorded={}
 local function balance(id)return chips[id] or 0 end
 local function credit(id,n)chips[id]=balance(id)+n end
-local function state()return {chips=chips,house=house,pending=pending,solo=solo,tables=tables,membership=membership,races=races,range=range,tournaments=tournaments,npcRounds=npcRounds,gamingLedger=gamingLedger}end
-local function restore(s)chips=s.chips or {};house=s.house or 0;pending=s.pending or {};if pending.key then pending={[pending.owner]=pending}end;solo=s.solo or {};tables=s.tables or {};membership=s.membership or {};races=s.races or {};range=s.range or {};tournaments=s.tournaments or {};npcRounds=s.npcRounds or {};gamingLedger=s.gamingLedger or {} end
+local function state()return {chips=chips,house=house,pending=pending,solo=solo,tables=tables,membership=membership,races=races,range=range,tournaments=tournaments,npcRounds=npcRounds,npcTableRounds=npcTableRounds,gamingLedger=gamingLedger}end
+local function restore(s)chips=s.chips or {};house=s.house or 0;pending=s.pending or {};if pending.key then pending={[pending.owner]=pending}end;solo=s.solo or {};tables=s.tables or {};membership=s.membership or {};races=s.races or {};range=s.range or {};tournaments=s.tournaments or {};npcRounds=s.npcRounds or {};npcTableRounds=s.npcTableRounds or {};gamingLedger=s.gamingLedger or {} end
 local function save()
  local nextParts=P.project(state())
  local delta=P.delta(persisted,nextParts)
@@ -58,13 +58,13 @@ local function exchangeFinish(id)
  if not ok then return false,'Not enough cash or balance limit.'end
  return true
 end
-local function gamingIncome(site,owner,fee,npc)
+local function gamingIncome(site,owner,fee,npc,guests)
  local tableId=type(site)=='string' and site:match('^plot_(.+)$')
  if not tableId or not owner or fee<=0 then return end
  local day=math.floor(now()/86400);local k=tableId..':'..owner
  local v=gamingLedger[k] or {tableId=tableId,owner=owner,npcChips=0,playerChips=0,npcRounds=0,playerRounds=0,day=day,today=0}
  if v.day~=day then v.day=day;v.today=0 end
- if npc then v.npcChips=v.npcChips+fee;v.npcRounds=v.npcRounds+1 else v.playerChips=v.playerChips+fee;v.playerRounds=v.playerRounds+1 end
+ if npc then v.npcChips=v.npcChips+fee;v.npcRounds=v.npcRounds+1;v.npcGuests=(v.npcGuests or 0)+(guests or 0) else v.playerChips=v.playerChips+fee;v.playerRounds=v.playerRounds+1 end
  v.today=v.today+fee;gamingLedger[k]=v
 end
 local function commission(pot,owner,site)
@@ -382,25 +382,51 @@ AddEventHandler('frontier:performance:collect',function(token)
  TriggerEvent('frontier:state:work',token,GetCurrentResourceName(),{['Chip exchanges pending']=count(pending),['Exchange calls active']=count(exchanging),['Social durable commit active']=busy and 1 or 0,['Social storage ready']=ready,['Open social tables']=count(tables)})
 end)
 
--- NPC-only simulated rounds. This is a fixed 5% commission on two 20-chip
--- virtual stakes, taken from the existing finite house reserve. The owner
--- limit persists across restarts and applies across all of their venues.
--- No player event or client-provided stake is accepted.
-exports('NpcVenueRound',function(owner,venueId,tableId)
- if GetInvokingResource()~='frontier_property' or type(owner)~='string' or #owner>100 or type(venueId)~='string' or type(tableId)~='string'then return false,'Denied' end
- local t=now();local day=math.floor(t/86400);local slot=math.floor(t/300)
+-- A group of 2–4 visual NPCs represents a session of several virtual games.
+-- Only the property server can schedule it; neither player balance nor house
+-- reserve funds these fees. Daily owner demand and table cooldown are durable.
+local function activeHumanTable(tableId)
+ local site='plot_'..tableId
+ if tables[site] and tables[site].state~='done'then return true end
+ for _,v in pairs(solo)do if v.site==site and not v.done then return true end end
+ return false
+end
+exports('ActiveVenueTables',function()
+ if GetInvokingResource()~='frontier_property' or not ready then return {}end
+ local out={}
+ for site,t in pairs(tables)do local id=site:match('^plot_(.+)$');if id and t.state~='done'then out[id]=true end end
+ for _,v in pairs(solo)do local id=v.site and v.site:match('^plot_(.+)$');if id and not v.done then out[id]=true end end
+ return out
+end)
+local function npcBudget(owner,t)
+ local cfg=C.npcGambling;local day=math.floor(t/86400);local previous=npcRounds[owner]
+ local used=previous and previous.day==day and previous.paid or 0
+ return math.max(0,cfg.dailyCap-used),day,used
+end
+exports('NpcVenueBudget',function(owner)
+ if GetInvokingResource()~='frontier_property' or not ready or type(owner)~='string' or not C.npcGambling then return nil end
+ local remaining=npcBudget(owner,now())
+ return {remaining=remaining,limit=C.npcGambling.dailyCap}
+end)
+exports('NpcVenueRound',function(owner,venueId,tableId,patrons,quality)
+ if GetInvokingResource()~='frontier_property' or type(owner)~='string' or #owner<1 or #owner>60 or type(venueId)~='string' or #venueId>48 or type(tableId)~='string' or #tableId<1 or #tableId>38 or type(patrons)~='number' or patrons%1~=0 or patrons<2 or patrons>4 or type(quality)~='number' or quality~=quality or quality<0 or quality>100 then return false,'Denied' end
+ local cfg=C.npcGambling;local t=now()
  return transact(function()
-  check(not tables['plot_'..tableId] or tables['plot_'..tableId].state=='done','Player table occupied')
-  local previous=npcRounds[owner]
-  local used=previous and previous.day==day and previous.paid or 0
-  check(not previous or previous.slot<slot,'NPC round cooldown')
-  check(used+2<=20,'NPC daily budget reached')
-  check(house>=102,'House reserve low')
-  house=house-2;credit(owner,2);gamingIncome('plot_'..tableId,owner,2,true)
-  npcRounds[owner]={day=day,slot=slot,paid=used+2}
-  -- Retain bounded historical budget records, but never drop today's entries.
+  check(not activeHumanTable(tableId),'Player table occupied')
+  local previous=npcTableRounds[tableId]
+  check(not previous or previous.at+cfg.interval<=t,'NPC table cooldown')
+  local remaining,day,used=npcBudget(owner,t)
+  local hands=cfg.minHands+math.floor((cfg.maxHands-cfg.minHands)*quality/100)
+  local fee=math.floor(patrons*hands*cfg.stake*cfg.feePercent/100)
+  check(fee>0 and remaining>=fee,'NPC daily budget reached')
+  -- Virtual patron spending is generated only for a valid group. Unlimited
+  -- client requests, restarting, and moving chairs cannot mint more fees.
+  credit(owner,fee);gamingIncome('plot_'..tableId,owner,fee,true,patrons)
+  npcRounds[owner]={day=day,slot=t,paid=used+fee}
+  npcTableRounds[tableId]={at=t}
   for id,v in pairs(npcRounds)do if v.day<day-2 then npcRounds[id]=nil end end
-  return {slot=slot,commission=2,game='dice',rolls={math.random(1,6)+math.random(1,6),math.random(1,6)+math.random(1,6)}}
+  for id,v in pairs(npcTableRounds)do if v.at<t-172800 then npcTableRounds[id]=nil end end
+  return {slot=t,nextAt=t+cfg.interval,commission=fee,patrons=patrons,hands=hands,remaining=remaining-fee}
  end)
 end)
 
@@ -409,9 +435,9 @@ exports('VenueGamingLedger',function(ids)
  local wanted={};for i,id in ipairs(ids)do if i>128 then break end;if type(id)=='string'then wanted[id]=true end end
  local out={};local day=math.floor(now()/86400)
  for _,v in pairs(gamingLedger)do if wanted[v.tableId]then
-  local t=out[v.tableId] or {tableId=v.tableId,npcChips=0,playerChips=0,npcRounds=0,playerRounds=0,today=0}
+  local t=out[v.tableId] or {tableId=v.tableId,npcChips=0,playerChips=0,npcRounds=0,npcGuests=0,playerRounds=0,today=0}
   for _,k in ipairs({'npcChips','playerChips','npcRounds','playerRounds'})do t[k]=t[k]+v[k]end
-  if v.day==day then t.today=t.today+v.today end;out[v.tableId]=t
+  t.npcGuests=t.npcGuests+(v.npcGuests or 0);if v.day==day then t.today=t.today+v.today end;out[v.tableId]=t
  end end
  return out
 end)
