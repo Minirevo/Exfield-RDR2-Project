@@ -3,7 +3,7 @@ class E{constructor(tag){this.tagName=tag;this.textContent='';this.children=[];t
 function ui(resource){
  const elements={},handlers=[],calls=[];
  const get=id=>id==='pocketGame'?null:elements[id]??(elements[id]=new E(id));
- const sandbox={document:{createElement:t=>new E(t),getElementById:get,querySelectorAll:()=>[],addEventListener(){}},window:{addEventListener(n,f){if(n==='message')handlers.push(f)}},GetParentResourceName:()=>resource,fetch:async(url,opt)=>{calls.push({url,data:JSON.parse(opt.body)});return {json:async()=>({ok:true})}},setTimeout:()=>0,clearTimeout(){},console};
+ const sandbox={document:{createElement:t=>new E(t),getElementById:get,querySelectorAll:()=>[],addEventListener(){}},window:{FrontierWorkspace:require(require('path').resolve('resources/[Frontier]/frontier_ui/workspace.js')),addEventListener(n,f){if(n==='message')handlers.push(f)}},GetParentResourceName:()=>resource,fetch:async(url,opt)=>{calls.push({url,data:JSON.parse(opt.body)});return {json:async()=>({ok:true})}},setTimeout:()=>0,clearTimeout(){},console};
  vm.runInNewContext(fs.readFileSync('resources/[Frontier]/'+resource+'/html/app.js','utf8'),sandbox);
  const nodes=e=>[e,...e.children.flatMap(nodes)],find=(id,label)=>nodes(get(id)).find(e=>e.textContent===label);
  return {get,find,calls,receive:d=>handlers.forEach(fn=>fn({data:d}))};

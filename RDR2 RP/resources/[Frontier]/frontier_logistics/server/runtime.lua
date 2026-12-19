@@ -151,10 +151,10 @@ function L.assignments(id,w)
 end
 function L.ownerWagons(src)
  local who=L.cid(src);local out={}
- for _,raw in ipairs(L.Q("SELECT * FROM fl_wagons WHERE owner_type IN ('character','company') AND state<>'destroyed' ORDER BY name,id")) do
+ for _,raw in ipairs(L.Q("SELECT w.*,(SELECT COUNT(*) FROM fl_harnesses h WHERE h.wagon_id=w.id) AS draftAssigned FROM fl_wagons w WHERE w.owner_type IN ('character','company') AND w.state<>'destroyed' ORDER BY w.name,w.id")) do
   local w=L.rentalView(raw)
   if w and (w.owner_type=='character' and w.owner_id==who or w.owner_type=='company' and L.right(src,w,'trade')) then
-   w.spawnStatus=(L.spawnStatus or {})[w.id];w.spawned=L.entities[w.id]~=nil;w.listed=L.V("SELECT id FROM fl_transport_offers WHERE active_asset=? AND state IN ('open','payment')",{w.id});out[#out+1]=w
+   w.draftAssigned=tonumber(raw.draftAssigned);w.spawnStatus=(L.spawnStatus or {})[w.id];w.spawned=L.entities[w.id]~=nil;w.listed=L.V("SELECT id FROM fl_transport_offers WHERE active_asset=? AND state IN ('open','payment')",{w.id});out[#out+1]=w
   end
  end
  return out

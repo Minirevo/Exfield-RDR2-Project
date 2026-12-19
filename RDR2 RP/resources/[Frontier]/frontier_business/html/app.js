@@ -39,6 +39,9 @@ function tabs(p,items,current,change){let n=el('div',undefined,p,'subnav');for(c
 function company(){return vals(state?.companies).find(b=>b.id===companyId)}
 function rights(b,k){return b.status==='active'&&(b.owner||!!b.rights?.[k])}
 function setTab(k){tab=k;render();const b=company();if(!b||pending)return;const data={trade:b.trade,stock:b.stock,history:b.logs,workplaces:b.workplaces,finance:b.stats,venues:b.venues};const perm={trade:'trade',stock:'stock',history:'logs',workplaces:'ranks',finance:'finance',venues:'retail'}[k];if(perm&&(b.owner||rights(b,perm))&&data[k]===undefined)act('ledgerSection',{company:b.id,section:k})}
+function sectionNav(nav,pages,sections,current,change){
+ for(const [heading,items] of window.FrontierWorkspace.group(pages,sections)){const box=el('div',undefined,nav,'fw-nav-section');el('div',heading,box,'fw-nav-label');for(const [key,title] of items){const control=button(box,title,()=>change(key),{cls:key===current?'active':''});control.dataset.fwKey=key;if(key===current)control.setAttribute('aria-current','page')}}
+}
 function render(){
  if(!state)return;ticketTimers=[];const root=$('content'),nav=$('nav'),ctx=$('context');root.replaceChildren();nav.replaceChildren();ctx.replaceChildren();
  if(state.fixture){mode='fixture';renderFixture(root,state.fixture,nav,ctx);lock();return}
@@ -50,7 +53,7 @@ function render(){
  pages.push(['inbox','Invitations'],['registry','Government registry']);
  if(!pages.some(([k])=>k===tab))tab='overview';
  nav.dataset.fwNav='business';
- for(const [k,label] of pages){const control=button(nav,label,()=>setTab(k),{cls:k===tab?'active':''});control.dataset.fwKey=k}
+ sectionNav(nav,pages,[['Daily operations',['overview','venues','stock','trade','property','workplaces']],['People & management',['employees','recruitment','ownership','finance']],['Records & documents',['licenses','receipts','invoices','history','orders','inbox','registry']]],tab,setTab);
  const handlers={overview:overview,finance:finance,employees:employees,recruitment:recruitment,ownership:ownership,property:property,venues:venues,workplaces:workplaces,stock:stock,trade:trade,licenses:licenses,receipts:receipts,invoices:invoices,history:history,orders:orders,inbox:inbox,registry:registry};
  handlers[tab](root,b);lock();
 }
@@ -58,7 +61,7 @@ function overview(p,b){
  intro(p,b?b.name:'Personal ledger',b?b.description:'Review your personal permits, invitations and purchases.');
  const m=el('div',undefined,p,'metrics');
  if(b){metric(m,'Company status',b.status);metric(m,'Bank balance',b.balance===undefined?'Private':money(b.balance));metric(m,'Employees',vals(b.employees).length);metric(m,'Registered locations',vals(b.locations).length);
- let s=panel(p,'Company shortcuts');const shortcuts=actions(s);for(const [k,t] of [['venues','Establishments'],['finance','Finances'],['property','Property rights'],['stock','Storage'],['employees','Employees'],['recruitment','Employment & recruitment'],['trade','Trade']])if(k!=='venues'||rights(b,'retail'))button(shortcuts,t,()=>setTab(k));
+ let s=panel(p,'What would you like to do?');const shortcuts=el('div',undefined,s,'fw-work-grid');for(const [k,title,description,allowed] of [['venues','Run an establishment','Find your saloons, restaurants and sales counters.',rights(b,'retail')],['stock','Manage stock','Check inventories and move goods.',rights(b,'stock')],['trade','Buy and sell goods','Create orders and arrange deliveries.',rights(b,'trade')],['employees','Manage employees','Edit ranks and employee permissions.',b.owner||rights(b,'ranks')||rights(b,'hire')],['recruitment','Hire workers','Post jobs and review applicants.',b.owner||rights(b,'hire')],['finance','Manage finances','Review the company account, taxes and payments.',rights(b,'finance')],['property','Manage company properties','Review company locations and property access.',true]]){if(!allowed)continue;const card=el('article',undefined,shortcuts,'fw-work-card');el('h3',title,card);el('p',description,card);button(card,'Open',()=>setTab(k))}
  hint(s,'Company registration is available at the government registry; licenses are purchased at banks. Property rights and stock ownership are separate.');
  if(b.status==='liquidating')hint(s,'Recovery ends '+new Date(Number(b.liquidate_until)*1000).toLocaleString()+'.');}
  else{metric(m,'Companies',vals(state.companies).length);metric(m,'Licenses',vals(state.personal).length);metric(m,'Invitations',vals(state.invites).length+vals(state.offers).length);metric(m,'Paid purchases',vals(state.orders).length)}
@@ -189,13 +192,13 @@ const counterReasons={service_offline:'Manual service is offline',service_food_o
 function renderFixture(p,f,nav,ctx){
  p.classList.add('fixture-content');
  el('strong',f.registered?.name||f.kind,ctx);
- const hospitality=['saloon','restaurant','cafe'].includes(f.layout?.kind);const h=f.hospitality;
+ const hospitality=['saloon','restaurant','cafe'].includes(f.layout?.kind);const h=f.hospitality;const t=x=>window.FrontierLocale?.t(x)||x;
  nav.dataset.fwNav=hospitality?'venue':'business';
  const tabsList=[['shop',hospitality?'Food & drinks':f.kind==='counter'?'Shop':'Storage']];
  if(hospitality&&h){if(!f.tableOrder)tabsList.unshift(['hospitality','Venue overview']);if(h.canServe||f.access)tabsList.push(['orders','Service orders']);if(!f.tableOrder){tabsList.push(['kitchen','Kitchen & bar'],['supplies','Pantry & suppliers']);if(h.canStaff)tabsList.push(['staff','Staff roles']);if(h.events)tabsList.push(['events','Events & reputation']);}}
  if(!f.tableOrder){if(f.manage||f.access)tabsList.push(['manage','Menu & stock'],['sales','Sales & finances']);if(f.canLink)tabsList.push(['venue','Establishment']);}
  if(!tabsList.some(([k])=>k===fixtureTab))fixtureTab=tabsList[0][0];
- for(const [k,t]of tabsList){const b=button(nav,t,()=>{fixtureTab=k;render()},{cls:fixtureTab===k?'active':''});b.dataset.fwKey=k}
+ if(hospitality&&!f.tableOrder&&(f.manage||f.access||h?.role||h?.canServe)){sectionNav(nav,tabsList,[['Daily service',['hospitality','orders','shop']],['Preparation & stock',['kitchen','supplies','manage']],['Management',['staff','events','sales','venue']]],fixtureTab,k=>{fixtureTab=k;render()})}else for(const [k,t]of tabsList){const b=button(nav,t,()=>{fixtureTab=k;render()},{cls:fixtureTab===k?'active':''});b.dataset.fwKey=k}
  if(!f.tableOrder&&(f.manage||f.access||f.setup))button(nav,'Business ledger',()=>{if(f.registered?.owner_type==='company')companyId=f.registered.owner_id;post('management')}).dataset.fwKey='ledger';
  intro(p,f.registered?.name||'Unregistered '+f.kind,f.tableOrder?'Order from your dining table':hospitality?'Hospitality · linked furniture':'Physical property furniture · '+f.kind);
  if(!f.registered){let s=panel(p,'Open your business');hint(s,'1. Name the counter. 2. Choose a company with retail rights. 3. Add stock. 4. Set menu prices.');if(!f.setup){hint(s,'The property owner must register this furniture first.');return}let n=field(s,'Business / counter name'),co=select(s,'Stock ownership',[['','Personal — player sales only'],...vals(f.companies).map(b=>[b.id,b.name])]);submit(s,'Register','fixtureSetup',()=>({name:n.value,company:co.value}));return}
@@ -276,13 +279,13 @@ function renderFixture(p,f,nav,ctx){
    let pricing=el('div',undefined,r,'fixture-price-controls');let price=field(pricing,'Unit price (USD)','number',v.price?(v.price/100).toFixed(2):state?.reference?(state.reference/100).toFixed(2):'');
    submit(pricing,v.price?'Update price':'Add to menu','fixturePrice',()=>({item:v.item,price:amount(price)}));
    if(v.price)submit(pricing,'Remove from menu','fixturePrice',{item:v.item,price:0});
-   if(f.commerceReady&&v.price){const old=vals(f.products).find(x=>x.item===v.item)||{};let editor=el('div',undefined,r,'fixture-menu-editor');let title=field(editor,'Menu name','text',old.title||v.name),description=field(editor,'Menu description','text',old.description||'');submit(editor,'Save menu entry','fixtureMenu',()=>({item:v.item,title:title.value,description:description.value}))}
+   if(f.commerceReady&&v.price){const old=vals(f.products).find(x=>x.item===v.item)||{};let advanced=el('details',undefined,r,'fw-action-fold');el('summary','Edit menu name & description',advanced);let editor=el('div',undefined,advanced,'fixture-menu-editor');let title=field(editor,'Menu name','text',old.title||v.name),description=field(editor,'Menu description','text',old.description||'');submit(editor,'Save menu entry','fixtureMenu',()=>({item:v.item,title:title.value,description:description.value}))}
   }if(!items.length)empty(list,'Put goods in this counter first.');};search.oninput=paint;paint();
  }
- if(f.unregister)submit(s,'Unregister empty fixture','fixtureRemove',{}, {cls:'danger'});
+ if(f.unregister){const danger=el('details',undefined,p,'fw-danger-zone');el('summary','Unregister empty fixture',danger);hint(danger,'Unregister only if you no longer want to operate this fixture.');submit(danger,'Unregister empty fixture','fixtureRemove',{}, {cls:'danger'})}
 }
 
-window.addEventListener('message',e=>{let d=e.data;if(d.type==='view'){const wasHidden=document.body.hidden;const oldMode=mode;state=d.data;if(wasHidden||oldMode!==(state.fixture?'fixture':'management')){tab='overview';menuCategory='all';fixtureTab=state.fixture?.hospitality&&!state.fixture?.tableOrder&&(state.fixture.manage||state.fixture.hospitality.canServe||state.fixture.hospitality.role)?'hospitality':'shop'}if(d.openLicenses){companyId='';tab='licenses'}document.body.hidden=false;render()}else if(d.type==='close'){document.body.hidden=true;release()}else if(d.type==='notice'){if(!pending)status(d.message)}else if(d.type==='result'){const r=d.data;if(pending?.request===r.request){release();status(r.message,r.ok?'ok':'error')}}});
+window.addEventListener('message',e=>{let d=e.data;if(d.type==='view'){const wasHidden=document.body.hidden;const oldMode=mode;state=d.data;if(wasHidden||oldMode!==(state.fixture?'fixture':'management')){tab='overview';menuCategory='all';const f=state.fixture,h=f?.hospitality;fixtureTab=f&&!f.tableOrder?(f.manage&&f.canLink&&!f.layout?.configured?'venue':h&&(f.manage||f.access)?'hospitality':h?.role==='waiter'?'orders':['cook','bartender'].includes(h?.role)?'kitchen':h?.role==='supplier'?'supplies':h?.canServe?'orders':'shop'):'shop'}if(d.openLicenses){companyId='';tab='licenses'}document.body.hidden=false;render()}else if(d.type==='close'){document.body.hidden=true;release()}else if(d.type==='notice'){if(!pending)status(d.message)}else if(d.type==='result'){const r=d.data;if(pending?.request===r.request){release();status(r.message,r.ok?'ok':'error')}}});
 function close(){document.body.hidden=true;release();post('close').catch(()=>{})}
 $('close').onclick=close;$('refresh').onclick=()=>{if(!pending){status('Refreshing…','pending');post('refresh').then(r=>{if(!r.ok)status('Refresh unavailable.','error');else setTimeout(()=>{if($('status').textContent==='Refreshing…')status('Refresh requested.');},1500)}).catch(()=>status('Refresh unavailable.','error'))}};
 document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
@@ -294,22 +297,32 @@ function renderHospitality(p,f,h){
  const kitchen=vals(h.stations);
  const openStation=s=>post('hospitalityStation',{sid:f.property,fid:s.id});
  if(fixtureTab==='hospitality'){
+  const management=f.manage||f.canLink;
   const s=panel(p,'Venue operations');const m=el('div',undefined,s,'metrics');
   metric(m,'Venue status',layout.open?'Open':'Closed');metric(m,'Waiting orders',String(active.length));metric(m,'Functional seats',String(layout.seats||0));metric(m,'Today’s gross sales',money(Number(f.summary?.npcRevenue||0)+Number(f.summary?.playerRevenue||0)));
   const actionRow=actions(s);
-  if(f.manage){submit(actionRow,layout.open?'Close establishment':'Open establishment','fixtureOpen',{open:!layout.open});const mode=layout.serviceMode||'automatic';submit(actionRow,mode==='manual'?'Switch to automatic service':'Switch to manual service','hospitalityMode',{mode:mode==='manual'?'automatic':'manual'});}
+  if(f.manage){submit(actionRow,layout.open?'Close establishment':'Open establishment','fixtureOpen',{open:!layout.open},{cls:'primary'});}
   button(actionRow,'Refresh',()=>post('refresh'));
   row(s,'Service mode',layout.serviceMode==='manual'?'Manual service':'Automatic service');
   if(layout.serviceMode==='manual')hint(s,'Nearby NPCs place individual orders. Prepare the requested item, stock the counter, then serve the ticket. An unserved order expires without payment.');
   else hint(s,'Automatic service sells prepared counter stock using the existing regional market. NPC workers can keep kitchen stock supplied while you are away.');
   if(f.registered?.owner_type!=='company')hint(s,'Personal counters are player-only. Register a company-owned counter for NPC service.');
-  const quick=panel(p,'Daily work');const shortcuts=el('div',undefined,quick,'fw-task-grid');for(const [k,n] of [['orders','Service orders'],['kitchen','Kitchen & bar'],['supplies','Pantry & suppliers'],['manage','Menu & stock'],['sales','Sales & finances']])if((k!=='orders'||h.canServe||f.access)&&(!['manage','sales'].includes(k)||f.manage||f.access))button(shortcuts,n,()=>{fixtureTab=k;render()});
-  const attention=[];
-  if(!layout.entrance&&f.canLink)attention.push(['Customer entrance not configured','venue']);
-  if(active.length)attention.push([String(active.length)+' · '+t('Waiting orders'),'orders']);
-  if(layout.open===false&&f.manage)attention.push(['Establishment is closed','hospitality']);
-  if(attention.length){const todo=panel(p,'Requires attention');todo.classList.add('fw-priority');for(const [message,target] of attention){const q=row(todo,message,'');if(target!=='hospitality')button(q,'Open section',()=>{fixtureTab=target;render()})}}
-if(!layout.entrance)hint(quick,'Set the customer entrance in Establishment > Link furniture before opening manual service.');
+  const jump=k=>{fixtureTab=k;render()};
+  // Recommendations only, not extra rules or gameplay gates.
+  if(management){const steps=[
+   ['Configure the establishment',!!layout.configured,'Choose saloon, restaurant or café.','venue',f.canLink],
+   ['Set the customer entrance',!!layout.entrance,'Link furniture in world and mark the entrance.','venue',f.canLink],
+   ['Connect dining furniture',Number(layout.seats)>0,'Link seats beside dining tables for physical guests.','venue',f.canLink],
+   ['Add items to the menu',items.some(x=>Number(x.price)>0),'Stock the counter and set menu prices.','manage',f.manage],
+   ['Stock prepared food and drinks',items.some(x=>Number(x.price)>0&&Number(x.quantity)>0),'Prepared counter stock can be sold automatically.','manage',f.manage],
+   ['Open for customers',layout.open!==false,'Open the establishment when you are ready.','hospitality',f.manage]
+  ].filter(x=>x[4]);
+  const incomplete=steps.filter(x=>!x[1]);
+  if(incomplete.length){const checklist=panel(p,'Get your venue ready');checklist.classList.add('venue-checklist');hint(checklist,'These are recommended setup steps, not mandatory conditions for every sale.');for(const [title,done,description,k] of steps){const line=el('div',undefined,checklist,'venue-step'+(done?' complete':''));el('span',done?'✓':'○',line,'venue-step-icon');const body=el('div',undefined,line);el('strong',title,body);if(!done){el('p',description,body);if(k!=='hospitality')button(line,'Open',()=>jump(k));else submit(line,'Open establishment','fixtureOpen',{open:true})}}}}
+  if(active.length&&(h.canServe||f.access)){const warning=panel(p,'Orders waiting for service');warning.classList.add('fw-priority');row(warning,String(active.length)+' · '+t('Waiting orders'),'');button(warning,'View waiting orders',()=>jump('orders'))}
+  const quick=panel(p,'Daily work');const shortcuts=el('div',undefined,quick,'fw-work-grid');
+  for(const [k,title,description,allowed] of [['orders','Serve customers','Check waiting tickets and deliver orders.',h.canServe||f.access],['kitchen','Prepare food & drinks','Open linked workstations and view recipes.',true],['supplies','Check supplies','Check counter stock and linked pantry storage.',true],['manage','Edit the menu','Set prices, names and descriptions.',f.manage||f.access],['sales','Review sales','See revenue and sales history.',f.manage||f.access],['venue','Manage the venue','Change layout, entrance and gambling setup.',f.canLink]]){if(!allowed)continue;const card=el('article',undefined,shortcuts,'fw-work-card');el('h3',title,card);el('p',description,card);button(card,'Open',()=>jump(k))}
+  if(f.manage){const settings=el('details',undefined,p,'fw-action-fold');el('summary','Service settings',settings);const serviceMode=layout.serviceMode||'automatic';hint(settings,serviceMode==='manual'?'Manual service: prepare and serve waiting tickets.':'Automatic service: customers purchase prepared stock.');submit(settings,serviceMode==='manual'?'Switch to automatic service':'Switch to manual service','hospitalityMode',{mode:serviceMode==='manual'?'automatic':'manual'})}
   if(h.events){const rep=panel(p,'Reputation & events');row(rep,'Earned venue reputation',String(h.events.reputation||0)+' / 100');if(h.events.event)row(rep,'Active event',t(h.events.event.state));button(rep,'Events & reputation',()=>{fixtureTab='events';render()})}
   if(h.role)row(quick,'Assigned role',t(({waiter:'Waiter',cook:'Cook',bartender:'Bartender',supplier:'Supplier'})[h.role]||h.role));
   return

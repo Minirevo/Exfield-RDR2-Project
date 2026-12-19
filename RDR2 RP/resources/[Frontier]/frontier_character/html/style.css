@@ -37,3 +37,19 @@ body.saloon-mode #content{padding:10px;overflow:auto;scrollbar-color:#a47a46 #24
 #target-arena{position:fixed;inset:0;z-index:10000;display:flex;flex-direction:column;justify-content:center;align-items:center;background:#17140fef;color:#f0dfb8;font:18px Georgia;gap:15px}.arena-header{width:min(94vw,150vh);display:flex;justify-content:space-between;align-items:center}.arena-field{position:relative;width:min(94vw,150vh);aspect-ratio:5/3;max-height:85vh;background:repeating-linear-gradient(90deg,#33291d 0 64px,#382e21 64px 67px);border:4px solid #c29a62;box-shadow:inset 0 0 90px #130e08;overflow:hidden;cursor:crosshair}
 .arena-target{position:absolute;aspect-ratio:1;transform:translate(-50%,-50%);border:2px solid #161009;border-radius:50%;background:radial-gradient(circle,#3d1c16 0 12%,#f1d59c 12% 27%,#8c352a 27% 44%,#e0b778 44% 64%,#8c352a 64% 82%,#d1ac76 82%);cursor:crosshair;padding:0;box-shadow:0 3px 10px #0006}
 .arena-countdown{position:absolute;inset:0;display:grid;place-items:center;font:700 100px Georgia;color:#ead39d;pointer-events:none;text-shadow:0 5px 8px #000}
+
+/* Two columns, explicitly placed. The content never becomes a sidebar. */
+body:not(.saloon-mode) #ledger>.workspace{grid-template-columns:minmax(195px,230px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);min-width:0;min-height:0;overflow:hidden}
+body:not(.saloon-mode) #navigation{grid-column:1;grid-row:1;min-width:0;min-height:0;overflow:auto;align-content:start}
+body:not(.saloon-mode) #paper{grid-column:2;grid-row:1;min-width:0;min-height:0;overflow:hidden}
+#navigation .fw-nav-section{flex:none}
+#navigation button{min-width:0;line-height:1.2;padding:8px 9px;font-size:14px}
+#navigation button span{min-width:0;white-space:normal;word-break:normal;overflow-wrap:normal}
+.page-head>div{flex:1;min-width:0}
+.page-head>#refresh{flex:0 0 auto;min-width:max-content;white-space:nowrap;word-break:normal}
+#content{min-width:0;min-height:0;overflow:auto}
+#content .fw-work-card{background:#ffefd022;display:flex;flex-direction:column}
+#content .fw-work-card p{flex:1;font-size:13px}
+#content .fw-work-card button{align-self:flex-start}
+@media(max-width:1050px){body:not(.saloon-mode) #ledger>.workspace{grid-template-columns:185px minmax(0,1fr)}#ledger{padding:18px;gap:8px}#navigation{padding:7px}.page-head{gap:8px}}
+

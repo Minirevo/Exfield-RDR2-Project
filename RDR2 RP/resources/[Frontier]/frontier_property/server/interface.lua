@@ -16,7 +16,7 @@ function view(src,kind,s,b)
     if s then
         if owner(s,id) then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'plot_claim')end)end;if next(s.buildings or {}) then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'plot_build')end)end end;if next(s.furniture or {}) then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'plot_furnish')end)end end end
         data.settlement=public(s); data.settlement.debt=s.debt; data.settlement.tax=R.tax(s,C)
-        data.settlement.expansion=R.expansion(s,C); data.settlement.owner=owner(s,id)==true
+        data.settlement.expansion=R.expansion(s,C); data.settlement.owner=owner(s,id)==true; data.settlement.primaryOwner=s.primary==id
         data.settlement.rights={}; for _,perm in ipairs(C.Permissions) do data.settlement.rights[perm]=allowed(s,id,perm)==true end
         if allowed(s,id,'members') then data.settlement.members=s.members; data.settlement.owners=s.owners end
         data.settlement.listing=s.listing

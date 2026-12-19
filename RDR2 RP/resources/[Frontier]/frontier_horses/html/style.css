@@ -81,3 +81,10 @@ body.showroom #stable footer{position:absolute;left:2vw;right:2vw;bottom:2vh;z-i
 @media(max-width:950px){body.showroom #stable .catalogue{width:23vw;min-width:150px}body.showroom #stable .marketCard{width:30vw;min-width:205px}#stable .showroomNav{gap:3px}#stable .showroomNav button{font-size:11px;padding:6px}#stable nav button span{display:none}#stable .owned-layout{grid-template-columns:180px 1fr}}
 
 #stable{--ink:#f0e2c6;--muted:#b7a58c;--gold:#c5a36b;--line:#6d5739;--panel:#201b16;--deep:#15120f;padding:0;gap:0}#stable .hire-list{border-top:1px solid var(--line);margin:12px 0;padding-top:10px}#stable .hire-list input{display:block;width:100%;margin-top:5px}
+
+body:not(.showroom) .horse-task{border:1px solid #94764b66;padding:12px;margin:12px 0;border-radius:4px}
+body:not(.showroom) .horse-task h3{margin:0 0 8px;font-size:17px}
+body:not(.showroom) .owned-detail .actions{flex-wrap:wrap;gap:7px}
+body:not(.showroom) #tabs button{white-space:normal;word-break:normal}
+body:not(.showroom) .owned-detail .fw-reason{flex-basis:100%}
+

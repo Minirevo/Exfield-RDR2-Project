@@ -47,3 +47,5 @@ body.farm-running>main{display:none!important}
 #farm-work footer{font-size:12px;text-align:center;display:block}
 
 #farm-work:not([hidden]){margin:12vh auto 0;max-height:80vh;overflow:auto}
+
+#tabs .fw-nav-section{display:flex;flex-direction:column;flex:none;gap:4px;margin-bottom:8px}#tabs .fw-nav-label{padding:5px 8px}#tabs button{white-space:normal;word-break:normal;min-width:0}

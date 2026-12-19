@@ -24,3 +24,19 @@ body[data-frontier-ui="business"] #content .counter-items{grid-template-columns:
 @media(max-width:850px){.fixture-product{grid-template-columns:minmax(0,1fr)}.fixture-price-controls{grid-template-columns:minmax(0,1fr)}}
 
 body[data-frontier-ui="business"] #content .row{flex-wrap:wrap;gap:8px}body[data-frontier-ui="business"] #content .row>div:first-child{flex:1 1 190px;overflow-wrap:break-word;word-break:normal}body[data-frontier-ui="business"] #content .row>.field{flex:1 1 135px;max-width:260px;min-width:0;margin:0}body[data-frontier-ui="business"] #content .row>button{flex:0 0 auto;max-width:100%}
+
+#nav .fw-nav-section{flex:none}
+#nav .fw-nav-section button{width:100%;min-width:0;white-space:normal;word-break:normal;font-size:14px;line-height:1.3}
+#nav .fw-nav-section .fw-nav-label{padding:5px 8px 3px}
+#context{min-width:0}
+#content .fw-work-card{display:flex;flex-direction:column;background:#d7bd9120}
+#content .fw-work-card p{flex:1;font-size:13px}
+#content .fw-work-card button{align-self:flex-start}
+#content .venue-checklist{padding:15px}
+.venue-step{display:flex;align-items:center;gap:12px;border-top:1px solid #ad8b5970;padding:12px 0}
+.venue-step>div{flex:1;min-width:0}
+.venue-step p{font-size:13px;line-height:1.4;margin:4px 0}
+.venue-step-icon{font-size:22px;flex:none;width:24px;color:#946e37;text-align:center}
+.venue-step.complete .venue-step-icon{color:#4d7652}
+.venue-step button{flex:none;white-space:normal;max-width:38%}
+

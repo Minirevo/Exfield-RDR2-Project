@@ -21,7 +21,7 @@ function accounts(p){
  const c=company();if(data.branch&&(!c||c.status==='active')){
   const g=el('div',undefined,p,'grid');for(const [op,title,desc] of [['deposit','Deposit cash','Move cash into this bank account.'],['withdraw','Withdraw cash','Receive bank funds as personal cash.']]){const a=card(g,title,desc),amount=field(a,'Amount ($)','','number');amount.min='.01';amount.step='.01';button(a,title,()=>send(op,{amount:amount.value}),!!c&&!c[op],'primary')}
  }else if(!data.branch)empty(p,'Read-only ledger. Visit a bank branch to move money.')
- const quick=card(p,'Account records');button(quick,'View statements',()=>choose('statements'));
+ const quick=card(p,'What would you like to do?');const taskGrid=el('div',undefined,quick,'fw-work-grid');for(const [id,title,desc] of [['transfers','Send money','Transfer funds to another registered account.'],['loans','Borrow money','Check credit, available loans and repayments.'],['statements','Review transactions','Read account statements and payments.'],['licenses','Manage licenses','Review and purchase permits.'],['businesses','Manage business accounts','Open accounts for your companies.'],['vault','Safe deposit','Manage your safe deposit storage.']]){const task=el('article',undefined,taskGrid,'fw-work-card');el('h3',title,task);el('p',desc,task);button(task,'Open',()=>choose(id))}
 }
 function statements(p){
  heading(p,'Account statements','Review your transactions and recent payment orders.');
