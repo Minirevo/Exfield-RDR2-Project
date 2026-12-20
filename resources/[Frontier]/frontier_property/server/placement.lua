@@ -14,10 +14,10 @@ function beginPreview(src,s,b,exterior,interior,mode,fid,itemId,nextOrigin)
     if not isFurniture and not R.exteriorAvailable(e) then return notice(src,'This structure requires an installed asset resource.') end
     previews[src]={sid=s.id,bid=b and b.id,exterior=exterior,mode=mode,fid=fid,item=itemId,actor=id,untilTime=os.time()+600}
     local model=isFurniture and C.Furniture[itemId].model or e.model
-    local origin=b and mode=='move' and {x=b.x,y=b.y,z=b.z,heading=b.heading,partHeights=b.partHeights,supports=b.supports,foundationFootprints=b.foundationFootprints} or nil
+    local origin=b and mode=='move' and {x=b.x,y=b.y,z=b.z,heading=b.heading,partHeights=b.partHeights,partTilts=b.partTilts,legacySupports=#(b.supports or {})>0} or nil
     if mode=='moveFurniture' then
         local old=s.furniture[fid]
-        origin={x=old.x,y=old.y,z=old.z,heading=old.heading}
+        origin={x=old.x,y=old.y,z=old.z,heading=old.heading,pitch=old.pitch or 0,roll=old.roll or 0}
         previews[src].original=origin
     elseif nextOrigin then origin=nextOrigin end
     local blockers={}

@@ -9,14 +9,21 @@ local S,revision=PropertyDB.load();local b=S.settlements.plot.buildings.b
 assert(not b.partHeights and not b.supports)
 b.partHeights={['1']=0,['2']=1.8};b.supports={{model='alp_rock_01',x=2,y=1,z=-.4,heading=0}}
 b.foundationFootprints={['1']={width=4,depth=3,x=.2,y=0}}
+b.partTilts={['1']={pitch=2,roll=-3}}
+S.settlements.plot.furniture.wall={item='property_wall_stone',x=1,y=2,z=3,heading=45,pitch=4,roll=-1}
 PropertyDB.save(S,revision)
-local entry;for _,q in ipairs(calls)do if q.query:match('INSERT INTO fp_building_terrain')then entry=q end end
+local entry,pose;for _,q in ipairs(calls)do if q.query:match('INSERT INTO fp_building_terrain')then entry=q elseif q.query:match('INSERT INTO fp_furniture_pose')then pose=q end end
+assert(pose and pose.values[1]=='wall' and pose.values[2]==4 and pose.values[3]==-1)
+fixtures.fp_plot_furniture={{id='wall',settlement_id='plot',item_id='property_wall_stone',x=1,y=2,z=3,heading=45}}
+fixtures.fp_furniture_pose={{furniture_id='wall',pitch=4,roll=-1}}
 assert(entry and entry.values[1]=='b')
 fixtures.fp_building_terrain={{building_id='b',settings_json=entry.values[2]}}
 S,revision=PropertyDB.load();b=S.settlements.plot.buildings.b
+assert(b.partTilts['1'].pitch==2 and b.partTilts['1'].roll==-3)
+assert(S.settlements.plot.furniture.wall.pitch==4 and S.settlements.plot.furniture.wall.roll==-1)
 assert(b.foundationFootprints['1'].width==4 and b.foundationFootprints['1'].x==.2)
 assert(b.partHeights['2']==1.8 and b.supports[1].model=='alp_rock_01' and b.supports[1].z==-.4)
-S.settlements.plot.buildings.b=nil;PropertyDB.save(S,revision)
-local deleted=false;for _,q in ipairs(calls)do if q.query:match('DELETE FROM fp_building_terrain')then deleted=true end end
-assert(deleted)
+S.settlements.plot.buildings.b=nil;S.settlements.plot.furniture.wall=nil;PropertyDB.save(S,revision)
+local deleted,poseDeleted=false,false;for _,q in ipairs(calls)do if q.query:match('DELETE FROM fp_building_terrain')then deleted=true elseif q.query:match('DELETE FROM fp_furniture_pose')then poseDeleted=true end end
+assert(deleted and poseDeleted)
 print('PASS: new terrain row persists across reload, legacy buildings remain unchanged, deletion removes support data')

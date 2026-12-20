@@ -777,6 +777,15 @@ MySQL.ready(function()
  end)
  CreateThread(function() while true do Wait(10000);run(payroll) end end)
 end)
+-- Map discovery only, never grants operational access. The property service
+-- also verifies that the grantor still owns the plot in its live state.
+exports('PropertyMapGrants',function(who)
+ if GetInvokingResource()~='frontier_property' or not ready or type(who)~='string' then return {} end
+ return Q([[SELECT DISTINCT g.property_id,g.grantor
+ FROM fb_locations g JOIN fb_companies c ON c.id=g.company_id AND c.status='active'
+ WHERE EXISTS (SELECT 1 FROM fb_employees e WHERE e.company_id=c.id AND e.character_id=?)
+ OR EXISTS (SELECT 1 FROM fb_shares sh WHERE sh.company_id=c.id AND sh.character_id=?)]],{who,who}) or {}
+end)
 exports('HasCompanyPermission',function(id,who,perm) return ready and allowed(company(id),who,perm) or false end)
 exports('CanUseProperty',function(id,who,sid,perm)
  if not ready or not allowed(company(id),who,perm) then return false end

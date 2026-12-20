@@ -37,7 +37,36 @@ function R.transform(o,p)
     local a=math.rad(o.heading or 0);local x,y=p.x or 0,p.y or 0
     return {x=o.x+x*math.cos(a)-y*math.sin(a),y=o.y+x*math.sin(a)+y*math.cos(a),z=o.z+(p.z or 0)+(p.groundGroup and o.partHeights and o.partHeights[tostring(p.groundGroup)] or 0),heading=((o.heading or 0)+(p.heading or 0))%360,model=p.model,terrain=p.terrain,anchorZ=o.z,offsetZ=p.z or 0}
 end
+-- SetEntityRotation uses order 2 (Z-X-Y). Keep the same matrix in preview,
+-- persisted streaming and indoor volume tests, including rotated child parts.
+local function basis(pitch,roll,heading)
+ local x,y,z=math.rad(pitch or 0),math.rad(roll or 0),math.rad(heading or 0)
+ local sx,cx,sy,cy,sz,cz=math.sin(x),math.cos(x),math.sin(y),math.cos(y),math.sin(z),math.cos(z)
+ return {{cz*cy-sz*sx*sy,sz*cy+cz*sx*sy,-cx*sy},{-sz*cx,cz*cx,sx},{cz*sy+sz*sx*cy,sz*sy-cz*sx*cy,cx*cy}}
+end
+local function apply(m,x,y,z)
+ return m[1][1]*x+m[2][1]*y+m[3][1]*z,m[1][2]*x+m[2][2]*y+m[3][2]*z,m[1][3]*x+m[2][3]*y+m[3][3]*z
+end
+local function degrees(m)
+ return math.deg(math.asin(math.max(-1,math.min(1,m[2][3])))),math.deg(math.atan(-m[1][3],m[3][3])),math.deg(math.atan(-m[2][1],m[2][2]))%360
+end
+function R.pose(o,p)
+ if (o.pitch or 0)==0 and (o.roll or 0)==0 and (p.pitch or 0)==0 and (p.roll or 0)==0 then
+  local q=R.transform(o,p);q.pitch=0;q.roll=0;return q
+ end
+ local m=basis(o.pitch,o.roll,o.heading)
+ local x,y,z=apply(m,p.x or 0,p.y or 0,p.z or 0)
+ local q=basis(p.pitch,p.roll,p.heading)
+ for i=1,3 do q[i]={apply(m,q[i][1],q[i][2],q[i][3])}end
+ local pitch,roll,heading=degrees(q)
+ return {x=o.x+x,y=o.y+y,z=o.z+z,heading=heading,pitch=pitch,roll=roll,model=p.model,terrain=p.terrain}
+end
 function R.localPoint(o,p)
+    if (o.pitch or 0)~=0 or (o.roll or 0)~=0 then
+        local m=basis(o.pitch,o.roll,o.heading);local x,y,z=p.x-o.x,p.y-o.y,p.z-o.z
+        local function dot(i)return x*m[i][1]+y*m[i][2]+z*m[i][3]end
+        return {x=dot(1),y=dot(2),z=dot(3),heading=((p.heading or 0)-(o.heading or 0))%360}
+    end
     local a=math.rad(o.heading or 0);local x,y=p.x-o.x,p.y-o.y
     return {x=x*math.cos(a)+y*math.sin(a),y=-x*math.sin(a)+y*math.cos(a),z=p.z-o.z,heading=((p.heading or 0)-(o.heading or 0))%360}
 end
@@ -53,6 +82,56 @@ function R.groundGroups(parts)
  end
  local out={};for _,g in pairs(groups)do out[#out+1]=g end
  table.sort(out,function(a,b)return a.primary<b.primary end);return out
+end
+-- Tilt each independent building around its own primary model, not the
+-- center of the whole compound. Interior/roof offsets rotate as a rigid unit.
+function R.buildingPart(o,part,parts)
+ local id=tostring(part.groundGroup or 1)
+ local t=o.partTilts and o.partTilts[id]
+ if not t or ((t.pitch or 0)==0 and (t.roll or 0)==0) then return R.transform(o,part)end
+ local primary;for _,v in ipairs(parts)do if tostring(v.groundGroup or 1)==id then primary=v;break end end
+ if not primary then return R.transform(o,part)end
+ local anchor=R.transform(o,primary);anchor.pitch=t.pitch;anchor.roll=t.roll
+ local offset=R.localPoint(primary,part);offset.model=part.model;offset.terrain=part.terrain
+ local q=R.pose(anchor,offset);q.anchorZ=o.z;q.offsetZ=part.z or 0;return q
+end
+function R.validTilt(pitch,roll,limit)
+ if not R.finite(pitch) or not R.finite(roll) or math.abs(pitch)>limit+.00001 or math.abs(roll)>limit+.00001 then return false end
+ return math.deg(math.acos(math.max(-1,math.min(1,math.cos(math.rad(pitch))*math.cos(math.rad(roll))))))<=limit+.0001
+end
+function R.placementTilts(e,c,values)
+ if values==nil then return {} end
+ if type(values)~='table' then return nil end
+ local allowed={};if not e.farm and not e.transport then for _,g in ipairs(R.groundGroups(R.parts(e,c)))do allowed[g.id]=true end end
+ local out={};for k,v in pairs(values)do
+  if type(k)~='string' or not allowed[k] or type(v)~='table' or not R.validTilt(v.pitch,v.roll,c.MaxPlacementTilt or 8)then return nil end
+  if math.abs(v.pitch)>.00001 or math.abs(v.roll)>.00001 then out[k]={pitch=v.pitch,roll=v.roll}end
+ end
+ return out
+end
+-- Least-squares plane in the primary model's local XY coordinates.
+function R.fitSlope(samples,limit)
+ if #samples<3 then return end
+ local mx,my,mz=0,0,0
+ for _,s in ipairs(samples)do if not R.point(s)then return end;mx=mx+s.x;my=my+s.y;mz=mz+s.z end
+ mx,my,mz=mx/#samples,my/#samples,mz/#samples
+ local xx,xy,yy,xz,yz=0,0,0,0,0
+ for _,s in ipairs(samples)do local x,y,z=s.x-mx,s.y-my,s.z-mz;xx=xx+x*x;xy=xy+x*y;yy=yy+y*y;xz=xz+x*z;yz=yz+y*z end
+ local det=xx*yy-xy*xy;if det<.0000001 then return end
+ local a,b=(xz*yy-yz*xy)/det,(yz*xx-xz*xy)/det
+ local pitch,roll,angle=R.slopeAngles(a,b,limit)
+ return {pitch=pitch,roll=roll,angle=angle,z=mz-a*mx-b*my}
+end
+function R.slopeAngles(a,b,limit)
+ local length=math.sqrt(a*a+b*b);local angle=math.deg(math.atan(length))
+ local cap=math.tan(math.rad(limit));if length>cap then a=a*cap/length;b=b*cap/length end
+ local norm=math.sqrt(1+a*a+b*b)
+ return math.deg(math.atan(b,1)),math.deg(math.asin(-a/norm)),angle
+end
+function R.surfaceTilt(n,heading,limit)
+ if not n or not R.finite(n.z) or n.z<=.65 or not R.finite(n.x) or not R.finite(n.y)then return 0,0,0 end
+ local h=math.rad(heading or 0);local x=n.x*math.cos(h)+n.y*math.sin(h);local y=-n.x*math.sin(h)+n.y*math.cos(h)
+ return R.slopeAngles(-x/n.z,-y/n.z,limit)
 end
 -- Treat the foundation as a rigid level surface. Bias toward the lower edge
 -- to minimize floating instead of raising the entire building to a high spot.
@@ -128,7 +207,7 @@ function R.indoor(b,p,c)
     for _,i in ipairs(e.indoorParts or {e.indoorPart or 1}) do
         local part=parts[i];local bounds=part and c.IndoorBounds[part.model]
         if bounds then
-            local q=R.localPoint(R.transform(b,part),p)
+            local q=R.localPoint(R.buildingPart(b,part,parts),p)
             if q.x>=bounds.min.x and q.x<=bounds.max.x and q.y>=bounds.min.y and q.y<=bounds.max.y and q.z>=bounds.min.z and q.z<=bounds.max.z then return true end
         end
     end
@@ -341,7 +420,7 @@ function R.doorPublic(s,c,fid)
  return f.doorLocked~=true
 end
 function R.doorTransform(f)
- return {x=f.x,y=f.y,z=f.z,heading=((f.heading or 0)+(f.doorOpen and 90 or 0))%360}
+ return R.pose(f,{heading=f.doorOpen and 90 or 0})
 end
 
 -- Each linked chair can belong to just one table. A table must have at least

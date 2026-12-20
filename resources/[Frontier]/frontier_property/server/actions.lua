@@ -117,15 +117,17 @@ function request(src,action,d)
                             return math.abs(dx*u.x+dy*u.y)>=extent(A)+extent(B)
                         end
                         if math.abs(v.z-d.z)<math.max(ah,bh) and not separated(A[1]) and not separated(A[2]) and not separated(B[1]) and not separated(B[2]) then return notice(src,'Production station footprint overlaps furniture.') end
-                    elseif R.near(v,d,0.5) then return notice(src,'Furniture overlaps.') end
+                    elseif R.near(v,d,(f.role=='construction' and other and other.role=='construction') and .05 or .5) then return notice(src,'Furniture overlaps.') end
                 end
             end
-            local furniture={item=p.item,x=d.x,y=d.y,z=d.z,heading=d.heading%360}
+            local pitch,roll=d.pitch==nil and 0 or d.pitch,d.roll==nil and 0 or d.roll
+            if not R.validTilt(pitch,roll,C.MaxPlacementTilt or 8)then return notice(src,'Invalid placement tilt.')end
+            local furniture={item=p.item,x=d.x,y=d.y,z=d.z,heading=d.heading%360,pitch=pitch,roll=roll}
             if p.mode=='moveFurniture' then
                 local old=s.furniture[p.fid]
                 if not old or old.item~=p.item then return notice(src,'Furniture is no longer available.') end
                 local original=p.original
-                if not original or old.x~=original.x or old.y~=original.y or old.z~=original.z or old.heading~=original.heading then return notice(src,'Furniture changed. Open its controls again.') end
+                if not original or old.x~=original.x or old.y~=original.y or old.z~=original.z or old.heading~=original.heading or (old.pitch or 0)~=(original.pitch or 0) or (old.roll or 0)~=(original.roll or 0) then return notice(src,'Furniture changed. Open its controls again.') end
                 local blocked=furnitureEditBlock(old,p.fid);if blocked then return notice(src,blocked) end
                 if f.door then furniture.doorLocked=old.doorLocked;furniture.doorOpen=false end
                 s.furniture[p.fid]=furniture;save();notice(src,'Furniture moved.')
@@ -142,20 +144,22 @@ function request(src,action,d)
         end
         local e=C.Exteriors[p.exterior]; local i=nil
         if pos.bucket~=0 or not allowed(s,id,p.mode=='move' and 'move' or 'build') or not R.exteriorAvailable(e) or not R.fits(s,d,e.radius,p.mode=='move' and p.bid or nil) then return notice(src,'Building must fit inside the claim and avoid other structures.') end
-        local partHeights,supports,footprints=R.buildingTerrain(e,C,d.partHeights,d.supports,d.foundationFootprints)
-        if not partHeights then return notice(src,'Invalid building foundation configuration.')end
+        -- No new automatic supports may be created by a client.
+        local partHeights=R.buildingTerrain(e,C,d.partHeights,nil,nil)
+        local partTilts=R.placementTilts(e,C,d.partTilts)
+        if not partHeights or not partTilts then return notice(src,'Invalid building alignment.')end
         if p.mode=='move' then
             if not b or not b.complete or occupied(s.id) or b.exterior~=p.exterior then return end
             -- Furniture is plot-owned and stays at its world position on relocation.
             if transportBound(b) then return notice(src,'Empty the stable before moving.') end
-            b.x,b.y,b.z,b.heading=d.x,d.y,d.z,d.heading%360;b.partHeights=partHeights;b.supports=supports;b.foundationFootprints=footprints
+            b.x,b.y,b.z,b.heading=d.x,d.y,d.z,d.heading%360;b.partHeights=partHeights;b.partTilts=partTilts;b.supports=nil;b.foundationFootprints=nil
             if b.transport then b.transport.spawn=nil end
         else
             local bid=uuid(); if i then
                 S.nextBucket=S.nextBucket+1
                 if S.nextBucket>C.InteriorBucketLimit then error('bucket range exhausted') end
             end
-            s.buildings[bid]={id=bid,exterior=p.exterior,interior=nil,x=d.x,y=d.y,z=d.z,heading=d.heading%360,radius=e.radius,partHeights=partHeights,supports=supports,foundationFootprints=footprints,
+            s.buildings[bid]={id=bid,exterior=p.exterior,interior=nil,x=d.x,y=d.y,z=d.z,heading=d.heading%360,radius=e.radius,partHeights=partHeights,partTilts=partTilts,
                 stages=buildingStages(e,i),stage=1,delivered={},progress=0,complete=false,capacity=R.capacity(e,i),
                 furniture={},bucket=S.nextBucket,locked=true,value=e.value+(i and i.value or 0)}
         end

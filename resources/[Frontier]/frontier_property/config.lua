@@ -346,20 +346,21 @@ PropertyConfig.Furniture.property_saloon_chair.description='Customer seat when p
 PropertyConfig.Furniture.property_dining_table.description='Dining service: place chairs nearby.'
 PropertyConfig.Furniture.property_round_table.description='Dining service: place chairs nearby.'
 PropertyConfig.Camp.construction='mp001_p_mp_tent_leento03x'
--- Slopes up to this variation per rigid structure are allowed. The preview
--- reports terrain variation and lets the builder independently tune height.
+-- Terrain variation warning threshold, not a hard placement rejection.
+-- Independent structures can be individually adjusted in free placement.
 PropertyConfig.MaxFoundationSlope=1.25
 PropertyConfig.MaxGroupHeight=4.0
-PropertyConfig.MaxManualHeight=1.5
--- Experimental native stone pier candidates. Only dimension-checked,
--- successfully loaded assets are used; optional via /propertyfoundation.
+PropertyConfig.MaxManualHeight=3.0
+PropertyConfig.AutoPlacementTilt=5.0
+PropertyConfig.MaxPlacementTilt=8.0
+PropertyConfig.CompanyMarkerCacheMs=30000
+-- Legacy automatic-foundation model whitelist (no new automatic panels).
 PropertyConfig.FoundationModels={'alp_rock_01','alp_rock_02','alp_rock_03','alp_rock_04','alp_rock_05','alp_rock_06','alp_rock_07','alp_rock_08','alp_rock_09','alp_rock_10'}
 PropertyConfig.MaxFoundationProps=24
 -- Keep the old rock list only for validation of already-saved foundations.
--- The new optional preview uses a real wall, never a pile of rocks.
+-- Existing automatic foundations are grandfathered until the building is moved. New walls are manual furniture kits.
 PropertyConfig.FoundationWallModel='p_wallnbd01x'
--- Per-primary-model measured overrides, in model-local metres:
--- ['model']={width=...,depth=...,x=...,y=...}. Empty until calibrated in RedM.
+-- Old footprint configuration, retained for compatibility with saved terrain records.
 PropertyConfig.FoundationFootprints={}
 PropertyConfig.Furniture.property_wall_plank={name='Wooden plank wall',category='Building components',model='p_plankwall_02',grams=6000,slots=0,price=600,value=600,role='construction'}
 PropertyConfig.Furniture.property_wall_stone={name='Stone wall section',category='Building components',model='p_wallnbd01x',grams=12000,slots=0,price=1200,value=1200,role='construction'}

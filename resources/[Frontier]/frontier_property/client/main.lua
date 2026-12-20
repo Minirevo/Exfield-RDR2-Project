@@ -266,7 +266,7 @@ RegisterCommand('propertymodels',function(_,args)
     end)
 end,false)
 local function spawnLoaded(d,ghost,h,selected,door)
-    local z=d.z;local roll=0
+    local z=d.z;local roll=d.roll or 0;local pitch=d.pitch or 0
     if d.terrain then
         local min,max=GetModelDimensions(h)
         local g=d.terrain=='fixed' and (d.anchorZ or d.z) or groundAt(d.x,d.y,d.anchorZ or d.z)
@@ -294,7 +294,7 @@ local function spawnLoaded(d,ghost,h,selected,door)
     -- CreateObject can apply a model-dependent Z offset. Override it before freezing,
     -- for BOTH previews and completed models; saved coordinates are entity origins.
     SetEntityCoordsNoOffset(o,d.x+0.0,d.y+0.0,z+0.0,false,false,false)
-    SetEntityRotation(o,0.0,roll,(d.heading or 0)+0.0,2,false); FreezeEntityPosition(o,true)
+    SetEntityRotation(o,pitch+0.0,roll+0.0,(d.heading or 0)+0.0,2,false); FreezeEntityPosition(o,true)
     if ghost then
         SetEntityAlpha(o,130,false)
         SetEntityCollision(o,false,false)
@@ -343,7 +343,6 @@ local function cancel(send)
     if preview then
         if preview.originalHandle and DoesEntityExist(preview.originalHandle) then SetEntityAlpha(preview.originalHandle,255,false) end
         for _,h in ipairs(preview.handles or {preview.handle}) do remove(h) end
-        for _,h in ipairs(preview.supportHandles or {})do remove(h)end
         preview=nil;if send then action('cancelPreview') end
     end
 end
@@ -389,7 +388,7 @@ RegisterNetEvent(E..'preview',function(d)
     local parts=d.parts or {{model=d.model,x=0,y=0,z=0,heading=0,furnitureItem=d.furnitureItem}}
     local handles={}
     for n,part in ipairs(parts) do
-        local q=R.transform(o,part)
+        local q=d.furniture and R.pose(o,part) or R.buildingPart(o,part,parts)
         q.furnitureItem=part.furnitureItem
         q.ground=n==1 and not d.origin and not d.furniture and not d.terrainBuilding
         local handle,reason=spawn(q,true)
@@ -403,14 +402,13 @@ RegisterNetEvent(E..'preview',function(d)
         handles[n]=handle
         if n==1 and q.ground and not q.terrain then local actual=GetEntityCoords(handle);o.z=actual.z-(part.z or 0) end
     end
-    preview={handle=handles[1],handles=handles,parts=parts,x=o.x,y=o.y,z=o.z,heading=o.heading or 0,mode=d.mode,claim=d.claim,blockers=d.blockers,radius=d.radius,furniture=d.furniture,snapLength=d.snapLength,snaps=d.snaps or {},repeatPlace=d.mode=='furniture' and d.snapLength~=nil,snapEnabled=d.snapLength~=nil,terrainBuilding=d.terrainBuilding,follow=d.furniture and not d.origin,terrainDirty=not d.origin,terrainOkay=not d.terrainBuilding or d.origin~=nil,partHeights=o.partHeights or {},supports=o.supports or {},foundationFootprints=o.foundationFootprints or {},supportHandles={},foundationEnabled=d.origin and #(o.supports or {})>0 or false,manualHeight=0,groupManual={}}
+    preview={handle=handles[1],handles=handles,parts=parts,x=o.x,y=o.y,z=o.z,heading=o.heading or 0,mode=d.mode,claim=d.claim,blockers=d.blockers,radius=d.radius,furniture=d.furniture,snapLength=d.snapLength,snaps=d.snaps or {},repeatPlace=d.mode=='furniture' and d.snapLength~=nil,snapEnabled=d.snapLength~=nil,terrainBuilding=d.terrainBuilding,follow=d.furniture and not d.origin,alignMode=d.origin and 'free' or 'level',terrainDirty=not d.origin,terrainOkay=d.origin~=nil,partHeights=o.partHeights or {},partTilts=o.partTilts or {},pitch=o.pitch or 0,roll=o.roll or 0,manualHeight=0,groupManual={}}
     if d.mode=='moveFurniture' then
         local original=d.fid and objects[d.fid]
         if original and DoesEntityExist(original.handle) then preview.originalHandle=original.handle;SetEntityAlpha(original.handle,90,false) end
-    elseif d.origin and d.terrainBuilding then
-        for _,v in ipairs(preview.supports)do local h=spawn(R.transform(preview,v),true);if h then preview.supportHandles[#preview.supportHandles+1]=h end end
-    elseif alignPreview then alignPreview(preview) end
-    notice('Placement: arrows move, Q/R rotate, Shift coarse, Ctrl fine, G align, X snap, F aim mode, Enter confirm, Esc cancel.')
+    elseif not d.origin and alignPreview then alignPreview(preview) end
+    if d.origin and d.origin.legacySupports then notice(FrontierText('Moving this building removes its old automatic foundation. Existing walls placed by hand remain.'))end
+    notice(FrontierText('Placement: arrows move, Q/R rotate, Shift coarse, Ctrl fine, G changes alignment, X snap, F aim mode, Enter confirm, Esc cancel.'))
 end)
 RegisterNUICallback('menuReady',function(d,cb)
     if type(d)=='table' and pendingMenu and d.token==pendingMenu then
@@ -612,9 +610,9 @@ CreateThread(function()
                 local dist=(pos.x-p.x)^2+(pos.y-p.y)^2+(pos.z-p.z)^2
                 refreshObjectCollision(o,dist<60^2,GetGameTimer())
             end
-            if d and d.action=='doorToggle' and o.data.action=='doorToggle' and DoesEntityExist(o.handle) and d.x==o.data.x and d.y==o.data.y and d.z==o.data.z and d.heading~=o.data.heading then SetEntityHeading(o.handle,d.heading+0.0);o.data.heading=d.heading end
+            if d and d.action=='doorToggle' and o.data.action=='doorToggle' and DoesEntityExist(o.handle) and d.x==o.data.x and d.y==o.data.y and d.z==o.data.z and (d.heading~=o.data.heading or (d.pitch or 0)~=(o.data.pitch or 0) or (d.roll or 0)~=(o.data.roll or 0)) then SetEntityRotation(o.handle,(d.pitch or 0)+0.0,(d.roll or 0)+0.0,d.heading+0.0,2,false);o.data.heading=d.heading;o.data.pitch=d.pitch;o.data.roll=d.roll end
             if d then o.data.doorLocked=d.doorLocked;o.data.doorOpen=d.doorOpen;o.data.action=d.action;o.data.interaction=d.interaction;o.data.label=d.label;o.data.furnitureItem=d.furnitureItem;o.data.editable=d.editable end
-            if not d or not DoesEntityExist(o.handle) or d.model~=o.data.model or d.x~=o.data.x or d.y~=o.data.y or d.z~=o.data.z or d.heading~=o.data.heading then remove(o.handle); objects[key]=nil end
+            if not d or not DoesEntityExist(o.handle) or d.model~=o.data.model or d.x~=o.data.x or d.y~=o.data.y or d.z~=o.data.z or d.heading~=o.data.heading or (d.pitch or 0)~=(o.data.pitch or 0) or (d.roll or 0)~=(o.data.roll or 0)then remove(o.handle); objects[key]=nil end
         end
         for key,d in pairs(wanted) do
             if not objects[key] and (not retry[key] or GetGameTimer()>retry[key]) then
@@ -635,11 +633,12 @@ CreateThread(function()
         local mk={}
         for _,s in pairs(world.markers or {}) do
             mk[s.id]=true
+            local label=s.name;if s.kind=='owner' then label=FrontierText('Your property')..' · '..label elseif s.kind=='member' then label=FrontierText('Shared property')..' · '..label elseif s.kind=='company'then label=FrontierText('Company property')..' · '..label end
             if not markers[s.id] then
                 local blip=Citizen.InvokeNative(0x554D9D53F696D002,1664425300,s.x,s.y,s.z)
                 SetBlipSprite(blip,GetHashKey('blip_ambient_home'),true)
-                Citizen.InvokeNative(0x9CB1A1623062F402,blip,s.name); markers[s.id]=blip
-            else Citizen.InvokeNative(0x9CB1A1623062F402,markers[s.id],s.name) end
+                Citizen.InvokeNative(0x9CB1A1623062F402,blip,label); markers[s.id]=blip
+            else Citizen.InvokeNative(0x9CB1A1623062F402,markers[s.id],label) end
         end
         for id,b in pairs(markers) do if not mk[id] then RemoveBlip(b); markers[id]=nil end end
     end
@@ -648,7 +647,7 @@ local keys={left=0xA65EBAB4,right=0xDEB34313,up=0x6319DB71,down=0x05CA7C52,
     raise=0x446258B6,lower=0x3C3DD371,rotateL=0xDE794E3E,rotateR=0xE30CD707,confirm=0xC7B5340A,cancel=0x156F7119}
 local function projectPreview(p)
  if preview~=p then return end
- for n,h in ipairs(p.handles)do if DoesEntityExist(h)then local q=R.transform(p,p.parts[n]);SetEntityCoordsNoOffset(h,q.x,q.y,q.z,false,false,false);SetEntityRotation(h,0.0,0.0,q.heading+0.0,2,false)end end
+ for n,h in ipairs(p.handles)do if DoesEntityExist(h)then local q=p.furniture and R.pose(p,p.parts[n]) or R.buildingPart(p,p.parts[n],p.parts);SetEntityCoordsNoOffset(h,q.x,q.y,q.z,false,false,false);SetEntityRotation(h,(q.pitch or 0)+0.0,(q.roll or 0)+0.0,q.heading+0.0,2,false)end end
 end
 -- Surface ray from above for furniture: detects floor of a physical house,
 -- instead of blindly using terrain below the floor. Ignore the ghost.
@@ -659,94 +658,61 @@ local function surfaceAt(p,x,y,z)
   if ok and h and h~=0 then
    for i=1,10 do local ran,st,hit,point,normal=pcall(GetShapeTestResult,h)
     if not ran or st==0 then break end
-    if st==2 then if (hit==1 or hit==true)and point and normal and normal.z>.65 then return point.z end;break end
+    if st==2 then if (hit==1 or hit==true)and point and normal and normal.z>.65 then return point.z,normal end;break end
     Wait(0)
    end
   end
  end
  return groundAt(x,y,z)
 end
-local function clearSupports(p)
- for _,h in ipairs(p.supportHandles or {})do remove(h)end
- p.supportHandles={};p.supports={}
-end
-local function foundationModel(p)
- if p.foundationCandidate then return p.foundationCandidate end
- local name=C.FoundationWallModel
- local h=name and model(name)
- if not h then return end
- local low,high=GetModelDimensions(h);SetModelAsNoLongerNeeded(h)
- local w,d=high.x-low.x,high.y-low.y;local height=high.z-low.z
- local span,thickness=math.max(w,d),math.min(w,d)
- if span<.5 or span>16 or thickness<.025 or thickness>2.5 or height<.25 or height>5 or thickness>=span*.7 then return end
- p.foundationCandidate={model=name,low=low,high=high,height=height,span=span,longY=d>w}
- return p.foundationCandidate
-end
-local function previewSupports(p,groups)
- clearSupports(p)
- p.foundationUnavailable=false;p.unsupportedGaps=0
- if not p.foundationEnabled then return end
- local chosen=foundationModel(p);if preview~=p then return end
- if not chosen then p.foundationUnavailable=true;return end
- for _,g in ipairs(groups)do
-  local q=R.transform(p,p.parts[g.primary])
-  local floor=p.z+(p.partHeights[g.id]or 0)+g.base
-  local panels,short=R.foundationPanels(g.footprint,chosen.span)
-  local function gapAt(x,y)
-   local pt=R.transform(q,{x=x,y=y});local z=groundAt(pt.x,pt.y,floor)
-   return z and floor-z
-  end
-  for _,e in ipairs(short)do
-   local ga,gb,gc=gapAt(e[1],e[2]),gapAt(e[3],e[4]),gapAt((e[1]+e[3])/2,(e[2]+e[4])/2)
-   if not ga or not gb or not gc or math.max(ga,gb,gc)>.15 then p.unsupportedGaps=p.unsupportedGaps+1 end
-  end
-  for _,v in ipairs(panels)do
-   local half=chosen.span/2;local ga,gb,gc=gapAt(v.x-v.dx*half,v.y-v.dy*half),gapAt(v.x+v.dx*half,v.y+v.dy*half),gapAt(v.x,v.y)
-   if not ga or not gb or not gc then p.unsupportedGaps=p.unsupportedGaps+1
-   elseif math.max(ga,gb,gc)>.15 then
-    if math.max(ga,gb,gc)+.015>chosen.height or #p.supports>=(C.MaxFoundationProps or 24)then p.unsupportedGaps=p.unsupportedGaps+1
-    else
-     local point=R.transform(q,{x=v.x,y=v.y,heading=v.heading-(chosen.longY and 90 or 0)})
-     point.z=floor-chosen.high.z-.015
-     -- Mesh origins need not lie at the middle of the visible panel.
-     point=R.transform(point,{x=-(chosen.low.x+chosen.high.x)/2,y=-(chosen.low.y+chosen.high.y)/2})
-     point.model=chosen.model
-     local localQ=R.localPoint(p,point);localQ.model=chosen.model
-     if math.sqrt(localQ.x^2+localQ.y^2)<=p.radius and math.abs(localQ.z)<=(C.MaxGroupHeight or 4)+3 then
-      local h=spawn(point,true)
-      if preview~=p then if h then remove(h)end;return end
-      if h then p.supportHandles[#p.supportHandles+1]=h;p.supports[#p.supports+1]=localQ else p.unsupportedGaps=p.unsupportedGaps+1 end
-     else p.unsupportedGaps=p.unsupportedGaps+1 end
-    end
+local function setSurfacePose(p,z,normal)
+ local min=GetModelDimensions(GetEntityModel(p.handle))
+ local pitch,roll,angle=0,0,0
+ if p.alignMode=='slope' then
+  if normal then pitch,roll,angle=R.surfaceTilt(normal,p.heading,C.AutoPlacementTilt or 5)
+  else
+   local samples={};for _,xy in ipairs({{0,0},{.5,0},{-.5,0},{0,.5},{0,-.5}})do
+    local q=R.transform(p,{x=xy[1],y=xy[2]});local h=groundAt(q.x,q.y,z)
+    if h then samples[#samples+1]={x=xy[1],y=xy[2],z=h}end
    end
+   local plane=R.fitSlope(samples,C.AutoPlacementTilt or 5)
+   if plane then pitch,roll,angle=plane.pitch,plane.roll,plane.angle end
   end
  end
+ p.pitch,p.roll=pitch,roll
+ p.z=z-min.z/(math.cos(math.rad(pitch))*math.cos(math.rad(roll)))+(p.manualHeight or 0)
+ p.unsnapped=nil;p.terrainOkay=true;p.terrainDirty=false
+ p.terrainMessage=angle>(C.AutoPlacementTilt or 5) and FrontierText('Slope limited for safe placement') or nil
+ projectPreview(p)
 end
 alignPreview=function(p)
  if not p or preview~=p or p.aligning then return end
+ if p.alignMode=='free' then p.terrainOkay=true;p.terrainDirty=false;p.terrainMessage=nil;return end
  p.aligning=true
  if p.terrainBuilding then
   local origin={x=p.x,y=p.y,z=p.z,heading=p.heading}
-  local groups=R.groundGroups(p.parts);local roots={};local spread,reason=0,nil
+  local groups=R.groundGroups(p.parts);local roots,tilts={},{};local spread,reason,limited=0,nil,false
   for _,g in ipairs(groups)do
    local part=p.parts[g.primary];local h=p.handles[g.primary];local low,high=GetModelDimensions(GetEntityModel(h));local q=R.transform(origin,part)
-   g.base=(part.z or 0)+low.z;g.samples={}
-   local heights={}
-   local override=p.foundationFootprints[g.id] or (C.FoundationFootprints or {})[part.model]
-   g.footprint=R.foundationFootprint(low,high,override)
-   -- Sample the same outline used for the wall skirting.
-   local f=g.footprint;local mx,my=f.x,f.y;local lx,hx=mx-f.width/2,mx+f.width/2;local ly,hy=my-f.depth/2,my+f.depth/2
+   local f=R.foundationFootprint(low,high);local mx,my=f.x,f.y;local lx,hx=mx-f.width/2,mx+f.width/2;local ly,hy=my-f.depth/2,my+f.depth/2
+   local samples,heights={},{}
    for _,xy in ipairs({{mx,my},{lx,ly},{lx,hy},{hx,ly},{hx,hy},{lx,my},{hx,my},{mx,ly},{mx,hy}})do
     local point=R.transform(q,{x=xy[1],y=xy[2]});local z=groundAt(point.x,point.y,q.z)
     if not z then reason='Terrain not fully streamed';break end
-    heights[#heights+1]=z;g.samples[#g.samples+1]={x=point.x,y=point.y,ground=z}
+    heights[#heights+1]=z;samples[#samples+1]={x=xy[1],y=xy[2],z=z}
    end
    if reason then break end
-   local result,err=R.foundationProfile(heights,C.MaxFoundationSlope)
+   local result,err=R.foundationProfile(heights,math.huge)
    if not result then reason=err;break end
-   -- Skirting fills gaps at the selected floor height; never raises the house.
-   local level=result.level
-   roots[g.id]=level-g.base;spread=math.max(spread,result.spread)
+   local level=result.level;local pitch,roll=0,0
+   if p.alignMode=='slope' then
+    local plane=R.fitSlope(samples,C.AutoPlacementTilt or 5)
+    if not plane then reason='Could not estimate ground slope';break end
+    pitch,roll=plane.pitch,plane.roll;level=plane.z
+    limited=limited or plane.angle>(C.AutoPlacementTilt or 5)
+   end
+   roots[g.id]=level-(part.z or 0)-low.z/(math.cos(math.rad(pitch))*math.cos(math.rad(roll)))
+   tilts[g.id]={pitch=pitch,roll=roll};spread=math.max(spread,result.spread)
   end
   if preview~=p then p.aligning=false;return end
   local ok=not reason
@@ -758,21 +724,47 @@ alignPreview=function(p)
     if math.abs(z)>(C.MaxGroupHeight or 4)then ok=false;reason='Independent buildings are too far apart in height';break end
     offsets[g.id]=z
    end
-   if ok then
-    p.z=root;p.partHeights=offsets;p.unsnapped=nil;projectPreview(p)
-    p.groundGroups=groups
-    previewSupports(p,groups)
-   end
+   if ok then p.z=root;p.partHeights=offsets;p.partTilts=tilts;p.unsnapped=nil;projectPreview(p)end
   end
-  if not ok then clearSupports(p)end
   p.terrainOkay=ok
-  p.terrainMessage=ok and (FrontierText('Terrain variation')..(' %.2fm · '):format(spread)..(p.selectedGroup and (FrontierText('Group')..' '..p.selectedGroup)or FrontierText('All parts'))..' · '..#p.supports..' '..FrontierText('supports')..(p.foundationEnabled and p.foundationUnavailable and (' · '..FrontierText('No suitable support model'))or '')..(p.foundationEnabled and (p.unsupportedGaps or 0)>0 and (' · '..FrontierText('Some gaps need manual adjustment'))or ''))or FrontierText(reason)
+  p.terrainMessage=ok and (FrontierText('Terrain variation')..(' %.2fm'):format(spread)..(limited and (' · '..FrontierText('Slope limited for safe placement'))or '')..(spread>(C.MaxFoundationSlope or 1.25) and (' · '..FrontierText('Uneven ground; inspect before placing'))or ''))or (FrontierText(reason)..' · '..FrontierText('Use free placement to adjust manually'))
  elseif p.furniture then
-  local z=surfaceAt(p,p.x,p.y,p.z);if z and preview==p and DoesEntityExist(p.handle)then local min=GetModelDimensions(GetEntityModel(p.handle));p.z=z-min.z;p.unsnapped=nil;projectPreview(p)end
+  local z,n=surfaceAt(p,p.x,p.y,p.z)
+  if z and preview==p and DoesEntityExist(p.handle)then setSurfacePose(p,z,n)
+  else p.terrainOkay=false;p.terrainMessage=FrontierText('Terrain not fully streamed')end
  else
-  local z=groundAt(p.x,p.y,p.z);if z then local min=GetModelDimensions(GetEntityModel(p.handle));p.z=z-min.z;projectPreview(p)end
+  local z=groundAt(p.x,p.y,p.z)
+  if z then local min=GetModelDimensions(GetEntityModel(p.handle));p.z=z-min.z+(p.manualHeight or 0);projectPreview(p);p.terrainOkay=true
+  else p.terrainOkay=false;p.terrainMessage=FrontierText('Terrain not fully streamed')end
  end
  p.aligning=false;p.terrainDirty=false
+end
+local function changeAlignment(p,mode)
+ if not p or p.aligning then return end
+ if mode=='slope' and not (p.terrainBuilding or p.furniture)then mode='free'end
+ if mode~='level' and mode~='slope' and mode~='free'then return end
+ p.alignMode=mode;p.unsnapped=nil
+ if mode=='free'then p.follow=false;p.terrainDirty=false;p.terrainOkay=true;p.terrainMessage=nil
+ else p.manualHeight=0;p.groupManual={};p.terrainDirty=true;p.terrainOkay=false end
+end
+local function cycleAlignment(p)
+ local nextMode=p.alignMode=='level' and 'slope' or p.alignMode=='slope' and 'free' or 'level'
+ changeAlignment(p,nextMode)
+end
+-- Apply manual height instantly even when terrain streaming/validation fails.
+-- In aligned modes keep the offset for the next terrain refresh as well.
+local function liftPreview(p,delta)
+ if p.terrainBuilding and p.selectedGroup then
+  local groups=R.groundGroups(p.parts);local id=p.selectedGroup;local first=groups[1].id
+  if id==first then
+   for _,g in ipairs(groups)do if g.id~=first and math.abs((p.partHeights[g.id]or 0)-delta)>(C.MaxGroupHeight or 4)then return false end end
+   p.z=p.z+delta
+   for _,g in ipairs(groups)do if g.id~=first then p.partHeights[g.id]=(p.partHeights[g.id]or 0)-delta end end
+  else
+   local v=(p.partHeights[id]or 0)+delta;if math.abs(v)>(C.MaxGroupHeight or 4)then return false end;p.partHeights[id]=v
+  end
+ else p.z=p.z+delta end
+ p.follow=false;p.unsnapped=nil;projectPreview(p);return true
 end
 local function aimPoint(p)
  local fn=StartShapeTestLosProbe or StartShapeTestRay;if type(fn)~='function'then return end
@@ -781,7 +773,7 @@ local function aimPoint(p)
  local b=a+d*12.0
  local ok,h=pcall(fn,a.x,a.y,a.z,b.x,b.y,b.z,17,(p.originalHandle and DoesEntityExist(p.originalHandle)) and p.originalHandle or p.handle,7);if not ok or not h then return end
  for i=1,8 do local ran,st,hit,q,n=pcall(GetShapeTestResult,h);if not ran or st==0 then return end
-  if st==2 then if (hit==true or hit==1)and q and n and n.z>.65 then return q end;return end
+  if st==2 then if (hit==true or hit==1)and q and n and n.z>.65 then return q,n end;return end
   Wait(0)
  end
 end
@@ -794,12 +786,17 @@ local function adjust(k)
     local step=coarse and .45 or fine and .025 or .15
     local lift=coarse and .20 or fine and .01 or .05
     local rotate=coarse and 10 or fine and .5 or 2
-    if p.terrainBuilding and (k=='raise' or k=='lower')then
-     local amount=(k=='raise' and lift or -lift);local limit=C.MaxManualHeight or 1.5
-     if p.selectedGroup then
-      local old=p.groupManual[p.selectedGroup]or 0;local new=math.max(-limit,math.min(limit,old+amount));p.groupManual[p.selectedGroup]=new
-     else p.manualHeight=math.max(-limit,math.min(limit,(p.manualHeight or 0)+amount))end
-     p.terrainDirty=true;p.terrainOkay=false;return
+    if k=='raise' or k=='lower'then
+     local amount=(k=='raise' and lift or -lift)
+     if p.alignMode~='free' then
+      local limit=C.MaxManualHeight or 3
+      local id=p.terrainBuilding and p.selectedGroup or nil
+      local old=id and (p.groupManual[id]or 0) or (p.manualHeight or 0)
+      local new=math.max(-limit,math.min(limit,old+amount));amount=new-old
+      if not liftPreview(p,amount)then return end
+      if id then p.groupManual[id]=new else p.manualHeight=new end
+     else liftPreview(p,amount)end
+     return
     end
     if k=='up' then p.x=p.x-math.sin(h)*step;p.y=p.y+math.cos(h)*step
     elseif k=='down' then p.x=p.x+math.sin(h)*step;p.y=p.y-math.cos(h)*step
@@ -813,7 +810,7 @@ local function adjust(k)
     end
     if p.grid and not p.snapLength and (k=='up' or k=='down' or k=='left' or k=='right') then p.x=math.floor(p.x/p.grid+.5)*p.grid;p.y=math.floor(p.y/p.grid+.5)*p.grid end
     if k=='up' or k=='down' or k=='left' or k=='right' or k=='raise' or k=='lower' then p.follow=false end
-    if p.terrainBuilding then p.terrainDirty=true;p.terrainOkay=false end
+    if p.alignMode~='free' and (not p.snapEnabled or not p.snapLength)then p.terrainDirty=true;p.terrainOkay=false end
     projectPreview(p)
 end
 for _,k in ipairs({'up','down','left','right','raise','lower','rotateL','rotateR'}) do
@@ -831,10 +828,10 @@ local function validPreview(p)
 end
 local function confirm()
     local p=preview;if not p or p.aligning then return end
-    if p.terrainBuilding and (p.terrainDirty or not p.terrainOkay)then alignPreview(p)end
-    if p.terrainBuilding and not p.terrainOkay then notice(p.terrainMessage or 'Terrain unsuitable');return end
+    if p.alignMode~='free' and (p.terrainDirty or not p.terrainOkay)then alignPreview(p)end
+    if p.alignMode~='free' and not p.terrainOkay then notice(p.terrainMessage or 'Terrain unsuitable');return end
     local valid,why=validPreview(p);if not valid then notice(why or 'Invalid placement.'); return end
-    local d={x=p.x,y=p.y,z=p.z,heading=p.heading,repeatPlace=p.repeatPlace==true,partHeights=p.partHeights,supports=p.supports,foundationFootprints=p.foundationFootprints}
+    local d={x=p.x,y=p.y,z=p.z,heading=p.heading,repeatPlace=p.repeatPlace==true,partHeights=p.partHeights,partTilts=p.partTilts,pitch=p.pitch,roll=p.roll}
     cancel(false);action('place',d)
 end
 RegisterCommand('property_confirm',confirm,false)
@@ -843,7 +840,23 @@ RegisterCommand('propertysnap',function() if preview then preview.snapEnabled=no
 RegisterCommand('propertyfine',function() if preview then preview.fine=not preview.fine;preview.coarse=false;notice(preview.fine and 'Fine placement enabled' or 'Normal placement enabled') end end,false)
 RegisterCommand('propertycoarse',function()if preview then preview.coarse=not preview.coarse;preview.fine=false;notice(preview.coarse and 'Coarse placement enabled' or 'Normal placement enabled')end end,false)
 RegisterCommand('propertygrid',function()if preview and not preview.snapLength then preview.grid=not preview.grid and .25 or nil;preview.unsnapped=nil;notice(preview.grid and 'Grid snap enabled' or 'Grid snap disabled')end end,false)
-RegisterCommand('propertyground',function()if preview then preview.manualHeight=0;preview.groupManual={};alignPreview(preview)end end,false)
+RegisterCommand('propertyground',function()if preview then changeAlignment(preview,'level');alignPreview(preview)end end,false)
+RegisterCommand('propertyalign',function(_,args)
+ local p=preview;if not p then return end
+ local mode=args and args[1]
+ if not mode then cycleAlignment(p)
+ elseif mode=='level' or mode=='slope' or mode=='free'then changeAlignment(p,mode)
+ else notice(FrontierText('Usage: /propertyalign level|slope|free'))end
+end,false)
+RegisterCommand('propertytilt',function(_,args)
+ local p=preview;if not p or p.aligning or not (p.terrainBuilding or p.furniture)then return end
+ local pitch,roll=tonumber(args and args[1]),tonumber(args and args[2])
+ if not R.validTilt(pitch,roll,C.MaxPlacementTilt or 8)then notice(FrontierText('Invalid placement tilt. Limit: 8 degrees.'));return end
+ changeAlignment(p,'free')
+ if p.terrainBuilding then for _,g in ipairs(R.groundGroups(p.parts))do if not p.selectedGroup or p.selectedGroup==g.id then p.partTilts[g.id]={pitch=pitch,roll=roll}end end
+ else p.pitch,p.roll=pitch,roll end
+ projectPreview(p)
+end,false)
 RegisterCommand('propertygroup',function()
  local p=preview;if not p or not p.terrainBuilding then return end
  local groups=R.groundGroups(p.parts);if #groups<2 then return end
@@ -851,33 +864,7 @@ RegisterCommand('propertygroup',function()
  p.selectedGroup=groups[selected+1]and groups[selected+1].id or nil
  notice(p.selectedGroup and ('Foundation group: '..p.selectedGroup)or 'All foundation groups selected')
 end,false)
-RegisterCommand('propertyfoundation',function()
- local p=preview;if not p or not p.terrainBuilding or p.aligning then return end
- p.foundationEnabled=not p.foundationEnabled;p.terrainDirty=true;p.terrainOkay=false
- notice(FrontierText(p.foundationEnabled and 'Optional stone wall foundation enabled; inspect the preview.' or 'Optional stone wall foundation disabled.'))
-end,false)
--- Calibrate one independent structure with its own local rectangle. This is
--- persisted alongside its skirting, not a claim that the mesh outline is exact.
-RegisterCommand('propertyoutline',function(_,args)
- local p=preview;if not p or not p.terrainBuilding or p.aligning then return end
- args=args or {};local groups=R.groundGroups(p.parts)
- local id=p.selectedGroup or (#groups==1 and groups[1].id)
- if not id then notice(FrontierText('Select a building group with /propertygroup first.'));return end
- if args[1]=='reset'then p.foundationFootprints[id]=nil
- elseif not args[1]then
-  for _,g in ipairs(p.groundGroups or {})do if g.id==id then
-   local f=g.footprint
-   print(('[frontier_property] group %s: /propertyoutline %.2f %.2f %.2f %.2f'):format(id,f.width,f.depth,f.x,f.y))
-  end end
-  notice(FrontierText('Current outline in F8. Usage: /propertyoutline width depth [x y] or reset.'));return
- else
-  local f={width=tonumber(args[1]),depth=tonumber(args[2]),x=args[3] and tonumber(args[3])or 0,y=args[4] and tonumber(args[4])or 0}
-  if (args[3] and not tonumber(args[3])) or (args[4] and not tonumber(args[4])) or not R.validFootprint(f,p.radius) then notice(FrontierText('Invalid outline. Use dimensions in metres within the building footprint.'));return end
-  p.foundationFootprints[id]=f
- end
- p.terrainDirty=true;p.terrainOkay=false
- notice(FrontierText('Foundation outline updated. Inspect the preview.'))
-end,false)
+RegisterCommand('propertyfoundation',function()notice(FrontierText('Automatic foundations removed. Place manual wall kits or use G to change alignment.'))end,false)
 -- Read-only native measurements, no inventory, persistence or network spawn.
 RegisterCommand('propertymeasure',function(_,args)
  local name=args and args[1]
@@ -905,22 +892,23 @@ CreateThread(function()
             local p=preview
             local controls={joaat('INPUT_SPRINT'),joaat('INPUT_DUCK'),joaat('INPUT_INTERACT_OPTION1'),joaat('INPUT_SWITCH_SHOULDER'),joaat('INPUT_MELEE_ATTACK')}
             for _,c in ipairs(controls)do DisableControlAction(0,c,true)end
-            if IsDisabledControlJustPressed(0,controls[3])then p.manualHeight=0;p.groupManual={};alignPreview(p)end
+            if IsDisabledControlJustPressed(0,controls[3]) or IsControlJustPressed(0,controls[3])then cycleAlignment(p)end
             if IsDisabledControlJustPressed(0,controls[4])then if p.snapLength then p.snapEnabled=not p.snapEnabled else p.grid=not p.grid and .25 or nil end end
-            if IsDisabledControlJustPressed(0,controls[5])and p.furniture then p.follow=not p.follow end
+            if IsDisabledControlJustPressed(0,controls[5])and p.furniture then if p.alignMode=='free'then changeAlignment(p,'level')end;p.follow=not p.follow end
             if p.follow and p.furniture and not p.aiming and GetGameTimer()>=(p.nextAim or 0)then
              p.nextAim=GetGameTimer()+80;p.aiming=true
-             local q=aimPoint(p);if preview==p and q then local min=GetModelDimensions(GetEntityModel(p.handle));p.x,p.y,p.z=q.x,q.y,q.z-min.z;if p.grid then p.x=math.floor(p.x/p.grid+.5)*p.grid;p.y=math.floor(p.y/p.grid+.5)*p.grid end;projectPreview(p)end;p.aiming=false
+             local q,n=aimPoint(p);if preview==p and q then p.x,p.y=q.x,q.y;if p.grid then p.x=math.floor(p.x/p.grid+.5)*p.grid;p.y=math.floor(p.y/p.grid+.5)*p.grid end;setSurfacePose(p,q.z,n)end;p.aiming=false
             end
-            if p.terrainBuilding and p.terrainDirty and not p.aligning and GetGameTimer()>=(p.nextTerrain or 0)then p.nextTerrain=GetGameTimer()+400;alignPreview(p)end
+            if p.alignMode~='free' and p.terrainDirty and not p.aligning and GetGameTimer()>=(p.nextTerrain or 0)then p.nextTerrain=GetGameTimer()+400;alignPreview(p)end
             for _,k in ipairs({'up','down','left','right','raise','lower','rotateL','rotateR'}) do
+                local pressed=IsControlPressed(0,keys[k])
                 DisableControlAction(0,keys[k],true)
-                if IsDisabledControlPressed(0,keys[k]) and GetGameTimer()>=(preview.nextAdjust or 0) then adjust(k);preview.nextAdjust=GetGameTimer()+45 end
+                if (pressed or IsDisabledControlPressed(0,keys[k])) and GetGameTimer()>=(preview.nextAdjust or 0) then adjust(k);preview.nextAdjust=GetGameTimer()+45 end
             end
             DisableControlAction(0,keys.confirm,true); DisableControlAction(0,keys.cancel,true)
             if IsDisabledControlJustPressed(0,keys.confirm) then confirm()
             elseif IsDisabledControlJustPressed(0,keys.cancel) then cancel(true) end
-            if preview then local fit,why=validPreview(preview);hint((fit and (not preview.terrainBuilding or preview.terrainOkay) and FrontierText('VALID') or FrontierText('INVALID'))..' | '..(not fit and why and FrontierText(why) or preview.terrainMessage or '')..' | Arrows / Q R / PgUp PgDn | Shift / Ctrl | G align | X snap | F aim | Enter / Esc'..(preview.mode=='furniture' and ' | /propertyrepeat' or '')..(preview.snapLength and ' | /propertysnap' or '')..(preview.terrainBuilding and ' | /propertyfoundation · /propertygroup · /propertyoutline' or '')) end
+            if preview then local fit,why=validPreview(preview);hint((fit and (preview.alignMode=='free' or preview.terrainOkay) and FrontierText('VALID') or FrontierText('INVALID'))..' | '..(not fit and why and FrontierText(why) or preview.terrainMessage or '')..' | '..FrontierText('Alignment')..': '..FrontierText(({level='Level placement',slope='Slope alignment',free='Free placement'})[preview.alignMode])..' | Arrows / Q R / PgUp PgDn | Shift / Ctrl | G · '..FrontierText('Change alignment')..' | X snap | F aim | Enter / Esc'..(preview.mode=='furniture' and ' | /propertyrepeat' or '')..(preview.snapLength and ' | /propertysnap' or '')..(preview.terrainBuilding and ' | /propertygroup' or '')..((preview.terrainBuilding or preview.furniture)and ' | /propertytilt' or '')) end
         else Wait(100)
         end
     end
