@@ -86,4 +86,28 @@ t=t+1;events['frontier_business:hospitalityServeWorld'](f.id,oid,'Player');asser
 orders[oid].state='return';tick();assert(intents[oid].state=='returning');tick();assert(intents[oid].state=='returned' and inventory.waiter==5 and orders[oid].state=='failed')
 t=t+1;events['frontier_business:hospitalityServeWorld'](f.id,oid2,'NPC');assert(intents[oid2].state=='sent' and orders[oid2].profile=='hospitality:served' and inventory.waiter==4)
 assert(json.decode(orders[oid2].asset_snapshot).carry==oid2);orders[oid2].state='done';tick();assert(intents[oid2].state=='complete')
+-- The actual net event ignores client quantities, rejects wrong chest / off-duty,
+-- and collects outstanding prepared stock once even if two staff are on duty.
+local newOrder={id=('e'):rep(32),fixture_id=f.id,owner_id=f.owner_id,item_id='saloon_coffee',quantity=3,expires=t+180,source='NPC'}
+D.right=function(_,who,perm)return who=='owner' or who=='waiter' and (perm=='stock' or perm=='retrieve')end
+local originalQ=Q
+-- Q is captured at H.init, so reinitialize the module with the pickup-aware SQL mock.
+MySQL.query.await=function(sql,args)
+ if sql:find('UNION ALL',1,true)then return {clone(newOrder)}end
+ if sql:find('SELECT order_id FROM fb_hospitality_dispatch WHERE fixture_id=',1,true)then return {}end
+ return originalQ(sql,args)
+end
+local pantry=12;inventory.waiter=1;inventory.owner=0
+D.stock=function()return {saloon_coffee=pantry}end
+D.inv.GetItemCounts=function(_,src,items)return true,{saloon_coffee=src==7 and inventory.waiter or inventory.owner}end
+D.inv.HospitalityPickupBatch=function(_,chest,actor,plan,key)
+ assert(chest==f.id and actor=='waiter' and #plan==1 and plan[1].item=='saloon_coffee' and plan[1].quantity==2)
+ pantry=pantry-2;inventory.waiter=inventory.waiter+2;return true
+end
+H,worker=start();tick()
+source=7;t=t+1;events['frontier_business:hospitalityCollect'](f.id,f.id);assert(pantry==12)
+assert(H.action(7,f,l,'waiter','hospitalityDuty',{on=true}))
+t=t+1;events['frontier_business:hospitalityCollect'](f.id,tid);assert(pantry==12)
+t=t+1;events['frontier_business:hospitalityCollect'](f.id,f.id);assert(pantry==10 and inventory.waiter==3)
+t=t+1;events['frontier_business:hospitalityCollect'](f.id,f.id);assert(pantry==10)
 print('PASS: actual hospitality module: permissions, fund/withdraw, duplicate group rejection, restart cashout, distance, exact physical dispatch, failed payment return, no duplicate goods, NPC settlement')

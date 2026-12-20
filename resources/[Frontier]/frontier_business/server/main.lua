@@ -638,7 +638,7 @@ RegisterNetEvent('frontier_business:action',function(a,d,request)
  if not ok then print('[frontier_business] action='..a..' '..tostring(message)) end
  local queued=ok and ({register=true,license=true,deposit=true,withdraw=true,vote=true,payTax=true,fixtureBuy=true,trade=true})[a]
  actionResult(src,request,a,ok,ok and (type(message)=='string' and message or queued and 'Request accepted. Refresh to check the final result.' or 'Changes saved.') or tostring(message))
- if ok and a~='fixtureStock' and a~='recoverFixture' and a~='fixtureLink' then
+ if ok and a~='fixtureStock' and a~='recoverFixture' and a~='fixtureLink' and a~='fixtureFurnitureMode' then
   local loaded,issue=pcall(view,src);if not loaded then print('[frontier_business] snapshot: '..tostring(issue));tell(src,'Action accepted, but refresh failed.') end
  end
  busy=false
@@ -1219,13 +1219,17 @@ fixtureAction=function(src,who,a,d)
   local ok,e=inv:BusinessMoveStock(row.fixture_id,row.id,who,row.item_id,tonumber(row.quantity),'claim');requireThat(ok,e)
   U("UPDATE fb_retail SET state='complete' WHERE id=?",{row.id});return true
  end
- if not ({fixtureSetup=true,fixtureStock=true,fixturePrice=true,fixtureMenu=true,fixtureBuy=true,fixtureRemove=true,fixtureOpen=true,fixtureLink=true,fixtureType=true,fixtureUnlink=true,fixtureGambling=true,hospitalityMode=true,hospitalityServe=true,hospitalityStaff=true,hospitalityCancel=true,venueEvent=true,hospitalityDuty=true,hospitalityPickup=true,hospitalityPickupSet=true,hospitalityAutomation=true,hospitalityGamingFund=true,hospitalityGamingTable=true})[a] then return false end
+ if not ({fixtureSetup=true,fixtureStock=true,fixturePrice=true,fixtureMenu=true,fixtureBuy=true,fixtureRemove=true,fixtureOpen=true,fixtureLink=true,fixtureFurnitureMode=true,fixtureType=true,fixtureUnlink=true,fixtureGambling=true,hospitalityMode=true,hospitalityServe=true,hospitalityStaff=true,hospitalityCancel=true,venueEvent=true,hospitalityDuty=true,hospitalityPickup=true,hospitalityPickupSet=true,hospitalityAutomation=true,hospitalityGamingFund=true,hospitalityGamingTable=true})[a] then return false end
  local session=sessions[src];requireThat(session and session.fixture,'Open fixture first')
  local id,sid=session.fixture,session.property;local p=fixturePosition(sid,id)
  if session.tableId then
   requireThat((a=='fixtureBuy' or a=='hospitalityCancel') and p and exports.frontier_property:ValidateHospitalityTable(src,sid,id,session.tableId),'Order from your linked dining table only')
  else requireThat(p and near(src,p,C.storageDistance),'Approach fixture')end
  local f=fixture(id)
+ if a=='fixtureFurnitureMode'then
+  requireThat(not session.tableId and f and f.kind=='counter' and validFixture(f) and propertyOwner(who,sid),'Property owner permission required')
+  local ok,why=exports.frontier_property:BeginFurnitureMode(src,sid,id);requireThat(ok,why);sessions[src]=nil;TriggerClientEvent('frontier_business:close',src);return true
+ end
  if ({hospitalityDuty=true,hospitalityPickup=true,hospitalityPickupSet=true,hospitalityAutomation=true,hospitalityGamingFund=true,hospitalityGamingTable=true})[a]then
   local layout=f and f.kind=='counter' and validFixture(f) and exports.frontier_property:HospitalityLayout(sid,id)
   requireThat(not session.tableId and layout and layout.kind~='store','Establishment unavailable')

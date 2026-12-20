@@ -1089,6 +1089,34 @@ trusted('HospitalityCarry',function(owner,id,mode)
  local from,to=mode=='reserve' and r.container or escrow,mode=='reserve' and escrow or r.container
  return hospitalityMove(from,to,r.item_id,tonumber(r.quantity),'hosp:'..id..':'..mode,json.encode({id,mode,from,to,r.item_id,tonumber(r.quantity)}))
 end)
+trusted('HospitalityPickupBatch',function(owner,fixture,who,items,key)
+ if owner~='frontier_business' or not Inventory.Id(fixture,32) or not Inventory.Id(who,64) or not Inventory.Id(key,32) or type(items)~='table' or #items<1 or #items>20 then return false,'forbidden' end
+ local seen,total,fp={},0,{fixture,who}
+ for _,v in ipairs(items)do
+  if type(v)~='table' or not Inventory.Id(v.item,48) or seen[v.item] or not Inventory.Int(v.quantity,20)then return false,'invalid_item'end
+  local def=Inventory.items[v.item];if not def or not def.stackable or not def.transfer or not def.store then return false,'invalid_item'end
+  seen[v.item]=true;total=total+v.quantity;fp[#fp+1]=v.item;fp[#fp+1]=v.quantity
+ end
+ if total>20 then return false,'invalid_quantity'end
+ local actor='resource:frontier_business';key='hosp:pickup:'..key;fp=json.encode(fp)
+ local ok,replay=Inventory.Replay(key,actor,fp);if not ok then return false,replay end;if replay then return true,key end
+ local loaded,from=Inventory.Load('s_business_'..fixture);if not loaded then return false,from end
+ local made,err=Inventory.Ensure('p_'..who,'player',Config.Slots,Config.WeightGrams);if not made then return false,err end
+ local got,to=Inventory.Load('p_'..who);if not got then return false,to end
+ for _,v in ipairs(items)do
+  local left=v.quantity
+  for slot=1,from.slot_limit do
+   local stack=from.slots[slot]
+   if stack and stack.item==v.item and not stack.instance and not Inventory.IsDepartmentSupply(stack)then
+    local n=math.min(left,stack.quantity);local taken,entry=Inventory.Take(from,slot,n);if not taken then return false,entry end
+    local placed,issue=Inventory.Place(to,entry);if not placed then return false,issue end
+    left=left-n;if left==0 then break end
+   end
+  end
+  if left~=0 then return false,'insufficient_stock'end
+ end
+ return Inventory.Commit(key,actor,fp,from,to)
+end)
 trusted('HospitalityPickup',function(owner,fixture,who,item,n,key)
  if owner~='frontier_business' or not Inventory.Id(fixture,32) or not Inventory.Id(who,64) or not Inventory.Id(item,48) or not Inventory.Int(n,20) or not Inventory.Id(key,32)then return false,'forbidden' end
  return hospitalityMove('s_business_'..fixture,'p_'..who,item,n,'hosp:pickup:'..key,json.encode({fixture,who,item,n}))

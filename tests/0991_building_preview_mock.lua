@@ -1,0 +1,59 @@
+local root='resources/[Frontier]/frontier_property/'
+dofile(root..'config.lua');dofile(root..'shared/rules.lua')
+local C,R=PropertyConfig,PropertyRules
+local net,commands,entities,requests={}, {},{},{};local seq=0
+function RegisterCommand(n,f)commands[n]=f end
+function RegisterNetEvent(n,f)net[n]=f end
+function RegisterNUICallback()end
+function AddEventHandler()end
+function CreateThread()end
+function Wait()end
+function GetGameTimer()return 1000 end
+function GetHashKey(s)return s end
+function joaat(s)return s end
+function IsModelValid()return true end
+function RequestModel()end
+function HasModelLoaded()return true end
+function SetModelAsNoLongerNeeded()end
+function GetResourceState()return 'stopped'end
+function FrontierChat()end
+function FrontierText(s)return s end
+function SendNUIMessage()end
+function TriggerServerEvent(...)requests[#requests+1]={...}end
+function PlayerPedId()return 999 end
+function GetEntityCoords(h)return h==999 and {x=0,y=0,z=10} or entities[h] end
+function GetOffsetFromEntityInWorldCoords()return {x=0,y=3,z=10}end
+function GetEntityHeading()return 0 end
+function CreateObject(h)seq=seq+1;entities[seq]={model=h};return seq end
+function DoesEntityExist(h)return entities[h]~=nil end
+function SetEntityAsMissionEntity()end
+function SetEntityCoordsNoOffset(h,x,y,z)entities[h].x=x;entities[h].y=y;entities[h].z=z end
+function SetEntityRotation()end
+function FreezeEntityPosition()end
+function SetEntityCollision()end
+function SetEntityAlpha()end
+function DeleteEntity(h)entities[h]=nil end
+function RequestCollisionAtCoord()end
+function GetGroundZFor_3dCoord(x,y,z)return true,(x>0 and 12 or 10)+(.12*y) end
+function GetModelDimensions(h)
+ if h:match('alp_rock')then return {x=-.4,y=-.4,z=-.3},{x=.4,y=.4,z=.8}end
+ return {x=-2,y=-2,z=0},{x=2,y=2,z=3}
+end
+function GetEntityModel(h)return entities[h].model end
+function IsDisabledControlPressed()return false end
+dofile(root..'client/main.lua')
+local e=C.Exteriors.workers_pair
+source=65535;net['frontier_property:preview']({model=e.model,parts=R.parts(e,C),mode='build',terrainBuilding=true,claim={x=-40,y=0,z=10,radius=100},blockers={},radius=e.radius});source=nil
+assert(math.abs(entities[3].z-entities[1].z-2)<.0001)
+assert(math.abs(entities[4].z-entities[3].z-.05)<.0001)
+local z1,z3=entities[1].z,entities[3].z
+commands.property_raise();commands.property_confirm()
+local packet=requests[#requests];assert(packet[2]=='place' and math.abs(packet[3].z-z1-.05)<.001 and math.abs(packet[3].partHeights['2']-2)<.001)
+source=65535;net['frontier_property:preview']({model=e.model,parts=R.parts(e,C),mode='build',terrainBuilding=true,claim={x=-40,y=0,z=10,radius=100},blockers={},radius=e.radius});source=nil
+commands.propertygroup();commands.propertygroup();commands.property_raise();commands.property_confirm()
+packet=requests[#requests];assert(packet[2]=='place' and math.abs(packet[3].z-z1)<.001 and math.abs(packet[3].partHeights['2']-2.05)<.001)
+source=65535;net['frontier_property:preview']({model=e.model,parts=R.parts(e,C),mode='build',terrainBuilding=true,claim={x=-40,y=0,z=10,radius=100},blockers={},radius=e.radius});source=nil
+commands.propertyfoundation();commands.property_confirm()
+packet=requests[#requests];assert(packet[2]=='place' and #packet[3].supports>0 and #packet[3].supports<=C.MaxFoundationProps)
+assert(R.buildingTerrain(e,C,packet[3].partHeights,packet[3].supports))
+print('PASS: actual client ghost preview: separately grounded cottages, rigid interiors, retained global + independent manual lift, optional bounded support preview and saved placement')

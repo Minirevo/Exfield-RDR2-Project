@@ -111,6 +111,38 @@ local function activeOrders()
  FROM frontier_market_specialty WHERE mode='counter' AND profile='hospitality:waiting' AND state='pay' AND deadline>UTC_TIMESTAMP()
  ORDER BY expires LIMIT 64]],{now()})or {}
 end
+local function collectionOrders(f,orders)
+ local blocked={}
+ for _,v in ipairs(Q("SELECT order_id FROM fb_hospitality_dispatch WHERE fixture_id=? AND state IN ('reserving','held','sent','returning')",{f.id})or {})do blocked[v.order_id]=true end
+ local eligible,items,seen={}, {},{}
+ for _,o in ipairs(orders)do
+  if o.fixture_id==f.id and o.owner_id==f.owner_id and not blocked[o.id] and prepared(o.item_id)then
+   eligible[#eligible+1]=o
+   if not seen[o.item_id]then seen[o.item_id]=true;items[#items+1]=o.item_id end
+  end
+ end
+ return eligible,items
+end
+local function carriedFor(fid,items)
+ local bags={}
+ if #items==0 then return bags end
+ for src,v in pairs(shifts)do if v.fid==fid then
+  local f,_,role=shiftValid(src,fid)
+  if f and serves(role)then
+   local got,counts=D.inv:GetItemCounts(src,items);if not got then return nil end
+   local bag={};bags[src]=bag;for item,n in pairs(counts)do if role~='bartender' or drinking(item)then bag[item]=n end end
+  end
+ end end
+ return bags
+end
+local function planFor(src,orders,stock,bags)
+ local others={};local keys={};for other in pairs(bags)do if other~=src then keys[#keys+1]=other end end
+ table.sort(keys);for _,other in ipairs(keys)do others[#others+1]=bags[other]end
+ return R.pickupPlan(orders,stock,bags[src]or {},20,others)
+end
+local function selectForRole(orders,role)
+ local out={};for _,o in ipairs(orders)do if not o.dispatched and (role~='bartender' or drinking(o.item_id))then out[#out+1]=o end end;return out
+end
 local function playerSource(who)
  for _,p in pairs(D.core:GetPlayers())do if p.frontierCharacterId==who and D.cid(p.source)==who then return p.source end end
 end
@@ -378,6 +410,25 @@ RegisterNetEvent('frontier_business:hospitalityServeWorld',function(fid,orderId,
  end)
  D.tell(src,ok and result and 'Order served; payment settling.' or ok and tostring(reason or 'Order unavailable') or tostring(result))
 end)
+RegisterNetEvent('frontier_business:hospitalityCollect',function(fid,chestId)
+ local src=source;if not ready or not D.ready() or D.busy() or not id(fid) or not id(chestId)then return end
+ if (lastAction[src]or 0)>GetGameTimer()then return end;lastAction[src]=GetGameTimer()+700
+ local ok,result=with(function()
+  local f,l,role,who=shiftValid(src,fid);check(f and serves(role),'Start service duty at the venue')
+  local s=check(load(f,false),'Venue unavailable');local chest=pickup(f,l,s);local point=D.validFixture(chest)
+  check(chest.id==chestId and point and D.near(src,point,3.5),'Approach the kitchen pickup chest')
+  check(D.right(chest,who,'retrieve'),'Stock retrieval permission required')
+  local orders,items=collectionOrders(f,activeOrders());orders=selectForRole(orders,role)
+  if #orders==0 then return 'No outstanding orders to collect.'end
+  local bags=check(carriedFor(fid,items),'Inventory unavailable')
+  local plan,n=planFor(src,orders,D.stock(chest),bags)
+  if n==0 then return 'No additional prepared items needed for current orders.'end
+  local moved,issue=D.inv:HospitalityPickupBatch(chest.id,who,plan,D.uuid());check(moved,issue)
+  return 'Ready orders collected: '..n
+ end)
+ if ok then TriggerClientEvent('frontier_business:hospitalityPickedUp',src,fid)end
+ D.tell(src,tostring(result or (ok and 'Ready orders collected' or 'Pickup unavailable')))
+end)
 RegisterNetEvent('frontier_business:hospitalityDismissGuest',function(fid,guestId)
  local src=source;if not ready or not D.ready() or D.busy() or not id(fid) or type(guestId)~='string' or #guestId>100 then return end
  if (lastAction[src]or 0)>GetGameTimer()then return end;lastAction[src]=GetGameTimer()+700
@@ -421,8 +472,19 @@ local function serviceTick()
   if f and l and l.open and l.kind~='store' then
    local s=load(f,false)
    if s then
-    local chest=pickup(f,l,s);local stock=D.stock(chest);a.readyItems=stock;a.f=f;a.l=l
-    local onDutyCook=false;for src,v in pairs(shifts)do if v.fid==fid then local _,_,role=shiftValid(src,fid);if role and cooks(role) and role~='manager'then onDutyCook=true end end end
+    local chest=pickup(f,l,s);local stock=D.stock(chest);a.readyItems=stock;a.f=f;a.l=l;a.pickup=chest
+    local onDutyCook,onDutyServer=false,false
+    for src,v in pairs(shifts)do if v.fid==fid then local _,_,role,who=shiftValid(src,fid);if role then
+     if cooks(role) and role~='manager'then onDutyCook=true end
+     if serves(role) and D.right(chest,who,'retrieve')then onDutyServer=true end
+    end end end
+    local hasPrepared=false
+    if onDutyServer then for _,o in ipairs(a.orders)do if (stock[o.item_id]or 0)>0 then hasPrepared=true;break end end end
+    if hasPrepared then
+     local eligible,items=collectionOrders(f,a.orders)
+     local carried=carriedFor(fid,items)
+     if carried then a.collectOrders=eligible;a.bags=carried end
+    end
     for _,o in ipairs(a.orders)do
      if o.source=='NPC' and not exports.frontier_property:HospitalityVisitExists(f.property_id,fid,o.id)then
       local nearPlayer=false;for _,p in pairs(D.core:GetPlayers())do if D.near(p.source,l.center,45)then nearPlayer=true;break end end
@@ -432,7 +494,7 @@ local function serviceTick()
      o.buyer=nil;o.owner_id=nil
      if autoBudget>0 and f.owner_type=='company' and not S('SELECT order_id FROM fb_hospitality_dispatch WHERE order_id=?',{o.id})then
       if o.ready and s.settings.npcServer and D.account(D.company(f.owner_id)) and (o.source=='NPC' and exports.frontier_property:HospitalityVisitExists(f.property_id,fid,o.id) or o.source=='Player' and o.target and exports.frontier_property:ValidateHospitalityTable(o.target,f.property_id,fid,o.table_id))then
-       local original=order(o.id,o.source);if original then local ok,result=pcall(dispatch,f,original,o.source,'','s_business_'..chest.id,D.account(D.company(f.owner_id)));if ok and result then autoBudget=autoBudget-1;stock[o.item_id]=math.max(0,(stock[o.item_id]or 0)-tonumber(o.quantity))end end
+       local original=order(o.id,o.source);if original then local ok,result=pcall(dispatch,f,original,o.source,'','s_business_'..chest.id,D.account(D.company(f.owner_id)));if ok and result then o.dispatched=true;autoBudget=autoBudget-1;stock[o.item_id]=math.max(0,(stock[o.item_id]or 0)-tonumber(o.quantity))end end
       elseif not o.ready and s.settings.npcCook and not onDutyCook and GetResourceState('frontier_production')=='started' and (autoAttempt[o.id]or 0)<=now()then
        autoAttempt[o.id]=now()+30
        for _,link in ipairs(vals(l.links))do if link.active and link.station then
@@ -451,6 +513,11 @@ local function serviceTick()
   else
    local feed={venue=f.id,name=f.name,role=role,orders={}}
    local fresh={}
+   local point=a.pickup and D.validFixture(a.pickup)
+   if serves(role) and point and D.right(a.pickup,v.actor,'retrieve')then
+    local _,n=planFor(src,selectForRole(a.collectOrders or {},role),a.readyItems,a.bags or {})
+    if n>0 then feed.pickup={id=a.pickup.id,x=point.x,y=point.y,z=point.z}end
+   end
    for _,o in ipairs(a.orders)do
     if role~='bartender' or drinking(o.item_id)then
      feed.orders[#feed.orders+1]={id=o.id,item=o.item_id,quantity=tonumber(o.quantity),source=o.source,target=o.target,ready=o.ready,expires=o.expires}

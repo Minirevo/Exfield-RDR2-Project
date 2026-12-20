@@ -185,6 +185,13 @@ local function venueOwner(src,sid,fid)
  if not s or not who or not owner(s,who) or s.listing or not f or R.role(f.item,C)~='counter' then return nil end
  return s,f,who
 end
+exports('BeginFurnitureMode',function(src,sid,fid)
+ if GetInvokingResource()~='frontier_business' then return false end
+ local s=settlement(sid);local f=s and s.furniture[fid];local who=cid(src)
+ if not s or not who or not f or R.role(f.item,C)~='counter' or s.status~='active' or s.listing or not allowed(s,who,'furnish') or plotAt(src,who)~=s or not close(src,f,C.InteractionDistance)then return false,'Furniture permission required' end
+ TriggerClientEvent(E..'furnitureMode',src,{sid=s.id,center=public(s),radius=s.radius})
+ return true
+end)
 local function venueEditData(src,s,fid)
  local v=s.venues[fid];local counter=s.furniture[fid];local occupied={}
  for id,other in pairs(s.venues or {})do

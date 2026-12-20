@@ -3,6 +3,33 @@ FrontierHospitalityRules={}
 local R=FrontierHospitalityRules
 local function int(n,lo,hi)return type(n)=='number' and n==n and n%1==0 and n>=lo and n<=hi end
 R.int=int
+-- The G action uses a live ticket scan, not a client-provided item or count.
+function R.pickupPlan(orders,stock,carried,limit,otherBags)
+ local result,byItem,total={}, {},0
+ local available,covered,other={}, {},{}
+ for _,bag in ipairs(otherBags or {})do local copy={};for k,v in pairs(bag)do copy[k]=math.max(0,math.floor(tonumber(v)or 0))end;other[#other+1]=copy end
+ for k,v in pairs(stock or {})do available[k]=math.max(0,math.floor(tonumber(v)or 0))end
+ for k,v in pairs(carried or {})do covered[k]=math.max(0,math.floor(tonumber(v)or 0))end
+ for _,o in ipairs(orders)do
+  local item=o.item_id;local n=math.max(0,math.floor(tonumber(o.quantity)or 0))
+  -- Never split a ticket between two inventories: a colleague only covers
+  -- a full remaining ticket. The collector may top up their own partial stack.
+  local teammate=false
+  if (covered[item]or 0)<n then for _,bag in ipairs(other)do if (bag[item]or 0)>=n then bag[item]=bag[item]-n;teammate=true;break end end end
+  if teammate then goto nextTicket end
+  local have=math.min(n,covered[item]or 0);covered[item]=(covered[item]or 0)-have
+  local missing=n-have
+  local take=missing<=math.min(available[item]or 0,limit-total) and missing or 0
+  if missing>0 and take==0 then covered[item]=covered[item]+have end
+  if take>0 then
+   if not byItem[item]then local row={item=item,quantity=0};byItem[item]=row;result[#result+1]=row end
+   byItem[item].quantity=byItem[item].quantity+take;available[item]=available[item]-take;total=total+take
+  end
+  if total>=limit then break end
+  ::nextTicket::
+ end
+ return result,total
+end
 local profiles={
  {id='casual',minimum=100,maximum=350,rounds=3,stake=45,drink=35},
  {id='regular',minimum=200,maximum=750,rounds=5,stake=85,drink=65},

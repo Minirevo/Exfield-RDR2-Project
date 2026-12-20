@@ -6,6 +6,7 @@ local world={claims={},objects={},markers={}}
 local interior,preview,inside,focused=nil,nil,nil,false
 local pendingMenu,menuSequence=nil,0
 local venueEdit,venueLabels=nil,{}
+local furnitureMode=nil
 local function notice(msg) if GetResourceState('frontier_hud')=='started' then TriggerEvent('frontier_hud:notify','Property',tostring(msg)) else FrontierChat({args={'Frontier Property',msg}}) end end
 local function close()
     pendingMenu=nil
@@ -24,9 +25,18 @@ RegisterNetEvent(E..'venueEdit',function(d)
  if type(d)~='table' or not R.point(d.center) or type(d.sid)~='string' or type(d.fid)~='string'then return end
  local first=not venueEdit
  d.links=d.links or {};d.occupied=d.occupied or {};d.untilAt=GetGameTimer()+math.min(900,tonumber(d.seconds)or 900)*1000
- venueEdit=d
+ furnitureMode=nil;venueEdit=d
  if first then notice('Link furniture: look at a nearby object and press G. /propertyentrance sets the entrance; /propertyfinish exits. Changes save immediately.')end
 end)
+RegisterNetEvent(E..'furnitureMode',function(d)
+ if source~=65535 or type(d)~='table' or not R.point(d.center) or not R.finite(d.radius) then return end
+ if venueEdit then releaseVenueEdit(true)end
+ close();furnitureMode={sid=d.sid,center=d.center,radius=d.radius,untilAt=GetGameTimer()+600000}
+ notice('Furniture editing enabled. Use /propertyedit or Finish editing to exit.')
+end)
+RegisterCommand('propertyedit',function()
+ if furnitureMode then furnitureMode=nil;notice('Furniture editing disabled.')else action('furnitureMode',{})end
+end,false)
 local function atShop(pos,s)
     if GetResourceState('frontier_shops')=='started' then return false end
     return (pos.x-s.x)^2+(pos.y-s.y)^2<=C.ShopDistance^2 and math.abs(pos.z-s.z)<=C.ShopHeightTolerance
@@ -333,6 +343,7 @@ local function cancel(send)
     if preview then
         if preview.originalHandle and DoesEntityExist(preview.originalHandle) then SetEntityAlpha(preview.originalHandle,255,false) end
         for _,h in ipairs(preview.handles or {preview.handle}) do remove(h) end
+        for _,h in ipairs(preview.supportHandles or {})do remove(h)end
         preview=nil;if send then action('cancelPreview') end
     end
 end
@@ -380,7 +391,7 @@ RegisterNetEvent(E..'preview',function(d)
     for n,part in ipairs(parts) do
         local q=R.transform(o,part)
         q.furnitureItem=part.furnitureItem
-        q.ground=n==1 and not d.origin and not d.furniture
+        q.ground=n==1 and not d.origin and not d.furniture and not d.terrainBuilding
         local handle,reason=spawn(q,true)
         if not handle then
             for _,h in ipairs(handles) do remove(h) end
@@ -392,10 +403,12 @@ RegisterNetEvent(E..'preview',function(d)
         handles[n]=handle
         if n==1 and q.ground and not q.terrain then local actual=GetEntityCoords(handle);o.z=actual.z-(part.z or 0) end
     end
-    preview={handle=handles[1],handles=handles,parts=parts,x=o.x,y=o.y,z=o.z,heading=o.heading or 0,mode=d.mode,claim=d.claim,blockers=d.blockers,radius=d.radius,furniture=d.furniture,snapLength=d.snapLength,snaps=d.snaps or {},repeatPlace=d.mode=='furniture' and d.snapLength~=nil,snapEnabled=d.snapLength~=nil,terrainBuilding=d.terrainBuilding,follow=d.furniture and not d.origin,terrainDirty=true,terrainOkay=not d.terrainBuilding}
+    preview={handle=handles[1],handles=handles,parts=parts,x=o.x,y=o.y,z=o.z,heading=o.heading or 0,mode=d.mode,claim=d.claim,blockers=d.blockers,radius=d.radius,furniture=d.furniture,snapLength=d.snapLength,snaps=d.snaps or {},repeatPlace=d.mode=='furniture' and d.snapLength~=nil,snapEnabled=d.snapLength~=nil,terrainBuilding=d.terrainBuilding,follow=d.furniture and not d.origin,terrainDirty=not d.origin,terrainOkay=not d.terrainBuilding or d.origin~=nil,partHeights=o.partHeights or {},supports=o.supports or {},supportHandles={},foundationEnabled=d.origin and #(o.supports or {})>0 or false,manualHeight=0,groupManual={}}
     if d.mode=='moveFurniture' then
         local original=d.fid and objects[d.fid]
         if original and DoesEntityExist(original.handle) then preview.originalHandle=original.handle;SetEntityAlpha(original.handle,90,false) end
+    elseif d.origin and d.terrainBuilding then
+        for _,v in ipairs(preview.supports)do local h=spawn(R.transform(preview,v),true);if h then preview.supportHandles[#preview.supportHandles+1]=h end end
     elseif alignPreview then alignPreview(preview) end
     notice('Placement: arrows move, Q/R rotate, Shift coarse, Ctrl fine, G align, X snap, F aim mode, Enter confirm, Esc cancel.')
 end)
@@ -459,12 +472,20 @@ RegisterNetEvent('frontier_business:hospitalityFeed',function(feed)
  serviceFeed=type(feed)=='table' and feed or nil;feedUntil=GetGameTimer()+14000
  TriggerEvent('frontier_hud:hospitalityFeed',serviceFeed)
 end)
+RegisterNetEvent('frontier_business:hospitalityPickedUp',function(fid)
+ if source==65535 and serviceFeed and serviceFeed.venue==fid then serviceFeed.pickup=nil end
+end)
 local function serviceTargets(pos,list)
  local feed=serviceFeed
  if not feed or GetGameTimer()>feedUntil then return end
  local role=feed.role
  if role~='manager' and role~='waiter' and role~='bartender' and role~='general'then return end
  local orders={};for _,o in ipairs(feed.orders or {})do orders[o.id]=o end
+ local pickup=feed.pickup
+ if pickup and R.point(pickup) and R.near(pos,pickup,4)then
+  local o=objects[pickup.id];local anchor=o and o.actual or pickup
+  list[#list+1]={id='pickup:'..pickup.id,x=anchor.x,y=anchor.y,z=anchor.z,range=3.5,label='Collect ready orders',detail='Take only prepared items needed for open orders',event='frontier_interaction:property',data={hospitalityCollect=true,venue=feed.venue,id=pickup.id},priority=1,icon='object'}
+ end
  local function target(ped,o,id,dismiss)
   if not ped or ped==0 or not DoesEntityExist(ped)then return end
   local p=GetEntityCoords(ped);if #(pos-p)>3.2 or #list>=80 then return end
@@ -479,6 +500,8 @@ local function serviceTargets(pos,list)
  end end
 end
 AddEventHandler('frontier_interaction:property',function(d)
+    if type(d)=='table' and d.finishFurniture then furnitureMode=nil;notice('Furniture editing disabled.');return end
+    if type(d)=='table' and d.hospitalityCollect then TriggerServerEvent('frontier_business:hospitalityCollect',d.venue,d.id);return end
     if type(d)=='table' and d.hospitalityServe then TriggerServerEvent('frontier_business:hospitalityServeWorld',d.venue,d.id,d.source);return end
     if type(d)=='table' and d.hospitalityDismiss then TriggerServerEvent('frontier_business:hospitalityDismissGuest',d.venue,d.id);return end
     if venueEdit then interact(d);return end
@@ -512,6 +535,7 @@ end
 CreateThread(function()
  while true do
   local list={}
+  if furnitureMode and (not LocalPlayer.state.IsInSession or GetGameTimer()>furnitureMode.untilAt or IsPedDeadOrDying(PlayerPedId(),true) or not R.near(GetEntityCoords(PlayerPedId()),furnitureMode.center,furnitureMode.radius+5))then furnitureMode=nil end
   if venueEdit and (not LocalPlayer.state.IsInSession or GetGameTimer()>venueEdit.untilAt or IsPedDeadOrDying(PlayerPedId(),true))then releaseVenueEdit(true)end
   if venueEdit and not focused and not pendingMenu and not preview and not IsNuiFocused() then
    local pos=GetEntityCoords(PlayerPedId())
@@ -521,29 +545,31 @@ CreateThread(function()
    local pos=GetEntityCoords(PlayerPedId())
    if interior then list[1]={id='interior',x=pos.x,y=pos.y,z=pos.z,range=3,label='Building interior',detail='Manage or exit',event='frontier_interaction:property',data={action='interior'},icon='camp'}
    else
-    serviceTargets(pos,list)
-    local edits={}
+    if not furnitureMode then serviceTargets(pos,list)end
+    local edits={};local counterNearby=false
     for _,o in pairs(objects)do
      local d=o.data;local p=o.actual or vector3(d.x,d.y,d.z);local n=promptNames[d.action]
-     if d.editable and d.furnitureItem and DoesEntityExist(o.handle) then
+     if furnitureMode and d.sid==furnitureMode.sid and d.action=='fixture' and #(pos-p)<=C.InteractionDistance then counterNearby=true end
+     if furnitureMode and d.sid==furnitureMode.sid and d.editable and d.furnitureItem and DoesEntityExist(o.handle) then
       local distance=#(pos-p)
       if distance<=C.InteractionDistance then
-       edits[#edits+1]={distance=distance,id='edit:'..d.key,x=p.x,y=p.y,z=p.z,range=C.InteractionDistance,label=d.label or C.Furniture[d.furnitureItem].name,detail='Manage furniture · Move or pick up',event='frontier_interaction:property',data={action='furnitureEdit',sid=d.sid,fid=d.key},priority=n and -1 or 0,icon='object'}
+       edits[#edits+1]={distance=distance,id='edit:'..d.key,x=p.x,y=p.y,z=p.z,range=C.InteractionDistance,label=d.label or C.Furniture[d.furnitureItem].name,detail='Manage furniture · Move or pick up',event='frontier_interaction:property',data={action='furnitureEdit',sid=d.sid,fid=d.key},priority=1,icon='object'}
       end
      end
-     if n and #(pos-p)<=(d.interaction or C.InteractionDistance)+1 then
+     if not furnitureMode and n and not (d.action=='storageFixture' and serviceFeed and GetGameTimer()<=feedUntil and serviceFeed.pickup and serviceFeed.pickup.id==d.key and R.near(pos,serviceFeed.pickup,3.5)) and #(pos-p)<=(d.interaction or C.InteractionDistance)+1 then
       list[#list+1]={id=d.key,x=p.x,y=p.y,z=p.z,range=d.interaction or C.InteractionDistance,label=d.label or n[1],detail=d.action=='doorToggle' and (d.doorOpen and 'Close door' or d.doorLocked and 'Locked door' or 'Open door') or n[2],event='frontier_interaction:property',data=d,icon=n[3]}
      end
     end
     table.sort(edits,function(a,b)if a.distance==b.distance then return a.id<b.id end;return a.distance<b.distance end)
     -- Primary functions retain precedence at the same object. Nearby editing entries
     -- are appended in distance order, within the interaction provider's 80 target limit.
-    for i=1,math.min(#edits,math.max(0,80-#list))do list[#list+1]=edits[i] end
-    for i,shop in ipairs(C.Shops)do if atShop(pos,shop) then list[#list+1]={id='shop'..i,x=shop.x,y=shop.y,z=shop.z,range=C.ShopDistance,label=shop.name,detail='Browse supplies',event='frontier_interaction:property',data={shop=true},icon='shop'} end end
+    for i=1,math.min(#edits,8)do list[#list+1]=edits[i] end
+    if furnitureMode and (#edits==0 or counterNearby)then list[#list+1]={id='finishFurniture',x=pos.x,y=pos.y,z=pos.z,range=3,label='Finish furniture editing',detail='Return to normal interactions',event='frontier_interaction:property',data={finishFurniture=true},priority=-1,icon='object'}end
+    for i,shop in ipairs(C.Shops)do if not furnitureMode and atShop(pos,shop) then list[#list+1]={id='shop'..i,x=shop.x,y=shop.y,z=shop.z,range=C.ShopDistance,label=shop.name,detail='Browse supplies',event='frontier_interaction:property',data={shop=true},icon='shop'} end end
    end
   end
   exports.frontier_interaction:Block(preview~=nil or constructionWork~=nil)
-  exports.frontier_interaction:Exclusive(venueEdit~=nil)
+  exports.frontier_interaction:Exclusive(venueEdit~=nil or furnitureMode~=nil)
   exports.frontier_interaction:Publish(list);Wait(150)
  end
 end)
@@ -556,7 +582,9 @@ end
 -- collision object. If screen projection is unavailable the G prompt remains.
 CreateThread(function()
  while true do
-  if venueEdit and not IsNuiFocused() and not IsPauseMenuActive()then
+  if furnitureMode and not IsNuiFocused() and not IsPauseMenuActive() and not preview then
+   hint(FrontierText('Furniture editing · G manage · /propertyedit exit'));Wait(0)
+  elseif venueEdit and not IsNuiFocused() and not IsPauseMenuActive()then
    hint('LINK FURNITURE · G toggle · /propertyentrance · /propertyfinish')
    if type(GetScreenCoordFromWorldCoord)=='function'then
     for _,v in ipairs(venueLabels)do if DoesEntityExist(v.handle)then
@@ -638,25 +666,102 @@ local function surfaceAt(p,x,y,z)
  end
  return groundAt(x,y,z)
 end
+local function clearSupports(p)
+ for _,h in ipairs(p.supportHandles or {})do remove(h)end
+ p.supportHandles={};p.supports={}
+end
+local function foundationModels(p)
+ if p.foundationCandidates then return p.foundationCandidates end
+ local candidates={}
+ local deadline=GetGameTimer()+7000
+ for _,name in ipairs(C.FoundationModels or {})do
+  if preview~=p or GetGameTimer()>deadline then break end
+  local h=model(name)
+  if h then
+   local low,high=GetModelDimensions(h);local width=math.max(high.x-low.x,high.y-low.y);local height=high.z-low.z
+   if width>=.30 and width<=1.8 and height>=.35 and height<=2.2 then candidates[#candidates+1]={model=name,low=low,high=high,height=height}end
+   SetModelAsNoLongerNeeded(h)
+  end
+  if #candidates>=4 then break end
+ end
+ table.sort(candidates,function(a,b)return a.height<b.height end);p.foundationCandidates=candidates;return candidates
+end
+local function previewSupports(p,groups)
+ clearSupports(p)
+ if not p.foundationEnabled then return end
+ local candidates=foundationModels(p);if preview~=p then return end
+ if #candidates==0 then p.foundationUnavailable=true;return end;p.foundationUnavailable=false
+ p.unsupportedGaps=0
+ for _,g in ipairs(groups)do
+  local floor=p.z+(p.partHeights[g.id]or 0)+g.base
+  for _,sample in ipairs(g.samples)do
+   local gap=floor-sample.ground
+   if gap>.24 and #p.supports<(C.MaxFoundationProps or 24)then
+    local chosen;for _,v in ipairs(candidates)do if v.height>=gap+.08 then chosen=v;break end end
+    if chosen then
+     -- Center the real mesh under the sampled point and bury excess height.
+     local q={x=sample.x,y=sample.y,z=floor-chosen.high.z-.025,heading=p.heading}
+     q=R.transform(q,{x=-(chosen.low.x+chosen.high.x)/2,y=-(chosen.low.y+chosen.high.y)/2})
+     q.model=chosen.model
+     local localQ=R.localPoint(p,q);localQ.model=chosen.model
+     if math.sqrt(localQ.x^2+localQ.y^2)<=p.radius and math.abs(localQ.z)<=(C.MaxGroupHeight or 4)+3 then
+      local h=spawn(q,true)
+      if preview~=p then if h then remove(h)end;return end
+      if h then p.supportHandles[#p.supportHandles+1]=h;p.supports[#p.supports+1]=localQ else p.unsupportedGaps=p.unsupportedGaps+1 end
+     else p.unsupportedGaps=p.unsupportedGaps+1 end
+    else p.unsupportedGaps=p.unsupportedGaps+1 end
+   end
+  end
+ end
+end
 alignPreview=function(p)
  if not p or preview~=p or p.aligning then return end
  p.aligning=true
  if p.terrainBuilding then
-  local heights,baseOffset={},math.huge
   local origin={x=p.x,y=p.y,z=p.z,heading=p.heading}
-  for n,h in ipairs(p.handles)do
-   local part=p.parts[n];local min,max=GetModelDimensions(GetEntityModel(h));local q=R.transform(origin,part)
-   if n==1 then
-    baseOffset=(part.z or 0)+min.z
-    for _,xy in ipairs({{0,0},{min.x*.85,min.y*.85},{min.x*.85,max.y*.85},{max.x*.85,min.y*.85},{max.x*.85,max.y*.85},{min.x*.85,0},{max.x*.85,0},{0,min.y*.85},{0,max.y*.85}})do
-     local point=R.transform(q,{x=xy[1],y=xy[2]});local g=groundAt(point.x,point.y,q.z)
-     if not g then heights={};break end;heights[#heights+1]=g
+  local groups=R.groundGroups(p.parts);local roots={};local spread,reason=0,nil
+  for _,g in ipairs(groups)do
+   local part=p.parts[g.primary];local h=p.handles[g.primary];local low,high=GetModelDimensions(GetEntityModel(h));local q=R.transform(origin,part)
+   g.base=(part.z or 0)+low.z;g.samples={}
+   local heights={}
+   -- Inset the perimeter slightly so optional piers remain under the shell.
+   local mx,my=(low.x+high.x)/2,(low.y+high.y)/2;local lx,hx=mx+(low.x-mx)*.78,mx+(high.x-mx)*.78;local ly,hy=my+(low.y-my)*.78,my+(high.y-my)*.78
+   for _,xy in ipairs({{mx,my},{lx,ly},{lx,hy},{hx,ly},{hx,hy},{lx,my},{hx,my},{mx,ly},{mx,hy}})do
+    local point=R.transform(q,{x=xy[1],y=xy[2]});local z=groundAt(point.x,point.y,q.z)
+    if not z then reason='Terrain not fully streamed';break end
+    heights[#heights+1]=z;g.samples[#g.samples+1]={x=point.x,y=point.y,ground=z}
+   end
+   if reason then break end
+   local result,err=R.foundationProfile(heights,C.MaxFoundationSlope)
+   if not result then reason=err;break end
+   local level=result.level
+   if p.foundationEnabled then
+    local candidates=foundationModels(p);local tallest=candidates[#candidates]
+    if tallest then
+     level=math.max(level,math.min(result.high+.025,result.low+tallest.height-.10))
     end
    end
+   roots[g.id]=level-g.base;spread=math.max(spread,result.spread)
   end
-  local result,err,spread=R.terrainProfile(heights,C.MaxFoundationSlope)
-  p.terrainOkay=result~=nil;p.terrainMessage=result and ('Terrain variation %.2fm'):format(result.spread)or err
-  if result then p.z=result.level-baseOffset;projectPreview(p)end
+  if preview~=p then p.aligning=false;return end
+  local ok=not reason
+  if ok then
+   local root=roots[groups[1].id]+(p.manualHeight or 0)+(p.groupManual[groups[1].id]or 0)
+   local offsets={}
+   for _,g in ipairs(groups)do
+    local z=roots[g.id]+(p.manualHeight or 0)+(p.groupManual[g.id]or 0)-root
+    if math.abs(z)>(C.MaxGroupHeight or 4)then ok=false;reason='Independent buildings are too far apart in height';break end
+    offsets[g.id]=z
+   end
+   if ok then
+    p.z=root;p.partHeights=offsets;p.unsnapped=nil;projectPreview(p)
+    p.groundGroups=groups
+    previewSupports(p,groups)
+   end
+  end
+  if not ok then clearSupports(p)end
+  p.terrainOkay=ok
+  p.terrainMessage=ok and (FrontierText('Terrain variation')..(' %.2fm · '):format(spread)..(p.selectedGroup and (FrontierText('Group')..' '..p.selectedGroup)or FrontierText('All parts'))..' · '..#p.supports..' '..FrontierText('supports')..(p.foundationEnabled and p.foundationUnavailable and (' · '..FrontierText('No suitable support model'))or '')..(p.foundationEnabled and (p.unsupportedGaps or 0)>0 and (' · '..FrontierText('Some gaps need manual adjustment'))or ''))or FrontierText(reason)
  elseif p.furniture then
   local z=surfaceAt(p,p.x,p.y,p.z);if z and preview==p and DoesEntityExist(p.handle)then local min=GetModelDimensions(GetEntityModel(p.handle));p.z=z-min.z;p.unsnapped=nil;projectPreview(p)end
  else
@@ -678,11 +783,19 @@ end
 local function adjust(k)
     local p=preview; if not p then return end
     local h=math.rad(GetEntityHeading(PlayerPedId()))
-    if p.unsnapped then p.x,p.y,p.z,p.heading=p.unsnapped.x,p.unsnapped.y,p.unsnapped.z,p.unsnapped.heading end
+    if p.aligning then return end
+    if p.unsnapped and not p.terrainBuilding then p.x,p.y,p.z,p.heading=p.unsnapped.x,p.unsnapped.y,p.unsnapped.z,p.unsnapped.heading end
     local coarse=p.coarse or IsDisabledControlPressed(0,joaat('INPUT_SPRINT'));local fine=p.fine or IsDisabledControlPressed(0,joaat('INPUT_DUCK'))
     local step=coarse and .45 or fine and .025 or .15
     local lift=coarse and .20 or fine and .01 or .05
     local rotate=coarse and 10 or fine and .5 or 2
+    if p.terrainBuilding and (k=='raise' or k=='lower')then
+     local amount=(k=='raise' and lift or -lift);local limit=C.MaxManualHeight or 1.5
+     if p.selectedGroup then
+      local old=p.groupManual[p.selectedGroup]or 0;local new=math.max(-limit,math.min(limit,old+amount));p.groupManual[p.selectedGroup]=new
+     else p.manualHeight=math.max(-limit,math.min(limit,(p.manualHeight or 0)+amount))end
+     p.terrainDirty=true;p.terrainOkay=false;return
+    end
     if k=='up' then p.x=p.x-math.sin(h)*step;p.y=p.y+math.cos(h)*step
     elseif k=='down' then p.x=p.x+math.sin(h)*step;p.y=p.y-math.cos(h)*step
     elseif k=='left' then p.x=p.x-math.cos(h)*step;p.y=p.y-math.sin(h)*step
@@ -703,7 +816,7 @@ for _,k in ipairs({'up','down','left','right','raise','lower','rotateL','rotateR
 end
 local function validPreview(p)
     local pos=GetEntityCoords(PlayerPedId())
-    if not R.near(pos,p,C.PlacementDistance) or math.abs(pos.z-p.z)>C.MaxHeightOffset then return false end
+    if not R.near(pos,p,C.PlacementDistance) or math.abs(pos.z-p.z)>C.MaxHeightOffset then return false,'Move closer to the placement.' end
     if p.furniture then return p.claim and R.distance(p.claim,p)<=p.claim.radius and R.distance(p.claim,pos)<=p.claim.radius end
     if p.claim and p.radius then
         local s=p.claim; s.buildings=p.blockers or {}
@@ -712,11 +825,11 @@ local function validPreview(p)
     return false
 end
 local function confirm()
-    local p=preview;if not p then return end
+    local p=preview;if not p or p.aligning then return end
     if p.terrainBuilding and (p.terrainDirty or not p.terrainOkay)then alignPreview(p)end
     if p.terrainBuilding and not p.terrainOkay then notice(p.terrainMessage or 'Terrain unsuitable');return end
-    if not validPreview(p) then notice('Invalid placement.'); return end
-    local d={x=p.x,y=p.y,z=p.z,heading=p.heading,repeatPlace=p.repeatPlace==true}
+    local valid,why=validPreview(p);if not valid then notice(why or 'Invalid placement.'); return end
+    local d={x=p.x,y=p.y,z=p.z,heading=p.heading,repeatPlace=p.repeatPlace==true,partHeights=p.partHeights,supports=p.supports}
     cancel(false);action('place',d)
 end
 RegisterCommand('property_confirm',confirm,false)
@@ -725,7 +838,19 @@ RegisterCommand('propertysnap',function() if preview then preview.snapEnabled=no
 RegisterCommand('propertyfine',function() if preview then preview.fine=not preview.fine;preview.coarse=false;notice(preview.fine and 'Fine placement enabled' or 'Normal placement enabled') end end,false)
 RegisterCommand('propertycoarse',function()if preview then preview.coarse=not preview.coarse;preview.fine=false;notice(preview.coarse and 'Coarse placement enabled' or 'Normal placement enabled')end end,false)
 RegisterCommand('propertygrid',function()if preview and not preview.snapLength then preview.grid=not preview.grid and .25 or nil;preview.unsnapped=nil;notice(preview.grid and 'Grid snap enabled' or 'Grid snap disabled')end end,false)
-RegisterCommand('propertyground',function()if preview then alignPreview(preview)end end,false)
+RegisterCommand('propertyground',function()if preview then preview.manualHeight=0;preview.groupManual={};alignPreview(preview)end end,false)
+RegisterCommand('propertygroup',function()
+ local p=preview;if not p or not p.terrainBuilding then return end
+ local groups=R.groundGroups(p.parts);if #groups<2 then return end
+ local selected=0;for n,g in ipairs(groups)do if g.id==p.selectedGroup then selected=n;break end end
+ p.selectedGroup=groups[selected+1]and groups[selected+1].id or nil
+ notice(p.selectedGroup and ('Foundation group: '..p.selectedGroup)or 'All foundation groups selected')
+end,false)
+RegisterCommand('propertyfoundation',function()
+ local p=preview;if not p or not p.terrainBuilding or p.aligning then return end
+ p.foundationEnabled=not p.foundationEnabled;p.terrainDirty=true;p.terrainOkay=false
+ notice(p.foundationEnabled and 'Optional stone supports enabled; inspect the preview.' or 'Optional stone supports disabled.')
+end,false)
 RegisterCommand('propertyrepeat',function() if preview and preview.mode=='furniture' then preview.repeatPlace=not preview.repeatPlace;notice(preview.repeatPlace and 'Repeat placement enabled' or 'Repeat placement disabled') end end,false)
 CreateThread(function()
     while true do
@@ -734,7 +859,7 @@ CreateThread(function()
             local p=preview
             local controls={joaat('INPUT_SPRINT'),joaat('INPUT_DUCK'),joaat('INPUT_INTERACT_OPTION1'),joaat('INPUT_SWITCH_SHOULDER'),joaat('INPUT_MELEE_ATTACK')}
             for _,c in ipairs(controls)do DisableControlAction(0,c,true)end
-            if IsDisabledControlJustPressed(0,controls[3])then alignPreview(p)end
+            if IsDisabledControlJustPressed(0,controls[3])then p.manualHeight=0;p.groupManual={};alignPreview(p)end
             if IsDisabledControlJustPressed(0,controls[4])then if p.snapLength then p.snapEnabled=not p.snapEnabled else p.grid=not p.grid and .25 or nil end end
             if IsDisabledControlJustPressed(0,controls[5])and p.furniture then p.follow=not p.follow end
             if p.follow and p.furniture and not p.aiming and GetGameTimer()>=(p.nextAim or 0)then
@@ -749,7 +874,7 @@ CreateThread(function()
             DisableControlAction(0,keys.confirm,true); DisableControlAction(0,keys.cancel,true)
             if IsDisabledControlJustPressed(0,keys.confirm) then confirm()
             elseif IsDisabledControlJustPressed(0,keys.cancel) then cancel(true) end
-            if preview then hint((validPreview(preview) and (not preview.terrainBuilding or preview.terrainOkay) and 'VALID' or 'INVALID')..' | '..(preview.terrainMessage or '')..' | Arrows / Q R / PgUp PgDn | Shift / Ctrl | G align | X snap | F aim | Enter / Esc'..(preview.mode=='furniture' and ' | /propertyrepeat' or '')..(preview.snapLength and ' | /propertysnap' or '')) end
+            if preview then local fit,why=validPreview(preview);hint((fit and (not preview.terrainBuilding or preview.terrainOkay) and FrontierText('VALID') or FrontierText('INVALID'))..' | '..(not fit and why and FrontierText(why) or preview.terrainMessage or '')..' | Arrows / Q R / PgUp PgDn | Shift / Ctrl | G align | X snap | F aim | Enter / Esc'..(preview.mode=='furniture' and ' | /propertyrepeat' or '')..(preview.snapLength and ' | /propertysnap' or '')..(preview.terrainBuilding and ' | /propertyfoundation · /propertygroup' or '')) end
         else Wait(100)
         end
     end
@@ -859,6 +984,22 @@ local function nearPoint(pos,p,r)return (pos.x-p.x)^2+(pos.y-p.y)^2+(pos.z-p.z)^
 local function walk(ped,target,ms)
  return pcall(Citizen.InvokeNative,0x15D3A79D4E44B913,ped,target.x+0.0,target.y+0.0,target.z+0.0,1.0,ms,.85,0,(target.heading or 0)+0.0)
 end
+local function walkTo(a,id,target,timeout,radius)
+ local ped=a.ped;local deadline=GetGameTimer()+timeout;local progress=GetGameTimer();local previous=GetEntityCoords(ped);local retried=false
+ walk(ped,target,timeout)
+ while customers[id]==a and DoesEntityExist(ped) and GetGameTimer()<deadline do
+  local q=GetEntityCoords(ped)
+  if nearPoint(q,target,radius)then return true end
+  if not nearPoint(q,previous,.35)then previous=q;progress=GetGameTimer()
+  elseif GetGameTimer()-progress>=2800 then
+   ClearPedTasks(ped)
+   if retried then return false end
+   retried=true;progress=GetGameTimer();walk(ped,target,math.max(1000,deadline-GetGameTimer()))
+  end
+  Wait(400)
+ end
+ return false
+end
 local function customerVisit(d)
  if not LocalPlayer.state.IsInSession or type(d)~='table' or type(d.id)~='string' or visitsSeen[d.id] or not R.point(d.entrance) or type(d.chairs)~='table'then return end
  local pos=GetEntityCoords(PlayerPedId());if not nearPoint(pos,d.entrance,70)then return end
@@ -903,11 +1044,7 @@ local function customerVisit(d)
     if length>.1 then heading=math.deg(math.atan(-dx,dy));target={x=sx-dx/length*.65,y=sy-dy/length*.65,z=sz};sx=sx+dx/length*.035;sy=sy+dy/length*.035 end
     sz=sz+((C.HospitalitySeatHeight or {})[chair.item] or .47)
    end
-   walk(ped,target,18000)
-   local deadline=GetGameTimer()+18000;local arrived=false
-   while customers[d.id]==a and DoesEntityExist(ped) and GetGameTimer()<deadline do
-    if nearPoint(GetEntityCoords(ped),target,1.15)then arrived=true;break end;Wait(400)
-   end
+   local arrived=walkTo(a,d.id,target,18000,1.15)
    if customers[d.id]~=a or not DoesEntityExist(ped)then return end
    if arrived then visitStats.arrived=visitStats.arrived+1;report('Patron reached service point')
    else
@@ -919,7 +1056,10 @@ local function customerVisit(d)
     local o=objects[chair.id]
     if (chair.standing or o and DoesEntityExist(o.handle)) and not nearPoint(GetEntityCoords(PlayerPedId()),chair,.9) then
      SetEntityCoordsNoOffset(ped,target.x+0.0,target.y+0.0,target.z+0.0,false,false,false);arrived=true;report('Path blocked; direct seating fallback')
-    else report('Path blocked; patron remains near entrance')end
+    else
+     report('Path blocked; retrying when seat becomes accessible')
+     visitsSeen[d.id]=GetGameTimer()+15000;return
+    end
    end
    a.arrived=arrived
    local sitMs=gambling and 240000 or d.kind=='waiting' and 240000 or 40000
@@ -932,11 +1072,7 @@ local function customerVisit(d)
    local sitUntil=GetGameTimer()+sitMs
    while customers[d.id]==a and DoesEntityExist(ped) and GetGameTimer()<math.min(sitUntil,a.expires-10000) do if d.kind=='waiting' and a.kind=='served'then Wait(8000);break end;Wait(500)end
    if customers[d.id]~=a or not DoesEntityExist(ped)then return end
-   ClearPedTasks(ped);walk(ped,d.entrance,12000)
-   local leave=GetGameTimer()+14000
-   while customers[d.id]==a and DoesEntityExist(ped) and GetGameTimer()<leave do
-    if nearPoint(GetEntityCoords(ped),d.entrance,1.5)then break end;Wait(400)
-   end
+   ClearPedTasks(ped);walkTo(a,d.id,d.entrance,12000,1.5)
   end)
   if not ok then report('Native error: '..tostring(err),true);print('[frontier_property/customer] '..tostring(err))end
   if customers[d.id]==a then removeCustomer(d.id)end

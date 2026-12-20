@@ -209,6 +209,7 @@ function renderFixture(p,f,nav,ctx){
   const type=select(s,'Establishment type',[['store','General store'],['saloon','Saloon'],['restaurant','Restaurant'],['cafe','Café']],l.configured?l.kind:'saloon');
   submit(s,'Save establishment type','fixtureType',()=>({kind:type.value}));
   hint(s,'No building or room detection is required. Furniture can be inside or outside, on the same property and within 40 m of this counter.');
+  submit(s,hL('Enter furniture editing mode','Möbel-Bearbeitungsmodus starten'),'fixtureFurnitureMode',{});
   submit(s,'Link furniture in world','fixtureLink',()=>({kind:type.value}));
   hint(s,'Walk up to furniture and press G to link or unlink. Stand at your desired entrance and use /propertyentrance. Finish with /propertyfinish.');
   const m=el('div',undefined,s,'metrics');metric(m,'Venue rating',((l.quality||0)/20).toFixed(1)+' / 5');metric(m,'NPC price tolerance',Math.round((l.priceFactor||1)*100)+'%');metric(m,'Active customer visits',String(l.visits||0));
@@ -227,7 +228,10 @@ function renderFixture(p,f,nav,ctx){
   row(s,'Linked furniture',String(l.active||0)+' active / '+String(l.linked||0)+' linked');
   row(s,'Functional seats',String(l.seats||0));row(s,'Dining tables',String(l.tables||0));row(s,'Kitchen stations',String(l.kitchen||0));row(s,'Storage chests',String(l.storage||0));row(s,'Entertainment types',String(l.entertainment||0));
   hint(s,'Seats count only beside dining tables. Links identify venue furniture; storage and production permissions stay separate.');
-  const linkedPanel=panel(p,'Linked furniture');for(const v of vals(l.links)){const r=row(linkedPanel,v.name,v.active?'Active':'Inactive · out of range');submit(r,'Unlink','fixtureUnlink',{fid:v.id})}if(!vals(l.links).length)empty(linkedPanel,'No furniture linked yet.');return
+  const linkedPanel=panel(p,'Linked furniture');
+  if(l.kind!=='store'&&l.breakdown)hint(linkedPanel,hL('Rating: base '+l.breakdown.base+' + '+l.breakdown.quality+' furniture points. Demand: base 65% + '+Number(l.breakdown.demand).toFixed(1)+' points (maximum 140%).','Bewertung: Basis '+l.breakdown.base+' + '+l.breakdown.quality+' Möbelpunkte. Nachfrage: Basis 65 % + '+Number(l.breakdown.demand).toFixed(1)+' Punkte (max. 140 %).'));
+  const effects={functional:hL('Functional','Funktional'),inactive:hL('Inactive · out of range','Inaktiv · außer Reichweite'),store:hL('No hospitality bonus in store mode','Kein Gastronomiebonus im Ladenmodus'),diningSeat:hL('Dining seat','Essplatz'),gamingSeat:hL('Gaming seat','Spielplatz'),unseated:hL('No suitable linked table','Kein geeigneter verknüpfter Tisch'),cap:hL('Bonus limit reached','Bonuslimit erreicht'),duplicateOrCap:hL('Repeat item / bonus limit','Doppeltes Möbel / Bonuslimit')};
+  for(const v of vals(l.links)){const fx=v.effects;const desc=fx?(effects[fx.status]||'')+((fx.rating||fx.demand)?' · +'+fx.rating+hL(' rating points',' Bewertungspunkte')+' · +'+fx.demand+hL(' demand pts',' Nachfragepunkte'):''):v.active?'Active':'Inactive · out of range';const r=row(linkedPanel,v.name,desc);submit(r,'Unlink','fixtureUnlink',{fid:v.id})}if(!vals(l.links).length)empty(linkedPanel,'No furniture linked yet.');return
  }
  if(h&&['hospitality','orders','kitchen','supplies','staff','events','gaming'].includes(fixtureTab)){
   renderHospitality(p,f,h);return
@@ -301,6 +305,7 @@ function renderHospitality(p,f,h){
  const openStation=s=>post('hospitalityStation',{sid:f.property,fid:s.id});
  if(fixtureTab==='hospitality'){
   const management=f.manage||f.canLink;
+  if(f.canLink)submit(p,hL('Enter furniture editing mode','Möbel-Bearbeitungsmodus starten'),'fixtureFurnitureMode',{});
   const s=panel(p,'Venue operations');const m=el('div',undefined,s,'metrics');
   metric(m,'Venue status',layout.open?'Open':'Closed');metric(m,'Waiting orders',String(active.length));metric(m,'Functional seats',String(layout.seats||0));metric(m,'Today’s gross sales',money(Number(f.summary?.npcRevenue||0)+Number(f.summary?.playerRevenue||0)));
   const actionRow=actions(s);
