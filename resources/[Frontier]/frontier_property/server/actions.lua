@@ -142,20 +142,20 @@ function request(src,action,d)
         end
         local e=C.Exteriors[p.exterior]; local i=nil
         if pos.bucket~=0 or not allowed(s,id,p.mode=='move' and 'move' or 'build') or not R.exteriorAvailable(e) or not R.fits(s,d,e.radius,p.mode=='move' and p.bid or nil) then return notice(src,'Building must fit inside the claim and avoid other structures.') end
-        local partHeights,supports=R.buildingTerrain(e,C,d.partHeights,d.supports)
+        local partHeights,supports,footprints=R.buildingTerrain(e,C,d.partHeights,d.supports,d.foundationFootprints)
         if not partHeights then return notice(src,'Invalid building foundation configuration.')end
         if p.mode=='move' then
             if not b or not b.complete or occupied(s.id) or b.exterior~=p.exterior then return end
             -- Furniture is plot-owned and stays at its world position on relocation.
             if transportBound(b) then return notice(src,'Empty the stable before moving.') end
-            b.x,b.y,b.z,b.heading=d.x,d.y,d.z,d.heading%360;b.partHeights=partHeights;b.supports=supports
+            b.x,b.y,b.z,b.heading=d.x,d.y,d.z,d.heading%360;b.partHeights=partHeights;b.supports=supports;b.foundationFootprints=footprints
             if b.transport then b.transport.spawn=nil end
         else
             local bid=uuid(); if i then
                 S.nextBucket=S.nextBucket+1
                 if S.nextBucket>C.InteriorBucketLimit then error('bucket range exhausted') end
             end
-            s.buildings[bid]={id=bid,exterior=p.exterior,interior=nil,x=d.x,y=d.y,z=d.z,heading=d.heading%360,radius=e.radius,partHeights=partHeights,supports=supports,
+            s.buildings[bid]={id=bid,exterior=p.exterior,interior=nil,x=d.x,y=d.y,z=d.z,heading=d.heading%360,radius=e.radius,partHeights=partHeights,supports=supports,foundationFootprints=footprints,
                 stages=buildingStages(e,i),stage=1,delivered={},progress=0,complete=false,capacity=R.capacity(e,i),
                 furniture={},bucket=S.nextBucket,locked=true,value=e.value+(i and i.value or 0)}
         end

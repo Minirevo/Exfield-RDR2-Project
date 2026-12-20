@@ -63,7 +63,7 @@ local function project(S)
         for fid,f in pairs(s.furniture or {}) do put('fp_plot_furniture',fid,fid,sid,f.item,f.x,f.y,f.z,f.heading);if f.doorLocked~=nil or f.doorOpen~=nil then put('fp_door_settings',fid,fid,sid,f.doorLocked and 1 or 0,f.doorOpen and 1 or 0)end end
         for bid,b in pairs(s.buildings) do
             put('fp_buildings',bid,bid,sid,b.exterior,b.x,b.y,b.z,b.heading,b.radius,b.complete and 1 or 0,b.locked and 1 or 0,b.value)
-            if next(b.partHeights or {}) or next(b.supports or {})then put('fp_building_terrain',bid,bid,encode({partHeights=b.partHeights or {},supports=b.supports or {}}))end
+            if next(b.partHeights or {}) or next(b.supports or {}) or next(b.foundationFootprints or {})then put('fp_building_terrain',bid,bid,encode({partHeights=b.partHeights or {},supports=b.supports or {},foundationFootprints=b.foundationFootprints or {}}))end
             if b.contract then put('fp_build_contracts',bid,bid,encode(b.contract)) end
             if b.transport then put('fp_transport_settings',bid,bid,encode(b.transport)) end
             if b.interior then put('fp_interiors',bid,bid,b.interior,b.bucket,b.capacity) end
@@ -107,7 +107,7 @@ function D.load()
         local b={id=r.id,exterior=r.exterior,x=num(r.x),y=num(r.y),z=num(r.z),heading=num(r.heading),radius=num(r.radius),complete=flag(r.complete),locked=flag(r.locked),value=num(r.asset_value),capacity=0,stages={},delivered={},furniture={}}
         buildings[r.id]=b;S.settlements[r.settlement_id].buildings[r.id]=b
     end
-    for _,r in ipairs(rows('fp_building_terrain'))do local b=buildings[r.building_id];if b then local v=decode(r.settings_json)or {};b.partHeights=v.partHeights;b.supports=v.supports end end
+    for _,r in ipairs(rows('fp_building_terrain'))do local b=buildings[r.building_id];if b then local v=decode(r.settings_json)or {};b.partHeights=v.partHeights;b.supports=v.supports;b.foundationFootprints=v.foundationFootprints end end
     for _,r in ipairs(rows('fp_build_contracts')) do if buildings[r.building_id] then buildings[r.building_id].contract=decode(r.contract_json) end end
     for _,r in ipairs(rows('fp_transport_settings')) do if buildings[r.building_id] then buildings[r.building_id].transport=decode(r.settings_json) end end
     for _,r in ipairs(rows('fp_interiors')) do local b=buildings[r.building_id];b.interior=r.template_id;b.bucket=num(r.routing_bucket);b.capacity=num(r.capacity) end

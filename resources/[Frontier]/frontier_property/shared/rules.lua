@@ -62,10 +62,43 @@ function R.foundationProfile(samples,limit)
  result.level=result.low+math.min(.18,result.spread*.35)-.035
  return result
 end
+-- Local footprint, not a world-space bounding rectangle. Explicit calibrated
+-- dimensions win; otherwise inset the mesh bounds to discount roof overhangs.
+function R.validFootprint(v,radius)
+ return type(v)=='table' and R.finite(v.width) and R.finite(v.depth) and R.finite(v.x) and R.finite(v.y)
+  and v.width>=.5 and v.depth>=.5 and math.sqrt((math.abs(v.x)+v.width/2)^2+(math.abs(v.y)+v.depth/2)^2)<=radius
+end
+function R.foundationFootprint(low,high,override)
+ if override then return override end
+ local w,d=high.x-low.x,high.y-low.y
+ return {width=math.max(.5,w*.84),depth=math.max(.5,d*.84),x=(low.x+high.x)/2,y=(low.y+high.y)/2}
+end
+-- Whole wall meshes only. Fit full-length panels entirely along each side,
+-- with modest overlap rather than scaling or leaving an overhanging last panel.
+-- Return too-short edges as uncovered so the preview can warn the builder.
+function R.foundationPanels(f,span)
+ local x1,x2=f.x-f.width/2,f.x+f.width/2;local y1,y2=f.y-f.depth/2,f.y+f.depth/2
+ local edges={{x1,y1,x2,y1},{x2,y1,x2,y2},{x2,y2,x1,y2},{x1,y2,x1,y1}}
+ local panels,short={},{}
+ if not R.finite(span) or span<.25 then return panels,edges end
+ for _,e in ipairs(edges)do
+  local dx,dy=e[3]-e[1],e[4]-e[2];local length=math.sqrt(dx*dx+dy*dy)
+  if length<span then short[#short+1]=e
+  else
+   local count=math.ceil(length/span)
+   for i=1,count do
+    local center=span/2+(count>1 and (length-span)*(i-1)/(count-1) or 0)
+    panels[#panels+1]={x=e[1]+dx*center/length,y=e[2]+dy*center/length,heading=math.deg(math.atan(dy,dx)),dx=dx/length,dy=dy/length}
+   end
+  end
+ end
+ return panels,short
+end
 -- Client height choices are bounded and strictly limited to configured groups.
 -- Support model names/coordinates are not arbitrary client spawn requests.
-function R.buildingTerrain(e,c,heights,supports)
- if e.farm or e.transport then return {},{}end
+function R.buildingTerrain(e,c,heights,supports,footprints)
+ if e.farm or e.transport then return {},{},{}end
+ if footprints~=nil and type(footprints)~='table'then return nil end
  if heights~=nil and type(heights)~='table' or supports~=nil and type(supports)~='table'then return nil end
  local allowed={};for _,v in ipairs(R.groundGroups(R.parts(e,c)))do allowed[v.id]=true end
  local validated={}
@@ -74,13 +107,19 @@ function R.buildingTerrain(e,c,heights,supports)
   validated[k]=v
  end
  local models={};for _,m in ipairs(c.FoundationModels or {})do models[m]=true end
+ if c.FoundationWallModel then models[c.FoundationWallModel]=true end
  local props={};local count=0
  for n,v in pairs(supports or {})do
   count=count+1
   if count>(c.MaxFoundationProps or 24) or type(n)~='number' or n%1~=0 or n<1 or n>#supports or not R.point(v) or not models[v.model] or not R.finite(v.heading) or math.sqrt(v.x*v.x+v.y*v.y)>e.radius or math.abs(v.z)>(c.MaxGroupHeight or 4)+3 then return nil end
   props[n]={model=v.model,x=v.x,y=v.y,z=v.z,heading=v.heading%360}
  end
- return validated,props
+ local outlines={}
+ for k,v in pairs(footprints or {})do
+  if type(k)~='string' or not allowed[k] or not R.validFootprint(v,e.radius)then return nil end
+  outlines[k]={width=v.width,depth=v.depth,x=v.x,y=v.y}
+ end
+ return validated,props,outlines
 end
 function R.indoor(b,p,c)
     local e=c.Exteriors[b.exterior]
@@ -158,7 +197,7 @@ function R.venueKind(s,fid)
  return v and R.venueType(v.kind) and v.kind or 'store'
 end
 function R.linkable(item,c)
- return type(item)=='string' and R.role(item,c)~='counter' and c.Furniture[item]~=nil
+ return type(item)=='string' and R.role(item,c)~='counter' and R.role(item,c)~='construction' and c.Furniture[item]~=nil
 end
 function R.linkRange(s,c,fid,f)
  local counter=s.furniture and s.furniture[fid]
@@ -207,7 +246,7 @@ function R.hospitalityPotential(item,c)
  local role=R.role(item,c)
  if role=='seat' or role=='dining' or role=='card' or role=='piano' or role=='storage' or role=='counter'then return role end
  if ({stove=true,oven=true,prep=true,coffee=true,bar=true,brewery=true,grill=true})[f.station]then return 'kitchen'end
- if not f.station then return 'decor'end
+ if not f.station and role~='construction' then return 'decor'end
  return 'none'
 end
 function R.hospitalityLayout(s,c,fid)

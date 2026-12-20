@@ -355,6 +355,15 @@ PropertyConfig.MaxManualHeight=1.5
 -- successfully loaded assets are used; optional via /propertyfoundation.
 PropertyConfig.FoundationModels={'alp_rock_01','alp_rock_02','alp_rock_03','alp_rock_04','alp_rock_05','alp_rock_06','alp_rock_07','alp_rock_08','alp_rock_09','alp_rock_10'}
 PropertyConfig.MaxFoundationProps=24
+-- Keep the old rock list only for validation of already-saved foundations.
+-- The new optional preview uses a real wall, never a pile of rocks.
+PropertyConfig.FoundationWallModel='p_wallnbd01x'
+-- Per-primary-model measured overrides, in model-local metres:
+-- ['model']={width=...,depth=...,x=...,y=...}. Empty until calibrated in RedM.
+PropertyConfig.FoundationFootprints={}
+PropertyConfig.Furniture.property_wall_plank={name='Wooden plank wall',category='Building components',model='p_plankwall_02',grams=6000,slots=0,price=600,value=600,role='construction'}
+PropertyConfig.Furniture.property_wall_stone={name='Stone wall section',category='Building components',model='p_wallnbd01x',grams=12000,slots=0,price=1200,value=1200,role='construction'}
+PropertyConfig.Furniture.property_wall_plaque={name='Wall plaque',category='Interior furniture',model='p_wallplaque01x',grams=2000,slots=0,price=250,value=250}
 
 -- Native prop catalogue (existing placement loader rejects unavailable models).
 -- Old item IDs remain unchanged; model geometry should be rechecked in-game.

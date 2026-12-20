@@ -36,7 +36,7 @@ function DeleteEntity(h)entities[h]=nil end
 function RequestCollisionAtCoord()end
 function GetGroundZFor_3dCoord(x,y,z)return true,(x>0 and 12 or 10)+(.12*y) end
 function GetModelDimensions(h)
- if h:match('alp_rock')then return {x=-.4,y=-.4,z=-.3},{x=.4,y=.4,z=.8}end
+ if h=='p_wallnbd01x'then return {x=-.75,y=-.15,z=-.3},{x=.75,y=.15,z=.8}end
  return {x=-2,y=-2,z=0},{x=2,y=2,z=3}
 end
 function GetEntityModel(h)return entities[h].model end
@@ -53,7 +53,12 @@ source=65535;net['frontier_property:preview']({model=e.model,parts=R.parts(e,C),
 commands.propertygroup();commands.propertygroup();commands.property_raise();commands.property_confirm()
 packet=requests[#requests];assert(packet[2]=='place' and math.abs(packet[3].z-z1)<.001 and math.abs(packet[3].partHeights['2']-2.05)<.001)
 source=65535;net['frontier_property:preview']({model=e.model,parts=R.parts(e,C),mode='build',terrainBuilding=true,claim={x=-40,y=0,z=10,radius=100},blockers={},radius=e.radius});source=nil
-commands.propertyfoundation();commands.property_confirm()
+commands.propertyfoundation();commands.property_raise();commands.property_raise();commands.property_raise();commands.property_raise();commands.property_confirm()
 packet=requests[#requests];assert(packet[2]=='place' and #packet[3].supports>0 and #packet[3].supports<=C.MaxFoundationProps)
 assert(R.buildingTerrain(e,C,packet[3].partHeights,packet[3].supports))
+assert(packet[3].supports[1].model=='p_wallnbd01x')
+assert(math.abs(packet[3].z-z1-.2)<.001,'foundation itself must not lift house')
+source=65535;net['frontier_property:preview']({model=e.model,parts=R.parts(e,C),mode='build',terrainBuilding=true,claim={x=-40,y=0,z=10,radius=100},blockers={},radius=e.radius});source=nil
+commands.propertygroup();commands.propertyoutline(nil,{'3.2','3.0','.1','0'});commands.propertyfoundation();commands.property_raise();commands.property_confirm()
+packet=requests[#requests];assert(packet[2]=='place' and packet[3].foundationFootprints['1'].width==3.2)
 print('PASS: actual client ghost preview: separately grounded cottages, rigid interiors, retained global + independent manual lift, optional bounded support preview and saved placement')
