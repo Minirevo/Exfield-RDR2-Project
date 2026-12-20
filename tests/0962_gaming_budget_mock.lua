@@ -1,0 +1,39 @@
+local root='resources/[Frontier]/frontier_character/'
+local clock=1700000000;os.time=function()return clock end
+local function copy(t)if type(t)~='table'then return t end;local o={};for k,v in pairs(t)do o[k]=copy(v)end;return o end
+local encoded,serial={},0
+json={encode=function(v)serial=serial+1;encoded[tostring(serial)]=copy(v);return tostring(serial)end,decode=function(s)return copy(encoded[s])end}
+dofile(root..'living_config.lua');dofile(root..'social_rules.lua');dofile(root..'social_storage.lua')
+assert(FrontierLiving.npcGambling.dailyCap==3500 and FrontierLiving.npcGambling.interval==150)
+FrontierLiving.npcGambling.dailyCap=100
+local owner='f_owner';local a,b,c=string.rep('a',32),string.rep('b',32),string.rep('c',32)
+local caller='frontier_property';function GetInvokingResource()return caller end
+function GetResourceState()return 'started'end
+function GetGameTimer()return 10000 end
+local registered,net,threads={},{},{}
+function RegisterNetEvent(n,f)net[n]=f end
+function AddEventHandler()end
+function CreateThread(f)threads[#threads+1]=f end
+function TriggerClientEvent()end
+local core={GetPlayerCharacterId=function()return owner end,GetPlayer=function()return {name='Owner'}end}
+exports=setmetatable({frontier_core=core,frontier_property={NearbySocialTable=function()return {id=a,name='Table',owner=owner}end}},{__call=function(_,name,fn)registered[name]=fn end})
+local data={version=1,house=50,['wallet:'..owner]=100,['npcround:'..owner]={day=math.floor(clock/86400),slot=math.floor(clock/300),paid=2}}
+local db={};for k,v in pairs(data)do db[k]=json.encode(v)end
+MySQL={query={await=function(s)
+ if s:find('SELECT part_key',1,true)then local rows={};for k,v in pairs(db)do rows[#rows+1]={part_key=k,payload=v}end;return rows end;return {}
+end},scalar={await=function()return nil end},transaction={await=function(stmts)
+ for _,x in ipairs(stmts)do if x.query:find('DELETE',1,true)then db[x.values[1]]=nil else db[x.values[1]]=x.values[2]end end;return true
+end},ready=function(fn)fn()end}
+local function load()dofile(root..'social_server.lua')end
+load()
+local function value(k)return db[k] and json.decode(db[k])end
+local function round(tableId,patrons,quality)return registered.NpcVenueRound(owner,'venue',tableId,patrons,quality)end
+caller='another';assert(not round(a,4,100));caller='frontier_property'
+assert(not round(a,4,100));assert(value('wallet:'..owner)==100 and value('house')==50)
+load();assert(not round(b,4,100));assert(value('wallet:'..owner)==100)
+-- Historical records and live player games remain usable, but the retired
+-- fixed NPC commission cannot generate money in the former code path.
+source=1;net['frontier_character:socialAction'](1,{op='createTable',kind='dice',stake=5});source=nil
+assert(registered.ActiveVenueTables()[a]);assert(not round(a,4,100))
+caller='frontier_business';assert(type(registered.VenueGamingLedger({a,b}))=='table')
+print('PASS: legacy fixed commission disabled; persisted wallet and human game remain intact')
