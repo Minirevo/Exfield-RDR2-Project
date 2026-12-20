@@ -11,10 +11,11 @@ local commerceReady=false
 local hospitalityReady=false
 local companyDuty={}
 local WR=BusinessWorkplaceRules
+local H3=FrontierHospitalityV3
 local productionGrant
 local sessions={}
 local specialtyWanted,sectionWanted={},{}
-local fixtureAction,fixtureView,retailStep,fixtureInfo,receipt,tradeReceipts,tradeAction,tradeView,liquidate,stockView,historyView
+local fixtureAction,fixtureView,retailStep,fixtureInfo,receipt,tradeReceipts,tradeAction,tradeView,liquidate,stockView,historyView,venueDirectory,openDirectoryVenue
 local function now() return os.time() end
 local function uuid()
  -- Keep UUID() as text across oxmysql's MySQL driver; CHAR()/SPACE() in
@@ -564,6 +565,7 @@ local function view(src)
    end
   end
   if selected=='stock' and (b.owner or b.rights.stock) then stockView(b,who) end
+  if selected=='venues' and (b.owner or b.rights.retail) and venueDirectory then b.venues=venueDirectory(b,who)end
   if selected=='workplaces' and b.owner then
    b.workplaceReady=workplaceReady;b.workplaces=workplaceCatalog(b,true);b.workplacePolicies={};b.constructionContracts=exports.frontier_property:CompanyConstructionSites(b.id)
    b.workplaceCrops=GetResourceState('frontier_farming')=='started' and exports.frontier_farming:CompanyCropOptions() or {}
@@ -582,7 +584,22 @@ local function run(fn,src)
  if not ready or businessBusy() then if src then tell(src,'Business busy, retry shortly.') end;return end
  busy=true;local ok,e=pcall(fn);busy=false;if not ok then print('[frontier_business] '..tostring(e));if src then tell(src,tostring(e)) end end
 end
-RegisterNetEvent('frontier_business:open',function() local src=source;sessions[src]=nil;specialtyWanted[src]=nil;sectionWanted[src]=nil;run(function() view(src) end,src) end)
+exports('LedgerPayInvoice',function(src,id,expected)
+ if GetInvokingResource()~='frontier_character' or not ready or not commerceReady or businessBusy() or type(id)~='string' or #id>64 or cid(src)~=expected then return false,'unavailable'end
+ busy=true
+ local ok,code=pcall(function()
+  if S('SELECT id FROM fb_jobs LIMIT 1') then return 'busy'end
+  local row=S("SELECT state FROM fb_invoices WHERE id=? AND payer_type='character' AND payer_id=?",{id,expected})
+  if not row then return 'unavailable'end
+  if row.state=='pending' then handle(src,'invoicePay',{id=id},false,expected)end
+  row=S("SELECT state FROM fb_invoices WHERE id=? AND payer_type='character' AND payer_id=?",{id,expected})
+  return row and row.state or 'unavailable'
+ end)
+ busy=false
+ if ok and (code=='paid' or code=='paying') then return true,code end
+ return false,ok and (code=='busy' or code=='unavailable') and code or 'unpaid'
+end)
+RegisterNetEvent('frontier_business:open' ,function() local src=source;sessions[src]=nil;specialtyWanted[src]=nil;sectionWanted[src]=nil;run(function() view(src) end,src) end)
 local function actionResult(src,request,action,ok,message)
  TriggerClientEvent('frontier_business:result',src,{request=request,action=action,ok=ok,message=message})
 end
@@ -597,12 +614,13 @@ RegisterNetEvent('frontier_business:action',function(a,d,request)
  local ok,message=pcall(function()
   if a=='ledgerSection' then
    local b,who=company(d.company),cid(src)
-   local permission=({trade='trade',stock='stock',history='logs',workplaces='ranks',finance='finance'})[d.section]
+   local permission=({trade='trade',stock='stock',history='logs',workplaces='ranks',finance='finance',venues='retail'})[d.section]
    requireThat(b and who and permission and (isOwner(b.id,who) or (d.section~='workplaces' and allowed(b,who,permission))),'Permission required')
    sectionWanted[src]={company=b.id,name=d.section}
    if d.section~='trade' then specialtyWanted[src]=nil end
    return 'Section loaded.'
   end
+  if a=='openDirectoryVenue' then requireThat(openDirectoryVenue,'Venue directory unavailable');openDirectoryVenue(src,d);return 'Establishment opened.' end
   if a=='specialtyView' then
    requireThat(allowed(company(d.company),cid(src),'trade'),'Trade permission required')
    requireThat(GetResourceState('frontier_market')=='started','Market unavailable')
@@ -620,7 +638,7 @@ RegisterNetEvent('frontier_business:action',function(a,d,request)
  if not ok then print('[frontier_business] action='..a..' '..tostring(message)) end
  local queued=ok and ({register=true,license=true,deposit=true,withdraw=true,vote=true,payTax=true,fixtureBuy=true,trade=true})[a]
  actionResult(src,request,a,ok,ok and (type(message)=='string' and message or queued and 'Request accepted. Refresh to check the final result.' or 'Changes saved.') or tostring(message))
- if ok and a~='fixtureStock' and a~='recoverFixture' and a~='fixtureLink' then
+ if ok and a~='fixtureStock' and a~='recoverFixture' and a~='fixtureLink' and a~='fixtureFurnitureMode' then
   local loaded,issue=pcall(view,src);if not loaded then print('[frontier_business] snapshot: '..tostring(issue));tell(src,'Action accepted, but refresh failed.') end
  end
  busy=false
@@ -759,6 +777,15 @@ MySQL.ready(function()
  end)
  CreateThread(function() while true do Wait(10000);run(payroll) end end)
 end)
+-- Map discovery only, never grants operational access. The property service
+-- also verifies that the grantor still owns the plot in its live state.
+exports('PropertyMapGrants',function(who)
+ if GetInvokingResource()~='frontier_property' or not ready or type(who)~='string' then return {} end
+ return Q([[SELECT DISTINCT g.property_id,g.grantor
+ FROM fb_locations g JOIN fb_companies c ON c.id=g.company_id AND c.status='active'
+ WHERE EXISTS (SELECT 1 FROM fb_employees e WHERE e.company_id=c.id AND e.character_id=?)
+ OR EXISTS (SELECT 1 FROM fb_shares sh WHERE sh.company_id=c.id AND sh.character_id=?)]],{who,who}) or {}
+end)
 exports('HasCompanyPermission',function(id,who,perm) return ready and allowed(company(id),who,perm) or false end)
 exports('CanUseProperty',function(id,who,sid,perm)
  if not ready or not allowed(company(id),who,perm) then return false end
@@ -775,6 +802,7 @@ end)
 local openChest
 local function fixture(id) if type(id)=='string' then return S('SELECT * FROM fb_fixtures WHERE id=?',{id}) end end
 local function fixturePosition(sid,id) return exports.frontier_property:GetBusinessFixture(sid,id) end
+local function fixtureKind(p) return p and (p.kind or (p.item=='property_counter' and 'counter' or p.item=='property_storage' and 'storage')) end
 local function validFixture(f)
  if not f then return end
  local p=fixturePosition(f.property_id,f.id);if not p or not propertyOwner(f.grantor,f.property_id) then return end
@@ -791,6 +819,164 @@ local function fixtureRight(f,who,perm)
  if b and b.status=='liquidating' then return (perm=='retrieve' or perm=='stock') and isOwner(b.id,who)~=nil end
  return allowed(b,who,perm)
 end
+-- Event host funding and settlement use durable, replayable economy keys.
+local venueReady=false
+local venueRepCache,venueActiveCache={},{}
+local venueEventTypes={
+ {id='dice',name='Dice evening',cost=300,duration=420,quality=25,rep=0,seats=2,admission=45},
+ {id='poker',name='Poker competition',cost=800,duration=600,quality=35,rep=10,seats=4,admission=95},
+ {id='blackjack',name='Blackjack night',cost=1200,duration=720,quality=45,rep=20,seats=4,admission=135},
+ {id='high_roller',name='High roller night',cost=2500,duration=900,quality=65,rep=35,seats=6,admission=260},
+ {id='grand',name='Grand gambling tournament',cost=5000,duration=1200,quality=80,rep=60,seats=8,admission=500}
+}
+local function eventType(id)
+ for _,v in ipairs(venueEventTypes)do if v.id==id then return v end end
+end
+local function venueReputation(fid,owner,layout)
+ if not venueReady then return 0 end
+ local key=fid..':'..owner; local v=venueRepCache[key];if v and v.untilAt>now()then return v.score end
+ local sales=S([[SELECT COALESCE(SUM(state='done'),0) AS good,COALESCE(SUM(state='failed'),0) AS bad FROM frontier_market_specialty WHERE fixture_id=? AND company=? AND mode='counter' AND (profile LIKE 'hospitality:%' OR profile LIKE 'restaurant:%') AND matched_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 30 DAY)]],{fid,owner})or {}
+ local events=S([[SELECT COALESCE(SUM(revenue>=cost),0) AS wins,COALESCE(SUM(revenue<cost),0) AS losses FROM fb_venue_events WHERE fixture_id=? AND company_id=? AND state='complete' AND ends_at>=?]],{fid,owner,now()-2592000})or {}
+ local rounds=H3.reputationRounds(fid,owner)
+ if layout and GetResourceState('frontier_character')=='started'then
+  local ids={};for _,t in ipairs(layout.gamingTables or {})do ids[#ids+1]=t.id end
+  local ok,ledger=pcall(function()return exports.frontier_character:VenueGamingLedger(ids,'company:'..owner)end)
+  if ok then for _,v in pairs(ledger or {})do rounds=rounds+(v.npcRounds or 0)end end
+ end
+ local score=math.max(0,math.min(100,math.min(30,math.floor(2*math.sqrt(rounds)))+math.floor(3*math.sqrt(tonumber(sales.good)or 0))+4*(tonumber(events.wins)or 0)-math.floor(math.sqrt(tonumber(sales.bad)or 0))-2*(tonumber(events.losses)or 0)))
+ venueRepCache[key]={score=score,untilAt=now()+120};return score
+end
+local function activeVenueEvent(fid)
+ if not venueReady then return nil end
+ return S("SELECT * FROM fb_venue_events WHERE fixture_id=? AND state IN ('funding','scheduled','active','settling') ORDER BY created_at DESC LIMIT 1",{fid})
+end
+local function eventView(f,layout,who)
+ if not venueReady or f.owner_type~='company' then return nil end
+ local rep=venueReputation(f.id,f.owner_id,layout)
+ local types,groups,usable={},{},0
+ for _,seat in ipairs(layout.gameSeats or {})do groups[seat.table]=(groups[seat.table]or 0)+1 end
+ for _,n in pairs(groups)do if n>=2 then usable=usable+n end end
+ for _,v in ipairs(venueEventTypes)do
+  local t={};for k,x in pairs(v)do t[k]=x end
+  t.available=layout.open and layout.gambling and layout.entrance~=nil and layout.quality>=v.quality and rep>=v.rep and usable>=v.seats;types[#types+1]=t
+ end
+ local event=activeVenueEvent(f.id)
+ if event then local a=S('SELECT COALESCE(SUM(guests),0) AS guests FROM fb_venue_event_visits WHERE event_id=?',{event.id});event.guests=tonumber(a and a.guests)or 0 end
+ return {reputation=rep,types=types,event=event,canHost=fixtureRight(f,who,'retail') and fixtureRight(f,who,'finance'),history=Q("SELECT kind,cost,revenue,state,ends_at FROM fb_venue_events WHERE fixture_id=? AND company_id=? AND state IN ('complete','failed') ORDER BY created_at DESC LIMIT 8",{f.id,f.owner_id})or {}}
+end
+local function startVenueEvent(f,layout,who,kind)
+ requireThat(venueReady and f and f.owner_type=='company' and validFixture(f) and fixtureRight(f,who,'retail') and fixtureRight(f,who,'finance'),'Company retail and finance permissions required')
+ local t=eventType(kind)
+ requireThat(t and layout and layout.open and layout.gambling and layout.entrance and layout.quality>=t.quality and venueReputation(f.id,f.owner_id,layout)>=t.rep,'Event quality or reputation requirement not met')
+ local groups={};for _,seat in ipairs(layout.gameSeats or {})do groups[seat.table]=(groups[seat.table]or 0)+1 end
+ local usable=0;for _,count in pairs(groups)do if count>=2 then usable=usable+count end end
+ requireThat(usable>=t.seats,'Link enough functional gaming seats')
+ requireThat(not activeVenueEvent(f.id),'An event is already scheduled here')
+ requireThat(not S("SELECT id FROM fb_venue_events WHERE company_id=? AND state IN ('funding','scheduled','active','settling') LIMIT 1",{f.owner_id}),'Company already has an event')
+ local b=company(f.owner_id);requireThat(b and account(b),'Company bank unavailable')
+ local id=uuid()
+ requireThat(U([[INSERT INTO fb_venue_events(id,fixture_id,company_id,bank,kind,cost,state,created_at,starts_at,ends_at,revenue)
+ VALUES(?,?,?,?,?,?,'funding',?,0,0,0)]],{id,f.id,f.owner_id,account(b),t.id,t.cost,now()})==1,'Could not schedule event')
+ venueActiveCache[f.id]=nil
+end
+local function eventNotice(e,t)
+ if GetResourceState('frontier_character')~='started'then return end
+ local f=fixture(e.fixture_id);local b=company(e.company_id)
+ if not f or not b then return end
+ local p=fixturePosition(f.property_id,f.id);if not p then return end
+ local region='global'
+ pcall(function()exports.frontier_character:PublishNews({key='venue:event:'..e.id,region=region,category='general',headline=t.name..' at '..tostring(f.name):sub(1,90),body=('Hosted by %s. Visit the gaming tables at %s. Start in one minute; the event runs for %d minutes. Location: %.0f, %.0f.'):format(b.name,f.name,math.floor(t.duration/60),p.x,p.y),expires=tonumber(e.ends_at)})end)
+end
+local function eventStep(e)
+ local t=eventType(e.kind);if not t then return end
+ local bank=tonumber(e.bank)
+ if e.state=='funding'then
+  local ok,why=eco:DebitAccount(bank,tonumber(e.cost),{key='venue:event:'..e.id..':cost',reason='Venue event hosting',reference=e.id})
+  if ok then
+   local start=now()+60;local finish=start+t.duration
+   U("UPDATE fb_venue_events SET state='scheduled',starts_at=?,ends_at=? WHERE id=? AND state='funding'",{start,finish,e.id})
+   e.starts_at=start;e.ends_at=finish;eventNotice(e,t)
+  elseif why=='insufficient_funds' or why=='insufficient_balance' or why=='balance_limit' or why=='forbidden'then U("UPDATE fb_venue_events SET state='failed',ends_at=? WHERE id=? AND state='funding'",{now(),e.id})end
+ elseif e.state=='scheduled' and now()>=tonumber(e.starts_at)then
+  U("UPDATE fb_venue_events SET state='active' WHERE id=? AND state='scheduled'",{e.id})
+ elseif e.state=='active' and now()>=tonumber(e.ends_at)then
+  local total=S('SELECT COALESCE(SUM(admission),0) AS revenue FROM fb_venue_event_visits WHERE event_id=?',{e.id})
+  local revenue=math.min(tonumber(e.cost)*3,tonumber(total and total.revenue)or 0)
+  U("UPDATE fb_venue_events SET state='settling',revenue=? WHERE id=? AND state='active'",{revenue,e.id})
+ elseif e.state=='settling'then
+  local revenue=tonumber(e.revenue)
+  local ok=revenue==0 or eco:CreditAccount(bank,revenue,{key='venue:event:'..e.id..':income',reason='Venue event admissions',reference=e.id})
+  if ok then U("UPDATE fb_venue_events SET state='complete' WHERE id=? AND state='settling'",{e.id});venueRepCache[e.fixture_id..':'..e.company_id]=nil end
+ end
+end
+MySQL.ready(function()
+ local ok,err=pcall(function()
+  Q([[CREATE TABLE IF NOT EXISTS fb_venue_events (
+   id VARCHAR(32) PRIMARY KEY,fixture_id VARCHAR(39) NOT NULL,company_id VARCHAR(32) NOT NULL,bank BIGINT UNSIGNED NOT NULL,
+   kind VARCHAR(24) NOT NULL,cost INT UNSIGNED NOT NULL,state VARCHAR(16) NOT NULL,
+   created_at BIGINT UNSIGNED NOT NULL,starts_at BIGINT UNSIGNED NOT NULL,ends_at BIGINT UNSIGNED NOT NULL,revenue INT UNSIGNED NOT NULL DEFAULT 0,
+   KEY venue_event_fixture(fixture_id,state),KEY venue_event_company(company_id,state),KEY venue_event_due(state,ends_at)
+  ) ENGINE=InnoDB]])
+  Q([[CREATE TABLE IF NOT EXISTS fb_venue_event_visits (
+   event_id VARCHAR(32) NOT NULL,visit_id VARCHAR(90) NOT NULL,guests TINYINT UNSIGNED NOT NULL,admission INT UNSIGNED NOT NULL,
+   PRIMARY KEY(event_id,visit_id)
+  ) ENGINE=InnoDB]])
+ end);venueReady=ok;if not ok then print('[frontier_business/events] '..tostring(err))end
+end)
+CreateThread(function()
+ while true do
+  Wait(10000)
+  if ready and venueReady and not businessBusy() then
+   run(function()
+    for _,e in ipairs(Q("SELECT * FROM fb_venue_events WHERE state='funding' OR state='settling' OR (state='scheduled' AND starts_at<=?) OR (state='active' AND ends_at<=?) ORDER BY created_at LIMIT 10",{now(),now()})or {})do
+     local ok,err=pcall(eventStep,e);if not ok then print('[frontier_business/events] '..tostring(err))end
+    end
+   end)
+  end
+ end
+end)
+-- Only the property scheduler may report a durable paid NPC visit. Insert
+-- from active event in one statement, so a late arrival cannot alter settlement.
+exports('RecordVenueEventVisit',function(fid,visit,guests,profile)
+ if GetInvokingResource()~='frontier_property' or not venueReady or not str(fid,39) or not str(visit,90) or not integer(guests,2,4) then return false end
+ local cached=venueActiveCache[fid];if cached and cached>now()then return false end
+ local e=activeVenueEvent(fid);if not e then venueActiveCache[fid]=now()+45;return false end
+ if e.state~='active' or now()>=tonumber(e.ends_at)then return false end
+ local t=eventType(e.kind);if not t then return false end
+ local f=fixture(fid);if not f or f.owner_id~=e.company_id or not validFixture(f)then return false end
+ local layout=exports.frontier_property:HospitalityLayout(f.property_id,fid);local rep=venueReputation(fid,e.company_id,layout)
+ if not layout or not layout.open or not layout.gambling then return false end
+ local admission=math.floor(guests*t.admission*(.65+rep/150+layout.quality/250)*math.random(65,145)/100*(profile=='vip' and 1.5 or profile=='high_roller' and 1.3 or profile=='wealthy' and 1.15 or 1))
+ return U([[INSERT IGNORE INTO fb_venue_event_visits(event_id,visit_id,guests,admission)
+ SELECT id,?,?,? FROM fb_venue_events WHERE id=? AND state='active' AND ends_at>?]],{visit,guests,admission,e.id,now()})==1
+end)
+exports('PayVenueGaming',function(key)
+ if GetInvokingResource()~='frontier_character' or not ready or not str(key,100) then return false end
+ local row=S("SELECT payload FROM frontier_social_parts WHERE part_key=?",{ 'gamepay:'..key })
+ if not row then return false end
+ local intent=decode(row.payload);if type(intent)~='table' or not str(intent.company,32) or not integer(intent.amount,1,100000)then return false end
+ local b=company(intent.company);if not b or not account(b)then return false end
+ return eco:CreditAccount(account(b),intent.amount,{key='venue:game:'..key,reason='Gaming table commission',reference=intent.company})
+end)
+-- Read-only on-demand directory; opening a physical counter still requires proximity.
+venueDirectory=function(b,who)
+ if not b or not allowed(b,who,'retail') then return {} end
+ local out={}
+ for _,f in ipairs(Q("SELECT * FROM fb_fixtures WHERE owner_type='company' AND owner_id=? AND kind='counter' ORDER BY name LIMIT 100",{b.id})or {})do
+  local p=validFixture(f)
+  if p then
+   local l=exports.frontier_property:HospitalityLayout(f.property_id,f.id)
+   out[#out+1]={id=f.id,property=f.property_id,name=f.name,kind=l and l.kind or 'store',open=l and l.open,quality=l and l.quality,entrance=l and l.entrance~=nil,point={x=p.x,y=p.y,z=p.z}}
+  end
+ end
+ return out
+end
+openDirectoryVenue=function(src,d)
+ local who=cid(src);local f=fixture(d.id);local b=f and f.owner_type=='company' and company(f.owner_id)
+ requireThat(who and b and b.id==d.company and allowed(b,who,'retail') and f.kind=='counter','Retail permission required')
+ local p=validFixture(f);requireThat(p and near(src,p,C.storageDistance),'Approach the establishment counter first.')
+ sessions[src]={property=f.property_id,fixture=f.id}
+end
 local function stock(f)
  local ok,v=inv:GetStorageContents('business_'..f.id);requireThat(ok,'Stock unavailable')
  local items={};for _,s in pairs(v.slots or {}) do if s.item or s.itemId or s.item_id then local k=s.item or s.itemId or s.item_id;items[k]=(items[k] or 0)+tonumber(s.quantity or 0) end end
@@ -806,7 +992,7 @@ local function hospitalityRole(f,who)
  return r and r.role or nil
 end
 local function hospitalityTickets(f)
- local out=Q([[SELECT id,item_id,quantity,amount,profile,state,issue,TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),deadline) AS remaining FROM frontier_market_specialty WHERE fixture_id=? AND company=? AND mode='counter' AND profile IN ('hospitality:waiting','hospitality:served') AND (state IN ('pay','goods','settle','refund') OR created_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 30 MINUTE)) ORDER BY (profile='hospitality:waiting' AND state='pay') DESC,created_at DESC LIMIT 25]],{f.id,f.owner_id}) or {}
+ local out=Q([[SELECT id,item_id,quantity,amount,profile,state,issue,JSON_UNQUOTE(JSON_EXTRACT(asset_snapshot,'$.customerType')) AS customerType,TIMESTAMPDIFF(SECOND,UTC_TIMESTAMP(),deadline) AS remaining FROM frontier_market_specialty WHERE fixture_id=? AND company=? AND mode='counter' AND profile IN ('hospitality:waiting','hospitality:served') AND (state IN ('pay','goods','settle','refund') OR created_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 30 MINUTE)) ORDER BY (profile='hospitality:waiting' AND state='pay') DESC,created_at DESC LIMIT 25]],{f.id,f.owner_id}) or {}
  for _,r in ipairs(out)do r.source='NPC' end
  if hospitalityReady then
   for _,r in ipairs(Q([[SELECT r.id,r.item_id,r.quantity,r.price AS amount,r.state,h.status AS ticket_status,h.expires_at-? AS remaining,h.table_id
@@ -823,7 +1009,7 @@ local function hospitalityView(f,who,layout,manage,access)
  if not f or not layout or layout.kind=='store' or not validFixture(f) then return nil end
  local role=hospitalityRole(f,who)
  if not manage and not access and not role then return nil end
- local b=f.owner_type=='company' and company(f.owner_id);local canServe=manage or role=='waiter' and access
+ local b=f.owner_type=='company' and company(f.owner_id);local canServe=manage or (role=='waiter' or role=='general' or role=='bartender') and access
  local out={role=role,canServe=canServe,staffReady=hospitalityReady,orders={},staff={},stations={},sales={},gaming={},canStaff=false}
  -- A retail manager may assign only current employees; the existing rank remains authoritative.
  out.canStaff=b and (isOwner(b.id,who)~=nil or allowed(b,who,'hire')) or false
@@ -834,11 +1020,13 @@ local function hospitalityView(f,who,layout,manage,access)
   out.staff=Q([[SELECT e.character_id,r.name AS rank_name,h.role,c.full_name AS name FROM fb_employees e JOIN fb_ranks r ON r.id=e.rank_id LEFT JOIN frontier_character_data c ON c.character_id=e.character_id LEFT JOIN fb_hospitality_staff h ON h.fixture_id=? AND h.character_id=e.character_id AND h.company_id=e.company_id WHERE e.company_id=? LIMIT 50]],{f.id,f.owner_id}) or {}
  end
  local kinds={property_station_stove='stove',property_station_oven='oven',property_station_prep='prep',property_station_grill='grill',property_station_coffee='coffee',property_station_bar='bar',property_station_brewery='brewery'}
- out.pantry={};for _,l in ipairs(layout.links or {})do if l.active and l.item=='property_storage' then local pantry=fixture(l.id);if pantry and pantry.owner_type==f.owner_type and pantry.owner_id==f.owner_id and validFixture(pantry) and fixtureRight(pantry,who,'stock') then local contents=stock(pantry);out.pantry[#out.pantry+1]={name=pantry.name,items=contents}end end;if l.active and kinds[l.item]then
-  local recipes={};if GetResourceState('frontier_production')=='started'then recipes=exports.frontier_production:CompanyStationRecipes(kinds[l.item])or {}end
-  out.stations[#out.stations+1]={id=l.id,name=l.name,kind=kinds[l.item],recipes=recipes}
+ out.pantry={};for _,l in ipairs(layout.links or {})do if l.active and (l.role=='storage' or l.item=='property_storage') then local pantry=fixture(l.id);if pantry and pantry.owner_type==f.owner_type and pantry.owner_id==f.owner_id and validFixture(pantry) and fixtureRight(pantry,who,'stock') then local contents=stock(pantry);out.pantry[#out.pantry+1]={name=pantry.name,items=contents}end end;local station=l.station or kinds[l.item];if l.active and ({stove=true,oven=true,prep=true,grill=true,coffee=true,bar=true,brewery=true})[station]then
+  local recipes={};if GetResourceState('frontier_production')=='started'then recipes=exports.frontier_production:CompanyStationRecipes(station)or {}end
+  out.stations[#out.stations+1]={id=l.id,name=l.name,kind=station,recipes=recipes}
  end end
  if manage then
+  out.events=eventView(f,layout,who)
+  out.customers=Q([[SELECT JSON_UNQUOTE(JSON_EXTRACT(asset_snapshot,'$.customerType')) AS customerType,COUNT(*) AS visits,SUM(quantity) AS units,SUM(amount) AS revenue FROM frontier_market_specialty WHERE fixture_id=? AND company=? AND mode='counter' AND state='done' AND completed_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY) AND JSON_EXTRACT(asset_snapshot,'$.customerType') IS NOT NULL GROUP BY customerType]],{f.id,f.owner_id})or {}
   out.sales=Q([[SELECT item_id,SUM(quantity) AS units,SUM(total) AS revenue FROM (
    SELECT item_id,quantity,price AS total FROM fb_retail WHERE fixture_id=? AND state IN ('paid','complete') AND created>=?
    UNION ALL SELECT item_id,quantity,amount AS total FROM frontier_market_specialty WHERE fixture_id=? AND mode='counter' AND state='done' AND completed_at>=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY)
@@ -857,6 +1045,7 @@ local function hospitalityView(f,who,layout,manage,access)
    local ok,v=pcall(function()return exports.frontier_character:VenueGamingLedger(ids)end);if ok then for _,id in ipairs(ids)do out.gaming[#out.gaming+1]=v and v[id] or {tableId=id,npcChips=0,playerChips=0,npcRounds=0,playerRounds=0,today=0}end end
   end
  end
+ out.v3=H3.view(f,layout,who)
  return out
 end
 fixtureView=function(src,sid,id)
@@ -901,21 +1090,19 @@ fixtureView=function(src,sid,id)
   end
  end
  local hospitality
- if tableId then
-  if f and (fixtureRight(f,who,'retail') or hospitalityRole(f,who)=='waiter' and fixtureRight(f,who,'stock')) then hospitality={canServe=true,orders=hospitalityTickets(f)}end
- elseif f then hospitality=hospitalityView(f,who,layout,manage,access)end
- if layout and not tableId then layout.visits=exports.frontier_property:HospitalityVisitCount(id);layout.gamblingSession=exports.frontier_property:HospitalityGamblingStats(id)end
+ if not tableId and f then hospitality=hospitalityView(f,who,layout,manage,access)end
+ if layout and not tableId then layout.visits=exports.frontier_property:HospitalityVisitCount(id);layout.gamblingSession=exports.frontier_property:HospitalityGamblingStats(id,sid,f and f.owner_type=='company' and ('company:'..f.owner_id) or nil)end
  local myOrders={}
  if tableId and hospitalityReady then myOrders=Q([[SELECT r.id,r.item_id,r.quantity,r.price AS amount,r.state,h.status AS ticket_status,h.expires_at-? AS remaining FROM fb_hospitality_player_orders h JOIN fb_retail r ON r.id=h.order_id WHERE h.fixture_id=? AND h.buyer=? AND (h.status='waiting' OR r.created>=?) ORDER BY r.created DESC LIMIT 15]],{now(),id,who,now()-1800})or {}end
- if tableId and layout then layout={kind=layout.kind,open=layout.open,seats=layout.seats,serviceMode=layout.serviceMode,playerTickets=hospitalityReady}end
- TriggerClientEvent('frontier_business:view',src,{fixture={id=id,property=sid,kind=p.item=='property_counter' and 'counter' or 'storage',registered=f,tableOrder=tableId~=nil,commerceReady=commerceReady,setup=canSetup,canLink=not tableId and canSetup and manage and f and f.kind=='counter' or false,companies=options,products=products,available=available,history=history,summary=summary,market=market,layout=layout,hospitality=hospitality,myOrders=myOrders,manage=manage,access=access,unregister=f and canSetup or false}})
+ if tableId and layout then layout={kind=layout.kind,open=layout.open,seats=layout.seats,serviceMode='manual',playerTickets=hospitalityReady and H3.isReady()}end
+ TriggerClientEvent('frontier_business:view',src,{fixture={id=id,property=sid,kind=fixtureKind(p),registered=f,tableOrder=tableId~=nil,commerceReady=commerceReady,setup=canSetup,canLink=not tableId and canSetup and manage and f and f.kind=='counter' or false,companies=options,products=products,available=available,history=history,summary=summary,market=market,layout=layout,hospitality=hospitality,myOrders=myOrders,manage=manage,access=access,unregister=f and canSetup or false}})
 end
 AddEventHandler('frontier_business:fixture',function(src,sid,id,tableId)
  if GetInvokingResource()~='frontier_property' then return end
  CreateThread(function() run(function()
   local p=fixturePosition(sid,id)
   requireThat(p and (tableId and exports.frontier_property:ValidateHospitalityTable(src,sid,id,tableId) or not tableId and near(src,p,C.storageDistance)),'Approach fixture or linked dining table')
-  if p.item=='property_storage' and not tableId then
+  if fixtureKind(p)=='storage' and not tableId then
    sessions[src]=nil;sectionWanted[src]=nil;specialtyWanted[src]=nil
    return openChest(src,sid,id)
   end
@@ -953,7 +1140,7 @@ exports('CanAccessStorage',canAccessStorage)
 -- retail interface, and never create a registration on behalf of a non-owner.
 openChest=function(src,sid,id)
  local who=cid(src);local p=fixturePosition(sid,id)
- requireThat(who and p and p.item=='property_storage' and near(src,p,C.storageDistance),'Approach storage chest')
+ requireThat(who and p and fixtureKind(p)=='storage' and near(src,p,C.storageDistance),'Approach storage chest')
  local f=fixture(id)
  if not f then
   requireThat(propertyOwner(who,sid),'Only a property owner can initialize a new chest')
@@ -962,7 +1149,7 @@ openChest=function(src,sid,id)
   requireThat(found and not next(existing.slots or {}) or not found and existing=='not_found','Unregistered stock requires administrator recovery')
   local ok,e=inv:CreateStorage({id=storage,name='Commercial stock',slots=100,grams=1000000,ace=''});requireThat(ok,e)
   p=fixturePosition(sid,id)
-  requireThat(cid(src)==who and p and p.item=='property_storage' and propertyOwner(who,sid) and near(src,p,C.storageDistance),'Character or property changed')
+  requireThat(cid(src)==who and p and fixtureKind(p)=='storage' and propertyOwner(who,sid) and near(src,p,C.storageDistance),'Character or property changed')
   Q('INSERT INTO fb_fixtures VALUES(?,?,?,?,?,?,?)',{id,sid,'character',who,'storage','Storage chest',who})
  end
  requireThat(canAccessStorage(src,'business_'..id,'view'),'You do not have access to this chest')
@@ -1041,14 +1228,27 @@ fixtureAction=function(src,who,a,d)
   local ok,e=inv:BusinessMoveStock(row.fixture_id,row.id,who,row.item_id,tonumber(row.quantity),'claim');requireThat(ok,e)
   U("UPDATE fb_retail SET state='complete' WHERE id=?",{row.id});return true
  end
- if not ({fixtureSetup=true,fixtureStock=true,fixturePrice=true,fixtureMenu=true,fixtureBuy=true,fixtureRemove=true,fixtureOpen=true,fixtureLink=true,fixtureType=true,fixtureUnlink=true,fixtureGambling=true,hospitalityMode=true,hospitalityServe=true,hospitalityStaff=true,hospitalityCancel=true})[a] then return false end
+ if not ({fixtureSetup=true,fixtureStock=true,fixturePrice=true,fixtureMenu=true,fixtureBuy=true,fixtureRemove=true,fixtureOpen=true,fixtureLink=true,fixtureFurnitureMode=true,fixtureType=true,fixtureUnlink=true,fixtureGambling=true,hospitalityMode=true,hospitalityServe=true,hospitalityStaff=true,hospitalityCancel=true,venueEvent=true,hospitalityDuty=true,hospitalityPickup=true,hospitalityPickupSet=true,hospitalityAutomation=true,hospitalityGamingFund=true,hospitalityGamingTable=true})[a] then return false end
  local session=sessions[src];requireThat(session and session.fixture,'Open fixture first')
  local id,sid=session.fixture,session.property;local p=fixturePosition(sid,id)
  if session.tableId then
-  requireThat((a=='fixtureBuy' or a=='hospitalityServe' or a=='hospitalityCancel') and p and exports.frontier_property:ValidateHospitalityTable(src,sid,id,session.tableId),'Order from your linked dining table only')
+  requireThat((a=='fixtureBuy' or a=='hospitalityCancel') and p and exports.frontier_property:ValidateHospitalityTable(src,sid,id,session.tableId),'Order from your linked dining table only')
  else requireThat(p and near(src,p,C.storageDistance),'Approach fixture')end
  local f=fixture(id)
- if a=='hospitalityCancel'then
+ if a=='fixtureFurnitureMode'then
+  requireThat(not session.tableId and f and f.kind=='counter' and validFixture(f) and propertyOwner(who,sid),'Property owner permission required')
+  local ok,why=exports.frontier_property:BeginFurnitureMode(src,sid,id);requireThat(ok,why);sessions[src]=nil;TriggerClientEvent('frontier_business:close',src);return true
+ end
+ if ({hospitalityDuty=true,hospitalityPickup=true,hospitalityPickupSet=true,hospitalityAutomation=true,hospitalityGamingFund=true,hospitalityGamingTable=true})[a]then
+  local layout=f and f.kind=='counter' and validFixture(f) and exports.frontier_property:HospitalityLayout(sid,id)
+  requireThat(not session.tableId and layout and layout.kind~='store','Establishment unavailable')
+  return H3.action(src,f,layout,who,a,d)
+ end
+ if a=='venueEvent'then
+  requireThat(f and f.kind=='counter' and validFixture(f),'Establishment unavailable')
+  startVenueEvent(f,exports.frontier_property:HospitalityLayout(sid,id),who,d.kind);return true
+ end
+ if a=='hospitalityCancel' then
   requireThat(hospitalityReady and session.tableId and str(d.id,36),'Invalid order')
   requireThat(U([[UPDATE fb_retail r JOIN fb_hospitality_player_orders h ON h.order_id=r.id SET r.state='failed',h.status='cancelled' WHERE r.id=? AND h.fixture_id=? AND h.buyer=? AND r.state='reserve' AND r.retry_at=2147483647 AND h.status='waiting']],{d.id,id,who})>0,'Order already changed')
   return true
@@ -1063,29 +1263,16 @@ fixtureAction=function(src,who,a,d)
   elseif a=='hospitalityStaff' then
    requireThat(hospitalityReady and f.owner_type=='company' and (isOwner(f.owner_id,who) or allowed(company(f.owner_id),who,'hire')),'Company owner or hiring permission required')
    requireThat(str(d.target,100),'Choose a current company employee');local e=employee(d.target);requireThat(e and e.company_id==f.owner_id,'Choose a current company employee')
-   requireThat(({waiter=true,cook=true,bartender=true,supplier=true,none=true})[d.role],'Invalid staff role')
+   requireThat(({waiter=true,cook=true,bartender=true,general=true,supplier=true,none=true})[d.role],'Invalid staff role')
    if d.role=='none'then U('DELETE FROM fb_hospitality_staff WHERE fixture_id=? AND character_id=?',{id,d.target})
    else U('INSERT INTO fb_hospitality_staff(fixture_id,company_id,character_id,role) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE company_id=VALUES(company_id),role=VALUES(role)',{id,f.owner_id,d.target,d.role})end
-  else
-   requireThat(layout.open and (fixtureRight(f,who,'retail') or hospitalityRole(f,who)=='waiter' and fixtureRight(f,who,'stock')),'Service permission required')
-   requireThat(str(d.id,36),'Invalid order')
-   if d.source=='Player' then
-    requireThat(hospitalityReady,'Staff storage unavailable. Apply the hospitality migration.')
-    local r=S([[SELECT r.* FROM fb_retail r JOIN fb_hospitality_player_orders h ON h.order_id=r.id WHERE r.id=? AND r.fixture_id=? AND r.state='reserve' AND r.retry_at=2147483647 AND h.status='waiting' AND h.expires_at>?]],{d.id,id,now()})
-    requireThat(r and (stock(f)[r.item_id] or 0)>=tonumber(r.quantity),'Order expired or prepared stock unavailable')
-    requireThat(U([[UPDATE fb_retail r JOIN fb_hospitality_player_orders h ON h.order_id=r.id SET r.retry_at=?,h.status='served' WHERE r.id=? AND r.fixture_id=? AND r.state='reserve' AND r.retry_at=2147483647 AND h.status='waiting' AND h.expires_at>?]],{now(),r.id,id,now()})>0,'Order changed or expired')
-    return true
-   end
-   requireThat(f.owner_type=='company','Service permission required')
-   local r=S([[SELECT * FROM frontier_market_specialty WHERE id=? AND fixture_id=? AND company=? AND state='pay' AND profile='hospitality:waiting' AND deadline>UTC_TIMESTAMP()]],{d.id,id,f.owner_id})
-   requireThat(r and (stock(f)[r.item_id] or 0)>=tonumber(r.quantity),'Order expired or prepared stock unavailable')
-   requireThat(U([[UPDATE frontier_market_specialty SET profile='hospitality:served',asset_snapshot=?,issue=NULL WHERE id=? AND fixture_id=? AND company=? AND state='pay' AND profile='hospitality:waiting' AND deadline>UTC_TIMESTAMP()]],{encode({servedBy=who}),r.id,id,f.owner_id})==1,'Order changed or expired')
+  else error('Start service duty and use G at the guest to deliver their order.',0)
   end
   return true
  end
  if a=='fixtureSetup' then
   requireThat(not f and propertyOwner(who,sid) and str(d.name,60),'Invalid fixture setup')
-  local typ,owner='character',who;local kind=p.item=='property_counter' and 'counter' or 'storage'
+  local typ,owner='character',who;local kind=fixtureKind(p)
   if d.company and d.company~='' then
    local b=company(d.company);local g=S('SELECT * FROM fb_locations WHERE company_id=? AND property_id=?',{d.company,sid})
    requireThat(allowed(b,who,'locations') and g and propertyOwner(g.grantor,sid) and decode(g.rights)[kind=='counter' and 'retail' or 'stock'],'Company usage not granted')
@@ -1098,6 +1285,7 @@ fixtureAction=function(src,who,a,d)
   TriggerClientEvent('frontier_business:close',src);local ok,e=inv:OpenStorage(src,'business_'..id);requireThat(ok,e);return true
  elseif a=='fixtureRemove' then
   requireThat(f and propertyOwner(who,sid),'Plot owner required')
+  requireThat(not H3.blockRemoval(f),'Withdraw gaming reserve and finish outstanding service first')
   local farm=GetResourceState('frontier_farming');requireThat(farm=='missing' or farm=='started' and not exports.frontier_farming:StorageBound('business_'..id),'Unlink farming storage and resolve orders first')
   local production=GetResourceState('frontier_production');requireThat(production=='missing' or production=='started' and not exports.frontier_production:StorageBound('business_'..id),'Unlink production storage and resolve orders first')
   local logistics=GetResourceState('frontier_logistics');requireThat(logistics~='started' or not exports.frontier_logistics:StockBound('business_'..id),'Resolve freight contracts first')
@@ -1117,6 +1305,7 @@ fixtureAction=function(src,who,a,d)
   requireThat(f and validFixture(f) and f.kind=='counter' and propertyOwner(who,sid) and fixtureRight(f,who,'retail'),'Property owner and retail permission required')
   local mode=a=='fixtureLink' and 'begin' or a=='fixtureType' and 'type' or a=='fixtureGambling' and 'gambling' or 'unlink'
   local value=d.kind;if a=='fixtureUnlink'then value=d.fid elseif a=='fixtureGambling'then value=d.enabled end
+  if (mode=='type' or mode=='begin') and value=='store'then requireThat(not H3.blockRemoval(f),'Withdraw gaming reserve and finish outstanding service first')end
   local ok,why=exports.frontier_property:ConfigureHospitality(src,sid,id,mode,value);requireThat(ok,why)
   if (a=='fixtureType' or a=='fixtureLink') and value~='store' and GetResourceState('frontier_character')=='started'then pcall(function()exports.frontier_character:QuestProgress(who,'hospitality_setup')end)end
   if a=='fixtureLink'then sessions[src]=nil;TriggerClientEvent('frontier_business:close',src)end
@@ -1129,19 +1318,20 @@ fixtureAction=function(src,who,a,d)
   local layout=exports.frontier_property:HospitalityLayout(sid,id);requireThat(not layout or layout.open~=false,'This establishment is closed')
   if type(d.item)=='string' and d.item:match('^farm_') and not d.item:match('^farm_seed_') then local l=S('SELECT category FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=? AND active=1',{f.owner_type,f.owner_id,'agriculture'});requireThat(l~=nil,'Agriculture license required') end
   if hospitalityAlcohol[d.item] then requireThat(S('SELECT category FROM fb_licenses WHERE owner_type=? AND owner_id=? AND category=? AND active=1',{f.owner_type,f.owner_id,'alcohol'}),'Alcohol license required') end
-   local manualTable=session.tableId and layout and layout.serviceMode=='manual' and hospitalityReady
+   local manualTable=session.tableId and layout and layout.kind~='store'
+  requireThat(not manualTable or hospitalityReady and H3.isReady(),'Hospitality unavailable')
   local r=S('SELECT * FROM fb_prices WHERE fixture_id=? AND item_id=?',{id,d.item});requireThat(r and (manualTable or (stock(f)[d.item] or 0)>=d.quantity),'Stock unavailable')
   local from=bank(who);local to=f.owner_type=='company' and account(company(f.owner_id)) or bank(f.owner_id)
   requireThat(from and to and from~=to,'Invalid accounts')
   local sale=uuid();local total=tonumber(r.price)*d.quantity
   if manualTable then
-   requireThat(d.quantity<=5 and (d.item:match('^saloon_') or ({bread=true,water=true,cooked_meat=true,prod_meal=true,apple=true})[d.item]),'Choose up to five prepared food or drink portions')
-   requireThat(not S([[SELECT h.order_id FROM fb_hospitality_player_orders h JOIN fb_retail r ON r.id=h.order_id WHERE h.fixture_id=? AND h.buyer=? AND h.status='waiting' AND h.expires_at>? AND r.state='reserve' LIMIT 1]],{id,who,now()}),'You already have a waiting table order')
+   local ok,def=inv:GetTradeItemDefinition(d.item);requireThat(d.quantity<=5 and ok and def.transferable and (def.classification=='food' or def.classification=='drink'),'Choose up to five prepared food or drink portions')
    local pendingCount=tonumber(MySQL.scalar.await([[SELECT COUNT(*) FROM fb_hospitality_player_orders h JOIN fb_retail r ON r.id=h.order_id WHERE h.fixture_id=? AND h.status='waiting' AND h.expires_at>? AND r.state='reserve']],{id,now()}))or 0
-   requireThat(pendingCount<6,'All service places are occupied')
+   local ownCount=tonumber(MySQL.scalar.await([[SELECT COUNT(*) FROM fb_hospitality_player_orders h JOIN fb_retail r ON r.id=h.order_id WHERE h.fixture_id=? AND h.buyer=? AND h.status='waiting' AND h.expires_at>? AND r.state='reserve']],{id,who,now()}))or 0
+   requireThat(pendingCount<12 and ownCount<4,'All service places are occupied')
    local checked,balance=eco:GetAccountBalance(from);requireThat(checked and tonumber(balance.balance_minor)>=total,'Insufficient funds')
    tx({sql("INSERT INTO fb_retail(id,fixture_id,buyer,buyer_bank,seller_type,seller_id,seller_bank,item_id,quantity,price,state,created,retry_at) VALUES(?,?,?,?,?,?,?,?,?,?,'reserve',?,2147483647)",{sale,id,who,from,f.owner_type,f.owner_id,to,d.item,d.quantity,total,now()}),
-    sql("INSERT INTO fb_hospitality_player_orders(order_id,fixture_id,table_id,buyer,expires_at,status) VALUES(?,?,?,?,?,'waiting')",{sale,id,session.tableId,who,now()+180})})
+    sql("INSERT INTO fb_hospitality_player_orders(order_id,fixture_id,table_id,buyer,expires_at,status) VALUES(?,?,?,?,?,'waiting')",{sale,id,session.tableId,who,now()+240})})
    return true
   end
   local fits,issue=inv:BusinessMoveStock(id,sale,who,d.item,d.quantity,'check')
@@ -1180,6 +1370,7 @@ retailStep=function(r)
    end
   elseif definite(e) or e=='balance_limit' then U("UPDATE fb_retail SET state='return' WHERE id=?",{r.id});retailNotice(r,'Purchase rejected: '..tostring(e)..'. No payment taken.') end
  elseif r.state=='return' then
+  if H3.carriedReturn(r.id) then return end
   if inv:BusinessMoveStock(r.fixture_id,r.id,r.buyer,r.item_id,quantity,'return') then U("UPDATE fb_retail SET state='failed' WHERE id=?",{r.id}) end
  end
 end
@@ -1268,6 +1459,7 @@ end
 
 -- Final liquidation is restartable at every state transition. Never delete a paid customer purchase.
 liquidate=function(b,t)
+ if not H3.releaseCompany(b.id,account(b))then return false end
  -- Never distribute/close a company account while a bank loan is unsettled.
  if tonumber(MySQL.scalar.await("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='fbank_loans'"))>0 then
   if S("SELECT id FROM fbank_loans WHERE owner_type='business' AND owner_id=? AND active_account IS NOT NULL LIMIT 1",{b.id}) then return false end
@@ -1446,7 +1638,10 @@ exports('ProductionWorkplaceAccess',function(who,sid,id,fid,recipe,batches)
  if isOwner(id,who) then return true,nil end
  if not workplaceReady then return false,nil,'Apply workplace migration 005' end
  local e=employee(who);local policy=e and rankPolicy(e.rank_id)
- if not policy then return true,nil end
+ if not policy then
+  if H3.cookAccess(who,sid,id,fid)then return true,{entry={},needsOrder=false,name='Kitchen'}end
+  return true,nil
+ end
  local a=policy.facilities and policy.facilities[fid]
  local ok,reason=WR.authorize(a,'produce',nil,dutyActive(who,e))
  if not ok then return false,nil,reason end
@@ -1586,6 +1781,7 @@ exports('MarketSpecialtySeller',function(id,category,fid,item)
  if not f or f.owner_type~='company' or f.owner_id~=id or f.kind~=(category=='commodity' and 'counter' or 'storage') then return nil end
  local p=validFixture(f);if not p then return nil end
  local layout;if category=='commodity' then local ok,v=pcall(function()return exports.frontier_property:HospitalityLayout(f.property_id,f.id)end);if ok then layout=v end end
+ if layout and layout.kind~='store'then layout.reputation=venueReputation(f.id,id,layout)end
  return {bank=account(b),name=b.name,x=p.x,y=p.y,z=p.z,layout=layout}
 end)
 
@@ -1655,11 +1851,11 @@ exports('HospitalityCounterAvailable',function(sid,fid)
  local f=fixture(fid);if not f or f.property_id~=sid or f.kind~='counter' or not validFixture(f)then return false end
  local layout=exports.frontier_property:HospitalityLayout(sid,fid);return layout and layout.open~=false and layout.kind~='store' or false
 end)
-exports('MarketCounterVisit',function(fid,companyId,saleId,item,waiting)
+exports('MarketCounterVisit',function(fid,companyId,saleId,item,waiting,customerType,quantity)
  if GetInvokingResource()~='frontier_market' or not ready or type(saleId)~='string' or type(item)~='string'then return false end
  local f=fixture(fid)
  if not f or f.owner_type~='company' or f.owner_id~=companyId or f.kind~='counter' or not validFixture(f)then return false end
- return exports.frontier_property:QueueHospitalityVisit(f.property_id,f.id,saleId,item,waiting==true)
+ return exports.frontier_property:QueueHospitalityVisit(f.property_id,f.id,saleId,item,waiting==true,customerType,quantity)
 end)
 
 -- Only property server uses this read-only authorization during link mode.
@@ -1669,12 +1865,25 @@ exports('CanConfigureVenue',function(src,sid,fid)
  return who and f and f.property_id==sid and f.kind=='counter' and validFixture(f) and propertyOwner(who,sid) and fixtureRight(f,who,'retail') and true or false
 end)
 
+local function gamingRecipient(sid,fid)
+ if not ready then return false end
+ local f=fixture(fid)
+ if not f or f.property_id~=sid or f.kind~='counter' or not validFixture(f)then return false end
+ if f.owner_type=='company'then return true,'company:'..f.owner_id,venueReputation(fid,f.owner_id,exports.frontier_property:HospitalityLayout(sid,fid))end
+ return true,f.owner_id,0
+end
 exports('VenueGamblingRegistered',function(sid,fid)
- if GetInvokingResource()~='frontier_property' or not ready then return false end
- local f=fixture(fid);return f and f.property_id==sid and f.kind=='counter' and validFixture(f)~=nil or false
+ if GetInvokingResource()~='frontier_property'then return false end
+ return gamingRecipient(sid,fid)
+end)
+exports('VenueGamingRecipient',function(sid,fid)
+ if GetInvokingResource()~='frontier_character'then return false end
+ return gamingRecipient(sid,fid)
 end)
 
 exports('HospitalityDoorAccess',function(sid,fid,who)
  if GetInvokingResource()~='frontier_property' or not ready then return false end
  local f=fixture(fid);return f and f.property_id==sid and validFixture(f) and (fixtureRight(f,who,'retail') or fixtureRight(f,who,'stock') or fixtureRight(f,who,'production')) or false
 end)
+
+H3.init({uuid=uuid,fixture=fixture,validFixture=validFixture,right=fixtureRight,role=hospitalityRole,stock=stock,company=company,account=function(b)return b and account(b)end,core=core,cid=cid,near=function(src,p,r)return p and near(src,p,r)end,position=position,tell=tell,eco=eco,inv=inv,ready=function()return ready and hospitalityReady end,busy=businessBusy})

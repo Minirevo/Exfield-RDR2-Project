@@ -1,0 +1,23 @@
+/* Explicit components only. Never change host layout or move elements. */
+body[data-fw-workspace] .fw-task-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px}
+body[data-fw-workspace] .fw-task-grid button{min-height:42px}
+body[data-fw-workspace] .fw-priority{border-left:3px solid #b9985e;padding:9px 12px;border-radius:4px;margin:8px 0;background:#b9985e15}
+body[data-fw-workspace] .fw-priority p{margin:5px 0}
+body[data-fw-workspace] .fw-reason{font-size:12px;line-height:1.35;color:#e3c18c;display:block;margin:4px 0}
+body[data-fw-workspace] .fw-action-fold{margin:10px 0;border:1px solid #a68d6480;padding:10px;border-radius:4px}
+body[data-fw-workspace] .fw-action-fold summary{cursor:pointer;font:600 15px Georgia,serif;padding:5px 0}
+body[data-fw-workspace] .fw-registry-page{min-width:0;padding:8px 0}
+body[data-fw-workspace] .fw-transport-tabs{display:flex;gap:5px;flex-wrap:wrap;border-bottom:1px solid #ad8b59;margin-bottom:9px;padding-bottom:7px}
+body[data-fw-workspace] .fw-transport-tabs button{min-height:36px}
+body[data-fw-workspace] .fw-transport-tabs .active{border-color:#e4c38e;background:#775b39;color:#fff0cd}
+body[data-fw-workspace] .fw-section-description{font-size:12px;line-height:1.4;opacity:.85}
+body[data-fw-workspace] .fw-nav-section{display:flex;flex-direction:column;gap:3px;min-width:0;margin:0 0 10px}
+body[data-fw-workspace] .fw-nav-label{font:600 10px/1.35 system-ui,sans-serif;letter-spacing:1px;color:#d9bd8c;padding:5px 7px;text-transform:uppercase}
+body[data-fw-workspace] .fw-work-card{padding:14px;border:1px solid #aa8b5e;border-radius:4px;min-width:0}
+body[data-fw-workspace] .fw-work-card h3{margin:0 0 6px}
+body[data-fw-workspace] .fw-work-card p{margin:6px 0 12px;line-height:1.45}
+body[data-fw-workspace] .fw-work-card button{max-width:100%;white-space:normal;word-break:normal}
+body[data-fw-workspace] .fw-work-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px}
+body[data-fw-workspace] .fw-reason{color:inherit;opacity:.9}
+body[data-fw-workspace] .fw-danger-zone{border:1px solid #a34a3b;padding:12px;border-radius:4px;margin:12px 0}
+body[data-fw-workspace] .fw-danger-zone summary{cursor:pointer;font-weight:bold}

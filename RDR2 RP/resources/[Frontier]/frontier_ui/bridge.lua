@@ -37,3 +37,17 @@ end)
 AddEventHandler('frontier_ui:forceClose',function()
  activeToken=nil;SendNUIMessage({type='frontierEmergencyClose'})
 end)
+
+-- Read-only client guidance. The journal owns progression and preferences.
+RegisterNUICallback('frontierQuestGuide',function(_,cb)
+ local ok,g=pcall(function()return exports.frontier_character:QuestMenuGuide()end)
+ cb({ok=true,guide=ok and g or false})
+end)
+local guidance={frontier_character=true,frontier_bank=true,frontier_jobs=true,frontier_property=true,frontier_horses=true,frontier_business=true,frontier_logistics=true,frontier_trade=true,frontier_production=true,frontier_outlaw=true,frontier_inventory=true}
+AddEventHandler('frontier_ui:questGuideChanged',function(g,overview)
+ if not guidance[resource] then return end
+ SendNUIMessage({type='frontierQuestGuide',guide=g or false,overview=overview or false})
+end)
+AddEventHandler('onClientResourceStop',function(name)
+ if name=='frontier_character' then SendNUIMessage({type='frontierQuestGuide',guide=false,overview=false})end
+end)

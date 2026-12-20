@@ -21,7 +21,7 @@ function render(root,d,h){
  el('strong',summary,L('Your Frontier journey','Deine Reise durch Frontier'));
  const all=groups.flatMap(g=>arr(g.steps));el('small',summary,all.filter(s=>complete[s.id]).length+' / '+all.length+' '+L('objectives','Aufgaben'));
  const opts=el('div',top,undefined,'quest-prefs');
- for(const [key,label] of [['hints',L('Completion hints','Abschlusshinweise')],['animations',L('Animations','Animationen')]]){
+ for(const [key,label] of [['hud',L('Quest HUD','Quest-HUD')],['menu',L('Menu guidance','Menühilfe')],['hints',L('Completion hints','Abschlusshinweise')],['animations',L('Animations','Animationen')]]){
   const lab=el('label',opts),chk=el('input',lab);chk.type='checkbox';chk.checked=prefs[key]!==false;el('span',lab,label);
   chk.onchange=async()=>{const r=await call('questPreference',{key,value:chk.checked});if(!r.ok){chk.checked=!chk.checked;note('Setting unavailable.','Einstellung nicht verfügbar.')}};
  }
@@ -29,7 +29,7 @@ function render(root,d,h){
  for(const g of groups){
   const cnt=arr(g.steps).filter(x=>complete[x.id]).length,total=arr(g.steps).length;
   const b=button(categories,undefined,()=>{category=g.id;selected='';h.rerender()},'quest-category');
-  b.setAttribute('aria-pressed',String(g.id===category));
+  b.dataset.questGroup=g.id;b.setAttribute('aria-pressed',String(g.id===category));
   el('span',b,g.icon,'quest-category-icon');const body=el('div',b);el('strong',body,tr(g.title));const sub=el('div',body,undefined,'quest-category-sub');el('span',sub,cnt+'/'+total);if(prefs.tracked===g.id)el('span',sub,'◈ '+L('Tracked','Verfolgt'));else if(claimed[g.id])el('span',sub,'✓');
   meter(body,cnt,total);
  }
@@ -40,7 +40,7 @@ function render(root,d,h){
  track.setAttribute('aria-pressed',String(tracked));meter(main,n,steps.length);
  const line=el('div',main,undefined,'quest-step-list');
  for(const [i,s] of steps.entries()){
-  const b=button(line,undefined,()=>{selected=s.id;h.rerender()},'quest-step');b.setAttribute('aria-pressed',String(s.id===selected));b.classList.toggle('done',!!complete[s.id]);
+  const b=button(line,undefined,()=>{selected=s.id;h.rerender()},'quest-step');b.dataset.questStep=s.id;b.setAttribute('aria-pressed',String(s.id===selected));b.classList.toggle('done',!!complete[s.id]);
   el('span',b,complete[s.id]?'✓':String(i+1),'quest-step-num');el('span',b,tr(s.title),'quest-step-title');
   if(!complete[s.id]&&s.id===steps.find(x=>!complete[x.id])?.id)el('small',b,L('Next','Als Nächstes'),'quest-next');
  }
@@ -56,11 +56,11 @@ function render(root,d,h){
   if(f.icon==='◎'){const timing=el('div',box,undefined,'quest-timing');el('i',timing,undefined,'quest-target');el('i',timing,undefined,'quest-needle')}
  }
  el('p',demo,tr(step.hint),'quest-instruction');
- const ac=el('div',demo,undefined,'quest-actions');
- if(step.route)button(ac,L('Mark nearest location','Nächsten Ort markieren'),async()=>{const r=await call('questRoute',{step:step.id});note(r.ok?'Route marked.':'Location unavailable. Choose a location in the relevant menu.',r.ok?'Route markiert.':'Ort nicht verfügbar. Wähle einen Ort im passenden Menü.')});
+ const ac=el('div',demo,undefined,'quest-actions');ac.dataset.questDetail=step.id;
+ if(step.route){const route=button(ac,L('Mark nearest location','Nächsten Ort markieren'),async()=>{const r=await call('questRoute',{step:step.id});note(r.ok?'Route marked.':'Location unavailable. Choose a location in the relevant menu.',r.ok?'Route markiert.':'Ort nicht verfügbar. Wähle einen Ort im passenden Menü.')});route.dataset.questTarget='quest-route'}
  if(step.action){
   const b=button(ac,L('Open relevant menu','Passendes Menü öffnen'),()=>{if(['social','post'].includes(step.action))h.select(step.action);else h.launch(step.action)});
-  b.disabled=!['social','post'].includes(step.action)&&!h.available[step.action];
+  b.dataset.questTarget='quest-open';b.disabled=!['social','post'].includes(step.action)&&!h.available[step.action];
  }
  if(complete[step.id])el('span',ac,L('✓ Completed','✓ Abgeschlossen'),'quest-done');
  const reward=el('div',main,undefined,'quest-reward'),text=el('div',reward);
@@ -70,7 +70,7 @@ function render(root,d,h){
   if(busy)return;busy=true;claim.disabled=true;
   const r=await call('questClaim',{group:group.id});busy=false;
   h.notice(tr(codes[r.code]||codes.unavailable));if(!r.ok&&!claimed[group.id])claim.disabled=false;h.rerender();
- },'quest-button primary');claim.disabled=busy||!!claimed[group.id]||n!==steps.length;
+ },'quest-button primary');claim.dataset.questClaim=group.id;claim.disabled=busy||!!claimed[group.id]||n!==steps.length;
 }
 window.FrontierQuestUI={render,L};
 })();

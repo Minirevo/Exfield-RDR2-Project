@@ -16,9 +16,11 @@ local function sortedStakes(players,stake)
 end
 function P.project(s)
  local parts={version=1,house=amount(s.house)}
- for id,v in pairs(s.npcRounds or {})do parts['npcround:'..identity(id)]={day=amount(v.day),slot=amount(v.slot),paid=amount(v.paid)}end
+ for id,v in pairs(s.npcTableRounds or {})do parts['npctable:'..identity(id)]={at=amount(v.at)}end
+ for id,v in pairs(s.npcRounds or {})do parts['npcround:'..identity(id)]={day=amount(v.day),slot=amount(v.slot),paid=amount(v.paid),vipAt=amount(v.vipAt or 0),vipPaid=amount(v.vipPaid or 0)}end
+ for id,v in pairs(s.gamePayouts or {})do parts['gamepay:'..identity(id)]={company=identity(v.company),amount=amount(v.amount)}end
  for k,v in pairs(s.gamingLedger or {})do
-  parts['gaming:'..identity(k)]={tableId=identity(v.tableId),owner=identity(v.owner),npcChips=amount(v.npcChips),playerChips=amount(v.playerChips),npcRounds=amount(v.npcRounds),playerRounds=amount(v.playerRounds),day=amount(v.day),today=amount(v.today)}
+  parts['gaming:'..identity(k)]={tableId=identity(v.tableId),owner=identity(v.owner),npcChips=amount(v.npcChips),playerChips=amount(v.playerChips),npcRounds=amount(v.npcRounds),npcGuests=amount(v.npcGuests or 0),vipVisits=amount(v.vipVisits or 0),playerRounds=amount(v.playerRounds),day=amount(v.day),today=amount(v.today)}
  end
  for id,n in pairs(s.chips or {})do if n~=0 then parts['wallet:'..identity(id)]=amount(n)end end
  for id,p in pairs(s.pending or {})do
@@ -55,16 +57,21 @@ function P.delta(before,after)
 end
 function P.recover(parts)
  assert(parts.version==1,'Unknown social storage version')
- local out={house=amount(parts.house),chips={},pending={},npcRounds={},gamingLedger={}}
+ local out={house=amount(parts.house),chips={},pending={},npcRounds={},npcTableRounds={},gamingLedger={},gamePayouts={}}
  for key,value in pairs(parts)do
   local id=key:match('^wallet:(.+)$')
   if id then out.chips[identity(id)]=amount(value)
+  elseif key:match('^npctable:')then
+   local tableId=identity(key:sub(10));assert(type(value)=='table','Invalid NPC table cooldown');out.npcTableRounds[tableId]={at=amount(value.at)}
   elseif key:match('^npcround:')then
-   local owner=identity(key:sub(10));assert(type(value)=='table' and amount(value.paid)<=20,'Invalid NPC budget');out.npcRounds[owner]={day=amount(value.day),slot=amount(value.slot),paid=value.paid}
+   local owner=identity(key:sub(10));assert(type(value)=='table' and amount(value.paid)<=1000000,'Invalid NPC budget');out.npcRounds[owner]={day=amount(value.day),slot=amount(value.slot),paid=value.paid,vipAt=amount(value.vipAt or 0),vipPaid=amount(value.vipPaid or 0)}
+  elseif key:match('^gamepay:')then
+   local id=identity(key:sub(9));assert(type(value)=='table' and amount(value.amount)>0,'Invalid game settlement');out.gamePayouts[id]={company=identity(value.company),amount=value.amount}
   elseif key:match('^gaming:')then
    assert(type(value)=='table' and key=='gaming:'..identity(value.tableId..':'..value.owner),'Invalid gaming ledger')
    identity(value.tableId);identity(value.owner);for _,k in ipairs({'npcChips','playerChips','npcRounds','playerRounds','day','today'})do amount(value[k])end
-   out.gamingLedger[key:sub(8)]=value
+   -- Never share mutable receipt rows with the persisted snapshot.
+   local row={};for k,v in pairs(value)do row[k]=v end;row.npcGuests=amount(row.npcGuests or 0);row.vipVisits=amount(row.vipVisits or 0);out.gamingLedger[key:sub(8)]=row
   elseif key:match('^exchange:')then
    assert(type(value)=='table' and key=='exchange:'..identity(value.key) and (value.kind=='buy'or value.kind=='sell'),'Invalid stored exchange')
    local owner=identity(value.owner);assert(not out.pending[owner] and amount(value.amount)>0,'Duplicate or empty exchange')

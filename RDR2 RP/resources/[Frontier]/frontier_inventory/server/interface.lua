@@ -630,6 +630,15 @@ trusted('GetTradeItemDefinition', function(owner, item)
     return true, { id = item, name = definition.name, transferable = definition.transfer, classification=definition.classification }
 end)
 
+-- Restricted read-only lookup for physical hospitality demand, not general inventory trust.
+exports('HospitalityItemDefinition',function(item)
+ local resource=GetInvokingResource()
+ if (resource~='frontier_market' and resource~='frontier_property') or not Inventory.ready then return false end
+ local def=Inventory.Id(item,48) and Inventory.items[item]
+ if not def or not def.stackable or not def.transfer or not def.store then return false end
+ return true,{classification=def.classification}
+end)
+
 local function tradeUuid(value)
     return type(value) == 'string' and #value == 36 and value:match('^[a-f0-9-]+$') ~= nil
 end
@@ -1044,6 +1053,73 @@ trusted('BusinessMoveStock',function(owner,fixture,sale,character,item,quantity,
         return Inventory.Commit(key,actor,fingerprint,from)
     end
     return Inventory.Commit(key,actor,fingerprint,from,to)
+end)
+
+-- Transfer only prepared goods listed in a business-owned durable delivery intent.
+local function hospitalityMove(fromId,toId,item,quantity,key,fp)
+ local actor='resource:frontier_business'
+ local ok,replay=Inventory.Replay(key,actor,fp);if not ok then return false,replay end;if replay then return true,key end
+ local def=Inventory.items[item]
+ if not def or not def.stackable or not def.transfer or not def.store or not Inventory.Int(quantity,100) then return false,'invalid_item' end
+ local loaded,from=Inventory.Load(fromId);if not loaded then return false,from end
+ local made,reason
+ if toId:match('^[bh]esc_')then made,reason=Inventory.Ensure(toId,'storage',200,100000000)
+ elseif toId:match('^p_')then made,reason=Inventory.Ensure(toId,'player',Config.Slots,Config.WeightGrams)
+ else made=true end
+ if not made then return false,reason end
+ local got,to=Inventory.Load(toId);if not got then return false,to end
+ local left=quantity
+ for slot=1,from.slot_limit do
+  local stack=from.slots[slot]
+  if stack and stack.item==item and not stack.instance and not Inventory.IsDepartmentSupply(stack)then
+   local n=math.min(left,stack.quantity);local taken,entry=Inventory.Take(from,slot,n);if not taken then return false,entry end
+   local placed,error=Inventory.Place(to,entry);if not placed then return false,error end
+   left=left-n;if left==0 then return Inventory.Commit(key,actor,fp,from,to)end
+  end
+ end
+ return false,'insufficient_stock'
+end
+trusted('HospitalityCarry',function(owner,id,mode)
+ if owner~='frontier_business' or not (Inventory.Id(id,32) or tradeUuid(id)) or (mode~='reserve' and mode~='return')then return false,'forbidden' end
+ local ok,r=Inventory.Db('single','SELECT * FROM fb_hospitality_dispatch WHERE order_id=?',{id})
+ if not ok then return false,r end
+ if not r or (mode=='reserve' and r.state~='reserving' or mode=='return' and r.state~='returning')then return false,'invalid_request' end
+ if r.actor~='' and r.container~='p_'..r.actor or r.actor=='' and not r.container:match('^s_business_[a-f0-9]+$')then return false,'forbidden' end
+ local escrow=(r.source=='Player' and 'besc_' or 'hesc_')..id:gsub('-','')
+ local from,to=mode=='reserve' and r.container or escrow,mode=='reserve' and escrow or r.container
+ return hospitalityMove(from,to,r.item_id,tonumber(r.quantity),'hosp:'..id..':'..mode,json.encode({id,mode,from,to,r.item_id,tonumber(r.quantity)}))
+end)
+trusted('HospitalityPickupBatch',function(owner,fixture,who,items,key)
+ if owner~='frontier_business' or not Inventory.Id(fixture,32) or not Inventory.Id(who,64) or not Inventory.Id(key,32) or type(items)~='table' or #items<1 or #items>20 then return false,'forbidden' end
+ local seen,total,fp={},0,{fixture,who}
+ for _,v in ipairs(items)do
+  if type(v)~='table' or not Inventory.Id(v.item,48) or seen[v.item] or not Inventory.Int(v.quantity,20)then return false,'invalid_item'end
+  local def=Inventory.items[v.item];if not def or not def.stackable or not def.transfer or not def.store then return false,'invalid_item'end
+  seen[v.item]=true;total=total+v.quantity;fp[#fp+1]=v.item;fp[#fp+1]=v.quantity
+ end
+ if total>20 then return false,'invalid_quantity'end
+ local actor='resource:frontier_business';key='hosp:pickup:'..key;fp=json.encode(fp)
+ local ok,replay=Inventory.Replay(key,actor,fp);if not ok then return false,replay end;if replay then return true,key end
+ local loaded,from=Inventory.Load('s_business_'..fixture);if not loaded then return false,from end
+ local made,err=Inventory.Ensure('p_'..who,'player',Config.Slots,Config.WeightGrams);if not made then return false,err end
+ local got,to=Inventory.Load('p_'..who);if not got then return false,to end
+ for _,v in ipairs(items)do
+  local left=v.quantity
+  for slot=1,from.slot_limit do
+   local stack=from.slots[slot]
+   if stack and stack.item==v.item and not stack.instance and not Inventory.IsDepartmentSupply(stack)then
+    local n=math.min(left,stack.quantity);local taken,entry=Inventory.Take(from,slot,n);if not taken then return false,entry end
+    local placed,issue=Inventory.Place(to,entry);if not placed then return false,issue end
+    left=left-n;if left==0 then break end
+   end
+  end
+  if left~=0 then return false,'insufficient_stock'end
+ end
+ return Inventory.Commit(key,actor,fp,from,to)
+end)
+trusted('HospitalityPickup',function(owner,fixture,who,item,n,key)
+ if owner~='frontier_business' or not Inventory.Id(fixture,32) or not Inventory.Id(who,64) or not Inventory.Id(item,48) or not Inventory.Int(n,20) or not Inventory.Id(key,32)then return false,'forbidden' end
+ return hospitalityMove('s_business_'..fixture,'p_'..who,item,n,'hosp:pickup:'..key,json.encode({fixture,who,item,n}))
 end)
 
 trusted('ConfiscateBusinessStock',function(owner,company,fixture,operation,revision)

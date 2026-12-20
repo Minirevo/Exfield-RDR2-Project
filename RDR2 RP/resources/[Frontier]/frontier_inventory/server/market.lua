@@ -349,7 +349,16 @@ exports('MarketSpecialtyTake',function(id)
  local f,owner=Inventory.Db('scalar',[[SELECT id FROM fb_fixtures WHERE id=? AND owner_type='company' AND owner_id=? AND kind=?]],{o.fixture_id,o.company,o.category=='commodity' and 'counter' or 'storage'})
  if not f then return false,owner end
  if not owner then return false,'unavailable' end
- local loaded,b=Inventory.Load('s_business_'..o.fixture_id);if not loaded then return false,b end
+ local container='s_business_'..o.fixture_id
+ if o.category=='commodity' and o.profile=='hospitality:served' then
+  local parsed,snapshot=pcall(json.decode,o.asset_snapshot or '{}')
+  if parsed and type(snapshot)=='table' and snapshot.carry==id then
+   local checked,row=Inventory.Db('single',[[SELECT order_id FROM fb_hospitality_dispatch WHERE order_id=? AND fixture_id=? AND source='NPC' AND item_id=? AND quantity=? AND state IN ('held','sent')]],{id,o.fixture_id,o.item_id,tonumber(o.quantity)})
+   if not checked then return false,row end;if not row then return false,'unavailable' end
+   container='hesc_'..id:gsub('-','')
+  end
+ end
+ local loaded,b=Inventory.Load(container);if not loaded then return false,b end
  if o.category=='commodity' then
   local def=Inventory.items[o.item_id];local left=tonumber(o.quantity)
   if not def or not def.stackable or not def.transfer or not def.store or not Inventory.Int(left,100) then return false,'unavailable' end

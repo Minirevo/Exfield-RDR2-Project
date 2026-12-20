@@ -1,4 +1,4 @@
-local C,R,W=OutlawConfig,OutlawRules,OutlawWorld
+local C,R,W,H=OutlawConfig,OutlawRules,OutlawWorld,Underworld
 local E='frontier_outlaw:'
 local core,eco,inv,skills=exports.frontier_core,exports.frontier_economy,exports.frontier_inventory,exports.frontier_skills
 local Q,S,U,V=MySQL.query.await,MySQL.single.await,MySQL.update.await,MySQL.scalar.await
@@ -38,7 +38,7 @@ local function eventRaid(site)
 end
 exports('CanStartEventRobbery',function(site)
  if GetInvokingResource()~='frontier_events' or not ready then return false end
- local t=C.targets[site];if not t or not t.robbery or t.kind=='bank' or raids[t.town] or eventRaid(site) then return false end
+ local t=C.targets[site];if not t or not t.robbery or t.kind=='bank' or raids[t.town] or H.busy(t.town) or eventRaid(site) then return false end
  local cash=S('SELECT reserve,next_robbery FROM fo_shop_cash WHERE site=?',{site})
  return cash~=nil and tonumber(cash.next_robbery)<=os.time() and R.shopReward(t.cash,tonumber(cash.reserve),false)~=nil
 end)
@@ -53,7 +53,7 @@ exports('EventRobberyLoot',function(id,site)
  local old=S('SELECT amount,applied FROM fo_event_robberies WHERE event_id=?',{id})
  if old and tonumber(old.applied)==1 then return true,tonumber(old.amount)end
  local t=C.targets[site];local cash=S('SELECT reserve,next_robbery FROM fo_shop_cash WHERE site=?',{site})
- if not cash or raids[t.town] or tonumber(cash.next_robbery)>os.time() then return false,'shop unavailable' end
+ if not cash or raids[t.town] or H.busy(t.town) or tonumber(cash.next_robbery)>os.time() then return false,'shop unavailable' end
  local amount=R.shopReward(t.cash,tonumber(cash.reserve),false)
  if not amount then return false,'depleted' end
  local now=os.time()
@@ -83,7 +83,7 @@ exports('EventGangOutcome',function(id)
 end)
 local function publishRaids()
  local public={};for _,a in pairs(raids)do public[a.site]=true end
- GlobalState.frontierOutlawRaids=public
+ GlobalState.frontierOutlawRaids=H.public(public)
 end
 local function endRaid(town,id,success)
  local a=raids[town];if not a or a.id~=id then return end
@@ -91,7 +91,7 @@ local function endRaid(town,id,success)
  TriggerClientEvent(E..'raidEnd',a.src,id,success==true)
 end
 exports('IsStoreUnderRaid',function(site)
- local t=C.targets[site];local a=t and raids[t.town];return eventRaid(site) or a~=nil and a.site==site
+ local t=C.targets[site];local a=t and raids[t.town];return eventRaid(site) or (GlobalState.frontierOutlawRaids or {})[site]==true or a~=nil and a.site==site
 end)
 exports('IsNpcThreatened',function(site)
  for _,v in pairs(threats)do if v.town==site and (R.fearStage(v.fear,v.threshold)=='frightened' or R.fearStage(v.fear,v.threshold)=='complying') then return true end end
@@ -109,7 +109,15 @@ end
 local function near(src,p,r)
  local v=position(src);return v and p and (v.x-p.x)^2+(v.y-p.y)^2+(v.z-p.z)^2<=(r or C.reach)^2
 end
-local function contact(src)for id,t in pairs(C.towns)do if near(src,t.contact) then return id end end end
+local function contact(src)
+ local p=position(src)
+ if not p then return end
+ for id,t in pairs(C.towns)do
+  if near(src,t.contact) then return id end
+  local c=C.underworld.camps[id]
+  if c and (p.x-c.x)^2+(p.y-c.y)^2<=C.reach^2 and math.abs(p.z-c.z)<=C.campGroundTolerance then return id end
+ end
+end
 local function nearbyTarget(src,id)
  local t=C.targets[id]
  return t and GetResourceState(t.resource)=='started' and near(src,t,t.reach)
@@ -148,7 +156,7 @@ local function run(src,fn)
 end
 local function gang(id)return type(id)=='string' and S('SELECT * FROM fo_gangs WHERE id=?',{id})end
 local function membership(who)return S('SELECT m.*,g.name AS gang_name,g.kind,g.fame,g.treasury,g.home,g.specialty FROM fo_members m JOIN fo_gangs g ON g.id=m.gang_id WHERE m.character_id=?',{who})end
-exports('CanTakeWorldEvent',function(src)return capable(src) and membership(cid(src))~=nil end)
+exports('CanTakeWorldEvent',function(src)return capable(src) and not H.isCrew(src) end)
 local function rank(who,min)
  local m=check(membership(who),'Join or form a gang first');check(tonumber(m.rank_no)>=min,'Insufficient gang rank');return m
 end
@@ -157,7 +165,7 @@ local function wallet(src)
  local ok,a=eco:GetCharacterAccounts(src);check(ok and a.characterId==cid(src),'Cash account unavailable');return a.cash.id
 end
 local function order(src,town,kind,changes,delta,opts,extra)
- local who=check(cid(src),'Character unavailable');check(not active(who),'Finish or collect your existing operation first')
+ local who=check(cid(src),'Character unavailable');check(not active(who) and not H.isCrew(src),'Finish or collect your existing operation first')
  opts=opts or {};local m=membership(who);local g=m and m.gang_id or ''
  local id=opts.id or W.uid();local now=os.time();local state=opts.wait and 'waiting' or delta<0 and 'debit' or #changes>0 and 'items' or delta>0 and 'credit' or 'finalize'
  local rows=extra or {}
@@ -170,6 +178,9 @@ local function money(j)
  local n=tonumber(j.cash_delta)
  if n<0 then return eco:DebitAccount(tonumber(j.cash_account),-n,opts)end
  return eco:CreditAccount(tonumber(j.cash_account),n,opts)
+end
+local function quest(actor,key)
+ if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(actor,key)end)end
 end
 local function finish(j,success,reason)
  local rows={W.sql("UPDATE fo_orders SET state=?,active_actor=NULL WHERE id=? AND active_actor IS NOT NULL",{success and 'done' or 'failed',j.id})}
@@ -203,6 +214,11 @@ local function finish(j,success,reason)
   if not ok then return false,'Skill journal pending' end
  end
  W.tx(rows)
+ if success then
+  if j.kind=='buy' or j.kind=='sell' then quest(j.actor,'outlaw_trade')
+  elseif j.kind=='heist' then quest(j.actor,'outlaw_raid')
+  elseif j.kind=='craft' then quest(j.actor,'outlaw_workshop_collect') end
+ end
  if j.kind=='robbery' then endRaid(j.town,j.id,success)end
  local src=online(j.actor);if src then
   if j.kind=='robbery' then tell(src,success and ('Robbery complete. Received $%.2f.'):format(tonumber(j.cash_delta)/100) or ('Robbery interrupted: '..tostring(reason)))
@@ -212,6 +228,8 @@ local function finish(j,success,reason)
 end
 local function advance(j,src)
  if j.state=='waiting' then
+  if j.kind=='heist' then return false,'Complete the world operation first' end
+  if j.kind=='craft' and (not src or not H.collectAt(src,j)) then return false,'Collect at the original workstation or contact' end
   if os.time()<tonumber(j.available_at) then return false,'Operation still in progress' end
   if j.kind=='robbery' then
    if not src or not capable(src) or not atRaid(src,j.town) then return false,'Return to the location to finish' end
@@ -233,7 +251,7 @@ local function advance(j,src)
   U('UPDATE fo_orders SET state=?,receipt=? WHERE id=?',{nextState,r.operationId,j.id});j.state=nextState
  end
  if j.state=='items' then
-  if not src or not capable(src) or contact(src)~=j.town then return false,'Collect at the original contact' end
+  if not src or not capable(src) or (j.kind=='craft' and not H.collectAt(src,j) or j.kind~='craft' and contact(src)~=j.town) then return false,'Collect at the original workstation or contact' end
   local ok,why=inv:OutlawInventory(src,j.id)
   if not ok then
    if tonumber(j.cash_delta)>=0 and why=='quantity' then return finish(j,false,'Required goods missing')end
@@ -248,11 +266,12 @@ local function advance(j,src)
 end
 local function collect(src)
  local j=check(active(cid(src)),'No outstanding operation')
- check(j.kind~='robbery','Store raids finish automatically in the world')
+ check(j.kind~='robbery' and j.kind~='heist','Raids finish only in the world')
  local ok,why=advance(j,src);if not ok then tell(src,why)end
 end
 local function view(src)
  local who=check(cid(src),'Character unavailable');local town=contact(src);local raid=shop(src);local m=membership(who)
+ if town then quest(who,'outlaw_contact')end
  local ticket=W.uid();views[src]={ticket=ticket,actor=who}
  local gangs=Q('SELECT * FROM fo_gangs ORDER BY fame DESC,name')
  local influence=Q('SELECT * FROM fo_influence ORDER BY town,points DESC')
@@ -270,6 +289,12 @@ local function view(src)
  data.contracts=Q("SELECT id,gang_id,origin,destination,item,quantity,reward,state,expires,IF(actor=?,'self','') AS assigned FROM fo_contracts WHERE state='open' OR (actor=? AND state IN ('accepted','settling')) ORDER BY created DESC LIMIT 30",{who,who})
  data.invite=S('SELECT i.*,g.name FROM fo_invites i JOIN fo_gangs g ON g.id=i.gang_id WHERE i.character_id=? AND i.expires>?',{who,os.time()}) or false
  data.bounties=Q("SELECT * FROM fo_bounties WHERE state='open' ORDER BY created DESC LIMIT 30")
+ data.rail={};for id,t in pairs(C.underworld.rail)do
+  local q={};for k,v in pairs(t)do q[k]=v end;q.id=id;q.near=near(src,t,t.reach) and true or false
+  data.rail[id]=q
+ end;data.camps=C.underworld.camps;data.workshop=H.workshop(src) or false;data.hq=H.hq(src,m) or false;data.hqAccess=m and H.atHQ(src,m) or false;data.lawInvestigator=H.isSheriff(src);data.observation=not data.lawInvestigator and H.observation(src) or false
+ if data.workshop then quest(who,'outlaw_workshop_visit')end
+ if data.workshop and not town then local ok,n=inv:GetItemCount(src,'outlaw_material');data.counts={outlaw_material=ok and n or 0}end
  if town then
   data.market=Q('SELECT * FROM fo_market WHERE town=? ORDER BY item',{town})
   for _,x in ipairs(data.market)do x.buy,x.sell=R.price(C.goods[x.item].price,tonumber(x.stock),tonumber(x.demand),C.goods[x.item].max)end
@@ -305,18 +330,20 @@ local function createGang(src,req,town)
  order(src,town,'create',{{name=req.name,specialty=req.specialty,leader=name(src)}},-C.gangFee,{target=W.uid()});collect(src)
 end
 local function robbery(src,req)
+ check(not H.isCrew(src),'Finish your current operation first')
  local site=req.town;local target=check(C.targets[site],'Invalid shop')
  check(target.robbery,'Robbery unavailable')
  check(nearbyTarget(src,site),'Move to the selected counter')
  local town=target.town
- check(not raids[town] and not eventRaid(site) and not eventReserved(site),'A robbery is already underway in this region')
+ check(not raids[town] and not H.busy(town) and not eventRaid(site) and not eventReserved(site),'A robbery is already underway in this region')
  local t=check(S('SELECT * FROM fo_shop_cash WHERE site=?',{site}),'Shop unavailable')
  local threat=threats[src]
  check(threat and threat.actor==cid(src) and threat.town==site and R.canDemand(threat.fear,threat.threshold,GetGameTimer()-threat.seen,I.expiryMs,armed(src)),'The shopkeeper is not intimidated yet.')
  local now=os.time();local status,seconds=R.raidStatus(tonumber(t.reserve),tonumber(t.next_robbery),now)
  check(status~='cooldown',('Store recovering after player raid. Try again in %d min %02d sec.'):format(math.floor(seconds/60),seconds%60))
  check(status~='depleted','Shop cash depleted. Restocks every 15 minutes.')
- local major=target.kind=='bank' or req.major==true
+ if target.kind=='bank' then H.start(src,site,req.major==true);clearThreat(src);return end
+ local major=req.major==true
  check(R.policeAllowed(major,police(),C.majorPolice),'A real sheriff must be on duty for major raids')
  local m=membership(cid(src));check(not major or m and tonumber(m.fame)>=100,'Major raids require an established gang')
  local amount=check(R.shopReward(target.cash,tonumber(t.reserve),major),'Not enough cash for this raid. Restocks every 15 minutes.')
@@ -362,7 +389,7 @@ local function resolveChallenge(src,m,rival,town,id)
 end
 exports('CanAccessHideout',function(src,id)
  if not ready or type(id)~='string' or not id:match('^gang_[a-f0-9]+$') or #id~=37 then return false end
- local who=cid(src);local m=who and membership(who);return m and m.kind=='player' and tonumber(m.rank_no)>=2 and m.gang_id==id:sub(6) and C.towns[m.home] and near(src,C.towns[m.home].contact) and capable(src) or false
+ local who=cid(src);local m=who and membership(who);return m and m.kind=='player' and tonumber(m.rank_no)>=2 and m.gang_id==id:sub(6) and ((C.towns[m.home] and contact(src)==m.home) or H.atHQ(src,m)) and capable(src) or false
 end)
 RegisterNetEvent(E..'open',function()local src=source;run(src,function()view(src)end)end)
 RegisterNetEvent(E..'close',function(ticket)local v=views[source];if v and v.ticket==ticket then views[source]=nil end end)
@@ -371,20 +398,27 @@ RegisterNetEvent(E..'action',function(ticket,req)
   local v=views[src];check(v and v.ticket==ticket and v.actor==cid(src) and type(req)=='table','Session expired')
   local op=req.op
   if op=='refresh' then return view(src)end
+  if op=='witness' then H.caseAction(src,req);return view(src)end
+  if op=='inspect' or op=='warrant' or op=='search' then error('Open Sheriff > Property investigations while on duty.',0)end
   check(capable(src),'Not available while in service or incapacitated')
   local who=v.actor
-  if op=='collect' then collect(src)
+  if op=='freightRaid' then
+   check(C.underworld.rail[req.id] and type(req.major)=='boolean','Invalid freight raid')
+   H.start(src,req.id,req.major);views[src]=nil;return
+  elseif op=='collect' then collect(src)
+  elseif op=='craft' then H.work(src,req)
+  elseif op=='setHQ' then H.setHQ(src)
+  elseif op=='hideout' then
+   local m=rank(who,2);check(m.kind=='player' and (contact(src)==m.home or H.atHQ(src,m)),'Visit the gang home contact or authorized headquarters')
+   local storage='gang_'..m.gang_id
+   local ok,why=inv:CreateStorage({id=storage,name=m.gang_name..' hideout',slots=80,grams=150000,ace=''});check(ok,why)
+   views[src]=nil;TriggerClientEvent(E..'close',src);Wait(150)
+   check(cid(src)==who and (contact(src)==m.home or H.atHQ(src,m)),'Position changed');local opened,err=inv:OpenStorage(src,storage);check(opened,err);return
+
   elseif op=='robbery' then error('Use the world interaction at the store counter.',0)
   else
    local town=at(src)
    if op=='buy' or op=='sell' then market(src,req,town,op=='buy')
-   elseif op=='craft' then
-    local d=check(C.recipes[req.id],'Invalid workshop');local batches=check(R.int(req.quantity,1,3) and req.quantity,'Invalid batches')
-    check(d.cost*batches<=100,'Batch too large')
-    local ok,count=inv:GetItemCount(src,'outlaw_material');check(ok and count>=d.cost*batches,'Insufficient workshop supplies')
-    local got,stats=skills:GetSkill(src,d.skill);local seconds=math.ceil(d.seconds*batches/(got and stats.window or 1))
-    order(src,town,'craft',{{item='outlaw_material',count=-d.cost*batches},{item=d.item,count=d.out*batches}},0,{wait=seconds,skill=d.skill,xp=8*batches,fame=1})
-    tell(src,'Workshop job queued. Collect at this contact after the timer.')
    elseif op=='create' then createGang(src,req,town)
    elseif op=='join' then
     check(not membership(who) and not active(who),'Already in a gang or active operation')
@@ -415,12 +449,6 @@ RegisterNetEvent(E..'action',function(ticket,req)
    elseif op=='leave' then
     local m=rank(who,1);check(tonumber(m.rank_no)<4 and not active(who),'Leader cannot abandon a gang; finish operations first')
     U('DELETE FROM fo_members WHERE character_id=?',{who})
-   elseif op=='hideout' then
-    local m=rank(who,2);check(m.kind=='player' and m.home==town,'Visit your gang home contact')
-    local storage='gang_'..m.gang_id;local pos=C.towns[town].contact
-    local ok,why=inv:CreateStorage({id=storage,name=m.gang_name..' hideout',slots=80,grams=150000,ace='',x=pos.x,y=pos.y,z=pos.z,distance=C.reach});check(ok,why)
-    views[src]=nil;TriggerClientEvent(E..'close',src);Wait(150)
-    check(cid(src)==who and contact(src)==town,'Position changed');local opened,err=inv:OpenStorage(src,storage);check(opened,err);return
    elseif op=='protection' then
     local m=rank(who,4);local t=check(S('SELECT * FROM fo_towns WHERE id=?',{town}),'Town unavailable')
     check(t.protection=='' and R.protection(W.share(town,m.gang_id),tonumber(m.fame),tonumber(t.heat)),'Need 60% influence, 100 fame, low heat and an unclaimed town')
@@ -503,7 +531,7 @@ RegisterNetEvent(E..'intimidate',function(town,aim,shot)
  threatLast[src]=now
  local who=cid(src)
  local target=C.targets[town]
- if not who or (target.robbery and (raids[target.town] or eventRaid(town))) or not nearbyTarget(src,town) or not capable(src) or not armed(src) then clearThreat(src);return end
+ if not who or (target.robbery and (raids[target.town] or H.busy(target.town) or eventRaid(town))) or not nearbyTarget(src,town) or not capable(src) or not armed(src) then clearThreat(src);return end
  local v=threats[src];local profile=target
  if not v or v.actor~=who or v.town~=town or now-v.seen>I.expiryMs then
   if not aim and not shot then clearThreat(src);return end
@@ -529,12 +557,37 @@ RegisterNetEvent(E..'cancelRaid',function(id)
   if j and j.id==id and j.kind=='robbery' and j.state=='waiting' then finish(j,false,'Cancelled')end
  end)
 end)
+RegisterNetEvent(E..'reportWorkshop',function()
+ local src=source;run(src,function()H.caseAction(src,{op='witness'})end)
+end)
+exports('PropertyInvestigations',function(src)
+ if GetInvokingResource()~='frontier_sheriff' or not ready then return nil end
+ return H.cases(src)
+end)
+exports('PropertyInvestigationAction',function(src,op,id)
+ if GetInvokingResource()~='frontier_sheriff' or not ready then return false,'Underworld registry unavailable' end
+ if busy then return false,'Registry busy; try again shortly' end
+ if not ({mark=true,inspect=true,warrant=true,search=true,observe=true})[op] then return false,'Invalid case action' end
+ busy=true;local ok,result=pcall(H.caseAction,src,{op=op,id=id});busy=false
+ return ok,result
+end)
+RegisterNetEvent(E..'underworldAction',function(op,id,major)
+ local src=source;run(src,function()
+  check(type(op)=='string' and type(id)=='string' and #id<=48,'Invalid operation')
+  if op=='rail' then check(C.underworld.rail[id] and type(major)=='boolean','Invalid railway freight');H.start(src,id,major)
+  elseif op=='join' then H.join(src,id)
+  elseif op=='step' then H.step(src,id)
+  elseif op=='cancel' then H.cancel(src,id)
+  else error('Invalid operation',0)end
+ end)
+end)
 local function disconnect(src)
+ H.disconnect(src)
  views[src]=nil;last[src]=nil;threatLast[src]=nil;clearThreat(src)
  for _,a in pairs(raids)do if a.src==src then a.disconnected=true end end
 end
 AddEventHandler('onResourceStop',function(resource)
- if resource==GetCurrentResourceName() then GlobalState.frontierOutlawRaids={};GlobalState.frontierOutlawThreats={} end
+ if resource==GetCurrentResourceName() then GlobalState.frontierOutlawRaids={};GlobalState.frontierOutlawThreats={};GlobalState.frontierUnderworldLobbies={} end
 end)
 AddEventHandler('playerDropped',function()disconnect(source)end)
 AddEventHandler('frontier:playerUnloaded',function(p)disconnect(p.source)end)
@@ -542,6 +595,14 @@ MySQL.ready(function()
  while not ready do
   local ok,e=pcall(function()
    Q('SELECT id FROM fo_orders LIMIT 0');W.seed()
+   H.init({check=check,cid=cid,active=active,capable=capable,near=near,position=position,online=online,membership=membership,police=police,wallet=wallet,order=order,tell=tell,contact=contact,publish=publishRaids,
+    handoffBlocked=function(src)
+     if GetResourceState('frontier_sheriff')~='started' then return true end
+     return exports.frontier_sheriff:UnderworldHandoffBlocked(src)
+    end,
+    regionBusy=function(town) if raids[town] then return true end;for site,t in pairs(C.targets)do if t.town==town and (eventRaid(site) or eventReserved(site)) then return true end end;return false end,
+    closestTown=function(p)local best,d;for id,t in pairs(C.towns)do local v=(p.x-t.x)^2+(p.y-t.y)^2+(p.z-t.z)^2;if not d or v<d then best,d=id,v end end;return best end})
+
    for id,d in pairs(C.goods)do
     local got,why=inv:RegisterItem(id,{name=d.name,description='Fictional underworld commodity; restricted trading.',category='Contraband',grams=d.grams,maxStack=math.max(10,d.max),metadata='{"contraband":true}',usable=false,store=true,transfer=true,drop=true})
     check(got,why)
@@ -560,8 +621,8 @@ MySQL.ready(function()
   end
  end)
  CreateThread(function()
-  while true do Wait(1000);if ready and not busy and next(raids) then run(nil,function()
-   local now=os.time()
+  while true do Wait(1000);if ready and not busy and (next(raids) or H.hasLive()) then run(nil,function()
+   local now=os.time();H.tick(now)
    for town,a in pairs(raids)do
     local j=S('SELECT * FROM fo_orders WHERE id=?',{a.id})
     if not j or j.state~='waiting' then endRaid(town,a.id,j and j.state~='failed')
@@ -579,7 +640,7 @@ MySQL.ready(function()
   end)end end
  end)
  while true do Wait(5000);if not busy then run(nil,function()
-  local now=os.time();W.tick(now)
+  local now=os.time();W.tick(now);H.slowTick(now)
   for _,j in ipairs(FrontierState.scan("SELECT * FROM fo_orders WHERE active_actor IS NOT NULL AND state IN ('debit','credit','finalize') ORDER BY created LIMIT 20"))do
    local ok,e=pcall(advance,j,online(j.actor));if not ok then print('[frontier_outlaw] Journal: '..tostring(e))end
   end

@@ -24,3 +24,5 @@
 #pocketGame[data-state="success"] #pocketFeedback{color:#c0d8a9}
 #pocketKeys{font:10px Arial;letter-spacing:.8px;color:#b9a98d;border-top:1px solid #756044;padding-top:11px}
 #pocketKeys kbd{font:bold 11px Arial;padding:4px 7px;border:1px solid #a78a56;border-radius:3px;background:#3b3024;color:#fff0d4}
+
+#tabs .fw-top-group{min-width:0;max-width:100%;flex:0 1 auto;padding:2px 6px;border-right:1px solid #a68a5650}#tabs .fw-top-buttons{display:flex;flex-wrap:wrap;gap:2px;min-width:0}#tabs .fw-nav-label{padding:3px 4px 1px}#tabs .fw-top-buttons button{padding:7px 9px;white-space:normal;word-break:normal}

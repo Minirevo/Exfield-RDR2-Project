@@ -70,6 +70,7 @@ function W.tick(now)
  for id,t in pairs(C.targets)do if t.robbery then
   rows[#rows+1]=W.sql('UPDATE fo_shop_cash SET reserve=LEAST(?,reserve+?) WHERE site=?',{t.cash.capacity,math.ceil(t.cash.capacity*.25),id})
  end end
+ if Underworld then Underworld.refill(rows)end
  local towns=Q('SELECT * FROM fo_towns')
  local all=Q('SELECT * FROM fo_gangs ORDER BY id')
  local npcs=Q("SELECT * FROM fo_gangs WHERE kind='npc' ORDER BY id")

@@ -9,20 +9,26 @@ end
 function view(src,kind,s,b)
     local id=cid(src)
     if not id then return end
-    local data={kind=kind,catalogue=C.Exteriors,interiors=C.Interiors,permissions=C.Permissions,shop={C.Kit},market={}}
+    local catalogue={};for key,e in pairs(C.Exteriors)do local copy={};for k,v in pairs(e)do copy[k]=v end;copy.available=R.exteriorAvailable(e);catalogue[key]=copy end
+    local data={kind=kind,catalogue=catalogue,interiors=C.Interiors,permissions=C.Permissions,shop={C.Kit},market={}}
     for key,t in pairs(C.Tools) do data.shop[#data.shop+1]={id=key,name=t.name,grams=t.grams,price=t.price} end
     for key,t in pairs(C.Furniture) do data.shop[#data.shop+1]={id=key,name=t.name,grams=t.grams,price=t.price} end
     if s then
         if owner(s,id) then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'plot_claim')end)end;if next(s.buildings or {}) then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'plot_build')end)end end;if next(s.furniture or {}) then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'plot_furnish')end)end end end
         data.settlement=public(s); data.settlement.debt=s.debt; data.settlement.tax=R.tax(s,C)
-        data.settlement.expansion=R.expansion(s,C); data.settlement.owner=owner(s,id)==true
+        data.settlement.expansion=R.expansion(s,C); data.settlement.owner=owner(s,id)==true; data.settlement.primaryOwner=s.primary==id
         data.settlement.rights={}; for _,perm in ipairs(C.Permissions) do data.settlement.rights[perm]=allowed(s,id,perm)==true end
         if allowed(s,id,'members') then data.settlement.members=s.members; data.settlement.owners=s.owners end
         data.settlement.listing=s.listing
-        data.furniture={};data.legacyFurniture={};data.furnitureCatalogue=C.Furniture
+        data.furniture={};data.legacyFurniture={};data.furnitureCatalogue={}
+        for item,def in pairs(C.Furniture)do local copy={};for k,v in pairs(def)do copy[k]=v end;copy.venuePotential=R.hospitalityPotential(item,C);data.furnitureCatalogue[item]=copy end
         if kind=='camp' and owner(s,id) and GetResourceState('frontier_business')=='started' then data.facilities,data.facilityCompanies=facilityLedger(s,id) end
         if allowed(s,id,'furnish') then
-            for fid,f in pairs(s.furniture or {}) do data.furniture[fid]={item=f.item,name=C.Furniture[f.item].name,x=f.x,y=f.y,z=f.z,heading=f.heading} end
+            local pos=position(src)
+            for fid,f in pairs(s.furniture or {}) do
+                local distance=pos and pos.bucket==0 and math.sqrt(R.distance(pos,f)^2+(pos.z-f.z)^2) or nil
+                data.furniture[fid]={item=f.item,name=C.Furniture[f.item].name,x=f.x,y=f.y,z=f.z,heading=f.heading,distance=distance,nearby=distance~=nil and distance<=C.InteractionDistance}
+            end
             for bid,x in pairs(s.buildings) do for fid,f in pairs(x.furniture) do data.legacyFurniture[fid]={item=f.item,bid=bid} end end
         end
         data.buildings={}; if kind~='site' then for _,x in pairs(s.buildings) do
@@ -82,7 +88,7 @@ function facilityLedger(s,who)
  for id,b in pairs(s.buildings)do local e=C.Exteriors[b.exterior];if b.complete and e.farm then append(id,e.label,'farm',b,farm[id],GetResourceState('frontier_farming')=='started') end end
  for id,f in pairs(s.furniture or {})do local d=C.Furniture[f.item]
   if d.station then append(id,d.name,'production',f,production[id],GetResourceState('frontier_production')=='started')
-  elseif f.item=='property_storage' or f.item=='property_counter' then append(id,d.name,'storage',f,fixtures[id],false) end
+  elseif R.isFixture(f.item,C) then append(id,d.name,'storage',f,fixtures[id],false) end
  end
  table.sort(list,function(a,b)if a.kind==b.kind then return a.name<b.name end;return a.kind<b.kind end)
  return list,choices

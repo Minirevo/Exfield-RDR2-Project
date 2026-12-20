@@ -240,6 +240,17 @@ local function invoiceAction(src,v,action,id)
   end
  end
 end
+exports('LedgerPayInvoice',function(src,id,expected)
+ if GetInvokingResource()~='frontier_character' or not ready or type(expected)~='string' or A.cid(src)~=expected then return false,'unavailable'end
+ local v={actor=expected,mode='patient'}
+ if not allowed(src,v) then return false,'unavailable'end
+ local row=getInvoice(id)
+ if not row or row.patient~=expected then return false,'unavailable'end
+ if R.payable(row.status) then invoiceAction(src,v,'pay',id)end
+ local fresh=getInvoice(id)
+ if fresh and fresh.patient==expected and (fresh.status=='paid' or fresh.status=='paying') then return true,fresh.status end
+ return false,'unpaid'
+end)
 local function invoiceRows(v,search,before)
  search=type(search)=='string' and search:sub(1,80) or ''
  before=type(before)=='string' and #before<=16 and before:match('^[1-9]%d*$') and before or '9007199254740991'

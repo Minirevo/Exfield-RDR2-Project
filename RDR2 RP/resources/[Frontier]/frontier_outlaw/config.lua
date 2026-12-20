@@ -1,5 +1,5 @@
 OutlawConfig={
- reach=5, gangFee=5000, maxGangs=24,maxMembers=12, maxTreasury=100000,
+ reach=5, campGroundTolerance=40, gangFee=5000, maxGangs=24,maxMembers=12, maxTreasury=100000,
  tickSeconds=900, protectionSeconds=3600, protectionMin=60, protectionFame=100,
  robberySeconds=8, majorRobberySeconds=15, robberyCooldown=1800, npcRaidCooldown=1800, npcReserveFloor=175, majorPolice=1,
  intimidation={sampleMs=500,expiryMs=3000,shotCooldownMs=2000,aimGain=11,shotGain=24,decay=7,profiles={
@@ -90,3 +90,36 @@ C.shopCash={
  trading={minorMin=800,minorMax=1600,majorMin=2200,majorMax=4000,capacity=5500}
 }
 for _,t in pairs(C.targets)do if t.robbery then t.cash=assert(C.shopCash[t.kind])end end
+
+-- Staged railway freight encounters, NOT synchronized moving trains. All anchors
+-- are configurable RP locations and require a live ground/streaming check.
+C.underworld={
+ lobbySeconds=75, objectiveSeconds=20, majorObjectiveSeconds=35, escapeSeconds=720,
+ minEscapeDistance=850, majorEscapeDistance=1300, minEscapeSeconds=60, majorEscapeSeconds=100, travelSecondsPerMetre=.32,
+ maxCrew=4, maxLive=6, warrantSeconds=1800, witnessSeconds=1800,npcWarningSeconds=30,
+ -- Receiver coordinates use the existing regional contacts, not guessed fields.
+ receivers={},
+ -- These are established Frontier logistics destinations (not moving trains).
+ -- Retain the old rail_valentine identifier for its reserve/cooldown history.
+ rail={
+  rail_valentine={town='valentine',name='Valentine freight yard',x=-366.0,y=789.0,z=116.2,reach=10,kind='rail',cash={minorMin=2200,minorMax=3800,majorMin=6000,majorMax=9000,capacity=14000}},
+  rail_emerald={town='valentine',name='Emerald Ranch depot',x=1417.818,y=268.0298,z=89.61942,reach=10,kind='rail',cash={minorMin=2200,minorMax=3800,majorMin=6000,majorMax=9000,capacity=14000}},
+  rail_blackwater={town='blackwater',name='Blackwater freight yard',x=-864.5,y=-1367.0,z=43.3,reach=10,kind='rail',cash={minorMin=2800,minorMax=4500,majorMin=7000,majorMax=11000,capacity=16000}}
+ },
+ stationRecipes={brewery={moonshine=true},apothecary={tonic=true},carpentry={papers=true,notes=true},gunsmith={arms=true,ammo=true}}
+}
+
+-- Remote gang-contact camps use the existing world-event camp anchors.
+C.underworld.camps={
+ valentine={name='Cumberland forest contact',x=-490,y=910,z=121},
+ rhodes={name='Scarlett Meadows contact',x=1165,y=-1165,z=80},
+ blackwater={name='Great Plains contact',x=-1060,y=-1350,z=55},
+ strawberry={name='Big Valley contact',x=-1990,y=-480,z=166},
+ saintdenis={name='Bayou contact',x=2310,y=-1070,z=43}
+}
+
+-- A known contact is the receiver, rather than a marker in wilderness.
+for id,t in pairs(C.towns)do
+ local c=t.contact
+ C.underworld.receivers[id]={x=c.x,y=c.y,z=c.z,name=t.name..' underworld contact'}
+end

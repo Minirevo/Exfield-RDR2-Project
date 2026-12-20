@@ -300,6 +300,11 @@ local function everyday(now)
    local reg=region(info);local price=tonumber(o.price);local p=C.products[o.item_id];local h=C.harbour.items[o.item_id]
    if not C.regions[reg] or not price or price<1 then return status(o,'invalid_region_or_price')end
    local ceiling=R.counterCeiling(p,h,policy,info.layout)
+   local customer
+   if info.layout and info.layout.kind and info.layout.kind~='store' then
+    customer=R.restaurantCustomer(o.item_id,tonumber(info.layout.quality)or 0,tonumber(info.layout.reputation)or 0)
+    if customer then ceiling=math.max(1,math.floor(ceiling*customer.price))end
+   end
    if info.layout and info.layout.open==false then return status(o,'venue_closed')end
    if price>ceiling then return status(o,'price_high',{ceiling=ceiling,region=reg})end
    local used=need(S([[SELECT COALESCE(SUM(quantity),0) AS used,COALESCE(SUM(matched_at>DATE_SUB(UTC_TIMESTAMP(),INTERVAL ? SECOND)),0) AS recent
@@ -310,10 +315,10 @@ local function everyday(now)
    local ok,n=I:MarketCounterStock(o.fixture_id,o.item_id)
    if not ok then return status(o,'stock_not_eligible')end
    local layout=info.layout or {}
-   local manual=layout.kind and layout.kind~='store' and layout.serviceMode=='manual'
+   local manual=layout.kind and layout.kind~='store'
    if manual then
     if not layout.entrance or not playerNear(info) then return status(o,'service_offline')end
-    if not (o.item_id:match('^saloon_') or ({bread=true,water=true,cooked_meat=true,prod_meal=true,apple=true})[o.item_id])then return status(o,'service_food_only')end
+    local defined,def=I:HospitalityItemDefinition(o.item_id);if not defined or not def or (def.classification~='food' and def.classification~='drink')then return status(o,'service_food_only')end
     local pending=tonumber(V("SELECT COUNT(*) FROM frontier_market_specialty WHERE fixture_id=? AND state='pay' AND profile='hospitality:waiting'",{o.fixture_id}))or 0
     if pending>=math.min(4,math.max(1,layout.seats or 0)) then return status(o,'service_full')end
    elseif n<1 then return status(o,'out_of_stock')end
@@ -322,14 +327,19 @@ local function everyday(now)
    local rating=customerRating(o.company,now)
    local layout=info.layout or {};if layout.open==false then return status(o,'venue_closed')end;local quality=math.max(.6,math.min(1.4,tonumber(layout.multiplier)or 1))
    local batch=math.max(1,math.floor(policy.maxBatch*(.75+rating/200)*quality))
-   local quantity=math.min(manual and 1 or n,batch,cap-tonumber(used.used),math.floor(availableMoney(wallet)/price))
+   local quantity=math.min(manual and 1 or n,batch,customer and customer.quantity or batch,cap-tonumber(used.used),math.floor(availableMoney(wallet)/price))
    if quantity<1 then return status(o,'no_demand')end
    local asset=need(V('SELECT SHA2(?,256)',{o.cursor_key}),'Counter ID unavailable')
    if S('SELECT id FROM frontier_market_specialty WHERE active_asset=?',{asset}) then return status(o,'purchase_pending')end
    local id=need(V('SELECT LOWER(UUID())'),'ID unavailable')
+   local profile=manual and 'hospitality:waiting' or customer and ('restaurant:'..customer.id) or 'everyday customer'
+   local snapshot=customer and json.encode({customerType=customer.id}) or '{}'
    local changed=U([[INSERT INTO frontier_market_specialty(id,company,seller_bank,region,category,asset_id,item_id,fixture_id,asset_snapshot,quantity,amount,buyer_bank,profile,mode,state,matched_at,deadline)
-   VALUES(?,?,?,?,'commodity',?,?,?,'{}',?,?,?,?,'counter','pay',UTC_TIMESTAMP(),IF(?='hospitality:waiting',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 180 SECOND),NULL))]],{id,o.company,info.bank,reg,asset,o.item_id,o.fixture_id,quantity,price*quantity,wallet.id,manual and 'hospitality:waiting' or 'everyday customer',manual and 'hospitality:waiting' or 'everyday customer'})
-   if changed==1 and manual then pcall(function()B:MarketCounterVisit(o.fixture_id,o.company,id,o.item_id,true)end)end
+   VALUES(?,?,?,?,'commodity',?,?,?,?,?,?,?,?,'counter','pay',UTC_TIMESTAMP(),IF(?='hospitality:waiting',DATE_ADD(UTC_TIMESTAMP(),INTERVAL 240 SECOND),NULL))]],{id,o.company,info.bank,reg,asset,o.item_id,o.fixture_id,snapshot,quantity,price*quantity,wallet.id,profile,profile})
+   if changed==1 and manual then
+    local ok,placed=pcall(function()return B:MarketCounterVisit(o.fixture_id,o.company,id,o.item_id,true,customer and customer.id,quantity)end)
+    if not ok or not placed then U("UPDATE frontier_market_specialty SET state='failed',issue='No available guest seat',completed_at=UTC_TIMESTAMP() WHERE id=? AND state='pay' AND profile='hospitality:waiting'",{id})end
+   end
    if changed==1 then status(o,'purchase_pending',{ceiling=ceiling,region=reg,quantity=quantity})else status(o,'write_failed')end
   end
   local ok,e=pcall(match);if not ok then status(o,'market_error');print('[frontier_market/counter] '..tostring(e))end
@@ -358,7 +368,7 @@ local function recover()
     elseif o.state=='settle' then
      local changed=mark(o.id,'settle','done')
      if changed==1 and o.mode=='counter'then
-      local sent,why=pcall(function()return B:MarketCounterVisit(o.fixture_id,o.company,o.id,o.item_id)end);if not sent then print('[frontier_market/customer] '..tostring(why))end
+      local sent,why=pcall(function()return B:MarketCounterVisit(o.fixture_id,o.company,o.id,o.item_id,false,(jsonObject(o.asset_snapshot)or {}).customerType,tonumber(o.quantity))end);if not sent then print('[frontier_market/customer] '..tostring(why))end
       if o.profile=='hospitality:served' and GetResourceState('frontier_character')=='started'then local v=jsonObject(o.asset_snapshot);if v and type(v.servedBy)=='string'then pcall(function()exports.frontier_character:QuestProgress(v.servedBy,'hospitality_serve')end)end end
      end
     else mark(o.id,'refund','failed',o.issue or 'Refunded') end

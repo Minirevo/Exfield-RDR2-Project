@@ -1,0 +1,3 @@
+/* Quest guidance is visual only: no reflow, no modal, no click interception. */
+[data-frontier-quest-highlight="1"]{outline:2px solid #f1c15f!important;outline-offset:1px!important;box-shadow:0 0 0 3px #8e591b99,0 0 10px 2px #f4ba6080!important}
+[data-frontier-quest-highlight="1"]:focus-visible{outline:3px solid #ffdfa3!important}

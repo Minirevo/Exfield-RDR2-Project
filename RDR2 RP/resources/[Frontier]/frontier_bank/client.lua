@@ -10,7 +10,7 @@ AddEventHandler('frontier_character:markerPreference',function(key,on)
 end)
 
 local reacting={}
-local function threatened(id)local a=GlobalState.frontierOutlawThreats or {};return a['bank_'..id]==true end
+local function threatened(id)local a=GlobalState.frontierOutlawThreats or {};return a['bank_'..id]==true or (GlobalState.frontierOutlawRaids or {})['bank_'..id]==true end
 exports('GetIntimidationTarget',function(site)
  if GetInvokingResource()~='frontier_outlaw' or type(site)~='string' then return nil end
  local id=site:match('^bank_(.+)$');local ped=id and npcs[id]

@@ -5,6 +5,8 @@ local states,consumptions,labour={},{},{}
 local function fresh()return {hunger=1000,thirst=1000,energy=1000,stamina=1000,capacity=1000,locked=false,alcohol=0}end
 local cooldown,requests,knownDead={}, {}, {}
 local runtime={}
+local visuals={}
+local visualSeq=0
 local activityNames={idle=true,walk=true,jog=true,sprint=true,swim=true,mounted=true,unknown=true}
 local function cid(src) return core:GetPlayerCharacterId(src) end
 local function legacyRunning()
@@ -41,6 +43,32 @@ local function currentPed(src)
  local p=GetPlayerPed(src)
  return p~=0 and DoesEntityExist(p) and p or nil
 end
+local function endVisual(src,v)
+ if not v then return end
+ if visuals[src]==v then visuals[src]=nil end
+ for target in pairs(v.observers or {})do TriggerClientEvent('frontier_needs:observedConsumptionEnd',target,src,v.token)end
+end
+RegisterNetEvent('frontier_needs:consumptionVisual',function(action,token)
+ local src=source;local v=visuals[src];local now=GetGameTimer()
+ if not v or token~=v.token or cid(src)~=v.id or now>v.expires then return end
+ if action=='end' then endVisual(src,v);return end
+ if action~='begin' or v.started then return end
+ local ped=currentPed(src);if not ped or dead(ped,src) then return end
+ v.started=true;v.expires=now+5000
+ local p=GetEntityCoords(ped);local bucket=GetPlayerRoutingBucket(src)
+ for _,other in pairs(core:GetPlayers())do
+  local target=other.source
+  if target~=src and GetPlayerRoutingBucket(target)==bucket then
+   local entity=currentPed(target)
+   if entity then local q=GetEntityCoords(entity)
+    if (p.x-q.x)^2+(p.y-q.y)^2+(p.z-q.z)^2<=45^2 then
+     v.observers[target]=true
+     TriggerClientEvent('frontier_needs:observedConsumption',target,src,v.item,v.token)
+    end
+   end
+  end
+ end
+end)
 local function session(src,id)
  local r=runtime[src]
  if not r or r.id~=id then r={id=id,phase=0,activity='unknown',sampleAt=0};runtime[src]=r end
@@ -96,7 +124,12 @@ AddEventHandler('frontier:inventoryItemUsed',function(src,id,item,key)
  s.thirst=math.min(C.maximum,s.thirst+e.thirst)
  s.energy=math.min(C.maximum,s.energy+e.energy)
  s.alcohol=math.min(C.maximum,(s.alcohol or 0)+(e.alcohol or 0))
- if cid(src)==id then TriggerClientEvent('frontier_needs:consumed',src,item) end
+ if cid(src)==id then
+  endVisual(src,visuals[src])
+  visualSeq=visualSeq%2147483646+1
+  visuals[src]={id=id,item=item,token=visualSeq,expires=GetGameTimer()+8000,observers={}}
+  TriggerClientEvent('frontier_needs:consumed',src,item,visualSeq)
+ end
  if e.kind=='food' then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'eat')end)end elseif e.kind=='drink' and (e.alcohol or 0)==0 then if GetResourceState('frontier_character')=='started' then pcall(function()exports.frontier_character:QuestProgress(id,'drink')end)end end
 end)
 AddEventHandler('frontier:inventoryUseReplay',function(src,id,key)
@@ -208,7 +241,7 @@ local function tick(p)
  end
 end
 local function clear(src)
- requests[src]=nil;runtime[src]=nil
+ requests[src]=nil;runtime[src]=nil;endVisual(src,visuals[src])
 end
 AddEventHandler('playerDropped',function() clear(tonumber(source) or source) end)
 AddEventHandler('frontier:playerUnloaded',function(p) clear(p.source) end)
@@ -224,7 +257,7 @@ CreateThread(function()
  local nextCleanup=0
  while true do
   Wait(C.tickMs)
-  local now=GetGameTimer();if now>=nextCleanup then nextCleanup=now+60000;for k,o in pairs(consumptions)do if now-o.at>600000 then consumptions[k]=nil end end end
+  local now=GetGameTimer();for src,v in pairs(visuals)do if now>v.expires then endVisual(src,v)end end;if now>=nextCleanup then nextCleanup=now+60000;for k,o in pairs(consumptions)do if now-o.at>600000 then consumptions[k]=nil end end end
   if legacyRunning() then
    -- Do not let clients continue using stale state while legacy needs is active.
    runtime={}

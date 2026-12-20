@@ -3,19 +3,18 @@ const array=v=>Array.isArray(v)?v:Object.values(v||{});
 const L=(en,de)=>window.FrontierLocale?.language==='en'?en:de;
 const labels={employment:['Employment','Arbeit'],trade:['Trade contracts','Handelsverträge'],freight:['Freight contracts','Frachtverträge'],production:['Production orders','Produktionsaufträge'],horseRentals:['Horse rentals','Pferdemieten'],wagonRentals:['Wagon rentals','Wagenmieten'],licenses:['Licenses and taxes','Lizenzen und Steuern'],medical:['Medical bills','Arztrechnungen'],fines:['Fines','Bußgelder'],events:['World events','Weltereignisse'],collections:['Paid goods to collect','Bezahlte Waren zur Abholung']};
 function journal(root,d,h){
- const g=h.group(L('Current activities','Aktive Aufgaben'));
- h.row(g,L('Unread post','Ungelesene Post'),null,String(d.unread??0));
- const mail=h.create('button',g,L('Open post','Post öffnen'),'frontier-button');mail.onclick=()=>h.select('post');
- for(const item of array(d.groups)){
+ const groups=array(d.groups),active=groups.filter(g=>array(g.rows).length);
+ if(!active.length)h.create('p',root,L('No active assignments or collections.','Keine aktiven Aufgaben oder Abholungen.'),'empty');
+ for(const item of active){
   const group=h.group(L(...(labels[item.key]||[item.key,item.key])));
-  if(item.unavailable)h.create('p',group,L('Section unavailable.','Bereich nicht verfügbar.'),'muted');
-  else if(!item.rows?.length)h.create('p',group,L('Nothing pending.','Nichts ausstehend.'),'muted');
   for(const r of array(item.rows)){
    const detail=[r.detail,r.quantity!=null?L('Quantity: ','Menge: ')+r.quantity:null,r.seconds!=null?Math.floor(Number(r.seconds)/60)+' min':null,r.due>0?new Date(Number(r.due)*1000).toLocaleString():null].filter(Boolean).join(' · ');
    h.row(group,h.nice(r.title),detail,[r.amount!=null?h.money(r.amount):null,r.status!=null?h.nice(r.status):null].filter(Boolean).join(' · '));
   }
-  if(item.action&&item.rows?.length)h.actions([[item.action,L('Open related menu','Zugehöriges Menü öffnen')]]);
+  if(item.action)h.actions([[item.action,L('Open related menu','Zugehöriges Menü öffnen')]],group);
  }
+ if(groups.some(g=>g.unavailable))h.create('p',root,L('Some activity records are temporarily unavailable.','Einige Aufgabenregister sind vorübergehend nicht verfügbar.'),'hint');
+
 }
 function postView(root,d,h){
  let busy=false,target='';

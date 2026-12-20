@@ -13,7 +13,7 @@ exports('GatheringWorkshop',function(src)
  for _,s in pairs(S.settlements) do
   if allowed(s,id,'work') and not (s.listing and s.listing.active) then
    for _,b in pairs(s.buildings) do
-    if b.complete and b.exterior=='workshop' and close(src,b,6) then return {id=b.id,name=s.name or 'Workshop',equipment=75} end
+    if b.complete and (b.exterior=='workshop' or b.exterior=='annex_workyard') and close(src,b,b.exterior=='annex_workyard' and 18 or 6) then return {id=b.id,name=s.name or 'Workshop',equipment=75} end
    end
   end
  end
@@ -63,7 +63,7 @@ end)
 exports('LogisticsBench',function(src,sid,fid)
  if GetInvokingResource()~='frontier_logistics' or not ready or next(S.jobs) then return end
  local s=settlement(sid);local f=s and s.furniture and s.furniture[fid]
- if s and f and f.item=='property_wagon_bench' and not (s.listing and s.listing.active) and allowed(s,cid(src),'work') and close(src,f,C.InteractionDistance) then
+ if s and f and R.role(f.item,C)=='wagon' and not (s.listing and s.listing.active) and allowed(s,cid(src),'work') and close(src,f,C.InteractionDistance) then
   return {id=fid,plot=sid,name=s.name,x=f.x,y=f.y,z=f.z,heading=f.heading,owner=owner(s,cid(src)) and true or false}
  end
 end)
@@ -146,11 +146,11 @@ exports('NearbySocialTable',function(src,preferred)
  for _,s in pairs(S.settlements)do
   if s.status=='active' and not (s.listing and s.listing.active) and R.distance(pos,s)<=s.radius+5 then
    for fid,f in pairs(s.furniture or {})do
-    if f.item=='property_card_table' and close(src,f,5)then
-     local linked=R.linkOwner(s,fid);local l=linked and R.hospitalityLayout(s,C,linked)
-     if not linked or (l and l.open and l.gambling and R.activeLink(s,C,linked,fid))then
+    if R.role(f.item,C)=='card' and close(src,f,5)then
+     local linked=R.linkOwner(s,fid,C);local l=linked and R.hospitalityLayout(s,C,linked)
+     if not linked or (l and l.open and l.gambling and R.activeLink(s,C,linked,fid) and (GetResourceState('frontier_business')~='started' or exports.frontier_business:HospitalityGamingTableOpen(linked,fid)))then
       local owner,count=nil,0;for who in pairs(s.owners or {})do owner=who;count=count+1 end
-      local entry={id=fid,name=(s.name or 'Settlement')..' · Card table',owner=count==1 and owner or nil}
+      local entry={id=fid,name=(s.name or 'Settlement')..' · Card table',owner=count==1 and owner or nil,sid=s.id,venue=linked}
       if fid==preferred then return entry end
       local d=R.distance(pos,f);if not best or d<dist or d==dist and tostring(fid)<tostring(best.id)then best,dist=entry,d end
      end
@@ -169,7 +169,7 @@ end)
 exports('SetHospitalityOpen',function(src,sid,fid,on)
  if GetInvokingResource()~='frontier_business' or not ready or busy or next(S.jobs) or type(on)~='boolean' then return false end
  local s=settlement(sid);local f=s and s.furniture[fid]
- if not s or s.status~='active' or s.listing or not f or f.item~='property_counter' or not close(src,f,20)then return false end
+ if not s or s.status~='active' or s.listing or not f or R.role(f.item,C)~='counter' or not close(src,f,20)then return false end
  busy=true
  local ok,e=pcall(function()
   s.venues=s.venues or {};s.venues[fid]=s.venues[fid] or {};s.venues[fid].open=on;if not on then for door in pairs(s.venues[fid].links or {})do local f=s.furniture[door];if f and C.Furniture[f.item].door then f.doorOpen=false end end end;save()
@@ -182,9 +182,16 @@ end)
 -- independently checks plot ownership, physical range and immutable IDs.
 local function venueOwner(src,sid,fid)
  local s=settlement(sid);local f=s and s.furniture[fid];local who=cid(src)
- if not s or not who or not owner(s,who) or s.listing or not f or f.item~='property_counter' then return nil end
+ if not s or not who or not owner(s,who) or s.listing or not f or R.role(f.item,C)~='counter' then return nil end
  return s,f,who
 end
+exports('BeginFurnitureMode',function(src,sid,fid)
+ if GetInvokingResource()~='frontier_business' then return false end
+ local s=settlement(sid);local f=s and s.furniture[fid];local who=cid(src)
+ if not s or not who or not f or R.role(f.item,C)~='counter' or s.status~='active' or s.listing or not allowed(s,who,'furnish') or plotAt(src,who)~=s or not close(src,f,C.InteractionDistance)then return false,'Furniture permission required' end
+ TriggerClientEvent(E..'furnitureMode',src,{sid=s.id,center=public(s),radius=s.radius})
+ return true
+end)
 local function venueEditData(src,s,fid)
  local v=s.venues[fid];local counter=s.furniture[fid];local occupied={}
  for id,other in pairs(s.venues or {})do
@@ -265,97 +272,224 @@ end)
 -- Never create a financial transaction from a client acknowledgement.
 venueVisits={}
 local gamblingSession={}
-local function addVisit(sid,fid,id,item,kind,seat)
+local nextGambling={}
+local G=C.HospitalityGaming
+local function soleOwner(s)
+ local who,count=nil,0
+ for id,on in pairs(s.owners or {})do if on then who=id;count=count+1 end end
+ return count==1 and who or nil
+end
+local function pruneVisits(t,humanTables)
+ for id,v in pairs(venueVisits)do
+  local s=settlement(v.sid);local f=s and s.furniture[v.venue];local settings=s and s.venues and s.venues[v.venue]
+  local kind=s and settings and R.venueKind(s,v.venue)
+  local invalid=v.untilAt<=t or not s or s.status~='active' or s.listing or not f or not settings or settings.open==false or kind=='store'
+  if not invalid and v.kind=='gambling'then
+   invalid=settings.gambling==false or settings.gambling==nil and kind~='saloon' or not R.activeLink(s,C,v.venue,v.tableId)
+   if not invalid then for _,chair in ipairs(v.chairs or {})do if not R.activeLink(s,C,v.venue,chair.id)then invalid=true;break end end end
+   if humanTables and humanTables[v.tableId]then invalid=true end
+  end
+  if invalid then venueVisits[id]=nil end
+ end
+end
+local function occupancy()
+ local out={}
+ for _,v in pairs(venueVisits)do
+  local o=out[v.venue]or {diners=0,gamblers=0,seats={},tables={},tableCount=0};out[v.venue]=o
+  if v.kind=='gambling'then
+   o.gamblers=o.gamblers+1
+   if v.tableId and not o.tables[v.tableId]then o.tables[v.tableId]=true;o.tableCount=o.tableCount+1 end
+  else o.diners=o.diners+1 end
+  for _,chair in ipairs(v.chairs or {})do o.seats[chair.id]=true end
+ end
+ return out
+end
+local function addVisit(sid,fid,id,item,kind,customerType,quantity,remaining)
  local s=settlement(sid);local l=s and R.hospitalityLayout(s,C,fid)
  if not s or s.status~='active' or s.listing or not l or not l.open or l.kind=='store' or not l.entrance then return false end
- local t=os.time();local count,occupied=0,{}
- for key,v in pairs(venueVisits)do if v.untilAt<=t then venueVisits[key]=nil elseif v.venue==fid then count=count+1;for _,p in ipairs(v.chairs or {})do occupied[p.id]=true end end end
+ local t=os.time();pruneVisits(t)
+ for gid,v in pairs(venueVisits)do
+  if v.venue==fid and v.kind=='gambling' and v.order==id then
+   if kind=='purchase'then v.order=nil;v.drinkServed=true;local ok,expires=exports.frontier_business:HospitalityGamingService(fid,gid);if ok and expires then v.untilAt=expires else v.servicePending=true end;return true end
+   return false
+  end
+ end
+ if kind=='waiting'then
+  local ok,def=exports.frontier_inventory:HospitalityItemDefinition(item)
+  if ok and def and def.classification=='drink'then
+   for _,v in pairs(venueVisits)do if v.venue==fid and v.kind=='gambling' and not v.drinkServed and not v.order and not v.drinkAttempt and v.untilAt>t+30 then
+    v.drinkAttempt=true;if math.random(100)<= (v.drink or 40)then v.order=id;v.orderItem=item;v.quantity=quantity;return true end
+   end end
+  end
+ end
  if venueVisits[id]then local v=venueVisits[id];if v.kind=='waiting' and kind=='purchase'then v.kind='served';v.untilAt=t+35;return true end;return false end
- if count>=4 then return false end
+ local o=occupancy()[fid]or {diners=0,seats={}}
+ if o.diners>=G.dinersPerVenue then return false end
  local spots={}
- if seat then if occupied[seat.id]then return false end;spots[1]=seat else for _,p in ipairs(l.chairs)do if not occupied[p.id]then spots[1]=p;break end end end
- -- No chair required to buy a drink: stand on the entrance-facing side of the counter.
+ for _,p in ipairs(l.chairs)do if not o.seats[p.id]then spots[1]=p;break end end
  if #spots==0 then
-  if occupied[fid..':bar']then return false end
+  if o.seats[fid..':bar']then return false end
   local a,b=l.center,l.entrance;local dx,dy=b.x-a.x,b.y-a.y;local n=math.sqrt(dx*dx+dy*dy)
   if n<.1 then dx,dy,n=1,0,1 end
   spots[1]={id=fid..':bar',x=a.x+dx/n*1.6,y=a.y+dy/n*1.6,z=a.z,heading=(a.heading or 0)+180,standing=true}
  end
- venueVisits[id]={id=id,sid=sid,venue=fid,item=item,kind=kind,entrance=l.entrance,chairs=spots,untilAt=os.time()+(kind=='waiting' and 180 or 100)}
+ venueVisits[id]={id=id,sid=sid,venue=fid,item=item,kind=kind,entrance=l.entrance,chairs=spots,customerType=customerType,quantity=quantity,untilAt=t+(kind=='waiting' and math.min(240,tonumber(remaining)or 240) or 100)}
  return true
 end
-exports('QueueHospitalityVisit',function(sid,fid,id,item,waiting)
+exports('QueueHospitalityVisit',function(sid,fid,id,item,waiting,customerType,quantity,remaining)
  if GetInvokingResource()~='frontier_business' or not ready or type(id)~='string' or #id>100 then return false end
- return addVisit(sid,fid,id,item,waiting and 'waiting' or 'purchase')
+ return addVisit(sid,fid,id,item,waiting and 'waiting' or 'purchase',customerType,quantity,remaining)
+end)
+local function serviceGuest(src,sid,fid,id,byOrder)
+ local v=venueVisits[id]
+ if byOrder and not v then for _,entry in pairs(venueVisits)do if entry.order==id then v=entry;break end end end
+ if not v or v.sid~=sid or v.venue~=fid or v.untilAt<=os.time() or byOrder and v.kind~='waiting' and v.order~=id then return nil end
+ local s=settlement(sid);local l=s and R.hospitalityLayout(s,C,fid)
+ if not l or not l.open or not l.entrance then return nil end
+ if not src then return v end
+ for _,chair in ipairs(v.chairs or {})do if close(src,chair,2.8)then return v end end
+end
+exports('ValidateHospitalityVisit',function(src,sid,fid,id)
+ return GetInvokingResource()=='frontier_business' and serviceGuest(src,sid,fid,id,true)~=nil
+end)
+exports('HospitalityVisitExists',function(sid,fid,id)
+ return GetInvokingResource()=='frontier_business' and serviceGuest(nil,sid,fid,id,true)~=nil
+end)
+exports('HospitalityGuest',function(src,sid,fid,id)
+ if GetInvokingResource()~='frontier_business'then return nil end
+ local v=serviceGuest(src,sid,fid,id,false);return v and {order=v.order or (v.kind=='waiting' and v.id or nil)}
+end)
+exports('DismissHospitalityGuest',function(sid,fid,id)
+ if GetInvokingResource()~='frontier_business'then return false end
+ local v=venueVisits[id];if v and v.sid==sid and v.venue==fid then venueVisits[id]=nil;return true end
+ return false
 end)
 function nearbyVenueVisits(p)
- local out={};local t=os.time()
- for id,v in pairs(venueVisits)do
-  local s=settlement(v.sid);local f=s and s.furniture[v.venue];local settings=s and s.venues and s.venues[v.venue]
-  if v.untilAt<=t or not s or s.status~='active' or s.listing or not f or not settings or settings.open==false or R.venueKind(s,v.venue)=='store' then venueVisits[id]=nil
-  elseif R.near(p,v.entrance,70)and #out<12 then out[#out+1]=v end
- end
+ local out={};local t=os.time();pruneVisits(t)
+ for _,v in pairs(venueVisits)do if R.near(p,v.entrance,70)then
+  local copy={};for k,x in pairs(v)do copy[k]=x end
+  copy.remainingMs=math.max(0,(v.untilAt-t)*1000);out[#out+1]=copy
+ end end
+ table.sort(out,function(a,b)local d,e=R.distance(p,a.entrance),R.distance(p,b.entrance);if d==e then return a.id<b.id end;return d<e end)
+ while #out>G.streamMax do out[#out]=nil end
  return out
 end
--- Local diagnostics for the owner: count queued visual visits, not sales.
 exports('HospitalityVisitCount',function(fid)
  if GetInvokingResource()~='frontier_business'then return 0 end
- local n=0;for _,v in pairs(venueVisits)do if v.venue==fid and v.untilAt>os.time()then n=n+1 end end;return n
+ pruneVisits(os.time());local o=occupancy()[fid];return o and o.diners+o.gamblers or 0
 end)
 
--- Only simulate when a player is nearby. Two linked chairs at the same card
--- table are required. Economic settlement happens once in the social ledger.
-local nextGambling={}
-CreateThread(function()
- while true do
-  Wait(30000)
-  if ready and not busy and not next(S.jobs) and GetResourceState('frontier_business')=='started' and GetResourceState('frontier_character')=='started'then
-   local ok,err=pcall(function()
-    local nearby={};for _,p in pairs(core:GetPlayers())do local pos=position(p.source);if pos and pos.bucket==0 then nearby[#nearby+1]=pos end end
-    local now=os.time();local budget=2
-    for sid,s in pairs(S.settlements)do
-     if budget<=0 then break end
-     if s.status=='active' and not s.listing then
-      local owner,count=nil,0;for who in pairs(s.owners or {})do owner=who;count=count+1 end
-      if count==1 then for fid,v in pairs(s.venues or {})do
-       if budget<=0 then break end
-       if (nextGambling[fid]or 0)<=now and R.venueKind(s,fid)~='store' and v.open~=false and s.furniture[fid] and R.point(v.entrance)then
-        local closePlayer=false;for _,p in ipairs(nearby)do if R.near(p,v.entrance,70)then closePlayer=true;break end end
-        if closePlayer then
-         local l=R.hospitalityLayout(s,C,fid)
-         if l and l.gambling and l.entrance then
-          local byTable,eligible={},{};local pair
-          for _,chair in ipairs(l.gameSeats)do
-           local t=byTable[chair.table]or {};byTable[chair.table]=t;if #t<2 then t[#t+1]=chair;if #t==2 then eligible[#eligible+1]=t end end
+-- Schedule whole groups at individual linked tables. More chairs/tables
+-- actually increase patron throughput; dining and gaming have separate caps.
+-- Fair ordering favors tables which have waited longest.
+function runNpcGambling(t)
+ local humanTables=exports.frontier_character:ActiveVenueTables()or {}
+ local previous={};for _,v in pairs(venueVisits)do if v.kind=='gambling'then previous[v.venue]=true end end
+ pruneVisits(t,humanTables)
+ local nearby={}
+ for _,player in pairs(core:GetPlayers())do local pos=position(player.source);if pos and pos.bucket==0 then nearby[#nearby+1]=pos end end
+ for fid in pairs(previous)do
+  local visible={}
+  for gid,v in pairs(venueVisits)do if v.venue==fid and v.kind=='gambling'then
+   if v.servicePending then local ok,expires=exports.frontier_business:HospitalityGamingService(fid,gid);if ok then v.servicePending=nil;if expires then v.untilAt=expires end end end
+   for _,pos in ipairs(nearby)do if R.near(pos,v.entrance,70)then visible[gid]=true;break end end
+  end end
+  local ok,guests=exports.frontier_business:HospitalityGamingTick(fid,visible)
+  if ok and type(guests)=='table'then for gid,v in pairs(venueVisits)do if v.venue==fid and v.kind=='gambling'then
+   local g=guests[gid];if g then v.untilAt=g.untilAt;v.chips=g.chips else venueVisits[gid]=nil end
+  end end end
+ end
+ if #nearby==0 then return end
+ local active=occupancy();local candidates={}
+ for sid,s in pairs(S.settlements)do
+  if s.status=='active' and not s.listing then
+   local who=soleOwner(s) or ''
+   if who then for fid,v in pairs(s.venues or {})do
+    if R.venueKind(s,fid)~='store' and v.open~=false and s.furniture[fid] and R.point(v.entrance)then
+     local closePlayer=false;for _,pos in ipairs(nearby)do if R.near(pos,v.entrance,70)then closePlayer=true;break end end
+     if closePlayer then
+      local l=R.hospitalityLayout(s,C,fid)
+      if l and l.gambling and l.entrance then
+       local o=active[fid]or {diners=0,gamblers=0,seats={},tables={},tableCount=0};active[fid]=o
+       if o.gamblers<G.patronsPerVenue-1 and o.tableCount<G.tablesPerVenue then
+        for _,group in ipairs(R.gamingGroups(l))do
+         if not o.tables[group.id] and not humanTables[group.id] and (nextGambling[group.id]or 0)<=t then
+          local seats={}
+          for _,chair in ipairs(group.seats)do
+           local occupied=o.seats[chair.id]
+           for _,pos in ipairs(nearby)do if R.near(pos,chair,.85)then occupied=true;break end end
+           if not occupied then seats[#seats+1]=chair end
           end
-          if #eligible>0 then table.sort(eligible,function(a,b)return a[1].table<b[1].table end);pair=eligible[math.floor(now/300)%#eligible+1]end
-          if pair then
-           budget=budget-1;nextGambling[fid]=now+300
-           if exports.frontier_business:VenueGamblingRegistered(sid,fid)then
-            local paid,result=exports.frontier_character:NpcVenueRound(owner,fid,pair[1].table)
-            if paid then
-             local g=gamblingSession[fid]or {rounds=0,chips=0};g.rounds=g.rounds+1;g.chips=g.chips+result.commission;gamblingSession[fid]=g
-             local visitId='gambling:'..fid..':'..tostring(result.slot)
-             for n,seat in ipairs(pair)do addVisit(sid,fid,visitId..':'..n,'gambling','gambling',seat)end
-            end
-           end
-          end
+          if #seats>=2 and exports.frontier_business:HospitalityGamingTableOpen(fid,group.id)then candidates[#candidates+1]={sid=sid,fid=fid,who=who,tableId=group.id,seats=seats,layout=l}end
          end
         end
        end
-      end end
+      end
      end
     end
-    for fid,t in pairs(nextGambling)do if now-t>86400 then nextGambling[fid]=nil end end
-   end)
+   end end
+  end
+ end
+ table.sort(candidates,function(a,b)local x,y=nextGambling[a.tableId]or 0,nextGambling[b.tableId]or 0;if x==y then return a.tableId<b.tableId end;return x<y end)
+ local budget=G.startBudget;local registrations,ownerBlocked={},{}
+ for _,v in ipairs(candidates)do
+  if budget<=0 then break end
+  local o=active[v.fid]
+  if not ownerBlocked[v.fid] and not o.tables[v.tableId] and o.tableCount<G.tablesPerVenue and o.gamblers<G.patronsPerVenue-1 then
+   local seats={}
+   for _,chair in ipairs(v.seats)do if not o.seats[chair.id] and  #seats<math.min(4,G.patronsPerVenue-o.gamblers) then seats[#seats+1]=chair end end
+   if #seats>=2 then
+    budget=budget-1
+    if registrations[v.fid]==nil then local ok,recipient,reputation=exports.frontier_business:VenueGamblingRegistered(v.sid,v.fid);registrations[v.fid]=ok and (recipient or v.who~='' and v.who) and {recipient=recipient or v.who,reputation=reputation or 0} or false end
+    if registrations[v.fid]then
+     -- Registration lookup may yield. Revalidate the actual open layout,
+     -- recipient and exact seats before issuing the durable commission.
+     local live=settlement(v.sid)
+     local layout=live and live.status=='active' and not live.listing and (soleOwner(live) or '')==v.who and R.hospitalityLayout(live,C,v.fid)
+     local valid=layout and layout.open and layout.gambling and layout.entrance
+     if valid then
+      local current={};for _,chair in ipairs(layout.gameSeats)do if chair.table==v.tableId then current[chair.id]=chair end end
+      for _,seat in ipairs(seats)do local c=current[seat.id];if not c or not R.near(c,seat,.01) or c.heading~=seat.heading then valid=false;break end end
+     end
+     local paid,result
+     if valid then v.layout=layout;local reg=registrations[v.fid];paid,result=exports.frontier_business:HospitalityGamingStart(v.sid,v.fid,v.tableId,#seats,layout.quality,reg.reputation)end
+     if paid and type(result)=='table'then
+      nextGambling[v.tableId]=result.nextAt or t+150
+      if result.profile then pcall(function()exports.frontier_business:RecordVenueEventVisit(v.fid,v.tableId..':'..tostring(result.slot),result.patrons,result.profile)end)end
+      local g=gamblingSession[v.fid]or {rounds=0,chips=0,guests=0}
+      g.rounds=g.rounds+1;g.chips=g.chips+result.commission;g.guests=g.guests+result.patrons;gamblingSession[v.fid]=g
+      o.tables[v.tableId]=true;o.tableCount=o.tableCount+1
+      for n,guest in ipairs(result.guests or {})do
+       local seat=seats[n];local id=guest.id
+       venueVisits[id]={id=id,sid=v.sid,venue=v.fid,tableId=v.tableId,item='gambling',kind='gambling',entrance=v.layout.entrance,chairs={seat},untilAt=guest.untilAt,arrivalDelay=o.gamblers*850,patronIndex=n,customerType=guest.profile,drink=guest.drink,chips=guest.chips}
+       o.seats[seat.id]=true;o.gamblers=o.gamblers+1
+      end
+     else
+      nextGambling[v.tableId]=t+30
+      if result=='NPC daily budget reached'then ownerBlocked[v.fid]=true;nextGambling[v.tableId]=t+120 end
+     end
+    elseif v.who~='' then nextGambling[v.tableId]=t+60 end
+   end
+  end
+ end
+ for fid,at in pairs(nextGambling)do if t-at>86400 then nextGambling[fid]=nil end end
+end
+CreateThread(function()
+ while true do
+  Wait(G.scanMs)
+  if ready and not busy and not next(S.jobs) and GetResourceState('frontier_business')=='started' and GetResourceState('frontier_character')=='started'then
+   local ok,err=pcall(runNpcGambling,os.time())
    if not ok then print('[frontier_property/gambling] '..tostring(err))end
   end
  end
 end)
-
-exports('HospitalityGamblingStats',function(fid)
+exports('HospitalityGamblingStats',function(fid,sid,recipient)
  if GetInvokingResource()~='frontier_business'then return nil end
- return gamblingSession[fid]or {rounds=0,chips=0}
+ pruneVisits(os.time());local o=occupancy()[fid];local g=gamblingSession[fid]or {}
+ local s=settlement(sid);local who=recipient or s and soleOwner(s)
+ local cap=nil -- Hospitality V3 reserve view reports actual funds and outcomes
+ return {rounds=g.rounds or 0,chips=g.chips or 0,guests=g.guests or 0,active=o and o.gamblers or 0,activeTables=o and o.tableCount or 0,
+  maxPatrons=G.patronsPerVenue,limit=cap and cap.limit,remaining=cap and cap.remaining,premiumRemaining=cap and cap.premiumRemaining,premiumLimit=cap and cap.premiumLimit,eligible=who~=nil}
 end)
 
 exports('SetHospitalityServiceMode',function(src,sid,fid,mode)
@@ -371,14 +505,51 @@ function doorAction(src,s,fid,mode)
  if not who or not s or s.status~='active' or s.listing or not f or not C.Furniture[f.item].door or not close(src,f,3.5)then return end
  if mode=='doorLock' then
   if not owner(s,who) then return notice(src,'Only the property owner may change door locks.')end
-  local linked=R.linkOwner(s,fid);if linked and R.activeLink(s,C,linked,fid) and R.venueKind(s,linked)~='store'then return notice(src,'Linked door access follows the establishment opening hours.')end
+  local linked=R.linkOwner(s,fid,C);if linked and R.activeLink(s,C,linked,fid) and R.venueKind(s,linked)~='store'then return notice(src,'Linked door access follows the establishment opening hours.')end
   f.doorLocked=not f.doorLocked;if f.doorLocked then f.doorOpen=false end;save()
   return notice(src,f.doorLocked and 'Door locked' or 'Door unlocked')
  end
- local staff=false;local linked=R.linkOwner(s,fid)
+ local staff=false;local linked=R.linkOwner(s,fid,C)
  if linked and R.activeLink(s,C,linked,fid) and GetResourceState('frontier_business')=='started'then
   local ok,result=pcall(function()return exports.frontier_business:HospitalityDoorAccess(s.id,linked,who)end);staff=ok and result
  end
  if not (R.doorPublic(s,C,fid) or owner(s,who) or s.members[who] or staff)then return notice(src,'Door locked')end
  f.doorOpen=not f.doorOpen;save()
 end
+
+-- Workstation resolution for the underworld queue. IDs/positions are saved
+-- property data, never supplied by a client as authority.
+exports('UnderworldStation',function(src,plot,fixture,observe)
+ if GetInvokingResource()~='frontier_outlaw' or not ready or next(S.jobs) then return end
+ local who=cid(src);if not who then return end
+ local function resolve(s,fid)
+  local f=s and s.furniture and s.furniture[fid];local d=f and C.Furniture[f.item]
+  if not d or not d.station or s.status~='active' or (s.listing and s.listing.active) then return end
+  if not observe and not allowed(s,who,'work') then return end
+  if not close(src,f,observe and 4 or C.InteractionDistance) then return end
+  return {plot=s.id,fixture=fid,kind=d.station,name=d.name,plotName=s.name,primary=s.primary,x=f.x,y=f.y,z=f.z}
+ end
+ if plot and fixture then return resolve(settlement(plot),fixture) end
+ if observe then return end
+ for _,s in pairs(S.settlements)do
+  if allowed(s,who,'work') then
+   for fid in pairs(s.furniture or {})do local f=resolve(s,fid);if f and ({brewery=true,apothecary=true,carpentry=true,gunsmith=true})[f.kind] then return f end end
+  end
+ end
+end)
+exports('UnderworldProperty',function(src,plot,ownerOnly)
+ if GetInvokingResource()~='frontier_outlaw' or not ready then return end
+ local who=cid(src);local s=plot and settlement(plot) or (who and plotAt(src,who))
+ if not s or not who or s.status~='active' or not close(src,s,ownerOnly and C.InteractionDistance+4 or s.radius+5) then return end
+ if ownerOnly and not owner(s,who) then return end
+ return {id=s.id,name=s.name,primary=s.primary,x=s.x,y=s.y,z=s.z}
+end)
+
+-- Used only by the outlaw case registry after sheriff authorization.
+-- Never exposes private furniture to ordinary client events.
+exports('UnderworldCasePoint',function(plot,fixture)
+ if GetInvokingResource()~='frontier_outlaw' or not ready then return end
+ local s=settlement(plot);local f=s and s.furniture and s.furniture[fixture]
+ if not s or s.status~='active' or not f then return end
+ return {x=f.x,y=f.y,z=f.z}
+end)

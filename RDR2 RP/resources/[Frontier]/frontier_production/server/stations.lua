@@ -217,6 +217,31 @@ local function start(src,st,p,owns,d,key)
  if not npc then intents[key]=src end
  return 'Order submitted'
 end
+-- NPC cook uses the same durable job, materials, wage and output pipeline.
+exports('QueueHospitalityNPC',function(sid,station,company,order,item,quantity,pickup)
+ if GetInvokingResource()~='frontier_business' or not ready or busy or type(order)~='string' or not id(station) or not id(company) then return false end
+ busy=true
+ local success,reason=pcall(function()
+  local st=row(station);local p=validStation(st) and P:ProductionStation(false,st.plot_id,st.id,st.grantor)
+  check(p and st.plot_id==sid and st.owner_type=='company' and st.owner_id==company and (tonumber(st.employee)==1 or st.employee==true) and st.output_stock==pickup,'Hire cook and link kitchen output')
+  check(count(st.id)==0 and validStock(st,st.input_stock) and validStock(st,st.output_stock),'Kitchen busy or storage missing')
+  local r
+  for _,v in pairs(C.recipes)do if v.station==p.kind and v.output==item and not v.manualOnly and not v.quality and (v.hospitality or ({stove=true,oven=true,prep=true,grill=true,coffee=true,bar=true,brewery=true})[v.station])then r=v;break end end
+  check(r and type(quantity)=='number' and quantity>=1 and quantity<=5,'Recipe unavailable')
+  local n=math.ceil(quantity/r.quantity);check(n<=C.maxBatches,'Invalid batches')
+  local key=MySQL.scalar.await('SELECT MD5(?)',{'hospitality:'..order})
+  check(id(key),'Invalid order ID');check(not job(key),'Already queued')
+  local counts,known=getCounts(nil,st.input_stock);check(known,'Pantry unavailable')
+  local materials=R.materials(r,n);for _,v in ipairs(materials)do check((counts[v.id]or 0)>=v.count,'Missing ingredient')end
+  local bank=B:GetCompanyAccount(st.owner_id,st.grantor,'finance');check(bank,'Wage account unavailable')
+  local ok,skill=K:GetCharacterSkill(st.grantor,r.skill);check(ok,'Skill unavailable')
+  local duration=r.npc*n;local roundMs,sweepMs,width=R.timing(r,skill.level)
+  local payload={recipe=r.id,recipeSnapshot={output=r.output,quantity=r.quantity,hospitality=r.hospitality},rounds=r.rounds,roundMs=roundMs,sweepMs=sweepMs,width=width,name=r.name,batches=n,inputs=materials,input='s_'..st.input_stock,output='s_'..st.output_stock,skill=r.skill,level=skill.level,equipment=p.equipment,maker=p.plotName or 'Kitchen',duration=duration,wage=math.ceil(duration*ProductionConfig.WageMinor/ProductionConfig.WageIntervalSeconds),bank=bank}
+  payload.outputs=R.outputs(r,n,skill.level,'npc',0,p.equipment,payload.maker)
+  check(U("INSERT IGNORE INTO frontier_production_station_jobs(id,station_id,actor,mode,state,payload,created_at) VALUES(?,?,?,'npc','queued',?,?)",{key,st.id,st.grantor,json.encode(payload),now()})==1,'Already queued')
+ end)
+ busy=false;return success,reason
+end)
 -- Use the existing timing, client QTE and server strike validation.
 local function industrialStart(src,previous)
  check(GetResourceState('frontier_jobs')=='started','Employment unavailable')
@@ -477,7 +502,7 @@ end
 exports('CompanyStationRecipes',function(kind)
  if GetInvokingResource()~='frontier_business' or not ready then return {} end
  local out={}
- for _,r in ipairs(recipes(kind))do out[#out+1]={id=r.id,name=r.name,output=r.output,quantity=r.quantity,inputs=r.inputs,qteMode=R.qteMode(r),hospitality=r.hospitality} end
+ for _,r in ipairs(recipes(kind))do out[#out+1]={id=r.id,name=r.name,output=r.output,quantity=r.quantity,inputs=r.inputs,qteMode=R.qteMode(r),hospitality=r.hospitality or ({stove=true,oven=true,prep=true,grill=true,coffee=true,bar=true,brewery=true})[r.station]} end
  return out
 end)
 exports('StationBound',function(fid)

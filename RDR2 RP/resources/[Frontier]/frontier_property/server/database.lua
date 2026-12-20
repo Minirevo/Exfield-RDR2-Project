@@ -25,10 +25,12 @@ local specs={
  {'fp_permissions',{'settlement_id','character_id','rights_json'},2},
  {'fp_camps',{'settlement_id','storage_id'},1},
  {'fp_buildings',{'id','settlement_id','exterior','x','y','z','heading','radius','complete','locked','asset_value'},1},
+ {'fp_building_terrain',{'building_id','settings_json'},1},
  {'fp_build_contracts',{'building_id','contract_json'},1},
  {'fp_transport_settings',{'building_id','settings_json'},1},
  {'fp_interiors',{'building_id','template_id','routing_bucket','capacity'},1},
  {'fp_plot_furniture',{'id','settlement_id','item_id','x','y','z','heading'},1},
+ {'fp_furniture_pose',{'furniture_id','pitch','roll'},1},
  {'fp_door_settings',{'furniture_id','settlement_id','is_locked','is_open'},1},
  {'fp_furniture',{'id','building_id','item_id','x','y','z','heading'},1},
  {'fp_construction',{'building_id','stage_no','progress_seconds'},1},
@@ -59,9 +61,10 @@ local function project(S)
             put('fp_listings',sid,sid,s.listing.price,s.listing.active and 1 or 0)
             for id in pairs(s.listing.approvals) do put('fp_approvals',key(sid,id),sid,id) end
         end
-        for fid,f in pairs(s.furniture or {}) do put('fp_plot_furniture',fid,fid,sid,f.item,f.x,f.y,f.z,f.heading);if f.doorLocked~=nil or f.doorOpen~=nil then put('fp_door_settings',fid,fid,sid,f.doorLocked and 1 or 0,f.doorOpen and 1 or 0)end end
+        for fid,f in pairs(s.furniture or {}) do put('fp_plot_furniture',fid,fid,sid,f.item,f.x,f.y,f.z,f.heading);if (f.pitch or 0)~=0 or (f.roll or 0)~=0 then put('fp_furniture_pose',fid,fid,f.pitch or 0,f.roll or 0)end;if f.doorLocked~=nil or f.doorOpen~=nil then put('fp_door_settings',fid,fid,sid,f.doorLocked and 1 or 0,f.doorOpen and 1 or 0)end end
         for bid,b in pairs(s.buildings) do
             put('fp_buildings',bid,bid,sid,b.exterior,b.x,b.y,b.z,b.heading,b.radius,b.complete and 1 or 0,b.locked and 1 or 0,b.value)
+            if next(b.partHeights or {}) or next(b.supports or {}) or next(b.foundationFootprints or {}) or next(b.partTilts or {})then put('fp_building_terrain',bid,bid,encode({partHeights=b.partHeights or {},supports=b.supports or {},foundationFootprints=b.foundationFootprints or {},partTilts=b.partTilts or {}}))end
             if b.contract then put('fp_build_contracts',bid,bid,encode(b.contract)) end
             if b.transport then put('fp_transport_settings',bid,bid,encode(b.transport)) end
             if b.interior then put('fp_interiors',bid,bid,b.interior,b.bucket,b.capacity) end
@@ -85,6 +88,8 @@ function D.load()
      MySQL.query.await([[CREATE TABLE IF NOT EXISTS fp_land_clears(id CHAR(32) PRIMARY KEY,settlement_id CHAR(32) NOT NULL,model BIGINT UNSIGNED NOT NULL,x DOUBLE NOT NULL,y DOUBLE NOT NULL,z DOUBLE NOT NULL,INDEX(settlement_id)) ENGINE=InnoDB]])
      MySQL.query.await([[CREATE TABLE IF NOT EXISTS fp_venue_settings(counter_id CHAR(32) PRIMARY KEY,settlement_id CHAR(32) NOT NULL,settings_json LONGTEXT NOT NULL,INDEX(settlement_id)) ENGINE=InnoDB]])
      MySQL.query.await([[CREATE TABLE IF NOT EXISTS fp_door_settings(furniture_id CHAR(32) PRIMARY KEY,settlement_id CHAR(32) NOT NULL,is_locked TINYINT NOT NULL DEFAULT 0,is_open TINYINT NOT NULL DEFAULT 0,INDEX(settlement_id)) ENGINE=InnoDB]])
+     MySQL.query.await([[CREATE TABLE IF NOT EXISTS fp_furniture_pose(furniture_id CHAR(32) PRIMARY KEY,pitch DOUBLE NOT NULL DEFAULT 0,roll DOUBLE NOT NULL DEFAULT 0) ENGINE=InnoDB]])
+     MySQL.query.await([[CREATE TABLE IF NOT EXISTS fp_building_terrain(building_id CHAR(32) PRIMARY KEY,settings_json LONGTEXT NOT NULL) ENGINE=InnoDB]])
      extraReady=true
     end
     local meta=assert(MySQL.single.await('SELECT revision,next_bucket FROM fp_meta WHERE id=1'),'Apply relational property migration')
@@ -104,10 +109,13 @@ function D.load()
         local b={id=r.id,exterior=r.exterior,x=num(r.x),y=num(r.y),z=num(r.z),heading=num(r.heading),radius=num(r.radius),complete=flag(r.complete),locked=flag(r.locked),value=num(r.asset_value),capacity=0,stages={},delivered={},furniture={}}
         buildings[r.id]=b;S.settlements[r.settlement_id].buildings[r.id]=b
     end
+    for _,r in ipairs(rows('fp_building_terrain'))do local b=buildings[r.building_id];if b then local v=decode(r.settings_json)or {};b.partHeights=v.partHeights;b.supports=v.supports;b.foundationFootprints=v.foundationFootprints;b.partTilts=v.partTilts end end
     for _,r in ipairs(rows('fp_build_contracts')) do if buildings[r.building_id] then buildings[r.building_id].contract=decode(r.contract_json) end end
     for _,r in ipairs(rows('fp_transport_settings')) do if buildings[r.building_id] then buildings[r.building_id].transport=decode(r.settings_json) end end
     for _,r in ipairs(rows('fp_interiors')) do local b=buildings[r.building_id];b.interior=r.template_id;b.bucket=num(r.routing_bucket);b.capacity=num(r.capacity) end
     for _,r in ipairs(rows('fp_plot_furniture')) do S.settlements[r.settlement_id].furniture[r.id]={item=r.item_id,x=num(r.x),y=num(r.y),z=num(r.z),heading=num(r.heading)} end
+    local furnitureById={};for _,s in pairs(S.settlements)do for fid,f in pairs(s.furniture or {})do furnitureById[fid]=f end end
+    for _,r in ipairs(rows('fp_furniture_pose'))do local f=furnitureById[r.furniture_id];if f then f.pitch=num(r.pitch);f.roll=num(r.roll)end end
     for _,r in ipairs(rows('fp_door_settings')) do local s=S.settlements[r.settlement_id];local f=s and s.furniture[r.furniture_id];if f then f.doorLocked=flag(r.is_locked);f.doorOpen=flag(r.is_open)end end
     for _,r in ipairs(rows('fp_furniture')) do buildings[r.building_id].furniture[r.id]={item=r.item_id,x=num(r.x),y=num(r.y),z=num(r.z),heading=num(r.heading)} end
     for _,r in ipairs(rows('fp_construction')) do local b=buildings[r.building_id];b.stage=num(r.stage_no);b.progress=num(r.progress_seconds) end

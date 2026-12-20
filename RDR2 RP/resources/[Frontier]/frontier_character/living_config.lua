@@ -24,3 +24,7 @@ end
 
 -- Paid pool contests can be enabled by staff after live anti-cheat testing.
 FrontierLiving.paidTargets=false
+
+-- Simulated patron sessions pay a bounded service commission; actual player
+-- stakes and winnings continue using their original separate house reserve.
+FrontierLiving.npcGambling={interval=150,dailyCap=3500,stake=20,minHands=8,maxHands=12,feePercent=5}

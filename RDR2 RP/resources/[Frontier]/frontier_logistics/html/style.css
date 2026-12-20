@@ -12,3 +12,11 @@
 @media(max-height:649px){.cargo-grid{grid-auto-rows:36px}.cargo-pane .cargo-icon{font-size:14px}.cargo-pane .weapon-icon{height:18px}.cargo-pane .cargo-slot{padding-top:10px}}
 
 .registry-fleet{display:grid;grid-template-columns:minmax(150px,1fr) minmax(0,3fr);gap:14px;margin:12px 0}.registry-list{display:flex;flex-direction:column;gap:8px}.registry-list button{text-align:left;padding:12px}.registry-list .selected{outline:2px solid #d5b584;background:#70522f}.registry-detail .card{padding:16px;margin:0}.registry-fold{border:1px solid #806944;border-radius:4px;padding:12px;margin:12px 0}.registry-fold summary{cursor:pointer;font-size:1.05rem;font-weight:bold;padding:5px}.registry-fold[open] summary{margin-bottom:10px}.registry-detail label{margin:8px 0}@media(max-width:700px){.registry-fleet{grid-template-columns:1fr}}
+
+#content .wagon-task{border:1px solid #9c805570;border-radius:4px;padding:12px;margin:12px 0;min-width:0}
+#content .wagon-task h2,#content .wagon-task h3{font-size:18px;margin:0 0 8px}
+#content .wagon-task label{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;margin:6px 0;gap:8px}
+#content .wagon-task select{max-width:100%;min-width:0}
+#content .registry-detail{min-width:0;overflow-wrap:break-word}
+#content .registry-list button{white-space:normal;word-break:normal}
+

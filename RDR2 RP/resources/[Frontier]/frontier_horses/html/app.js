@@ -40,7 +40,7 @@ function showroom(root){
   eyebrow(purchase,'RENTAL TERMS');const dur=duration(purchase,rentalHours,v=>{rentalHours=v;render()});
   const bill=el('div',undefined,purchase,'bill');el('span','Hire · '+money(h.rate)+'/h',bill);el('span','Deposit · '+money(h.deposit),bill);
   el('strong',money(h.rate*Number(dur.value)+h.deposit),purchase,'horsePrice');
-  if(h.own)button(purchase,'Withdraw hire offer',()=>send('cancelRental',{offer:h.offer}),false,'primary');else button(purchase,'Rent this horse',()=>send(h.offer?'rentPrivate':'rent',{offer:h.offer,breed:h.breed,hours:Number(dur.value)}),data.cash<h.rate*Number(dur.value)+h.deposit,'primary');
+  if(h.own)button(purchase,'Withdraw hire offer',()=>send('cancelRental',{offer:h.offer}),false,'primary');else button(purchase,'Rent this horse',()=>send(h.offer?'rentPrivate':'rent',{offer:h.offer,breed:h.breed,hours:Number(dur.value)}),data.cash<h.rate*Number(dur.value)+h.deposit,'primary').dataset.questTarget='horse-get';
   el('small',(h.offer?'Return to this dealership. ':'Return at a public stable. ')+'Unused full hours refunded; damage and overdue charges apply.',purchase,'muted');
  }else{
   eyebrow(purchase,h.source==='ranch'?'PLAYER RANCH SALE':'STABLE STOCK · ONE AVAILABLE');
@@ -48,16 +48,16 @@ function showroom(root){
   if(h.source==='npc'){
    const own=select(purchase,'Register to',[['','Personal cash'],...(data.companies||[]).map(c=>[c.id,c.name])],marketOwner);
    const buy=button(purchase,'Purchase this horse',()=>send('buy',{offer:h.id,company:own.value}),!own.value&&data.cash<h.price,'primary');
-   own.onchange=()=>{marketOwner=own.value;buy.disabled=busy||(!own.value&&data.cash<h.price)};
+   buy.dataset.questTarget='horse-get';own.onchange=()=>{marketOwner=own.value;buy.disabled=busy||(!own.value&&data.cash<h.price)};
    el('small','Saddle sold separately · exact horse shown',purchase,'muted');
-  }else button(purchase,'Purchase from ranch',()=>send('buyRanch',{facility:h.facility,id:h.id,price:h.price}),data.cash<h.price,'primary');
+  }else button(purchase,'Purchase from ranch',()=>send('buyRanch',{facility:h.facility,id:h.id,price:h.price}),data.cash<h.price,'primary').dataset.questTarget='horse-get';
  }
  const nav=el('div',undefined,root,'showroomNav panel');button(nav,'‹',()=>move(-1),rows.length<=1,'square');el('span',(i+1)+' / '+rows.length,nav,'counter');button(nav,'›',()=>move(1),rows.length<=1,'square');el('span','',nav,'nav-divider');button(nav,'↶ Rotate',()=>post('previewRotate',{direction:'left'}),false,'quiet');button(nav,'Rotate ↷',()=>post('previewRotate',{direction:'right'}),false,'quiet');
  const st=el('small',previewMessage,root,'previewStatus');st.id='previewStatus';
 }
 function horsesForBoard(){return (data.horses||[]).some(h=>h.status==='out'&&h.rental?.home===data.site)}
 function owned(root){
- const intro=section(root,'Your stable register','Retrieve, care for and manage your registered mounts.');
+ const intro=section(root,'Your horses','Select a horse to ride, care for or equip it.');
  const localCount=(data.horses||[]).filter(h=>h.stable===data.site).length;
  const summary=el('div',undefined,intro,'summary');el('span',(data.horses||[]).length+' registered',summary);el('span',data.private?localCount+' / '+data.capacity+' spaces':localCount+' boarded here',summary);button(summary,'Board active horse',()=>send('board'),data.private&&!data.work&&!horsesForBoard(),'primary');
  const horses=data.horses||[];
@@ -69,22 +69,26 @@ function owned(root){
  const h=horses.find(x=>x.id===ownedKey);const a=el('article',undefined,layout,'owned-detail panel');
  eyebrow(a,(h.breedName||h.breed||'Registered horse').toUpperCase());el('h2',h.name,a,'horse-name');tags(a,h);
  el('p',[h.sex==='male'?'Stallion':'Mare',h.appearance?.coat,h.ownerType,h.assigned?'Assigned to wagon':h.status==='out'?'Out riding':data.sites[h.stable]?.name||h.stable].filter(Boolean).join(' · '),a,'meta');
- stats(a,h);stat(a,'Care',h.care);
- const cert=el('details',undefined,a);el('summary','Registration certificate',cert);el('p',h.id,cert);
- const controls=el('div',undefined,a,'actions');
+ stat(a,'Health',h.health);stat(a,'Care',h.care);
+ 
+ const trip=el('section',undefined,a,'horse-task');el('h3','Ride or transfer',trip);const controls=el('div',undefined,trip,'actions');
  const authorized=!data.private||data.work||h.rental?.home===data.site;
  if(h.impounded)el('p','Impounded — recover at '+(data.sites?.[h.stable]?.name||h.stable),a,'meta');
  const local=authorized&&h.status==='stored'&&h.stable===data.site&&!h.assigned&&!h.pending;
+ if(!local){const why=h.pending?'Horse operation pending':h.assigned?'Horse is assigned to a wagon':h.status==='out'?'Horse is already deployed':h.stable!==data.site?'Horse is stored at another stable':!authorized?'Stable access required':'';if(why)el('p',why,controls,'fw-reason')}
  if(h.rental){
   eyebrow(a,'RENTAL AGREEMENT');el('p',(h.rental.expires<=data.now?'OVERDUE · ':'Expires ')+new Date(h.rental.expires*1000).toLocaleString()+' · '+money(h.rental.rate)+'/h',a,'meta');
   if((!data.private||h.rental.home===data.site)&&!h.pending){const dur=duration(a,4,()=>{});button(a,'Extend rental',()=>send('rentExtend',{id:h.id,hours:Number(dur.value)}),h.rental.expires<=data.now);if(local)button(a,'Return rental',()=>send('rentReturn',{id:h.id}),false,'primary')}
  }else if(authorized&&h.status==='stored'&&h.stable!==data.site&&!h.assigned&&!h.pending)button(controls,'Transfer here · '+money(data.transferPrice),()=>send('transfer',{id:h.id,site:data.site}));
  if(local){
-  button(controls,h.impounded?'Recover impounded horse':'Retrieve horse',()=>send('retrieve',{id:h.id}),!h.gear?.saddle||h.health<30||h.age<345600||(h.rental&&h.rental.expires<=data.now),'primary');
-  if(!data.private){button(controls,'Feed & groom · '+money(data.carePrice),()=>send('care',{id:h.id}));button(controls,h.health<30?'Veterinary recovery':'Treatment · '+money(data.healPrice),()=>send('heal',{id:h.id}))}else button(controls,'Feed & groom · 1 hay',()=>send('feed',{id:h.id}));
-  if(!h.rental&&data.private&&data.manage&&data.public&&h.gear?.saddle&&!h.gear?.bags&&h.health>=90){const hire=el('div',undefined,a,'hire-list');eyebrow(hire,'DEALERSHIP HIRE');const rate=el('input',undefined,el('label','Hourly rate ($)',hire));rate.type='number';rate.min='.01';rate.step='.01';rate.value='.60';const deposit=el('input',undefined,el('label','Deposit ($)',hire));deposit.type='number';deposit.min='0';deposit.step='.01';deposit.value='5';button(hire,'List horse for hire',()=>send('listRental',{id:h.id,rate:Math.round(Number(rate.value)*100),deposit:Math.round(Number(deposit.value)*100)}),false,'primary')}
-  if(!h.rental){const row=el('div',undefined,a,'rename');const input=el('input',undefined,row);input.value=h.name;input.maxLength=48;button(row,'Rename',()=>send('rename',{id:h.id,name:input.value}));eyebrow(a,'FITTED EQUIPMENT');const gear=el('div',undefined,a,'gear-list');for(const [id,g] of Object.entries(data.gear||{})){const item=el('div',undefined,gear,'gear');el('strong',g.name,item);const fitted=h.gear?.[g.slot]===id;el('small',fitted?'Fitted':g.owned+' in satchel',item);if(fitted)button(item,'Remove',()=>send('unequip',{id:h.id,slot:g.slot}));else if(!h.gear?.[g.slot])button(item,'Fit',()=>send('equip',{id:h.id,item:id}),!g.owned)}}
+  const reason=!h.gear?.saddle?'Fit a saddle first':h.health<30?'Horse requires veterinary recovery':h.age<345600?'Horse is not old enough to ride':h.rental&&h.rental.expires<=data.now?'Rental has expired':'';
+  const retrieve=button(controls,h.impounded?'Recover impounded horse':'Retrieve horse',()=>send('retrieve',{id:h.id}),!!reason,'primary');retrieve.dataset.questTarget='horse-retrieve';if(reason){retrieve.title=reason;el('p',reason,controls,'fw-reason')}
+
+  const care=el('section',undefined,a,'horse-task');el('h3','Care & treatment',care);const careControls=el('div',undefined,care,'actions');if(!data.private){button(careControls,'Feed & groom · '+money(data.carePrice),()=>send('care',{id:h.id}));button(careControls,h.health<30?'Veterinary recovery':'Treatment · '+money(data.healPrice),()=>send('heal',{id:h.id}))}else button(careControls,'Feed & groom · 1 hay',()=>send('feed',{id:h.id}));
+  if(!h.rental&&data.private&&data.manage&&data.public&&h.gear?.saddle&&!h.gear?.bags&&h.health>=90){const hire=el('details',undefined,a,'hire-list fw-action-fold');el('summary','Dealership hire',hire);const rate=el('input',undefined,el('label','Hourly rate ($)',hire));rate.type='number';rate.min='.01';rate.step='.01';rate.value='.60';const deposit=el('input',undefined,el('label','Deposit ($)',hire));deposit.type='number';deposit.min='0';deposit.step='.01';deposit.value='5';button(hire,'List horse for hire',()=>send('listRental',{id:h.id,rate:Math.round(Number(rate.value)*100),deposit:Math.round(Number(deposit.value)*100)}),false,'primary')}
+  if(!h.rental){const equipment=el('details',undefined,a,'fw-action-fold');equipment.open=!h.gear?.saddle;el('summary','Name & fitted equipment',equipment);if(!h.gear?.saddle&&!data.private){el('p','Fit a saddle you own or purchase one from Tack & services.',equipment,'muted');button(equipment,'Open tack & services',()=>changeTab('shop'));}const row=el('div',undefined,equipment,'rename');const input=el('input',undefined,row);input.value=h.name;input.maxLength=48;button(row,'Rename',()=>send('rename',{id:h.id,name:input.value}));eyebrow(equipment,'FITTED EQUIPMENT');const gear=el('div',undefined,equipment,'gear-list');for(const [id,g] of Object.entries(data.gear||{})){const item=el('div',undefined,gear,'gear');el('strong',g.name,item);const fitted=h.gear?.[g.slot]===id;el('small',fitted?'Fitted':g.owned+' in satchel',item);if(fitted)button(item,'Remove',()=>send('unequip',{id:h.id,slot:g.slot}));else if(!h.gear?.[g.slot])button(item,'Fit',()=>send('equip',{id:h.id,item:id}),!g.owned)}}
  }
+ const cert=el('details',undefined,a,'fw-action-fold');el('summary','Genetics & registration',cert);stats(cert,h);el('p',h.id,cert);
 }
 function shop(root){section(root,'Equipment & services','Purchase tack here; fit it from your horse’s registration.');const grid=el('div',undefined,root,'shop-grid');for(const [id,g] of Object.entries(data.gear||{})){const a=el('article',undefined,grid,'panel equipment');eyebrow(a,g.slot.toUpperCase());el('h2',g.name,a);el('p',g.owned+' in satchel',a,'muted');el('strong',money(g.price),a,'horsePrice');button(a,'Buy equipment',()=>send('gear',{item:id}),data.cash<g.price,'primary')}}
 function render(){
@@ -101,4 +105,4 @@ $('refresh').onclick=()=>send('refresh');$('wagons').onclick=()=>{if(!busy)post(
 function close(){stopPreview();document.body.classList.remove('showroom');document.body.hidden=true;data=null;busy=false;selectedKey=null;ownedKey=null;clearTimeout(timer);post('close').catch(()=>{})}
 $('close').onclick=close;
 document.addEventListener('keydown',e=>{if(!data)return;if(e.key==='Escape')close();else if(['market','rentals'].includes(tab)&&!['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName)){if(e.key==='ArrowLeft'){e.preventDefault();move(-1)}else if(e.key==='ArrowRight'){e.preventDefault();move(1)}}});
-window.addEventListener('message',e=>{const m=e.data;if(m.type==='view'){if(!data){tab=m.data.private?'horses':'market';selectedKey=null;ownedKey=null;marketOwner='';filter='all'}data=m.data;if(data.private&&!(tab==='rentals'&&data.public))tab='horses';busy=false;clearTimeout(timer);document.body.hidden=false;render()}else if(m.type==='notice'){$('status').textContent=m.message;busy=false;clearTimeout(timer);render()}else if(m.type==='previewStatus'&&m.key===previewKey){previewMessage=m.ok?'':m.message;const n=$('previewStatus');if(n)n.textContent=previewMessage}else if(m.type==='close'){previewKey=null;previewMessage='';selectedKey=null;document.body.classList.remove('showroom');document.body.hidden=true;data=null;busy=false;clearTimeout(timer)}});
+window.addEventListener('message',e=>{const m=e.data;if(m.type==='view'){if(!data){tab='horses';selectedKey=null;ownedKey=null;marketOwner='';filter='all'}data=m.data;if(data.private&&!(tab==='rentals'&&data.public))tab='horses';busy=false;clearTimeout(timer);document.body.hidden=false;render()}else if(m.type==='notice'){$('status').textContent=m.message;busy=false;clearTimeout(timer);render()}else if(m.type==='previewStatus'&&m.key===previewKey){previewMessage=m.ok?'':m.message;const n=$('previewStatus');if(n)n.textContent=previewMessage}else if(m.type==='close'){previewKey=null;previewMessage='';selectedKey=null;document.body.classList.remove('showroom');document.body.hidden=true;data=null;busy=false;clearTimeout(timer)}});

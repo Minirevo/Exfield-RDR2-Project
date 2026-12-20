@@ -95,11 +95,11 @@ function employment(p){
   const x=article(p,a.name||a.employer,a.state==='active'?'On duty':'Settlement in progress',a.kind==='temporary'?(a.contract_units+' / '+a.quota+(a.freight?' deliveries · ':a.farm?' tasks · ':' units · ')+cash(a.reward)+' on completion'):(cash(pay)+' earned this shift · '+a.units+(a.freight?' deliveries completed':a.farm?' tasks completed':' units delivered')));
   x.className='duty-card';
   const b=actions(x);
-  if(a.state==='active')btn(b,'End duty & collect pay',()=>send('v2End'));
+  if(a.state==='active')btn(b,'End duty & collect pay',()=>send('v2End')).dataset.questTarget='duty-end';
   else btn(b,'Refresh settlement',()=>send('refresh'));
   if(a.site)waypoint(b,a.site);
   if(a.industrial&&a.state==='active'){btn(b,'Start continuous production',()=>post('industryStart').catch(()=>{$('status').textContent='Unable to start production.'}));el('p','Produce '+a.quantity+' × '+(window.FrontierLocale?.item(String(a.output||'goods'))??String(a.output||'goods'))+' per batch at the workplace. Company stock supplies materials.',x).className='meta';}
-  if(a.farm&&a.state==='active'){btn(b,'Start farm work',()=>post('farmStart').catch(()=>{$('status').textContent='Unable to start farm work.'}));el('p','The foreman assigns changing field and livestock chores. Work at the farm location.',x).className='meta';}
+  if(a.farm&&a.state==='active'){btn(b,'Start farm work',()=>post('farmStart').catch(()=>{$('status').textContent='Unable to start farm work.'})).dataset.questTarget='farm-start';el('p','The foreman assigns changing field and livestock chores. Work at the farm location.',x).className='meta';}
   if(a.freight&&a.state==='active'){btn(b,'Company freight work',()=>post('freightStart').catch(()=>{$('status').textContent='Unable to open freight work.'}));el('p','Your employer provides the wagon and draft horses. No personal transport licence required.',x).className='meta';}
   if(a.kind==='permanent')el('p','Base wages '+cash(pay-Number(a.bonus||0))+' · Completion / demand bonuses '+cash(a.bonus)+' · Paid when you end duty',x).className='meta';
   else el('p','Fixed assignment reward; no separate per-batch bonus.',x).className='meta';
@@ -109,7 +109,7 @@ function employment(p){
  if(contracts.length)el('h3','Your contracts',p);
  for(const c of contracts){
   const temporary=c.kind==='temporary',x=article(p,c.name+' — '+c.title,temporary?c.units+' / '+c.quota+(c.freight?' deliveries · ':c.farm?' tasks · ':' units · ')+cash(c.reward)+' on completion':cash(c.hourly)+'/h + '+(c.freight?'delivery':c.farm?'task':'demand')+' bonuses',c.state==='hired'?(temporary?'Temporary assignment':'Permanent employment'):c.state),b=actions(x);
-  if(!a&&c.state==='hired')btn(b,'Enter duty',()=>send('v2Start',{id:c.id}));
+  if(!a&&c.state==='hired')btn(b,'Enter duty',()=>send('v2Start',{id:c.id})).dataset.questTarget='duty-start';
   if(c.site)waypoint(b,c.site);
   if(c.state==='hired'){
    const quit=btn(b,temporary?'Cancel assignment':'Resign ('+cash(c.fee)+' fee)',()=>confirmDo(temporary?'Cancel this assignment? Delivered resources remain with the employer; incomplete assignments receive no payment.':'End this employment contract? Current early termination fee: '+cash(c.fee)+'.','v2Quit',{id:c.id},x),Boolean(a));quit.className='danger';
@@ -148,7 +148,7 @@ function employers(p){
   const grid=el('div',undefined,group);grid.className='vacancy-list';
   for(const v of offered){
    const x=article(grid,v.title,v.quota?v.quota+(v.freight?' deliveries · ':v.farm?' tasks · ':' units · ')+cash(v.reward)+' on completion':cash(v.hourly)+'/h + bonuses',v.available+' positions · '+(v.eligible?'Eligible':'Requirements not met')),controls=actions(x);
-   if(at)btn(controls,'Sign contract / apply',()=>send('v2Hire',{position:v.id}),!v.eligible||v.available<1);
+   if(at)btn(controls,'Sign contract / apply',()=>send('v2Hire',{position:v.id}),!v.eligible||v.available<1).dataset.questTarget='hire';
    const more=el('details',undefined,x);el('summary','Requirements & equipment',more);el('p','Skill '+v.level+' · Reputation '+v.reputation+' · Tool quality '+v.quality,more);
   }
  }
@@ -278,7 +278,7 @@ function render(){if(!data)return;
  try {const p=$('content'),n=$('tabs');p.replaceChildren();n.replaceChildren();$('title').textContent=data.mode==='manage'?data.company.name+' employment':data.mode==='board'?data.boards[data.place].name:data.mode==='employer'?data.employers[data.place].name:'My work contracts';
  const personal=[['employment','My employment'],['companyWork','My workplace assignments'],['employers','Find an employer'],['mine','Other active jobs ('+data.mine.length+')'],['marketWork','Market deliveries'],['employmentHistory','Employment history'],['history','Other job history']];
  const tabs=data.mode==='manage'?[['manage','Advertisements'],['applications','Applications'],...personal]:data.mode==='personal'?personal:[['employers',data.mode==='employer'?'Available positions':'Find an employer'],['board','Other available work'],...personal.filter(t=>t[0]!=='employers')];
- if(!tabs.some(t=>t[0]===tab))tab=tabs[0][0];for(const [id,t] of tabs){const b=btn(n,t,()=>{tab=id;render()});if(id===tab)b.className='active'}
+ if(!tabs.some(t=>t[0]===tab))tab=tabs[0][0];for(const [heading,items] of window.FrontierWorkspace.group(tabs,[['Your current work',['employment','companyWork','mine','marketWork']],['Find work',['employers','board']],['Recruitment',['manage','applications']],['Past work',['employmentHistory','history']]])){const block=el('div',undefined,n);block.className='fw-nav-section';el('div',heading,block).className='fw-nav-label';for(const [id,t] of items){const b=btn(block,t,()=>{tab=id;render()});b.dataset.fwKey=id;if(id===tab)b.className='active'}}
  ({employment,companyWork,employers,employmentHistory,board,mine,marketWork,history,manage,applications})[tab](p);if(!p.children.length)el('p',tab==='mine'?'You have no active jobs.':'No entries yet.',p)
  }catch(e){console.error('[frontier_jobs] Render failed',e);const p=$('content');p.replaceChildren();el('p','Unable to display this tab. Refresh or clear filters below.',p);btn(p,'Reset filters and reload view',()=>{marketFilter={region:'',town:'',merchant:''};marketLabels={};tab='';send('refresh')});$('status').textContent='Employment display error: '+String(e.message||e)}
 }

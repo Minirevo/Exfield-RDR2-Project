@@ -68,8 +68,9 @@ RegisterNetEvent('frontier_needs:diagnostic',function(msg)
  print('[frontier_needs] '..msg)
  FrontierChat({args={'Frontier Needs',msg}})
 end)
--- Purely cosmetic, local props; authoritative consumption already committed.
+-- Cosmetic props on each nearby client; authoritative item use has already committed.
 local heldProp
+local observers={}
 local function removeHeld()
  if heldProp and DoesEntityExist(heldProp) then DeleteEntity(heldProp)end;heldProp=nil
 end
@@ -82,6 +83,12 @@ local function propFor(item,drink)
  elseif item=='bread' or item=='saloon_sandwich' then return {'p_bread06x','p_bread01x'}
  else return {'p_cs_meat01x','p_bread06x'}end
 end
+local function grip(item,drink)
+ -- Distinct grips, in right-hand bone coordinates. Values are intentionally configurable.
+ if item=='saloon_beer' or item=='saloon_coffee' or item=='saloon_tea' or item=='saloon_milk' or item=='saloon_juice' then return .075,.035,.025,-85.0,0.0,10.0 end
+ if drink then return .085,.025,.025,-85.0,0.0,10.0 end
+ return .055,.045,.02,-75.0,0.0,8.0
+end
 local function hold(p,item,drink)
  for _,model in ipairs(propFor(item,drink))do
   local h=joaat(model);native('RequestModel',h,false)
@@ -91,20 +98,21 @@ local function hold(p,item,drink)
    local q=GetEntityCoords(p);local o=native('CreateObject',h,q.x,q.y,q.z,false,false,false,false,false)
    native('SetModelAsNoLongerNeeded',h)
    if o and o~=0 and DoesEntityExist(o)then
-    local bone=native('GetEntityBoneIndexByName',p,'SKEL_R_Hand')
-    if not bone or bone<0 then bone=native('GetPedBoneIndex',p,7966)end
-    if bone and bone>=0 then
-     heldProp=o;native('SetEntityCollision',o,false,false)
-     native('AttachEntityToEntity',o,p,bone,0.06,0.02,-0.025,-85.0,0.0,10.0,false,false,false,false,2,true,false,false)
-     return
+    local bone=native('GetEntityBoneIndexByName',p,'skel_r_hand')
+    if not bone or bone<=0 then bone=native('GetPedBoneIndex',p,22798)end
+    if bone and bone>0 then
+     native('SetEntityCollision',o,false,false)
+     local x,y,z,rx,ry,rz=grip(item,drink)
+     native('AttachEntityToEntity',o,p,bone,x,y,z,rx,ry,rz,false,false,false,false,2,true,false,false)
+     return o
     end
     DeleteEntity(o)
    end
   end
  end
 end
-RegisterNetEvent('frontier_needs:consumed',function(item)
- if source~=65535 or not playing() or animating or not C.effects[item] then return end
+RegisterNetEvent('frontier_needs:consumed',function(item,token)
+ if source~=65535 or not playing() or animating or not C.effects[item] or type(token)~='number' then return end
  local p=PlayerPedId()
  if not alive(p) or mounted(p) or GetPedCurrentHeldWeapon(p)~=joaat('WEAPON_UNARMED')then return end
  local drink=C.effects[item].kind=='drink'
@@ -124,16 +132,45 @@ RegisterNetEvent('frontier_needs:consumed',function(item)
    end
    if not playing()or PlayerPedId()~=p or not alive(p)or mounted(p)then return end
    if HasAnimDictLoaded(dict)then
-    hold(p,item,drink)
-    TaskPlayAnim(p,dict,anim,1.0,8.0,3200,31,0.0,false,false,false)
+    heldProp=hold(p,item,drink)
+    TaskPlayAnim(p,dict,anim,1.0,8.0,3200,49,0.0,false,false,false)
+    TriggerServerEvent('frontier_needs:consumptionVisual','begin',token)
     local endAt=GetGameTimer()+3200
     while GetGameTimer()<endAt and playing()and PlayerPedId()==p and alive(p)and not mounted(p)and GetPedCurrentHeldWeapon(p)==joaat('WEAPON_UNARMED')do Wait(100)end
     native('StopAnimTask',p,dict,anim,1.0)
    end
   end)
+  TriggerServerEvent('frontier_needs:consumptionVisual','end',token)
   removeHeld();native('RemoveAnimDict',dict);animating=false
   if not ok then print('[frontier_needs] Consumption animation: '..tostring(err))end
  end)
+end)
+RegisterNetEvent('frontier_needs:observedConsumption',function(serverId,item,token)
+ if source~=65535 or not playing() or type(serverId)~='number' or not C.effects[item] or type(token)~='number' then return end
+ local index=GetPlayerFromServerId(serverId)
+ if index<0 or index==PlayerId() then return end
+ local p=GetPlayerPed(index)
+ if not alive(p) or mounted(p) or GetPedCurrentHeldWeapon(p)~=joaat('WEAPON_UNARMED') then return end
+ local old=observers[serverId]
+ if old and old.prop and DoesEntityExist(old.prop) then DeleteEntity(old.prop)end
+ local record={ped=p,token=token};observers[serverId]=record
+ CreateThread(function()
+  local prop=hold(p,item,C.effects[item].kind=='drink')
+  if observers[serverId]~=record then if prop and DoesEntityExist(prop)then DeleteEntity(prop)end;return end
+  record.prop=prop
+  local deadline=GetGameTimer()+3800
+  while observers[serverId]==record and playing() and GetGameTimer()<deadline and DoesEntityExist(p) and alive(p) and not mounted(p) and GetPlayerFromServerId(serverId)==index and GetPlayerPed(index)==p do Wait(100)end
+  if prop and DoesEntityExist(prop)then DeleteEntity(prop)end
+  if observers[serverId]==record then observers[serverId]=nil end
+ end)
+end)
+RegisterNetEvent('frontier_needs:observedConsumptionEnd',function(serverId,token)
+ if source~=65535 then return end
+ local current=observers[serverId]
+ if current and current.token==token then
+  observers[serverId]=nil
+  if current.prop and DoesEntityExist(current.prop)then DeleteEntity(current.prop)end
+ end
 end)
 local effect='PlayerDrunk01'
 local drunk=false
@@ -157,4 +194,4 @@ CreateThread(function()
   else sober();Wait(200)end
  end
 end)
-AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then removeHeld();sober()end end)
+AddEventHandler('onClientResourceStop',function(r)if r==GetCurrentResourceName()then removeHeld();for _,v in pairs(observers)do if v.prop and DoesEntityExist(v.prop)then DeleteEntity(v.prop)end end;observers={};sober()end end)

@@ -68,7 +68,7 @@ function pages(root,key,labels){
   root.scrollTop=0;
  }
  for(const label of labels){
-  const b=el('button',label,nav);b.type='button';b.onclick=()=>activate(label);buttons[label]=b;
+  const b=el('button',label,nav);b.type='button';b.dataset.fwKey=label;b.onclick=()=>activate(label);buttons[label]=b;
   panels[label]=el('div',null,root);panels[label].className='page';
  }
  activate(active);return panels;

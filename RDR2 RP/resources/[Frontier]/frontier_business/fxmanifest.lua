@@ -4,7 +4,7 @@ rdr3_warning 'I acknowledge that this is a prerelease build of RedM, and I am aw
 lua54 'yes'
 dependencies {'/onesync','oxmysql','frontier_core','frontier_economy','frontier_inventory','frontier_property','frontier_trade'}
 shared_script 'config.lua'
-server_scripts {'@oxmysql/lib/MySQL.lua', '@frontier_lib/server/state.lua','workplace_rules.lua','server/main.lua'}
+server_scripts {'@oxmysql/lib/MySQL.lua', '@frontier_lib/server/state.lua','workplace_rules.lua','server/hospitality_rules.lua','server/hospitality_v3.lua','server/main.lua'}
 
 client_script '@frontier_ui/client_locale.lua'
 client_script 'client.lua'
