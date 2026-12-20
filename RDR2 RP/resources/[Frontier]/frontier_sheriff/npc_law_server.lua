@@ -5,6 +5,7 @@ local N,R,C=SheriffNpcLaw,SheriffCrimeRules,SheriffCrimeConfig.npcLaw
 local E='frontier_sheriff:npcLaw:'
 local A,actors,patrols,groups,profiles,spotRate,gunRate,cooldown={}, {}, {}, {}, {}, {}, {}, {}
 local serial=0
+local warrantResponses={}
 local core=exports.frontier_core
 local civilians={};for _,name in ipairs(SheriffCrimeConfig.humanModels)do civilians[R.hash(joaat(name))]=true end
 local function exists(p)return p and p~=0 and DoesEntityExist(p)end
@@ -61,6 +62,10 @@ local function remove(a,retry,exhausted)
  publish()
 end
 function N.pursued(src)return groups[src]~=nil end
+exports('UnderworldHandoffBlocked',function(src)
+ if GetInvokingResource()~='frontier_outlaw' then return true end
+ return N.pursued(src)
+end)
 local function groupEnd(src)
  local g=groups[src];if not g then return end
  groups[src]=nil;cooldown[src]=GetGameTimer()+C.cooldownMs
@@ -108,6 +113,13 @@ local function sighted(src,town)
  groups[src]={who=A.cid(src),town=town,started=now,lastSeen=now,slots={},origin=A.pos(src)}
  A.notify(src,stars(src)>=4 and 'Law enforcement has located you. Armed reinforcements incoming.' or 'Law enforcement has located you. Stop and surrender to be taken alive.')
 end
+-- Only the trusted outlaw server can request a response after executing
+-- a valid warrant. Wait for the verified crime journal before issuing leases.
+exports('UnderworldWarrantResponse',function(src)
+ if GetInvokingResource()~='frontier_outlaw' or not C.enabled or not A.ready or not A.ready() or not A.cid(src) or not A.pos(src) then return false end
+ warrantResponses[src]={who=A.cid(src),origin=A.pos(src),expires=GetGameTimer()+45000}
+ return true
+end)
 local function sightEvidence(src,w)
  local q=A.pos(src);local town=city(q)
  if not town or stars(src)<2 or type(w)~='table' or w.visible~=true or not R.ambientPopulation(w.population) or not civilians[R.hash(w.model)]then return end
@@ -144,15 +156,32 @@ local function tick(now)
    end
   end
  end
+ for src,w in pairs(warrantResponses)do
+  local v=players[src];local officer=false
+  for id in pairs(players)do if A.officer(id) then officer=true;break end end
+  if officer or not v or v.who~=w.who or now>=w.expires or dist(v.p,w.origin)>75 or not A.alive(src) then warrantResponses[src]=nil
+  elseif stars(src)>=2 then
+   local nearest,d
+   for id in pairs(C.towns)do local n=dist(v.p,SheriffConfig.stations[id]);if not d or n<d then nearest,d=id,n end end
+   sighted(src,nearest);warrantResponses[src]=nil
+  end
+ end
  for town,c in pairs(C.towns)do
   local slots=patrols[town] or {};patrols[town]=slots
   local active=towns[town]
   for i=1,c.count do
    local slot=slots[i] or {};slots[i]=slot;local a=slot.actor
    if a then
-    if active then a.emptyAt=nil
-    else a.emptyAt=a.emptyAt or now end
-    if a.emptyAt and now-a.emptyAt>=C.leaveGrace then remove(a,false,false)
+    if active then
+     a.emptyAt=nil
+     local close=false
+     local q=pos(a.ped)
+     if not q then close=true else
+      for _,v in pairs(players)do if v.town==town and dist(q,v.p)<=110 then close=true;break end end
+     end
+     if close then a.remoteAt=nil else a.remoteAt=a.remoteAt or now end
+    else a.emptyAt=a.emptyAt or now;a.remoteAt=nil end
+    if a.emptyAt and now-a.emptyAt>=C.leaveGrace or a.remoteAt and now-a.remoteAt>=25000 then remove(a,false,false)
     elseif activeActor(a,now) then
      local best,bestDist,mode
      for src,v in pairs(players)do
@@ -189,6 +218,10 @@ local function tick(now)
   local v=players[src];local n,mode=R.npcResponse(stars(src))
   if not v or v.who~=g.who or n==0 or A.officer(src) or A.restrained(src) or not A.alive(src) or now-g.started>=C.pursuitMs or dist(v.p,g.origin)>300 then groupEnd(src)
   else
+   for i,slot in pairs(g.slots)do
+    if i>n then if slot.actor then remove(slot.actor,false,false)end;g.slots[i]=nil end
+   end
+   if mode~='capture' then g.captureAt=nil;g.capturePos=nil end
    for i=1,n do
     local slot=g.slots[i] or {};g.slots[i]=slot;local a=slot.actor
     if a then
@@ -223,7 +256,7 @@ function N.init(adapter)
   local src=source;local now=GetGameTimer();if not C.enabled or not A.ready() or now<(spotRate[src] or 0)then return end
   spotRate[src]=now+4000;sightEvidence(src,w)
  end)
- local function clear(src)groupEnd(src);profiles[src]=nil;spotRate[src]=nil;gunRate[src]=nil;cooldown[src]=nil end
+ local function clear(src)warrantResponses[src]=nil;groupEnd(src);profiles[src]=nil;spotRate[src]=nil;gunRate[src]=nil;cooldown[src]=nil end
  AddEventHandler('playerDropped',function()clear(source)end)
  AddEventHandler('frontier:playerUnloaded',function(p)clear(p.source)end)
  AddEventHandler('onResourceStop',function(r)if r==GetCurrentResourceName()then for _,a in pairs(actors)do remove(a,false,false)end;GlobalState.frontierNpcLaw={}end end)

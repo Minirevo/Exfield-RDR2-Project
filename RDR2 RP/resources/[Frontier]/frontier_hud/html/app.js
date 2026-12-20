@@ -63,3 +63,24 @@ window.addEventListener('message',({data:d})=>{
  for(const [key] of fields){const n=nodes[key],v=valid(d[key])?Math.max(0,Math.min(100,d[key])):null;n.stat.hidden=key==='health'&&d.medical;n.stat.classList.toggle('unknown',v===null);n.stat.classList.toggle('low',v!==null&&v<=20);n.value.textContent=v===null?'—':Math.round(v);n.fill.style.width=(v??0)+'%'}
 });
 async function ready(){try{const r=await fetch('https://'+GetParentResourceName()+'/ready',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!r.ok)throw Error('ready');await r.json()}catch{setTimeout(ready,500)}}ready();
+
+let hospitalityFeed=null,hospitalityUntil=0;
+const hIcon=id=>/coffee|tea|milk|juice|water|beer|wine|whiskey|brandy|rum|punch|spritzer/.test(id)?(/coffee|tea/.test(id)?'☕':'🥃'):/bread|toast|sandwich/.test(id)?'🍞':/pie|tart|pancake/.test(id)?'🥧':/soup|chowder|stew/.test(id)?'🥣':/fish/.test(id)?'🐟':'🍽';
+const hItem=id=>window.FrontierLocale?.item(id)||String(id).replace(/^saloon_/,'').replace(/_/g,' ');
+function hPanel(){
+ const panel=$('hospitality'),root=$('hospitality-orders');root.replaceChildren();
+ panel.hidden=!hospitalityFeed||Date.now()>hospitalityUntil;if(panel.hidden)return;
+ const f=hospitalityFeed,roles={manager:qL('MANAGER','LEITUNG'),waiter:qL('SERVICE','SERVICE'),cook:qL('KITCHEN','KÜCHE'),bartender:qL('BAR','BAR'),general:qL('SERVICE & KITCHEN','SERVICE & KÜCHE'),supplier:qL('STOCK','LAGER')};txt('hospitality-title',roles[f.role]||f.role);
+ const orders=(f.orders||[]).filter(o=>Number(o.expires)*1000>Date.now());
+ for(const o of orders.slice(0,5)){const line=document.createElement('div'),icon=document.createElement('span'),name=document.createElement('span'),badge=document.createElement('small');icon.textContent=hIcon(o.item);name.textContent=o.quantity+' × '+hItem(o.item);badge.textContent=o.ready?qL('READY','FERTIG'):qL('PREP','KOCHEN');badge.className=o.ready?'ready':'';line.append(icon,name,badge);root.append(line)}
+ if(!orders.length){const line=document.createElement('small');line.textContent=qL('No open orders','Keine offenen Bestellungen');root.append(line)}
+ else if(orders.length>5){const line=document.createElement('small');line.textContent='+'+(orders.length-5)+' '+qL('more','weitere');root.append(line)}
+}
+window.addEventListener('message',({data:d})=>{
+ if(d?.type==='hospitalityFeed'){hospitalityFeed=d.feed||null;hospitalityUntil=Date.now()+14000;hPanel();if(!hospitalityFeed)$('hospitality-labels').replaceChildren()}
+ if(d?.type==='hospitalityLabels'){const root=$('hospitality-labels');root.replaceChildren();if(!hospitalityFeed||Date.now()>hospitalityUntil)return;
+ const stacked=[];for(const o of (d.labels||[]).slice(0,12)){if(!Number.isFinite(o.x)||!Number.isFinite(o.y)||o.x<0||o.x>1||o.y<0||o.y>1)continue;const n=document.createElement('div');n.className='hospitality-label'+(o.ready?' ready':'');n.textContent=hIcon(o.item)+' '+o.quantity+' × '+hItem(o.item);const offset=stacked.filter(v=>Math.abs(v.x-o.x)<.035&&Math.abs(v.y-o.y)<.035).length;stacked.push(o);n.style.left=(o.x*100)+'%';n.style.top='calc('+(o.y*100)+'% - '+(offset*28)+'px)';root.append(n)}}
+ if(d?.type==='reset'||d?.type==='hide')$('hospitality-labels').replaceChildren();
+ if(d?.type==='reset'){hospitalityFeed=null;hPanel()}
+});
+window.addEventListener('frontierLocaleChanged',hPanel);setInterval(hPanel,2000);

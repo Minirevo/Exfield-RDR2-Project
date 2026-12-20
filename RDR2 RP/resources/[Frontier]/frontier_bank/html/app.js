@@ -17,11 +17,15 @@ function choose(next){if(!busy){tab=next;licenseConfirm='';render()}}
 function company(){return rows(data.companies).find(b=>b.id===data.company)}
 function accounts(p){
  heading(p,'Account overview','Your registered account is accessible at every branch. Account balances are never held in a separate currency system.');
- const m=el('div',undefined,p,'metrics');metric(m,data.company?'Business account':'Personal account',money(data.bank),data.number);metric(m,'Cash on hand',money(data.cash),'Personal cash');metric(m,'Credit standing',data.credit,'Based on repayment history');
+ const m=el('div',undefined,p,'metrics');metric(m,data.company?'Business account':'Personal account',money(data.bank),data.number);metric(m,'Cash on hand',money(data.cash),'Personal cash');metric(m,'Credit standing',data.credit,'Savings and repayment history');
  const c=company();if(data.branch&&(!c||c.status==='active')){
-  const g=el('div',undefined,p,'grid');for(const [op,title,desc] of [['deposit','Deposit cash','Move cash into this bank account.'],['withdraw','Withdraw cash','Receive bank funds as personal cash.']]){const a=card(g,title,desc),amount=field(a,'Amount ($)','','number');amount.min='.01';amount.step='.01';button(a,title,()=>send(op,{amount:amount.value}),!!c&&!c[op],'primary')}
+  const g=el('div',undefined,p,'grid');for(const [op,title,desc] of [['deposit','Deposit cash','Move cash into this bank account.'],['withdraw','Withdraw cash','Receive bank funds as personal cash.']]){const a=card(g,title,desc),amount=field(a,'Amount ($)','','number');amount.min='.01';amount.step='.01';button(a,title,()=>send(op,{amount:amount.value}),!!c&&!c[op],'primary').dataset.questTarget=op}
  }else if(!data.branch)empty(p,'Read-only ledger. Visit a bank branch to move money.')
- el('h3','Account statement',p);const h=rows(data.history);if(h.length)table(p,['Date','Description','Amount','Balance'],h.map(x=>[x.date,x.reason||x.kind,td=>el('span',(x.direction==='credit'?'+':'−')+money(x.amount),td,x.direction),money(x.balance)]));else empty(p,'No transactions recorded.');
+ const quick=card(p,'What would you like to do?');const taskGrid=el('div',undefined,quick,'fw-work-grid');for(const [id,title,desc] of [['transfers','Send money','Transfer funds to another registered account.'],['loans','Borrow money','Check credit, available loans and repayments.'],['statements','Review transactions','Read account statements and payments.'],['licenses','Manage licenses','Review and purchase permits.'],['businesses','Manage business accounts','Open accounts for your companies.'],['vault','Safe deposit','Manage your safe deposit storage.']]){const task=el('article',undefined,taskGrid,'fw-work-card');el('h3',title,task);el('p',desc,task);button(task,'Open',()=>choose(id))}
+}
+function statements(p){
+ heading(p,'Account statements','Review your transactions and recent payment orders.');
+ const h=rows(data.history);if(h.length)table(p,['Date','Description','Amount','Balance'],h.map(x=>[x.date,x.reason||x.kind,td=>el('span',(x.direction==='credit'?'+':'−')+money(x.amount),td,x.direction),money(x.balance)]));else empty(p,'No transactions recorded.');
  const j=rows(data.payments);if(j.length){el('h3','Recent payment orders',p);table(p,['Date','Type','Amount','Status','Receipt'],j.map(x=>[when(x.created),x.kind,money(x.amount),x.state,x.receipt||'—']))}
 }
 function transfers(p){
@@ -39,6 +43,14 @@ function loans(p){
  heading(p,'Loans & credit','Fixed-interest loans with daily repayment milestones. Early repayment has no additional fee.');
  const t=data.loanTypes[data.company?'commercial':'personal'],lmt=Math.floor(t.max*data.creditFactor);
  const m=el('div',undefined,p,'metrics');metric(m,'Credit standing',data.credit);metric(m,'Current borrowing limit',money(lmt));metric(m,'Term interest',t.rate+'%',t.days+' real days');
+ const q=data.creditProgress;
+ if(q){
+  const de=window.FrontierLocale?.language!=='en',L=(en,ger)=>de?ger:en;
+  const labels={Restricted:L('Restricted','Eingeschränkt'),'New customer':L('New customer','Neukunde'),Saver:L('Saver','Sparer'),Reliable:L('Reliable','Zuverlässig'),Established:L('Established','Etabliert')};
+  const info=card(p,L('Improve your credit standing','Bonität verbessern'),L('Savings and timely repayments both count. Overdue installments block new loans until caught up.','Ersparnisse und pünktliche Rückzahlungen zählen. Überfällige Raten sperren neue Kredite bis zum Ausgleich.'));
+  el('p',L('On-time loans repaid: ','Pünktlich getilgte Kredite: ')+q.good+' · '+L('Overdue loans: ','Überfällige Kredite: ')+q.bad,info);
+  el('p',labels.Saver+': '+money(q.saver)+' · '+labels.Reliable+': '+money(q.reliable)+' / '+L('1 on-time loan','1 pünktlicher Kredit')+' · '+labels.Established+': '+money(q.established)+' / '+L('3 on-time loans','3 pünktliche Kredite'),info,'muted');
+ }
  const existing=rows(data.loans).some(l=>['active','funding'].includes(l.state));
  if(data.branch&&!existing&&lmt>0&&(!data.company||company()?.borrow)){
   const a=card(p,t.label,'Automatically approved within your current credit limit.');const n=field(a,'Principal ($)','','number');n.min='1';n.max=String(lmt/100);n.step='.01';const purpose=field(a,'Purpose','','textarea');purpose.maxLength=255;const preview=el('p','Enter the principal to see total repayment.',a,'muted');
@@ -82,14 +94,14 @@ function licenses(p){
   if(debt&&active)el('p','Outstanding tax '+money(debt),c,'warn');
   if(!active&&!enough)el('p','Insufficient funds or unavailable account.',c,'warn');
   const armed=licenseConfirm===category;
-  button(c,active?'Already active':armed?'Confirm '+money(v.fee):old?'Reissue license':'Purchase license',()=>{if(!armed){licenseConfirm=category;render();return}licenseConfirm='';send('purchaseLicense',{company:scope.id,category})},!data.branch||active||debt>0||!enough,'primary');
+  button(c,active?'Already active':armed?'Confirm '+money(v.fee):old?'Reissue license':'Purchase license',()=>{if(!armed){licenseConfirm=category;render();return}licenseConfirm='';send('purchaseLicense',{company:scope.id,category})},!data.branch||active||debt>0||!enough,'primary').dataset.questTarget=category==='commerce'&&!scope.id?'commerce-license':'';
   if(armed)button(c,'Cancel',()=>{licenseConfirm='';render()});
  }
 }
 function render(){
  if(!data)return;$('title').textContent=data.branch?data.branchName+' Branch':'Account ledger';const h=$('accountHeader');h.replaceChildren();el('small',data.name,h);el('div',data.number,h,'number');
- const nav=$('tabs');nav.replaceChildren();const a=[['accounts','Accounts'],['transfers','Transfers'],['loans','Loans'],['businesses','Businesses'],['licenses','Licenses'],['vault','Safe deposit']];if(!a.some(x=>x[0]===tab))tab='accounts';for(const [id,label] of a)button(nav,label,()=>choose(id),false,id===tab?'active':'');
- $('close').disabled=busy;$('refresh').disabled=busy;const p=$('content');p.replaceChildren();({accounts,transfers,loans,businesses,licenses,vault})[tab](p)
+ const nav=$('tabs');nav.replaceChildren();const a=[['accounts','Accounts'],['transfers','Transfers'],['loans','Loans'],['statements','Statements'],['businesses','Businesses'],['licenses','Licenses'],['vault','Safe deposit']];if(!a.some(x=>x[0]===tab))tab='accounts';for(const [id,label] of a)button(nav,label,()=>choose(id),false,id===tab?'active':'').dataset.fwKey=id;
+ $('close').disabled=busy;$('refresh').disabled=busy;const p=$('content');p.replaceChildren();({accounts,transfers,loans,statements,businesses,licenses,vault})[tab](p)
 }
 function close(){document.body.hidden=true;data=null;busy=false;recipient=null;clearTimeout(timer);post('close').catch(()=>{})}
 $('close').onclick=close;$('refresh').onclick=()=>send('refresh');document.addEventListener('keydown',e=>{if(e.key==='Escape'&&data&&!busy)close()});

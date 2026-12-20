@@ -17,6 +17,7 @@ end
 local localSpent={}
 local crimeQueue,violenceSeen,damageProof,violenceRate,assetWatch={}, {}, {}, {}, {}
 local deathQueue,npcMounts={},{};local nextMountSurvey=0
+local mountEvidence,mountRate={},{}
 local lawModels={};for _,name in ipairs(C.lawModels)do lawModels[R.hash(joaat(name))]=true end
 local E='frontier_sheriff:crime:'
 local humanModels={};for _,name in ipairs(C.humanModels)do humanModels[R.hash(joaat(name))]=true end
@@ -110,7 +111,7 @@ local function record(id,who,offence,dept,model,description,p,witness,knownName,
  patrolSeen=patrolSeen or (SheriffNpcLaw and SheriffNpcLaw.near(p) and (not actor or not A.officer(actor)))
  if patrolSeen then witness='officer';description='Patrol witnessed the offence. '..description end
  local n=override or R.patrolPoints(old and old.points,offence,patrolSeen);local stars,bounty=R.level(n)
- if old and tonumber(old.stars)==0 then bounty=math.max(bounty,tonumber(old.bounty)or 0)end
+ if old then bounty=math.max(bounty,tonumber(old.bounty)or 0)end
  local case=old and old.case_id or A.uid();local dispatch=A.uid()
  local identified=knownName~=nil or old and (old.identified==true or tonumber(old.identified)==1)
  local name=knownName or (identified and old.suspect_name) or ''
@@ -136,8 +137,8 @@ local function record(id,who,offence,dept,model,description,p,witness,knownName,
 end
 function M.gun(src)
  local who=A.cid(src);local p=point(src)
- if not who or not p or A.officer(src) or not SheriffNpcLaw or not SheriffNpcLaw.near(p) then return false end
- if current(who) then return false end
+ if not who or deathQueue[who] or not A.npcAlive(src) or not p or A.officer(src) or not SheriffNpcLaw or not SheriffNpcLaw.near(p) then return false end
+ local old=current(who);if old and tonumber(old.stars)>0 then return false end
  return record(A.uid(),who,'weapon_display',region(p),GetEntityModel(GetPlayerPed(src)),'Firearm drawn within sight of a city patrol.',p,'officer',nil,false)
 end
 function M.npcBook(src,dept,seconds,voluntary)
@@ -264,7 +265,7 @@ local function react(ped,src)
 end
 -- Server-side integrations enqueue validated offences, never client-selected amounts.
 local function enqueue(src,offence,description,p,known,patrolSeen)
- local who=A.cid(src);if not who or not C.offences[offence] or not p or #crimeQueue>=256 then return false end
+ local who=A.cid(src);if not who or deathQueue[who] or not A.npcAlive(src) or not C.offences[offence] or not p or #crimeQueue>=256 then return false end
  local dept=region(p);if not dept then return false end
  crimeQueue[#crimeQueue+1]={id=A.uid(),who=who,offence=offence,department=dept,model=GetEntityModel(GetPlayerPed(src)),description=tostring(description):sub(1,180),p={x=p.x,y=p.y,z=p.z},known=known and A.name(src) or nil,patrol=patrolSeen or (SheriffNpcLaw and (SheriffNpcLaw.near(p) or SheriffNpcLaw.near(point(src))) and not A.officer(src))}
  return true
@@ -273,13 +274,14 @@ function M.confirmed(src,offence,description,known)
  local p=point(src)
  return p and enqueue(src,offence,description,p,known) or false
 end
-local trusted={frontier_horses={horse_theft=true},frontier_logistics={wagon_theft=true,theft=true},frontier_outlaw={bank_robbery=true,store_robbery=true,major_robbery=true}}
+local trusted={frontier_horses={horse_theft=true},frontier_logistics={wagon_theft=true,theft=true},frontier_outlaw={small_bank_robbery=true,bank_robbery=true,store_robbery=true,major_robbery=true,rail_robbery=true,illegal_workshop=true}}
 exports('RecordVerifiedOffence',function(src,offence,description)
  local caller=GetInvokingResource()
  if not A or not A.ready() or not trusted[caller] or not trusted[caller][offence] or type(src)~='number' then return false end
  return M.confirmed(src,offence,description,false)
 end)
 local function reportPick(a,p,model,kind)
+ local src=A.online(a.who);if deathQueue[a.who] or src and not A.npcAlive(src) then return false end
  return record(a.id,a.who,'pickpocket',region(p),model,('Witness report; appearance model %s; identity unconfirmed.'):format(tostring(model)),p,kind,nil,kind=='officer')
 end
 -- The suspect's client can see ordinary local civilians that OneSync never exposes.
@@ -360,7 +362,7 @@ end
 -- is also supported. No client can create a wanted record for another player.
 local function markDamage(src,net)
  if type(net)~='number' or net%1~=0 or net<1 or net>65535 then return end
- local who=A.cid(src);if not who then return end
+ local who=A.cid(src);if not who or deathQueue[who] or not A.npcAlive(src) then return end
  local p=NetworkGetEntityFromNetworkId(net)
  if not exists(p) or native(GetEntityType,p)~=1 then return end
  local q,here=ep(p),point(src)
@@ -386,7 +388,7 @@ local function candidateWitness(src,p,victim,w)
 end
 local function violence(src,rows)
  local who=A.cid(src);local here=point(src)
- if not who or not here or A.officer(src) or type(rows)~='table' then return end
+ if not who or deathQueue[who] or not A.npcAlive(src) or not here or A.officer(src) or type(rows)~='table' then return end
  local now=GetGameTimer()
  if violenceRate[src] and now-violenceRate[src]<350 then return end
  violenceRate[src]=now
@@ -420,7 +422,7 @@ local function violence(src,rows)
     end
     if eligible and not v.dead then
      local hp=exists(ped) and native(GetEntityHealth,ped);local maxhp=exists(ped) and native(GetEntityMaxHealth,ped)
-     eligible=R.reportableInjury(v.dead,v.intent,verified,hp,maxhp,v.loss)
+     eligible=R.reportableInjury(v.dead,v.intent,verified==true,hp,maxhp,v.loss)
     end
     if eligible then
      local key=who..':'..(exists(ped) and ('net:'..net..':'..ped) or ('local:'..R.localKey(model,q)))
@@ -438,6 +440,41 @@ local function violence(src,rows)
        if type(v.token)=='number' then TriggerClientEvent(E..'violentReaction',src,v.token,v.dead and seen==true)end
       end
      end
+    end
+   end
+  end
+ end
+end
+local function mountObservation(src,mount,rows)
+ local who=A.cid(src);local here=point(src);local now=GetGameTimer()
+ if not who or not here or deathQueue[who] or not A.npcAlive(src) or GetPlayerRoutingBucket(src)~=0 then return end
+ if mountRate[src] and now-mountRate[src]<2000 then return end;mountRate[src]=now
+ local v=mountEvidence[src];if not v or v.who~=who then v={who=who,npcs={}};mountEvidence[src]=v end
+ local count=0;for e,w in pairs(v.npcs)do
+  if w.untilAt<=now or not exists(e) or GetEntityModel(e)~=w.model then v.npcs[e]=nil else count=count+1 end
+ end
+ local function resolveNet(n)
+  if type(n)~='number' or n%1~=0 or n<1 or n>65535 then return end
+  local p=NetworkGetEntityFromNetworkId(n);if exists(p) and native(GetEntityType,p)==1 and GetEntityRoutingBucket(p)==0 then return p end
+ end
+ local self=GetPlayerPed(src);local e=resolveNet(mount)
+ -- Fallback own mount must really be near the reporting character and have
+ -- nearby synchronized ownership; continuous samples are required to move 7m.
+ if e and e~=self and not humanModels[R.hash(GetEntityModel(e))] and native(NetworkGetEntityOwner,e)==src and dist(ep(e),here)<=3.5 then
+  v.mount=e;v.mountUntil=now+6500
+ else v.mount=nil;v.mountUntil=nil end
+ if type(rows)~='table'then return end
+ local players=playerPeds()
+ for i=1,math.min(6,#rows)do
+  local row=rows[i]
+  if type(row)=='table'then
+   local rider,horse=resolveNet(row.rider),resolveNet(row.mount)
+   if rider and horse and rider~=horse and not players[horse] and not humanModels[R.hash(GetEntityModel(horse))] and dist(ep(rider),here)<=45 and dist(ep(horse),ep(rider))<=3.5 then
+    local ok=ambient(rider,players,{src=src,model=row.model,population=row.population,alive=true})
+    local authoritative=native(GetMount,rider)
+    if ok and (authoritative==horse or (authoritative==nil or authoritative==0) and native(NetworkGetEntityOwner,rider)==src and native(NetworkGetEntityOwner,horse)==src) and (count<64 or v.npcs[horse])then
+     if not v.npcs[horse]then count=count+1 end
+     v.npcs[horse]={model=GetEntityModel(horse),untilAt=now+180000}
     end
    end
   end
@@ -467,9 +504,11 @@ local function assetTick(now)
  local live={}
  for _,p in pairs(core:GetPlayers())do
   local src=p.source;local who=A.cid(src);local here=point(src);local ped=GetPlayerPed(src)
-  if who and here and ped~=0 then
+  if who and here and ped~=0 and not deathQueue[who] and A.npcAlive(src) then
    live[src]=true
    local mount=native(GetMount,ped)
+   local evidence=mountEvidence[src];local ms=GetGameTimer()
+   if (not mount or mount==0) and evidence and evidence.who==who and evidence.mountUntil and evidence.mountUntil>=ms and exists(evidence.mount) and dist(ep(evidence.mount),here)<=3.5 then mount=evidence.mount end
    local vehicle=native(function(x)return GetVehiclePedIsIn(x,false)end,ped)
    local kind,entity
    if mount and mount~=0 and exists(mount) then kind,entity='horse',mount
@@ -483,7 +522,7 @@ local function assetTick(now)
      local ok,denied,label=pcall(function()return exports[resource]:CrimeUnauthorizedUse(src,entity)end)
      if ok and type(denied)=='boolean' then
       old.checked=true
-      local observed=kind=='horse' and label=='unregistered' and npcMounts[entity]
+      local observed=kind=='horse' and label=='unregistered' and (npcMounts[entity] or evidence and evidence.who==who and evidence.npcs[entity] and evidence.npcs[entity].untilAt>=ms and evidence.npcs[entity].model==GetEntityModel(entity))
       if denied==true or observed then enqueue(src,kind=='horse' and 'horse_theft' or 'wagon_theft',observed and 'Unauthorized use of an NPC-ridden horse.' or 'Unauthorized use of registered '..kind..': '..tostring(label or ''),here,false)end
      end
     end
@@ -491,6 +530,7 @@ local function assetTick(now)
   end
  end
  for src in pairs(assetWatch)do if not live[src] then assetWatch[src]=nil end end
+ for src in pairs(mountEvidence)do if not live[src] then mountEvidence[src]=nil;mountRate[src]=nil end end
 end
 local function clearWanted(who,reason)
  local p=profile(who);local rows=p and closeRows(p.case_id,'resolved') or {}
@@ -543,7 +583,7 @@ local function officeAction(src,action)
  check(A.capable(src) and not A.officer(src),'You cannot use the civilian desk right now')
  check(not pendingCrime(who),'A new crime report is pending; try again shortly')
  local p=check(current(who),'No active wanted record')
- if action=='surrender' then check(M.npcBook(src,dept,R.surrenderSeconds(tonumber(p.stars)),true),'Unable to surrender');return end
+ if action=='surrender' then check(tonumber(p.stars)>0,'No active pursuit. Pay the outstanding bounty instead.');check(M.npcBook(src,dept,R.surrenderSeconds(tonumber(p.stars)),true),'Unable to surrender');return end
  check(action=='pay' and tonumber(p.stars)<=2,'Only one- and two-star records can be settled here')
  local amount=math.max(100,tonumber(p.bounty))
  local ok,a=eco:GetCharacterAccounts(src);check(ok and a.characterId==who,'Cash account unavailable')
@@ -556,16 +596,17 @@ function M.personal(src)local p=current(A.cid(src));return p and {stars=tonumber
 function M.tick(now)
  for who,life in pairs(deathQueue)do
   local p=profile(who)
+  -- Clear old, not-yet-booked incidents even when there is no wanted profile.
   if p and tonumber(p.stars)>0 then
    if tonumber(p.bounty)>0 then
     tx({sql("UPDATE fs_crime_profiles SET stars=0,points=0,expires=0,updated=? WHERE case_id=? AND state='active'",{now,p.case_id}),sql("UPDATE fs_dispatch d JOIN fs_crime_reports r ON r.dispatch_id=d.id SET d.status='closed' WHERE r.case_id=?",{p.case_id}),sql('INSERT INTO fs_notes(case_id,officer,body,created) VALUES(?,?,?,?)',{p.case_id,'registry','Confirmed death: active pursuit ended; outstanding bounty retained.',now}),sql('DELETE FROM fs_crime_inbox WHERE suspect_id=?',{who})})
-    for i=#crimeQueue,1,-1 do if crimeQueue[i].who==who then table.remove(crimeQueue,i)end end
-    for id,o in pairs(observations)do if o.a.who==who then observations[id]=nil end end
-    local src=A.online(who);if src then clear(src);sync(src,profile(who));if SheriffNpcLaw then SheriffNpcLaw.stop(src)end end
    else clearWanted(who,'Confirmed death: pursuit ended.')end
-  else
-   for i=#crimeQueue,1,-1 do if crimeQueue[i].who==who then table.remove(crimeQueue,i)end end
-  end
+  else U('DELETE FROM fs_crime_inbox WHERE suspect_id=?',{who})end
+  for i=#crimeQueue,1,-1 do if crimeQueue[i].who==who then table.remove(crimeQueue,i)end end
+  for id,o in pairs(observations)do if o.a.who==who then observations[id]=nil end end
+  for key in pairs(damageProof)do if key:sub(1,#who+1)==who..':' then damageProof[key]=nil end end
+  for key in pairs(violenceSeen)do if key:sub(1,#who+1)==who..':' then violenceSeen[key]=nil end end
+  local src=A.online(who);if src then clear(src);assetWatch[src]=nil;mountEvidence[src]=nil;mountRate[src]=nil;violenceRate[src]=nil;sync(src,profile(who));if SheriffNpcLaw then SheriffNpcLaw.stop(src)end end
   deathQueue[who]=nil
  end
  for i=1,math.min(12,#crimeQueue)do local j=crimeQueue[1];record(j.id,j.who,j.offence,j.department,j.model,j.description,j.p,'incident',j.known,j.patrol);table.remove(crimeQueue,1)end
@@ -612,6 +653,7 @@ function M.install(adapter)
   markDamage(src,data.hitGlobalId)
   if type(data.hitGlobalIds)=='table' then for i=1,math.min(8,#data.hitGlobalIds)do markDamage(src,data.hitGlobalIds[i])end end
  end)
+ RegisterNetEvent(E..'mountObservation',function(mount,rows)if A.ready()then mountObservation(source,mount,rows)end end)
  RegisterNetEvent(E..'violence',function(rows)local src=source;if A.ready()then violence(src,rows)end end)
  RegisterNetEvent(E..'begin',function(net,model,population,position,clientAlive)local src=source;if rateOK(src)then A.run(src,function()start(src,net,model,population,position,clientAlive)end)end end)
  RegisterNetEvent(E..'hit',function(id,i)
@@ -633,7 +675,7 @@ function M.install(adapter)
   end)
  end)
  RegisterNetEvent(E..'statusRequest',function()local src=source;if rateOK(src)then A.run(src,function()local who=A.cid(src);sync(src,current(who));cooldown(src,remaining(who),false)end)end end)
- AddEventHandler('playerDropped',function()if decay[source]then saveDecay(decay[source]);decay[source]=nil end;clear(source);verified[source]=nil;rate[source]=nil;violenceRate[source]=nil;assetWatch[source]=nil end)
+ AddEventHandler('playerDropped',function()if decay[source]then saveDecay(decay[source]);decay[source]=nil end;clear(source);verified[source]=nil;rate[source]=nil;violenceRate[source]=nil;assetWatch[source]=nil;mountEvidence[source]=nil;mountRate[source]=nil end)
  AddEventHandler('frontier:playerUnloaded',function(p)if decay[p.source]then saveDecay(decay[p.source]);decay[p.source]=nil end;clear(p.source);verified[p.source]=nil end)
  AddEventHandler('onResourceStop',function(r)if type(GetCurrentResourceName)=='function' and r==GetCurrentResourceName()then for _,v in pairs(decay)do saveDecay(v)end end end)
  AddEventHandler('frontier:playerLoaded',function(p)if A.ready()then A.run(p.source,function()sync(p.source,current(p.frontierCharacterId))end)end end)

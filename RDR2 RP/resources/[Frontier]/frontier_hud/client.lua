@@ -169,3 +169,10 @@ end)
 AddEventHandler('onClientResourceStop',function(r)
  if r==GetCurrentResourceName() then if coresHidden then setNativeCores(false) end;restore();TriggerEvent('vorp:showUi',true) end
 end)
+
+AddEventHandler('frontier_hud:hospitalityFeed',function(v)
+ if ready then SendNUIMessage({type='hospitalityFeed',feed=v or false})end
+end)
+AddEventHandler('frontier_hud:hospitalityLabels',function(v)
+ if ready and enabled then SendNUIMessage({type='hospitalityLabels',labels=v or {}})end
+end)

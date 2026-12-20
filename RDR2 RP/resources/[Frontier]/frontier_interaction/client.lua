@@ -13,7 +13,7 @@ exports('Publish',function(list)
   if type(t)=='table' and type(t.id)=='string' and #t.id<=100 and type(t.label)=='string' and type(t.event)=='string'
    and finite(t.x) and finite(t.y) and finite(t.z) and finite(t.range) and t.range>0 and t.range<=30 then
    clean[#clean+1]={key=resource..':'..t.id,id=t.id,label=t.label:sub(1,100),detail=tostring(t.detail or ''):sub(1,140),
-    x=t.x,y=t.y,z=t.z,range=t.range,event=t.event,data=t.data,icon=t.icon or 'object',priority=t.priority==1 and 1 or t.priority==-1 and -1 or t.priority==-2 and -2 or 0}
+    x=t.x,y=t.y,z=t.z,range=t.range,event=t.event,data=t.data,icon=t.icon or 'object',priority=resource=='frontier_outlaw' and t.priority==2 and 2 or t.priority==1 and 1 or t.priority==-1 and -1 or t.priority==-2 and -2 or 0}
   end
  end
  providers[resource]={targets=clean,expires=GetGameTimer()+C.ttlMs}
@@ -47,7 +47,7 @@ local function display()
  SendNUIMessage({type='prompt',target=t and {label=t.label,detail=t.detail,icon=t.icon,count=#ranked,key=C.keyLabel} or false})
 end
 local function choose()
- if hidden() then ranked={};selected=nil;display();return end
+ if hidden() then ranked={};selected=nil;pinned=nil;display();return end
  local now=GetGameTimer();local all={}
  if exclusive and now>=exclusive.expires then exclusive=nil end
  for resource,p in pairs(providers)do
@@ -64,6 +64,7 @@ local function choose()
  local yaw,pitch=math.rad(rot.z),math.rad(rot.x)
  ranked=R.rank(nearby,pos,cam,{x=-math.sin(yaw)*math.cos(pitch),y=math.cos(yaw)*math.cos(pitch),z=math.sin(pitch)})
  selected=ranked[1]
+ if pinned and selected and selected.target.priority==2 then pinned=nil end
  if pinned then
   local found=false;for _,a in ipairs(ranked)do if a.target.key==pinned then selected=a;found=true;break end end
   if not found then pinned=nil end
@@ -77,7 +78,8 @@ local function cycle(step)
  selected=ranked[(index-1+step)%#ranked+1];pinned=selected.target.key;display()
 end
 local function interact()
- if hidden() or GetGameTimer()-lastInput<C.cooldownMs or not selected then return end
+ if hidden() or GetGameTimer()-lastInput<C.cooldownMs then return end
+ choose();if not selected then return end
  local t
  for _,provider in pairs(providers)do
   if GetGameTimer()<provider.expires then
@@ -100,7 +102,7 @@ CreateThread(function()
  while true do
   if selected and not hidden() then
    DisableControlAction(0,C.key,true)
-   if IsDisabledControlJustPressed(0,C.key) then interact() end
+   if IsDisabledControlJustPressed(0,C.key) or IsControlJustPressed(0,C.key) then interact() end
    if C.mouseCycle and #ranked>1 and (type(IsPlayerFreeAiming)~='function' or not IsPlayerFreeAiming(PlayerId())) then
     DisableControlAction(0,C.cycleNext,true);DisableControlAction(0,C.cyclePrevious,true)
     if IsDisabledControlJustPressed(0,C.cycleNext) then cycle(1)

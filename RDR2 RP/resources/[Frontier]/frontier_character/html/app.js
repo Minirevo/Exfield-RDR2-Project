@@ -13,12 +13,16 @@ const pages=[
  ['employment','Employment','Your occupation, wages and job board records','M3 7h18v14H3zM8 7V4h8v3M3 12h18M10 11v3h4v-3'],
  ['properties','Properties','Your land, settlements and property rights','M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7'],
  ['transport','Horses & Wagons','Your animals, transport and registered vehicles','M3 6h12l3 5h3v6H3zM7 17a3 3 0 1 0 0 6 3 3 0 0 0 0-6M17 17a3 3 0 1 0 0 6 3 3 0 0 0 0-6'],
+ ['billing','Bills & fines','Personal invoices, fines and loan balances','M5 3h14v18H5zM8 8h8M8 12h8M8 16h5'],
  ['licenses','Licenses','Personal and company permits','M6 3h12v15H6zM9 7h6M9 11h6M9 18v4l3-2 3 2v-4'],
  ['professions','Professions','Experience and progression across the Frontier','M3 21h18M5 18v-6h4v6M10 18V8h4v10M15 18V3h4v15'],
  ['news','Newspaper','The Frontier Gazette · territorial and local editions','M3 4h15v16H3zM18 7h3v13h-3M6 7h9M6 10h4v5H6zM12 10h3M12 13h3M6 17h9'],
  ['wiki','Wiki','Spielerhandbuch · Anleitung und Spielsysteme','M3 4h7l2 2 2-2h7v15h-7l-2 2-2-2H3zM12 6v15'],
  ['settings','Settings','Make this ledger your own','M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2']
 ];
+const L=(en,de)=>window.FrontierLocale?.language==='en'?en:de;
+const sections=[['character','Overview','Übersicht',['character']],['journal','Journal','Tagebuch',['quests','activities','contracts']],['career','Work & skills','Arbeit & Berufe',['employment','professions']],['possessions','Possessions','Besitz',['properties','transport','inventory']],['business','Business & trade','Unternehmen & Handel',['business','trade']],['finance','Finances','Finanzen',['billing','licenses']],['world','World & help','Welt & Hilfe',['post','news','wiki']],['settings','Settings','Einstellungen',['settings']]];
+const sectionChoices={};
 let current='character', data={}, available={}, pending=false, launching=false, open=false, message='',timer;
 const list=x=>Array.isArray(x)?x:Object.values(x||{});
 const money=x=>x===null||x===undefined?'Unavailable':'$'+(Number(x)/100).toFixed(2);
@@ -30,9 +34,9 @@ function post(route,d={}){return fetch('https://'+GetParentResourceName()+'/'+ro
 function notice(s){$('notice').hidden=!s;$('notice').textContent=s||'';clearTimeout(timer);if(s)timer=setTimeout(()=>{$('notice').hidden=true},6000)}
 function select(id){if(!open||pending||launching||!pages.some(p=>p[0]===id))return;if(id==='inventory'){if(!available.inventory){notice('Inventory is unavailable.');return}launch('inventory');return}pending=true;post('page',{page:id}).then(r=>{if(!r.ok){pending=false;notice('Section unavailable.')}}).catch(()=>{pending=false;notice('Could not contact client.')})}
 function launch(key){if(key==='activities'){select('activities');return}if(launching||!available[key])return;launching=true;post('launch',{action:key}).then(r=>{launching=false;if(!r.ok)notice('This action is not available right now.')}).catch(()=>{launching=false;notice('Could not open this interface.')})}
-function actions(items){const p=create('div',content,undefined,'actions');for(const [key,label] of items){const b=create('button',p,label,'frontier-button');b.disabled=!available[key];b.onclick=()=>launch(key)}}
+function actions(items,parent=content){const p=create('div',parent,undefined,'actions');for(const [key,label] of items){const b=create('button',p,label,'frontier-button');b.dataset.questTarget='action:'+key;b.disabled=!available[key];b.onclick=()=>launch(key)}}
 function group(title){const g=create('section',content,undefined,'group');create('h3',g,title);return g}
-function row(parent,title,sub,value,status){const r=create('div',parent,undefined,'row'),l=create('div',r);create('strong',l,title);if(sub)create('small',l,sub);if(value!==undefined)create('span',r,value,status===true?'status':status===false?'warn':undefined)}
+function row(parent,title,sub,value,status){const r=create('div',parent,undefined,'row'),l=create('div',r);create('strong',l,title);if(sub)create('small',l,sub);if(value!==undefined)create('span',r,value,status===true?'status':status===false?'warn':undefined);return r}
 function records(title,items,render,empty='No records found.'){const g=group(title);const a=list(items);if(!a.length)create('div',g,empty,'empty');else a.forEach(x=>render(g,x))}
 function hint(text){create('div',content,text,'hint')}
 function meter(parent,title,val){const v=Math.min(100,Math.max(0,Number(val)||0)),m=create('div',parent,undefined,'meter'),l=create('label',m);create('span',l,title);create('span',l,Math.round(v)+'%');const b=create('div',m,undefined,'bar');create('i',b).style.width=v+'%'}
@@ -44,7 +48,22 @@ const renderers={
  social(){window.FrontierSocialUI.render(content,data,{create,group,row,money,nice,post,notice,select,update(next){if(current==='social'&&open){data=next;render()}}})},
  activities(){window.FrontierLivingUI.journal(content,data,{create,group,row,records,actions,money,nice,date,select})},
  post(){window.FrontierLivingUI.post(content,data,{create,group,row,records,money,nice,date,post,notice,select})},
- character(){const m=create('div',content,undefined,'metrics');metric(m,'Character',data.name||'Unknown');metric(m,'Age',Number.isInteger(data.age)?data.age+' years':'Not registered');metric(m,'Cash',money(data.cash));metric(m,'Bank',money(data.bank));const g=group('Condition');const n=data.needs||{};for(const [k,label] of Object.entries({health:'Health',hunger:'Nutrition',thirst:'Hydration',energy:'Energy',stamina:'Stamina'}))if(n[k]!==undefined)meter(g,label,n[k]);if(n.condition)row(g,'Medical condition',null,n.condition);if(!Object.keys(n).length)create('div',g,'No recent condition reading.','empty');actions([['activities','Active activities'],['documents','Present identification'],['medical','Medical chart'],['medicalbills','Medical bills'],['lawbills','Fines & wanted records'],['sheriff','Sheriff office'],['outlaw','Underworld contacts'],['bank','Visit banking interface']]);hint('Your medical chart shows detailed injuries. Banking actions require a nearby bank.')},
+ character(){
+  const o=create('section',content,undefined,'book-overview');o.dataset.noTranslate='1';
+  const identity=create('div',o,undefined,'book-identity');
+  const person=create('div',identity);create('strong',person,data.name||L('Unknown','Unbekannt'));create('small',person,Number.isInteger(data.age)?data.age+' '+L('years','Jahre'):L('Age not registered','Alter nicht registriert'));
+  for(const [key,en,de] of [['cash','Cash','Bargeld'],['bank','Bank','Bankkonto']]){const m=create('div',identity);create('small',m,L(en,de));create('strong',m,data[key]==null?'—':money(data[key]))}
+  const doc=create('button',identity,L('Show ID','Ausweis zeigen'),'frontier-button');doc.disabled=!available.documents;doc.onclick=()=>launch('documents');
+  const condition=create('section',o,undefined,'book-panel');create('h3',condition,L('Condition','Zustand'));const stats=create('div',condition,undefined,'book-condition');const n=data.needs||{};
+  for(const [key,en,de] of [['health','Health','Gesundheit'],['hunger','Hunger','Hunger'],['thirst','Thirst','Durst'],['energy','Energy','Energie'],['stamina','Stamina','Ausdauer']]){if(key==='health'&&n.condition&&n[key]==null)continue;if(n[key]!=null)meter(stats,L(en,de),n[key]);else{const m=create('div',stats,undefined,'meter');create('small',m,L(en,de)+' · —')}}
+  if(n.condition){const symptoms={'Deceased':['Deceased','Verstorben'],'Unconscious':['Unconscious','Bewusstlos'],'Symptoms present':['Symptoms present','Symptome vorhanden'],'No reported symptoms':['No reported symptoms','Keine gemeldeten Symptome']};create('small',condition,L('Medical: ','Medizinisch: ')+(symptoms[n.condition]?L(...symptoms[n.condition]):n.condition),'book-condition-note')}
+  const affairs=create('section',o,undefined,'book-panel');create('h3',affairs,L('Your affairs','Deine Angelegenheiten'));
+  function entry(name,detail,target){const r=create('div',affairs,undefined,'book-affair');create('span',r,name);create('strong',r,detail);const b=create('button',r,L('View','Ansehen'),'frontier-button');b.onclick=()=>select(target);b.dataset.bookShortcut=target}
+  const count=data.summary?.bills;entry(L('Open bills & fines','Offene Rechnungen & Bußgelder'),count==null?'—':String(count)+(data.summary?.partial?' + ?':''),'billing');
+  entry(L('Work status','Arbeitsstatus'),data.summary?.shifts==null?L('View journal','Im Tagebuch'):Number(data.summary.shifts)>0?L('On duty','Im Dienst'):L('No active shift','Kein aktiver Dienst'),'activities');
+  const q=data.quest;entry(L('Tracked quest','Verfolgte Aufgabe'),q?.step?L(q.step[0],q.step[1]):L('None tracked','Keine verfolgt'),'quests');
+ },
+ billing(){window.FrontierBillingUI.render(content,data,{create,group,money,notice,select,launch,available,post,isCurrent:()=>open&&current==='billing'})},
  trade(){actions([['trade','Open regional trade market'],['propertyMarket','Property market']]);records('Your purchase requests',data.requests,(g,r)=>row(g,nice(r.item_id),nice(r.market_id)+' · '+r.remaining+' remaining',money(r.price)));records('Your sale offers',data.offers,(g,r)=>row(g,nice(r.item_id),nice(r.market_id)+' · '+r.available+' available',money(r.price)));hint('Company listings are available through the Business Ledger. Visit the appropriate depot to collect or export goods.')},
  business(){actions([['business','Open Business Ledger']]);records('Your companies',data.companies,(g,r)=>row(g,r.name,[r.units!=null?(Number(r.units)/100).toFixed(2)+'% ownership':null,r.rank_name].filter(Boolean).join(' · '),nice(r.status),r.status==='active'));hint('Full company management, finances, NPC commissions, stock and employee permissions remain in the Business Ledger.')},
  contracts(){actions([['activities','Active activities'],['trade','Trade contracts & collections'],['freight','Freight registry'],['business','Company contracts']]);records('Personal trade contracts',data.trade,(g,r)=>row(g,nice(r.item_id),r.remaining+' remaining · '+money(r.price)+' per unit',nice(r.state)));records('Personal freight contracts',data.freight,(g,r)=>row(g,'Freight · '+String(r.id).slice(0,8),date(r.deadline)+' · '+money(r.reward),nice(r.state)));hint('Only contracts in your own name appear here. Open the relevant management interface for company obligations and actions.')},
@@ -72,9 +91,24 @@ const renderers={
 let scale=100,showHints=true;try{const p=JSON.parse(localStorage.getItem('frontierLedgerPrefs')||'{}');if([85,90,95,100,105].includes(p.scale))scale=p.scale;showHints=p.hints!==false}catch{}
 function savePrefs(){try{localStorage.setItem('frontierLedgerPrefs',JSON.stringify({scale,hints:showHints}))}catch{}}
 function applyScale(){$('ledger').style.transform='scale('+scale/100+')'}
-function render(){document.body.classList.toggle('saloon-mode',current==='social');const p=pages.find(x=>x[0]===current)||pages[0];$('title').textContent=current==='quests'?window.FrontierQuestUI.L('Quests','Quests & Aufgaben'):p[1];$('subtitle').textContent=current==='quests'?window.FrontierQuestUI.L('Learn by doing · Choose any questline','Lernen durch Spielen · Wähle eine beliebige Questreihe'):p[2];for(const id of ['title','subtitle']){if(current==='quests')$(id).setAttribute('data-no-translate','');else $(id).removeAttribute('data-no-translate')} $('refresh').disabled=pending||current==='settings'||current==='wiki';nav.replaceChildren();for(const [id,label,,path] of pages){if(id==='social')continue;const b=create('button',nav);icon(path,b);const navLabel=create('span',b,id==='quests'?window.FrontierQuestUI.L('Quests','Quests & Aufgaben'):label);if(id==='quests')navLabel.dataset.noTranslate='1';if(id===current)b.setAttribute('aria-current','page');b.onclick=()=>select(id)}content.classList.remove('fp-root','saloon-root');content.replaceChildren();if(pending){hint('Consulting the registry…');return}if(message){hint(message);return}renderers[current]?.();if(!showHints&&current!=='settings')content.querySelectorAll('.hint').forEach(e=>e.hidden=true)}
+function render(){
+ if(current!=='social'||pending)window.FrontierSocialUI?.close();
+ document.body.classList.toggle('saloon-mode',current==='social');
+ document.body.dataset.bookPage=current;
+ const p=pages.find(x=>x[0]===current)||pages[0],section=sections.find(g=>g[3].includes(current));
+ $('title').textContent=current==='character'?L('Overview','Übersicht'):current==='billing'?L('Bills & fines','Rechnungen & Bußgelder'):current==='quests'?L('Quests','Quests & Aufgaben'):p[1];
+ $('subtitle').textContent=current==='character'?'':current==='billing'?L('Personal payments and loan balances','Persönliche Zahlungen und Kredite'):current==='quests'?L('Learn by doing · Choose any questline','Lernen durch Spielen · Wähle eine beliebige Questreihe'):p[2];
+ for(const id of ['title','subtitle']){if(['character','billing','quests'].includes(current))$(id).setAttribute('data-no-translate','');else $(id).removeAttribute('data-no-translate')}
+ $('refresh').disabled=pending||current==='settings'||current==='wiki';
+ nav.replaceChildren();const sub=$('subnav');sub.replaceChildren();sub.hidden=!section||section[3].length===1;
+ if(section)sectionChoices[section[0]]=current;
+ for(const [id,en,de,items] of sections){const b=create('button',nav,undefined,'book-section');b.dataset.bookGroup=id;icon(pages.find(x=>x[0]===items[0])[3],b);const label=create('span',b,L(en,de));label.dataset.noTranslate='1';if(section?.[0]===id)b.setAttribute('aria-current','page');b.onclick=()=>{if(section?.[0]!==id)select(sectionChoices[id]||items[0])}}
+ if(section&&!sub.hidden)for(const id of section[3]){const item=pages.find(x=>x[0]===id);const b=create('button',sub,id==='billing'?L('Bills & fines','Rechnungen & Bußgelder'):id==='quests'?L('Quests','Quests & Aufgaben'):item[1],'book-tab');b.dataset.fwKey=id;if(['billing','quests'].includes(id))b.dataset.noTranslate='1';if(id===current)b.setAttribute('aria-current','page');if(id==='inventory')b.disabled=!available.inventory;b.onclick=()=>{if(current!==id)select(id)}}
+ content.classList.remove('fp-root','saloon-root');content.replaceChildren();content.scrollTop=0;
+ if(pending){hint('Consulting the registry…');return}if(message){hint(message);return}renderers[current]?.();if(!showHints&&current!=='settings')content.querySelectorAll('.hint').forEach(e=>e.hidden=true)
+}
 window.addEventListener('message',e=>{const d=e.data;if(!d||typeof d!=='object')return;
- if(d.type==='open'){open=true;document.body.hidden=false;available=d.available||{};current=d.page||'character';data={};message='';if(current==='character')$('name').textContent='Character';pending=true;applyScale();render()}
+ if(d.type==='open'){open=true;document.body.hidden=false;available=d.available||{};current=d.page||'character';if(current==='social')window.FrontierSocialUI?.setTab(d.socialTab||'cashier');data={};message='';if(current==='character')$('name').textContent='Character';pending=true;applyScale();render()}
  if(d.type==='close'){for(const k of Object.keys(professionState))delete professionState[k];open=false;window.FrontierSocialUI?.close();newsScope='global';newsRegion='';document.body.hidden=true;pending=false;launching=false;data={};notice('');return}
  if(!open)return;
  if(d.type==='loading'){current=d.page;available=d.available||available;pending=true;message='';data={};render()}
@@ -82,8 +116,9 @@ window.addEventListener('message',e=>{const d=e.data;if(!d||typeof d!=='object')
  if(d.type==='error'&&d.page===current){pending=false;message=d.message||'Section unavailable';render()}
  if(d.type==='socialTab'){window.FrontierSocialUI.setTab(d.tab);if(current==='social'&&!pending)render()}
  if(d.type==='questData'&&current==='quests'&&!pending){data=d.data||{};render()}
+ if(d.type==='frontierQuestGuide'&&current==='character'&&!pending){data.quest=d.overview||null;render()}
  if(d.type==='notice')notice(d.message)
 });
 $('close').onclick=()=>post('close').catch(()=>{});$('refresh').onclick=()=>select(current);document.addEventListener('keydown',e=>{if(open&&e.key==='Escape'){e.preventDefault();post('close').catch(()=>{})}});post('ready').catch(()=>{});
 
-window.addEventListener('frontierLocaleChanged',()=>{if(open&&current==='quests')render()});
+window.addEventListener('frontierLocaleChanged',()=>{if(open&&!pending){for(const b of nav.querySelectorAll('[data-book-group]')){const g=sections.find(x=>x[0]===b.dataset.bookGroup);if(g)b.querySelector('span').textContent=L(g[1],g[2])}if(['character','quests','billing'].includes(current))render();else if(!$('subnav').hidden){for(const b of $('subnav').querySelectorAll('[data-fw-key]')){if(b.dataset.fwKey==='billing')b.textContent=L('Bills & fines','Rechnungen & Bußgelder');if(b.dataset.fwKey==='quests')b.textContent=L('Quests','Quests & Aufgaben')}}}});
